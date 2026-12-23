@@ -292,13 +292,13 @@ export function changeText(form: FormSpec, changed: WorkbenchAppQuoteChanged): s
 /** What an endorsement was warned of, a line for each output of each row that differs. */
 export function warningTexts(form: FormSpec, warning: WorkbenchAppEndorsementWarning): string[] {
   const { table, column, problem } = warning
-  if (warning.kind === "unpriced" || table === null || column === null) return [`No price as ${warning.which ?? "endorsed"}: ${problem ?? ""}`]
+  if (warning.kind === "unpriced" || table === null || column === null) return [`No price as ${warning.which === "stored" ? "stored" : "amended"}: ${problem ?? ""}`]
   const held = columnOf(form, table, column)
   const lines = warning.rows.map(({ row, stored, endorsed }) => {
     const place = cellPlace(form, table, row, column)
     if (warning.kind === "validation") return `${place}: ${held?.validation_message || "fails"}`
     const [before, after] = bothTexts(held, stored, endorsed)
-    return `${place}: ${before} as stored, ${after} as endorsed`
+    return `${place}: ${before} as stored, ${after} as amended`
   })
   return warning.more === 0 ? lines : [...lines, `${table} · ${columnLabel(form, table, column)}: ${warning.more} more ${warning.more === 1 ? "row" : "rows"}`]
 }

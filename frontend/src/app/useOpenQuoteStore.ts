@@ -89,6 +89,9 @@ import useToastStore from "../stores/useToastStore"
  * endorsement's typing alone, its stage, or, an MTA or a cancellation at quote, something done
  * since that it would undo.
  */
+/** What a quote is opened from its policy's page to have done to it at once. */
+export type QuoteStart = "final" | "bind" | "action" | "amend" | "endorse" | "undo"
+
 export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "endorsing" | "final" | "bound" | "actioned" | "out_of_date" | null
 
 interface OpenQuoteState {
@@ -200,7 +203,7 @@ interface OpenQuoteState {
    */
   keepDraft: () => boolean
   /** What it was opened to do at once, which its page starts and then lets go of (`started`). */
-  starting: "endorse" | "undo" | null
+  starting: QuoteStart | null
   started: () => void
   /** Leave the quote: what is typed kept in this browser, and any answer still to come dropped. */
   close: () => void
@@ -261,7 +264,7 @@ export const takesChanges = (reason: ReadOnlyReason): boolean => reason !== "rea
  * Open `quote` to edit when no one else is editing it, held as the asker's; else say who is,
  * the page staying where it is. What it is opened to `start`, its page then starts.
  */
-export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "option" | "label">, start: OpenQuoteState["starting"] = null): Promise<void> {
+export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "option" | "label">, start: QuoteStart | null = null): Promise<void> {
   const { reference, option } = quote
   const session = operationKey()
   const letGo = () => void releaseAppQuote(reference, option, session).catch(() => undefined)
@@ -291,7 +294,7 @@ export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "op
 let renewing: string | null = null
 
 /** A lease `editQuote` took for the quote's page to hold, and what that page is to start, until it opens. */
-let handedOver: { reference: string; option: number; session: string; start: OpenQuoteState["starting"] } | null = null
+let handedOver: { reference: string; option: number; session: string; start: QuoteStart | null } | null = null
 
 /** A save or a change is being made: no other is started, and the controls that make one are off. */
 export const busy = (state: Pick<OpenQuoteState, "saving" | "changing">): boolean => state.saving || state.changing

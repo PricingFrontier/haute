@@ -1,5 +1,5 @@
 /**
- * A quote endorsed on its page (specs/workbench, Endorse): Endorse on the bar of a quote that
+ * A bound quote amended on its page, which endorses it (specs/workbench, Endorse): Amend on the bar of a quote that
  * takes one, off saying why; Apply, Cancel and the effective date in place of what else changes
  * it; the question asked of what is warned of; the notices of changes it leaves out of date, of
  * one with no answer and of one this browser kept; leaving with one not applied; and History.
@@ -70,7 +70,7 @@ async function opened(quote: Partial<WorkbenchAppQuote> = BOUND, route: QuoteRou
 }
 async function endorsing(...args: Parameters<typeof opened>) {
   await opened(...args)
-  fireEvent.click(button("Endorse"))
+  fireEvent.click(button("Amend"))
   await screen.findByTestId("quote-endorsing")
 }
 
@@ -105,17 +105,17 @@ describe("endorsing on the quote's page", () => {
     ["an actioned cancellation", changeQuote({ stage: "actioned", current_option: 2 }, "cancellation")],
   ])("is not offered on %s", async (_, quote) => {
     await opened(quote)
-    expect(absent("Endorse")).toEqual([])
+    expect(absent("Amend")).toEqual([])
   })
 
   it.each<[string, Partial<WorkbenchAppQuote>, QuoteRoute, string]>([
-    ["another option is bound", { stage: "final", bound_option: 2, current_option: 2 }, QUOTE, "Q-000001/2 is bound"],
+    ["another option is bound", { ...BOUND, bound_option: 2, current_option: 2 }, QUOTE, "Q-000001/2 is bound"],
     ["a later version stands", { ...BOUND, current_option: 3 }, QUOTE, "Q-000001/3 is actioned"],
     ["it is opened to read", BOUND, { ...QUOTE, mode: "read" }, "Open this quote with Edit on its policy's page to change it"],
   ])("is off, saying why, while %s", async (_, quote, route, why) => {
     await opened(quote, route)
-    expect(button("Endorse")).toBeDisabled()
-    expect(button("Endorse")).toHaveAttribute("title", why)
+    expect(button("Amend")).toBeDisabled()
+    expect(button("Amend")).toHaveAttribute("title", why)
   })
 
   it.each<[string, Partial<WorkbenchAppQuote>, number]>([
@@ -131,9 +131,9 @@ describe("endorsing on the quote's page", () => {
   })
 
   it("puts Apply, Cancel and the date in place of every other change, Apply off until it can be sent", async () => {
-    await endorsing({ ...BOUND, stage: "final", final_at: "2026-10-12T10:00:00+00:00", bound_option: null })
+    await endorsing()
 
-    expect(absent("Save", "Amend", "Bind", "Undo bind", "Endorse")).toEqual([])
+    expect(absent("Save", "Amend", "Bind", "Undo bind")).toEqual([])
     expect(screen.getByLabelText("Assigned to")).toBeDisabled()
     expect(screen.queryByTestId("notice-final")).toBeNull()
     expect(screen.getByLabelText("Effective date")).toHaveAttribute("min", "2026-01-01")
@@ -157,7 +157,7 @@ describe("endorsing on the quote's page", () => {
 
     fireEvent.keyDown(window, { key: "s", ctrlKey: true })
 
-    expect(await screen.findByText("Endorsed Q-000001/1")).toBeInTheDocument()
+    expect(await screen.findByText("Amended Q-000001/1")).toBeInTheDocument()
     expect(button("Undo bind")).toBeEnabled()
     expect(screen.queryByTestId("quote-unsaved")).toBeNull()
     expect(screen.queryByLabelText("Effective date")).toBeNull()
@@ -171,8 +171,8 @@ describe("endorsing on the quote's page", () => {
     fireEvent.click(screen.getByTestId("apply-endorsement"))
 
     const question = await screen.findByTestId("question")
-    expect(question).toHaveTextContent("Endorse Q-000001/1 at its agreed price?")
-    expect(within(question).getByTestId("question-list")).toHaveTextContent(/premiums row 1 · premium: 120 as stored, 130 as endorsed/i)
+    expect(question).toHaveTextContent("Amend Q-000001/1 at its agreed price?")
+    expect(within(question).getByTestId("question-list")).toHaveTextContent(/premiums row 1 · premium: 120 as stored, 130 as amended/i)
     confirmQuestion("Cancel")
     await waitFor(() => expect(screen.queryByTestId("question")).toBeNull())
     expect(endorseAppQuote).toHaveBeenCalledTimes(1)
@@ -183,7 +183,7 @@ describe("endorsing on the quote's page", () => {
     vi.mocked(endorseAppQuote).mockResolvedValue({ opened: answer({ ...BOUND, version: 2 }), check: null })
     confirmQuestion("Apply")
 
-    expect(await screen.findByText("Endorsed Q-000001/1")).toBeInTheDocument()
+    expect(await screen.findByText("Amended Q-000001/1")).toBeInTheDocument()
     expect(vi.mocked(endorseAppQuote).mock.calls[2][2]).toMatchObject({ confirmed: "signed", reason: "Broker asked" })
   })
 
@@ -193,11 +193,11 @@ describe("endorsing on the quote's page", () => {
     await waitFor(() => expect(screen.queryByTestId("quote-endorsing")).toBeNull())
     expect(screen.queryByTestId("question")).toBeNull()
 
-    fireEvent.click(button("Endorse"))
+    fireEvent.click(button("Amend"))
     await screen.findByTestId("quote-endorsing")
     type("CA")
     fireEvent.click(button("Cancel"))
-    expect(await screen.findByTestId("question")).toHaveTextContent("Discard this endorsement?")
+    expect(await screen.findByTestId("question")).toHaveTextContent("Discard this amendment?")
     confirmQuestion("Discard")
     await waitFor(() => expect(screen.queryByTestId("quote-endorsing")).toBeNull())
     expect(useWorkbenchPreviewStore.getState().quote).toEqual(VALUES)
@@ -221,7 +221,7 @@ describe("endorsing on the quote's page", () => {
     vi.mocked(endorseAppQuote).mockResolvedValue({ opened: answer({ ...BOUND, version: 2 }), check: null })
     fireEvent.click(within(notice).getByRole("button", { name: "Try again" }))
 
-    expect(await screen.findByText("Endorsed Q-000001/1")).toBeInTheDocument()
+    expect(await screen.findByText("Amended Q-000001/1")).toBeInTheDocument()
     const [[, , first], [, , second]] = vi.mocked(endorseAppQuote).mock.calls
     expect(second).toEqual(first)
   })
@@ -233,7 +233,7 @@ describe("endorsing on the quote's page", () => {
     const refuse = (error_code: string, extra: object) => vi.mocked(endorseAppQuote).mockRejectedValueOnce(new ApiError("HTTP 409", 409, "no", {}, { message: "It has changed.", error_code, ...extra }))
     refuse("quote_not_ready", { failing: ["policy · State needs one of its allowed values"] })
     fireEvent.click(screen.getByTestId("apply-endorsement"))
-    expect(await screen.findByTestId("notice-not-ready")).toHaveTextContent("Not endorsed: policy · State needs one of its allowed values.")
+    expect(await screen.findByTestId("notice-not-ready")).toHaveTextContent("Not amended: policy · State needs one of its allowed values.")
 
     refuse("stale_quote", {})
     fireEvent.click(screen.getByTestId("apply-endorsement"))
@@ -249,7 +249,7 @@ describe("endorsing on the quote's page", () => {
     const key = endorsementKey("motor", "ana@example.com", "Q-000001/1")
     await vi.waitFor(() => expect(window.localStorage.getItem(key)).toContain("2026-04-01"))
     act(() => void navigate("/"))
-    expect(await screen.findByTestId("question")).toHaveTextContent("Your endorsement of this quote is not applied.")
+    expect(await screen.findByTestId("question")).toHaveTextContent("Your amendment of this quote is not applied.")
     confirmQuestion("Cancel")
     cleanup()
 
@@ -312,8 +312,8 @@ describe("endorsing on the quote's page", () => {
     await opened()
     fireEvent.click(button("History"))
     const entry = await screen.findByTestId("activity-endorsed")
-    expect(entry).toHaveTextContent(`ana endorsed it from ${dayText("2026-04-01")}: Broker asked`)
+    expect(entry).toHaveTextContent(`ana amended it from ${dayText("2026-04-01")}: Broker asked`)
     expect(within(entry).getByTestId("endorsed-changes")).toHaveTextContent(/policy · state: NY → CA/i)
-    expect(within(entry).getByTestId("endorsed-warnings")).toHaveTextContent(/120 as stored, 130 as endorsed/)
+    expect(within(entry).getByTestId("endorsed-warnings")).toHaveTextContent(/120 as stored, 130 as amended/)
   })
 })

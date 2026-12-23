@@ -628,7 +628,7 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<
       return entry.reason ? `${undid}: ${entry.reason}` : undid
     }
     case "endorsed": {
-      const from = entry.effective_date === null ? "endorsed it" : `endorsed it from ${dayText(entry.effective_date)}`
+      const from = entry.effective_date === null ? "amended it" : `amended it from ${dayText(entry.effective_date)}`
       return entry.reason ? `${from}: ${entry.reason}` : from
     }
     case "exported":

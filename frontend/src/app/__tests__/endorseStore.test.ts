@@ -104,7 +104,7 @@ describe("endorsing the open quote", () => {
 
   it.each([
     ["a draft", answer()],
-    ["one another option of whose reference is bound", answer({ stage: "final", bound_option: 2, current_option: 2 })],
+    ["a final one", answer({ stage: "final" })],
     ["one a later version stands over", bound({ ...BOUND, current_option: 2 })],
     ["a cancellation", answer(changeQuote({ stage: "actioned", current_option: 2 }, "cancellation"))],
     ["one archived", answer({ stage: "final", archived: true })],
@@ -276,13 +276,14 @@ describe("endorsing the open quote", () => {
     expect([store().offered, kept()]).toEqual([null, null])
   })
 
-  it("offers one back again once an undone bind leaves the quote's contents as they were", async () => {
+  it("offers one back only while the quote is bound, an undone bind making it a final one", async () => {
     await typed()
     store().close()
     await store().openQuote("Q-000001", 1, "edit")
     vi.mocked(changeAppQuoteOnce).mockResolvedValue(changed({ ...BOUND, stage: "final", bound_option: null, current_option: null, version: 4 }))
     await store().change("undo", { reason: "A slip" })
-    expect(store().offered).toMatchObject({ contents: 2 })
+    expect(store().offered).toBeNull()
+    expect(kept()).toMatchObject({ contents: 2 })
   })
 
   it("keeps it when someone else takes the quote, which is then read only", async () => {

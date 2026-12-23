@@ -364,12 +364,12 @@ describe("in words", () => {
 
   it("says each output that differs, each validation that fails and why there is no price", () => {
     expect(warningTexts(form, warning({ rows: [{ row: "7", stored: 1200, endorsed: 1350 }], more: 2 }))).toEqual([
-      "items row 7 · Premium: £1,200 as stored, £1,350 as endorsed",
+      "items row 7 · Premium: £1,200 as stored, £1,350 as amended",
       "items · Premium: 2 more rows",
     ])
     const checked = endorsedForm()
     checked.schema.tables[4].outputs.push(column("ok", { type: "bool", validation: true, validation_message: "Refer to a senior" }))
     expect(warningTexts(checked, warning({ kind: "validation", column: "ok", rows: [{ row: "7", stored: true, endorsed: false }] }))[0]).toMatch(/^items row 7 · Ok: Refer to a senior$/i)
-    expect(warningTexts(form, warning({ kind: "unpriced", table: null, column: null, which: "endorsed", problem: "The pipeline failed." }))).toEqual(["No price as endorsed: The pipeline failed."])
+    expect(warningTexts(form, warning({ kind: "unpriced", table: null, column: null, which: "endorsed", problem: "The pipeline failed." }))).toEqual(["No price as amended: The pipeline failed."])
   })
 })

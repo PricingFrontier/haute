@@ -54,21 +54,23 @@ const Shown = ({ reference }: { reference: string }) => (
 const row = (label: string) => screen.getByTestId(`entry-${label}`)
 /** What each cell of the entry labelled `label` says, but for its buttons. */
 const cells = (label: string) => [...row(label).querySelectorAll("td")].slice(0, 8).map((cell) => cell.textContent)
-const head = (name: string) => within(screen.getByRole("group", { name: "Actions for ABC-1" })).queryByRole("button", { name })
 /** Pick `item` from the menu of the row of the entry labelled `label`. */
 const pick = (label: string, item: string) => {
   fireEvent.click(screen.getByRole("button", { name: `Actions for ${label}` }))
   fireEvent.click(screen.getByRole("menuitem", { name: item }))
 }
-/** The Undo of the toast saying `said`, not the head's. */
+/** The Undo of the toast saying `said`. */
 const undoOf = async (said: string) => within((await screen.findByText(said)).closest("[role]") as HTMLElement).getByRole("button", { name: "Undo" })
-/** What the menu of the entry labelled `label` holds that is off, and why. */
-const off = (label: string) => {
+/** What the menu of the entry labelled `label` holds, each with why it is off, null while it is on. */
+const menu = (label: string): [string | null, string | null][] => {
   fireEvent.click(screen.getByRole("button", { name: `Actions for ${label}` }))
-  const said = screen.getAllByRole("menuitem").filter((item) => (item as HTMLButtonElement).disabled).map((item) => [item.textContent, item.title])
+  const said = screen.getAllByRole("menuitem").map((item): [string | null, string | null] => [item.textContent, (item as HTMLButtonElement).disabled ? item.title : null])
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
   return said
 }
+/** What it holds that is off, and why. */
+const off = (label: string) => menu(label).filter(([, why]) => why !== null)
+const whyOff = (label: string, item: string) => menu(label).find(([name]) => name === item)?.[1]
 
 describe("PolicyPage", () => {
   beforeEach(async () => {
@@ -109,8 +111,8 @@ describe("PolicyPage", () => {
     expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dayText("2027-01-01")} to —`)
     expect(cells("ABC-1/1")).toEqual(["Option 1", "ABC-1", "1", "Quote", "Bound", dayText("2026-01-01"), "", "You"])
     expect(cells("ABC-1/2")).toEqual(["Option 2", "ABC-1", "2", "Quote", "Draft", dayText("2026-01-01"), "", "jo@example.com"])
-    expect(cells("ABC-1/3")).toEqual(["MTA 1 · 2 endorsements", "ABC-1", "3", "MTA", "Actioned", dayText("2026-08-08"), "", "You"])
-    expect(cells("ABC-1/4")).toEqual(["MTA 2 · 1 endorsement", "ABC-1", "4", "MTA", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "", "You"])
+    expect(cells("ABC-1/3")).toEqual(["MTA 1 · 2 amendments", "ABC-1", "3", "MTA", "Actioned", dayText("2026-08-08"), "", "You"])
+    expect(cells("ABC-1/4")).toEqual(["MTA 2 · 1 amendment", "ABC-1", "4", "MTA", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "", "You"])
     expect(cells("ABC-1/5")).toEqual(["Option 1", "ABC-1", "5", "Quote", "DraftArchived", dayText("2027-01-01"), "", "You"])
     // A quote saved before the store held whether it passes says neither.
     expect([1, 2, 3].map((each) => within(row(`ABC-1/${each}`)).queryByRole("img")?.getAttribute("aria-label"))).toEqual([undefined, "Validation failed", "Validation passed"])
@@ -178,67 +180,90 @@ describe("PolicyPage", () => {
     expect(window.location.pathname).toBe("/policies/ABC-1")
   })
 
-  it("does to the leading entry from the head what it takes, saying why of what it does not", async () => {
-    const titles = () => Object.fromEntries(["New option", "MTA", "Cancel policy", "Endorse", "Renew", "Undo"].map((name) => [name, (head(name) as HTMLButtonElement).disabled ? head(name)?.title : null]))
-    const view = await show(policyOf([option()]))
-    expect(titles()).toEqual({ "New option": null, MTA: "Bind it first", "Cancel policy": "Bind it first", Endorse: "Mark it final first", Renew: null, Undo: "Nothing is bound" })
-    view.unmount()
+  it("holds in an entry's menu what is done at its stage, and all that is made from it", async () => {
+    const made = ["Renew", "Create alternative", "Duplicate"]
+    const changes = ["MTA", "Cancel policy"]
+    const last = ["Archive", "Copy link"]
+    const at = async (entry: Parameters<typeof policyOf>[0][number]) => {
+      const view = await show(policyOf([entry]))
+      const items = menu(entry.label).map(([name]) => name)
+      view.unmount()
+      return items
+    }
+    expect(await at(option())).toEqual(["Mark final", ...changes, ...made, ...last])
+    expect(await at(option({ stage: "final" }))).toEqual(["Bind", "Amend", ...changes, ...made, ...last])
+    expect(await at(BOUND)).toEqual(["Amend", ...changes, ...made, "Undo bind", ...last])
+    expect(await at(changeQuote({}, "mta"))).toEqual(["Action", ...changes, ...made, ...last])
+    expect(await at(changeQuote({ stage: "actioned", current_option: 2 }, "mta"))).toEqual(["Amend", ...changes, ...made, "Undo action", ...last])
+    expect(await at(changeQuote({ stage: "actioned", current_option: 2 }, "cancellation"))).toEqual([...changes, ...made, "Undo action", ...last])
+    // What the entry says of where it stands is all in its row: the head does nothing.
+    await show(policyOf([BOUND]))
+    expect(within(screen.getByTestId("policy-head")).queryAllByRole("button")).toEqual([])
+  })
 
-    const bound = await show(policyOf([BOUND]))
-    expect(titles()).toEqual({ "New option": "ABC-1/1 is bound", MTA: null, "Cancel policy": null, Endorse: null, Renew: null, Undo: null })
-    bound.unmount()
+  it("says why a draft is not marked final, a final quote not bound and a change not actioned", async () => {
+    const saved = (details: WorkbenchAppPolicyQuote["details"], over: Partial<WorkbenchAppPolicyQuote> = {}) => option({ priced_release: release.id, ...over }, details)
+    for (const [entry, item, why] of [
+      [saved({}), "Mark final", null],
+      [saved({}, { priced_release: null }), "Mark final", "The quote has no price yet"],
+      [saved({}, { priced_release: "older" }), "Mark final", "Saved on an earlier release: save it again first"],
+      [saved({ validation_passed: false }), "Mark final", "The quote does not pass Validation"],
+      [saved({}, { archived: true }), "Mark final", "Restore it first"],
+      [saved({}, { stage: "final" }), "Bind", null],
+      [saved({}, { stage: "final", bound_option: 2 }), "Bind", "ABC-1/2 is bound already"],
+      [changeQuote({ priced_release: release.id, out_of_date: "ABC-1/3 was actioned since" }, "mta"), "Action", "Out of date: ABC-1/3 was actioned since"],
+      [{ ...BOUND, current_option: 2 }, "Amend", "ABC-1/2 is actioned"],
+    ] as const) {
+      const view = await show(policyOf([entry]))
+      expect([entry.label, item, whyOff(entry.label, item)]).toEqual([entry.label, item, why])
+      view.unmount()
+    }
+  })
 
-    const renewed = await show(policyOf([{ ...BOUND, next_bound: 2 }]))
-    expect(titles().Undo).toBe("ABC-1/2 is bound for the next term")
-    renewed.unmount()
+  it("keeps a bind from being undone while anything rests on it, naming what is archived first", async () => {
+    const next = await show(policyOf([{ ...BOUND, next_bound: 2 }]))
+    expect(whyOff("ABC-1/1", "Undo bind")).toBe("ABC-1/2 is bound for the next term")
+    next.unmount()
 
-    // What rests on it, once each is archived, no more keeps it from being undone.
     const mta = changeQuote({ option: 2, current_option: 1, source_option: 1 }, "mta")
-    const next = option({ option: 2, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 1 })
+    const renewal = option({ option: 2, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 1 })
     for (const [resting, archived, renewed_to] of [
       ["ABC-1/2", mta, []],
-      ["ABC-1/2", next, []],
+      ["ABC-1/2", renewal, []],
       ["R-1", null, [{ reference: "R-1", source_option: 1, archived: false }]],
     ] as const) {
       for (const put of [false, true]) {
         const beside = archived === null ? [] : [{ ...archived, archived: put }]
-        const shown = await show(policyOf([BOUND, ...beside], { renewed_to: renewed_to.map((renewal) => ({ ...renewal, archived: put })) }))
-        expect(titles().Undo).toBe(put ? null : `Archive ${resting} first`)
+        const shown = await show(policyOf([BOUND, ...beside], { renewed_to: renewed_to.map((each) => ({ ...each, archived: put })) }))
+        expect(whyOff("ABC-1/1", "Undo bind")).toBe(put ? null : `Archive ${resting} first`)
         shown.unmount()
       }
     }
-
-    const put = await show(policyOf([option({ stage: "final", archived: true })]))
-    expect([titles().Endorse, titles().Undo]).toEqual(["Restore it first", "Restore it first"])
-    put.unmount()
-
-    await show(policyOf([{ ...BOUND, current_option: 2 }, changeQuote({ stage: "actioned", current_option: 2 }, "cancellation")], { leads: 2 }))
-    expect(titles()).toEqual({ "New option": "ABC-1/2 is a cancellation", MTA: "The policy is cancelled", "Cancel policy": "The policy is cancelled", Endorse: "The policy is cancelled", Renew: null, Undo: null })
   })
 
-  it("makes an MTA of the leading entry in the window over the page", async () => {
+  it("makes an MTA of an entry in the window over the page", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01" }))
     await show(policyOf([BOUND]))
 
-    fireEvent.click(head("MTA") as HTMLElement)
+    pick("ABC-1/1", "MTA")
 
     expect(await screen.findByRole("dialog", { name: "MTA of ABC-1/1" })).toBeInTheDocument()
     expect(openAppQuote).toHaveBeenCalledWith("ABC-1", 1)
     expect(window.location.pathname).toBe("/policies/ABC-1")
   })
 
-  it.each(["Endorse", "Undo"])("opens the leading entry to edit to %s it there", async (name) => {
+  it.each(["Amend", "Undo bind"])("opens an entry to edit to %s it there", async (item) => {
     await show(policyOf([BOUND]))
-    fireEvent.click(head(name) as HTMLElement)
+    pick("ABC-1/1", item)
     await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/1/edit"))
     expect(editAppQuote).toHaveBeenCalledTimes(1)
   })
 
   it("turns off in a row's menu what an option bound in its term rules out, saying which", async () => {
-    await show(policyOf([option({ bound_option: 2, current_option: 2 }), option({ option: 2, stage: "bound" }), option({ option: 3, term: 2, stage: "final" })], { leads: 2 }))
+    await show(policyOf([option({ bound_option: 2, current_option: 2 }), option({ option: 2, stage: "bound" }), option({ option: 3, term: 2, stage: "final", previous_ends: "2026-01-01" })], { leads: 2 }))
 
-    expect(off("ABC-1/1")).toEqual(["Renew", "Create alternative", "MTA", "Cancel policy"].map((item) => [item, "ABC-1/2 is bound"]))
-    expect(off("ABC-1/2")).toEqual([["Create alternative", "ABC-1/2 is bound"], ["Archive", "ABC-1/2 is bound"]])
+    expect(off("ABC-1/1")).toEqual(["MTA", "Cancel policy", "Renew", "Create alternative"].map((item) => [item, "ABC-1/2 is bound"]))
+    expect(off("ABC-1/2")).toEqual([["Create alternative", "ABC-1/2 is bound"], ["Undo bind", "Archive ABC-1/3 first"], ["Archive", "ABC-1/2 is bound"]])
     // An option of the next term is none of the first term's.
     expect(off("ABC-1/3")).toEqual([["MTA", "Bind it first"], ["Cancel policy", "Bind it first"]])
   })
@@ -247,9 +272,7 @@ describe("PolicyPage", () => {
     useAppStore.setState({ release: { ...release, previous_version: false } })
     await show(policyOf([BOUND]))
 
-    expect([head("MTA"), head("Cancel policy")]).toEqual([null, null])
-    fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Duplicate", "Renew", "Create alternative", "Archive", "Copy link"])
+    expect(menu("ABC-1/1").map(([name]) => name)).toEqual(["Amend", "Renew", "Create alternative", "Duplicate", "Undo bind", "Archive", "Copy link"])
   })
 
   it("names the reference as the release's form names it where an alternative is offered", async () => {
@@ -258,7 +281,8 @@ describe("PolicyPage", () => {
     await show(policyOf([option()]))
 
     expect(screen.getByRole("columnheader", { name: "Policy number" })).toBeInTheDocument()
-    expect(head("New option")).toHaveAttribute("title", "A new option under this policy number, from ABC-1/1's values")
+    fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))
+    expect(screen.getByRole("menuitem", { name: "Create alternative" })).toHaveAttribute("title", "A new option under this policy number, from this quote's values")
   })
 
   it.each([
@@ -287,7 +311,7 @@ describe("PolicyPage", () => {
     await show(policyOf([option(), option({ option: 2 })]))
     const [first, second] = [1, 2].map((each) => screen.getByRole("button", { name: `Actions for ABC-1/${each}` }))
     fireEvent.click(first)
-    expect(screen.getByRole("menuitem", { name: "Duplicate" })).toHaveFocus()
+    expect(screen.getByRole("menuitem", { name: "Mark final" })).toHaveFocus()
 
     // Shift+Tab to the next row's button, and Enter on it.
     act(() => second.focus())
@@ -345,7 +369,6 @@ describe("PolicyPage", () => {
     useAppStore.setState({ release: { ...release, can_edit: false, edit_role: "Quotes.Edit" } })
     await show(policyOf([BOUND]))
 
-    expect(screen.queryByRole("group", { name: "Actions for ABC-1" })).toBeNull()
     expect(screen.getByRole("button", { name: "Read ABC-1/1" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Edit ABC-1/1" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))

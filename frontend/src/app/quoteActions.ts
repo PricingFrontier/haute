@@ -63,8 +63,18 @@ export const archiveBlock = (quote: WorkbenchAppQuote): string | null => (quote.
 /** The earliest day the MTA or cancellation `quote` could itself be dated: actioned, its `earliest` is the next change's, which an endorsement since moves past its own date. */
 export const ownEarliest = (quote: Pick<WorkbenchAppQuote, "stage" | "earliest" | "details">): string | null => (quote.stage === "actioned" ? earliestChange(quote.details) : quote.earliest)
 
-/** Whether `quote` is one an endorsement changes the wording of: final, bound or an actioned MTA. */
-export const takesEndorsement = (quote: WorkbenchAppQuote): boolean => (quote.stage === "final" || quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
+/** Whether amending `quote` endorses it, its price kept: bound, or an actioned MTA. A final one amended is a draft again. */
+export const takesEndorsement = (quote: WorkbenchAppQuote): boolean => (quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
+
+/** Why `quote`, as it was last saved, is not marked final or actioned on `release`: it has no price of that release, or failed its checks. */
+export const savedBlock = (quote: Pick<WorkbenchAppQuote, "priced_release" | "details">, release: string | undefined): string | null =>
+  quote.priced_release === null
+    ? "The quote has no price yet"
+    : quote.priced_release !== release
+      ? "Saved on an earlier release: save it again first"
+      : quote.details[QUOTE_DETAILS.validation_passed] === false
+        ? "The quote does not pass Validation"
+        : null
 
 /** Why such a `quote` is not endorsed: another option of its term is bound, or a later version of it stands. */
 export const endorseBlock = (quote: Versions): string | null => supersededBy(quote)

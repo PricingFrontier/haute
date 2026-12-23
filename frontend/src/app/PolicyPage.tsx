@@ -1,11 +1,11 @@
 /**
  * The policy's page (specs/workbench): everything under one reference. Its head says who it is
- * for, its term's dates, where it stands and which version is in force today, with what is done
- * to its leading entry beside it; beneath, a table for each term, newest first, of its entries,
- * each with Read, Edit (for one who may change quotes) and Actions, a menu of what is done to the
- * entry as a whole, each off saying why while the entry does not take it (`quoteActions`).
+ * for, its term's dates, where it stands and which version is in force today; beneath, a table
+ * for each term, newest first, of its entries, each with Read, Edit (for one who may change
+ * quotes) and Actions, a menu of all that is done to the entry, each off saying why while the
+ * entry does not take it (`quoteActions`).
  */
-import { Archive, ArchiveRestore, ArrowLeft, CalendarX2, Check, ChevronDown, Copy, FilePenLine, GitBranchPlus, Link2, PenLine, RefreshCcw, RotateCw, Undo2, X, type LucideIcon } from "lucide-react"
+import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, Check, CheckCheck, ChevronDown, Copy, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, X, type LucideIcon } from "lucide-react"
 import { useEffect } from "react"
 import { changeAppQuote } from "../api/app"
 import type { WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse } from "../api/types"
@@ -16,13 +16,13 @@ import { dayText } from "../utils/isoDate"
 import { relativeTime } from "../utils/relativeTime"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
-import { archiveBlock, CHANGE_LABEL, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, takesEndorsement, undoBlock, type Relation } from "./quoteActions"
+import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, takesEndorsement, undoBlock, type Relation } from "./quoteActions"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
 import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
-import { editQuote } from "./useOpenQuoteStore"
+import { editQuote, type QuoteStart } from "./useOpenQuoteStore"
 import usePolicyStore from "./usePolicyStore"
 
 const MUTED = { color: "var(--text-secondary)" }
@@ -125,7 +125,6 @@ function PolicyShown({ policy }: { policy: WorkbenchAppPolicyResponse }) {
             </span>
           )}
         </div>
-        <LeadingActions leading={leading} policy={policy} />
       </header>
       {terms.map((term) => (
         <Term key={term} term={term} policy={policy} entries={entries.filter((entry) => entry.term === term)} referenceHeading={referenceLabel(form)} />
@@ -144,38 +143,6 @@ function useDerive(quote: WorkbenchAppPolicyQuote) {
       title: why ?? title,
     }
   }
-}
-
-/** What is done to the entry `leading` its policy, in the head: made from it over the page, and endorsed and undone on its own sheets. */
-function LeadingActions({ leading, policy }: { leading: WorkbenchAppPolicyQuote; policy: WorkbenchAppPolicyResponse }) {
-  const form = useAppStore((s) => s.form)
-  const editor = useAppStore((s) => s.release?.can_edit ?? true)
-  const changesPolicies = useAppStore((s) => s.release?.previous_version ?? false)
-  const derive = useDerive(leading)
-  if (!editor) return null
-  const stands = leading.stage === "bound" || leading.stage === "actioned"
-  const archived = leading.archived ? "Restore it first" : null
-  const endorseWhy = archived ?? (takesEndorsement(leading) ? endorseBlock(leading) : quoteKind(leading) === "cancellation" ? "The policy is cancelled" : "Mark it final first")
-  const undoWhy = archived ?? (stands ? (undoBlock(leading) ?? restingBlock(leading, policy)) : "Nothing is bound")
-  const actions: (MenuItem & { shown?: boolean })[] = [
-    { label: "New option", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from ${leading.label}'s values`) },
-    { label: "MTA", icon: FilePenLine, shown: changesPolicies, ...derive("mta", "A mid-term adjustment of this policy") },
-    { label: "Cancel policy", icon: CalendarX2, shown: changesPolicies, ...derive("cancellation", "A cancellation of this policy") },
-    { label: "Endorse", icon: PenLine, run: () => void editQuote(leading, "endorse"), disabled: endorseWhy !== null, title: endorseWhy ?? "Change its wording at its agreed price" },
-    { label: "Renew", icon: RefreshCcw, ...derive("renewal", `A new quote renewing ${leading.label}, from its values`) },
-    { label: "Undo", icon: Undo2, run: () => void editQuote(leading, "undo"), disabled: undoWhy !== null, title: undoWhy ?? (leading.stage === "bound" ? "Take it back to final, giving a reason" : "Take it back to quote, giving a reason") },
-  ]
-  return (
-    <div role="group" aria-label={`Actions for ${leading.reference}`} className="ml-auto flex flex-wrap items-center gap-1.5">
-      {actions
-        .filter(({ shown = true }) => shown)
-        .map(({ label, icon: Icon, run, disabled, title }) => (
-          <button key={label} type="button" className={BUTTON} style={{ border: "1px solid var(--border)" }} onClick={run} disabled={disabled} title={title}>
-            <Icon size={12} aria-hidden="true" /> {label}
-          </button>
-        ))}
-    </div>
-  )
 }
 
 /** A column's title, wrapped in its fixed width: the form names the reference and the dates, at any length. */
@@ -226,7 +193,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
         </thead>
         <tbody>
           {entries.map((entry) => (
-            <Entry key={entry.option} entry={entry} />
+            <Entry key={entry.option} entry={entry} policy={policy} />
           ))}
         </tbody>
       </table>
@@ -235,7 +202,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
 }
 
 /** An entry's row, with what is done to it as a whole. */
-function Entry({ entry }: { entry: WorkbenchAppPolicyQuote }) {
+function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: WorkbenchAppPolicyResponse }) {
   const form = useAppStore((s) => s.form)
   const principal = useAppStore((s) => s.release?.principal ?? "")
   const editor = useAppStore((s) => s.release?.can_edit ?? true)
@@ -267,19 +234,34 @@ function Entry({ entry }: { entry: WorkbenchAppPolicyQuote }) {
   }
   const archiveWhy = archiveBlock(entry)
   const stale = outOfDate(entry)
+  const { stage } = entry
+  const release = useAppStore((s) => s.release?.id)
+  /** What the entry's own page does to it, opened to edit there and started at once. */
+  const onPage = (start: QuoteStart, why: string | null, title: string) => {
+    const off = entry.archived ? "Restore it first" : why
+    return { run: () => void editQuote(entry, start), disabled: off !== null, title: off ?? title }
+  }
   // For one who may only read quotes, Copy link alone.
   const items: MenuItem[] = [
     ...(!editor
       ? []
       : [
-          { label: "Duplicate", icon: Copy, ...derive("duplicate", "A new quote with this quote's values") },
-          { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
-          { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
+          ...(stage === "draft" ? [{ label: "Mark final", icon: BadgeCheck, ...onPage("final", savedBlock(entry, release), "Pin the quote as the final quotation") }] : []),
+          ...(stage === "final" ? [{ label: "Bind", icon: Lock, ...onPage("bind", bindBlock(form, entry), "Make this the bound quote of its term") }] : []),
+          ...(stage === "quote" ? [{ label: "Action", icon: CheckCheck, ...onPage("action", stale ?? savedBlock(entry, release), "Make this what the policy holds") }] : []),
+          ...(stage === "final" ? [{ label: "Amend", icon: PenLine, ...onPage("amend", null, "Take it back to draft, giving a reason") }] : []),
+          ...(takesEndorsement(entry) ? [{ label: "Amend", icon: PenLine, ...onPage("endorse", endorseBlock(entry), "Change its wording at its agreed price") }] : []),
           ...(changesPolicies
             ? [
                 { label: "MTA", icon: FilePenLine, ...derive("mta", "A mid-term adjustment of this policy") },
                 { label: "Cancel policy", icon: CalendarX2, ...derive("cancellation", "A cancellation of this policy") },
               ]
+            : []),
+          { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
+          { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
+          { label: "Duplicate", icon: Copy, ...derive("duplicate", "A new quote with this quote's values") },
+          ...(stage === "bound" || stage === "actioned"
+            ? [{ label: stage === "bound" ? "Undo bind" : "Undo action", icon: Undo2, ...onPage("undo", undoBlock(entry) ?? restingBlock(entry, policy), stage === "bound" ? "Take it back to final, giving a reason" : "Take it back to quote, giving a reason") }]
             : []),
           entry.archived
             ? { label: "Restore", icon: ArchiveRestore, run: () => void restore() }
@@ -295,7 +277,7 @@ function Entry({ entry }: { entry: WorkbenchAppPolicyQuote }) {
         {entry.endorsements > 0 && (
           <span className="font-normal" style={MUTED}>
             {" · "}
-            {entry.endorsements === 1 ? "1 endorsement" : `${entry.endorsements} endorsements`}
+            {entry.endorsements === 1 ? "1 amendment" : `${entry.endorsements} amendments`}
           </span>
         )}
       </td>

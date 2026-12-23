@@ -214,8 +214,9 @@ describe("QuoteView", () => {
     expect(await screen.findByText("Q-000001/1 is bound")).toBeInTheDocument()
     expect(vi.mocked(changeAppQuoteOnce).mock.calls[0].slice(0, 5)).toEqual(["Q-000001", 1, "bind", 1, {}])
     expect(screen.getByTestId("stage-bound")).toHaveTextContent("Bound")
-    // A bound quote is neither amended, saved nor bound again: only its bind is undone.
-    for (const name of ["Bind", "Amend", "Mark final"]) expect(screen.queryByRole("button", { name })).toBeNull()
+    // A bound quote is neither saved nor bound again: its bind is undone, or its wording amended.
+    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Change the quote's wording at its agreed price")
+    for (const name of ["Bind", "Mark final"]) expect(screen.queryByRole("button", { name })).toBeNull()
     expect(screen.queryByTestId("notice-final")).toBeNull()
     expect(screen.getByTestId("save-quote")).toBeDisabled()
 
@@ -246,6 +247,21 @@ describe("QuoteView", () => {
     // Opened again, not from there, it asks nothing.
     await opened()
     expect(screen.queryByTestId("question")).toBeNull()
+  })
+
+  it.each([
+    ["final", {}, "Mark Q-000001/1 final?"],
+    ["bind", { stage: "final" }, "Bind Q-000001/1?"],
+    ["amend", { stage: "final" }, "Amend Q-000001/1?"],
+  ] as const)("asks to %s a quote as it opens from its policy's page to be", async (start, quote, asked) => {
+    const details = { ...appQuote().details, inception_date: "2026-11-01", expiry_date: "2027-10-31" }
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ priced_release: release.id, details, ...quote }))
+    await navigate("/policies/Q-000001", { force: true })
+    await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, start)
+    await opened()
+
+    expect(await screen.findByTestId("question")).toHaveTextContent(asked)
+    expect(changeAppQuoteOnce).not.toHaveBeenCalled()
   })
 
   describe("on an MTA or a cancellation", () => {
