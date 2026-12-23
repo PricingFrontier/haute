@@ -45,7 +45,7 @@ its **Outputs** (filled by the pipeline). Every field is a Decimal. An added one
 | Setting | Choices | A new field starts with |
 |---|---|---|
 | **Charged** | **Over the term**: changed and refunded for the days left. An output only. **Once**: charged whole, and kept or refunded whole | Over the term for an output, Once for an input |
-| **On** | Which entries a Once field is charged on, one or more of: New quotes and renewals, MTAs, Cancellations. An output has no Cancellations, as no pipeline runs on one | New quotes and renewals |
+| **On** | Which entries a Once field is charged on: New quotes and renewals, MTAs, or both; or, for an input, Cancellations alone. An output has no Cancellations, as no pipeline runs on one | New quotes and renewals |
 | **Counts in the total** | Off for an amount already inside another, as a commission is inside the premium: worked out and kept, and no part of what the customer pays | On |
 
 The four standard fields show the same settings, fixed.
@@ -59,7 +59,10 @@ The four standard fields show the same settings, fixed.
   `cancellation_fee` among them, which hold only on the entries the field is charged on. The default
   is its standard amount.
 - **Decimal places.** `premium` holds the table's, 2 until changed, 0 included, and never none. Every
-  amount in the table is rounded to it.
+  amount is rounded to it once, half away from zero, as it enters the table: an output by the
+  Workbench Output as it fills it, a typed amount as it is read, a charge as it is worked out. So
+  what the pipeline's answer shows, what a sum uses, what is stored and what a later change reads
+  are one number.
 - **A name** is refused when it, or a column Haute makes from it, is one the table already has, and
   when the longest of those would pass the 63 characters a database keeps.
 
@@ -72,8 +75,7 @@ For a field `levy`, beside it:
 | `levy_override` | What is typed over what Haute worked out, signed as a charge | The underwriter, on an MTA or a cancellation |
 | `levy_charged` | What this entry charges | Haute |
 
-A field charged on cancellations alone has no override, as it is typed itself. Then, once in the
-table:
+A field charged on cancellations has no override, as it is typed itself. Then, once in the table:
 
 | Column | Holds | Set by |
 |---|---|---|
@@ -91,9 +93,30 @@ table:
 frame connected to it holds `premium`, `policy_fee` and each output the project adds, by name.
 
 **What is typed here is never sent to the pipeline.** The Workbench Input has no
-`transaction_amounts_input`. A request holds the typed fields under `transaction_amounts`, which
-Haute reads and no node does; it holds no `_charged` column nor the total. The table is kept whole
-whatever the sheets hide, as `quote_details` is.
+`transaction_amounts_input`. A request holds the typed columns under `transaction_amounts`, which
+Haute reads and no node does.
+
+### How it is held
+
+Each column is of one of three kinds, said by one function in Python and one in the view, and
+everything that reads or writes the table goes by it:
+
+| | Typed | Priced | Worked out |
+|---|---|---|---|
+| Columns | The input fields, `_override`, `refund_fees`, `override_reason` | The output fields | `_charged`, `total_charged` |
+| Block of the schema | Inputs | Outputs | Inputs, as `validation_passed` is |
+| In a request | Yes | No | No |
+| Port | None | `transaction_amounts_output` | None |
+| A save writes | What the page sent | What was priced | The server's sums, whatever the page sent |
+| Amend | Leaves it | Leaves it | Leaves it |
+| On the sheets, in an export and in a quote opened again | As an input | As an output, none while the quote holds no price | As an input, so a cancellation shows them with no price |
+
+- The table is kept whole whatever the sheets hide, as `quote_details` is.
+- `input_tables` still gives it, as the reader of a request and the store's `input_rows` take the
+  columns' types from there. It says that it has no port, and `port_tables` leaves it out.
+- A save puts the worked out columns on the row after `with_outputs`, which fills the outputs alone.
+- A removed field's columns are out of the form, so they are carried with the row through a save, as
+  any column the store keeps is.
 
 ### An amount left empty
 
@@ -121,7 +144,7 @@ A charge is signed: a refund is a negative one.
 |---|---|---|
 | New quote, renewal | The amount | The amount, if it is charged on one; else 0 |
 | MTA | (new − old) × days left ÷ days | The amount **new** came with, or typed, if it is charged on one; else 0 |
-| Cancellation | −(the sum of each of the term's charges × its unused share) | The amount typed, if it is charged on one, less, with `refund_fees` ticked, all the term's charges of it |
+| Cancellation | −(the sum of each of the term's charges × its unused share) | The amount typed, if it is charged on one; else 0, or with `refund_fees` ticked −(the sum of the term's charges) |
 | Either change, overridden | What is typed | What is typed |
 
 A charge's **unused share** is the days left on the cancellation ÷ the days left when that charge took
@@ -131,13 +154,20 @@ effect, and never more than 1.
   are both part used. With 146 left, 4,800 of the first is unused and all 1,200 of the second: 6,000,
   what the policy's full-term premium of 15,000 comes to for those days. No premium in force has to
   be kept, nor an override put back to a full term.
-- **Rounding.** Each charge is rounded once, half away from zero. Old, new and an unused share are
-  not.
+- **Rounding.** Old, new and the term's charges are already rounded, as they entered the table. The
+  sum is rounded once, and an unused share never.
 - **Exact arithmetic.** The sums are made on exact fractions of the numbers as they are written
   (`Fraction(repr(value))`), never on binary floats, so a half is a half. One module does them,
   `src/haute/_workbench_charge.py`; the browser never does, and shows what the server answers.
-- **Today's settings decide.** A field's charges are refunded by what its settings say on the day of
-  the cancellation.
+- **Charges that can be used.** A cancellation uses an entry's charges while they count
+  ([below](#what-the-store-keeps)) and while its `total_charged` is what today's fields that count in
+  the total come to on it. A field removed, renamed, or moved in or out of the total since it was
+  charged leaves the two apart: with a premium of 100 and a commission of 20 outside the total, the
+  customer paid 100, and counting the commission later would refund 120. While any entry of the term
+  has charges that cannot be used, no refund is worked out for any field, saying which entry and why,
+  and the underwriter types each.
+- **Once or Over the term** is by the field's setting on the day of the cancellation. Neither refunds
+  more than was charged.
 
 ### Worked examples
 
@@ -201,9 +231,9 @@ that names `quote_details` for it asks the rule: `locked_inputs`, `untyped_detai
 | `rates_basis` | An MTA |
 | `effective_date`, `override_reason`, `_override` | An MTA and a cancellation; the override of a field typed on that entry takes none |
 | A typed field | The entries it is charged on |
-| `rating_date`, `_charged`, `total_charged` | None |
 
-On any other entry each is empty and takes no typing, whatever a page sends.
+On any other entry each of these is empty and takes no typing, whatever a page sends. `rating_date`,
+`_charged` and `total_charged` take no typing on any entry and hold a value on every one.
 
 - **Amend** changes none of them on a bound quote or an MTA.
 - **Import** reads none of them.
@@ -226,17 +256,23 @@ A request holds the version being changed under `haute_previous`, which Haute re
     "inputs": {"quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31",
                                  "rating_date": "2026-01-01"},
                "policy": {"sum_insured": 400000}},
+    "earliest": "2026-01-01",
     "priced": {"premium": 12000, "policy_fee": 100},
-    "charges": [{"from": "2026-01-01", "premium": 12000, "policy_fee": 100}]
+    "charges": [{"option": 1, "from": "2026-01-01", "premium": 12000, "policy_fee": 100,
+                 "total": 12100}]
   }
 }
 ```
 
 - `inputs` is as it is now, without `transaction_amounts`.
+- `earliest` is the first day a change of the version can take effect on, the last amendment's date
+  among what decides it. It is what the store works out now and hands its checks (`_earliest`), so a
+  change made in Preview or a test quote is refused the same days.
 - `priced` is the version's own outputs of `transaction_amounts`, for the first notice below.
-- `charges` is the term's charges, an entry each in the order they were made: the day it took effect,
-  which is the inception date on a new quote or a renewal, and each field's `_charged` by the field's
-  name. One whose amounts do not count holds its day alone. An MTA uses it only for what is shown.
+- `charges` is the term's charges, an entry each in the order they were made: its option, the day it
+  took effect, which is the inception date on a new quote or a renewal, each field's `_charged` by the
+  field's name, and its `total_charged`. One whose amounts do not count holds its option and day
+  alone. An MTA uses it only for what is shown.
 
 *The two prices.* They differ by what the underwriter changed and by nothing else:
 
@@ -277,14 +313,15 @@ It is not priced: no pipeline runs, so it needs no release's price and its outpu
 charges are worked out as it is made, and again at every save and whenever its panel's boxes change.
 
 - Its inputs are the cancelled version's, as now, but for the columns typed on a cancellation.
-- `haute_previous` holds `inputs` and `charges`, and no `priced`.
+- `haute_previous` holds `inputs`, `earliest` and `charges`, and no `priced`.
 - An Export writes its details with its outputs empty, and the workbook names no release.
 - Its validations are the pipeline's, so none is checked.
 - **Fees.** `refund_fees` starts unticked, so fees are kept. Ticked, every Once field of the term is
   refunded whole. To refund some of them, or part of one, the underwriter types over it: 0 to keep
   one, or what goes back.
-- **An entry holding no amounts that count**, as one bound before this was built, leaves the refund of
-  every field unworked out, saying which entry. The underwriter can type each.
+- **An entry whose charges cannot be used**, as one bound before this was built, leaves the refund of
+  every field unworked out: "ABC-1/1 holds no amounts, so type each refund", or "ABC-1/1 was charged on
+  fields that have changed since, so type each refund".
 
 ### Cancelled from inception
 
@@ -344,7 +381,7 @@ sheets and part of no sheet. An analyst places nothing for it.
 
 | When | Said |
 |---|---|
-| The version's own `rating_date` is the MTA's, and an Over the term field of old rounded is not what it was priced at, in `priced` | "The old details now price at 12,150, and were priced at 12,000. The charge may not be what was paid." |
+| The version's own `rating_date` is the MTA's, and an Over the term field of old is not what it was priced at, in `priced` | "The old details now price at 12,150, and were priced at 12,000. The charge may not be what was paid." |
 | On the effective date's rates, a row is taken off or the premium's charge is below 0 | "What is taken off is refunded at 8 August's rates, not at what was paid." |
 | A field's charge would take what the term was charged for it below 0 | "This refunds more premium than was charged." |
 | A cancellation's total is above 0 | "This cancellation charges the customer." |
@@ -409,8 +446,10 @@ entry is drawn from it, the other choice's total left out until the next Refresh
 | Change | What follows |
 |---|---|
 | A field added | Entries saved before hold nothing for it, which is 0. An MTA charges the difference between old and new on it, as on any field |
-| A field removed | Its columns stay in the database, as any column's do. No later cancellation refunds it |
-| **Charged**, **On** or **Counts in the total** changed | Charges and totals already saved stay as they are, and a later cancellation goes by the new settings |
+| A field in the total removed | Its columns stay in the database. The refund of a policy charged it is typed, as its total no longer adds up |
+| A field renamed | In the schema pane its columns are renamed with it wherever they are used: the sheets, the exports, the sample and `previous.json`. In the database they are new columns, as any renamed field's is, and until the old values are moved to them it is as one removed |
+| **Counts in the total** changed | As one removed, for a policy charged it |
+| **Charged** or **On** changed | Charges already saved stay as they are. A later cancellation refunds them by the new setting |
 
 So the docs say to have the pipeline answer 0 for a field no longer wanted until the policies charged
 it have ended, and to add a new field rather than change what one means.
@@ -443,14 +482,16 @@ a change goes through it, so all of them charge alike:
 | Preview | A route of its own, `POST /api/workbench/price`, taking what a preview of the Workbench Output takes, runs each pricing on the pipeline open in the editor and answers the tables and `charge`. Preview prices every sample through it |
 | A test quote | Its `input` holds `haute_previous`, and its `expected` a `haute_charge` of any of the `_charged` columns and `total_charged`, each compared as any number is, within its tolerance. A cancellation's `expected` holds that alone |
 | `haute app test`, and the test-quote run of a workbench project's CI | Price a change as above |
-| `haute deploy`, `haute smoke` and `haute impact`, which send test quotes to an endpoint | Leave out those that are an MTA or a cancellation, saying how many: "2 test quotes are MTAs or cancellations, which the endpoint does not price: left out". A folder holding nothing else is refused as an empty one is |
+| `haute deploy`, `haute smoke` and `haute impact`, which send test quotes to an endpoint | Take them through one function, `endpoint_cases`. It leaves out an MTA or a cancellation, saying how many: "2 test quotes are MTAs or cancellations, which the endpoint does not price: left out". A new quote is sent without its `transaction_amounts`, and its expected outputs are compared without `haute_charge`. A folder holding nothing else is refused as an empty one is |
 | The impact report | Compares the `_charged` amounts too. `GET .../previous` answers the new shape, so a change on an app from an earlier Haute is not compared, saying so |
 
 *Preview.* MTA asks the date and the rates, and Cancel policy the date or the tick; the rest is typed
 in the panel. The version it changes is what was priced: its inputs, its outputs of
-`transaction_amounts`, and the term's charges, which are those the version was given, if it is an MTA
-itself, and then its own. `previous.json` keeps it in the new shape. Close MTA and Close cancellation
-are as now.
+`transaction_amounts`, the earliest day it can be changed from, and the term's charges, which are
+those the version was given, if it is an MTA itself, and then its own. `previous.json` keeps it in the
+new shape. The buttons are as now: a new quote can be made an MTA or a cancellation, and a priced MTA
+a cancellation, which refunds both entries. Preview makes no MTA of an MTA, as **Close MTA** is in its
+place; the app does.
 
 *In the editor*, a Workbench Input on a sample that is a change gives the sample's own details with
 its `rating_date`, and nothing of the version before. A cancellation's sample previews at the full
@@ -574,7 +615,9 @@ that extends the policy; and an MTA or a cancellation through a deployed endpoin
 4. Rounding: a charge of exactly half a penny goes away from zero on both signs, and with 0 decimal
    places. A sum that a binary float gets wrong is right. On a 365-day policy at 3,650, 1.01 typed
    with six days left and a cancellation with three left refund 30.51, the same worked out from the
-   store, from a request, from `previous.json` and by hand.
+   store, from a request, from `previous.json` and by hand. Old at 100.004 and new at 100.006, on an
+   MTA from the inception date, are 100.00 and 100.01 and charge 0.01: at a Refresh, saved, opened
+   again, in Preview and from `previous.json`; and a deployed endpoint answers 100.01 for the second.
 5. Fees: a cancellation keeps them, refunds them all with the tick, and with one typed over refunds the
    rest. An MTA charges its fee once, whatever the pipeline answers for `policy_fee`, and gives a
    policy fee back when it is typed. The default of `mta_fee` is on a new MTA and on no other entry.
@@ -583,7 +626,8 @@ that extends the policy; and an MTA or a cancellation through a deployed endpoin
    test quote.
 7. The schema refuses a table named `transaction_amounts`, a field named as a column Haute makes, one
    that would make another field's column, one too long, an Over the term input, a Once output on
-   cancellations, a Once field on nothing, and a type other than Decimal.
+   cancellations, a Once field on cancellations and on anything else, one on nothing, and a type other
+   than Decimal.
 8. An output left empty stops Mark final on the entries it is charged on and no other, and a typed one
    left empty charges 0.
 9. An MTA whose old version cannot be priced shows why, is actioned with each charge typed and a
@@ -597,14 +641,17 @@ that extends the policy; and an MTA or a cancellation through a deployed endpoin
 12. What changed lists a field added to the form since, a row added and one taken off, and one row,
     not every row, when the first of a Numbered table is deleted.
 13. Cancelled from inception after an MTA and an amendment dated later, a policy costs 0, or the fees
-    kept; the same date typed is refused; undone, the MTA stands as it did. A renewal cancelled before
+    kept; the same date typed is refused, and so is any day before the amendment, in the app and from
+    a test quote; undone, the MTA stands as it did. A renewal cancelled before
     it begins leaves the term in force Bound. The next term is bound from the same day.
 14. A cancellation is made, saved, actioned, undone and exported with the pipeline failing on every
     quote.
-15. Whatever a page sends as a `_charged` amount or a total, the save keeps the server's. With the new
-    outputs unchanged and only the old details' price moved since the page was priced, a save says the
-    price moved, and the page clears the other choice's total. With the version amended, or changed by
-    another's Action, while an MTA is priced, the save is refused and nothing is written.
+15. Whatever a page sends as a `_charged` amount or a total, the save keeps the server's. Saved,
+    opened, amended and exported, an entry keeps every amount, with the fields hidden on the sheets
+    and with a removed field's columns beside them; a cancellation shows its own with no price. With
+    the new outputs unchanged and only the old details' price moved since the page was priced, a save
+    says the price moved, and the page clears the other choice's total. With the version amended, or
+    changed by another's Action, while an MTA is priced, the save is refused and nothing is written.
 16. A policy bound before this takes an MTA, and a cancellation with each refund typed; filled in with
     SQL, its refund is worked out. A final quote from before is not bound until it is saved again. A
     quote saved by a release from before this, after one with it, holds no amounts that count, and
@@ -612,15 +659,19 @@ that extends the policy; and an MTA or a cancellation through a deployed endpoin
     cost answers `NULL` for it, and the sum once it is filled in. The app opens no quote before its SQL
     is run, and an earlier release still saves after.
 17. A field added after a policy is bound counts as 0 on it: the policy's cost and its refund are what
-    they were.
+    they were. With a premium of 100 and a commission of 20 outside the total, counting the commission
+    after it was charged works out no refund, and neither does removing or renaming a levy that was
+    charged; each is typed. The renamed levy's values moved in the database, the refund is worked out
+    again.
 18. A deployed endpoint answers the outputs of `transaction_amounts`, and refuses an MTA, a
     cancellation, a request holding `transaction_amounts`, a new quote sent with `haute_previous`, and
     a `rating_date` that is not the inception date, on the container and on Databricks. With an MTA
-    among the test quotes, `haute deploy`, `haute smoke` and `haute impact` pass on the rest, saying it
-    was left out.
+    among the test quotes, and a new quote holding a typed fee and a `haute_charge`, `haute deploy`,
+    `haute smoke` and `haute impact` leave the first out, saying so, and pass on the second.
 19. An amended bound quote and an amended MTA keep every amount, and are warned of on their own rating
     dates. An Import, a duplicate, a renewal and an alternative take what is said above and no more.
 20. The view's rules of what takes typing, and its checks, agree with the server's on each case above,
     from one set of examples.
-21. A project whose sample an earlier Haute made an MTA, and one it made a cancellation, each opens,
+21. In Preview a new quote made an MTA, reloaded, and made a cancellation refunds both entries once.
+22. A project whose sample an earlier Haute made an MTA, and one it made a cancellation, each opens,
     names the buttons to press, and prices once it is closed and made again.

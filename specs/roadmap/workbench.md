@@ -78,7 +78,7 @@ app, and its rules were settled that day.
 | WB-78 | Planned | P3 | A validation can be a warning: shown failing, without stopping Mark final. |
 | WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
 | WB-82 | Planned | P3 | The SQL exported for a renamed field carries its saved values into the new column. |
-| WB-83 | Planned | P2 | The pipeline prices every quote for its full term, and Haute works out what an MTA or a cancellation charges from the premium column the analyst ticks; the underwriter chooses an MTA's effective date and rates, and can type over the charge. |
+| WB-83 | Planned | P2 | The pipeline prices every quote for its full term, and Haute works out what each quote, MTA and cancellation charges in a `transaction_amounts` table of its own, the premium and the fees apart; the underwriter chooses an MTA's effective date and rates, and can type over a charge. |
 
 ## Planned improvements
 
@@ -728,7 +728,8 @@ quote shows the field blank and can be priced so.
 
 **Plan:** With **Renamed from** chosen for a field, the exported script copies the old
 column's values into the new one, converted as a change of type converts them, in the
-script's one transaction, and keeps the old column. The analyst exports, checks and runs it
+script's one transaction, and keeps the old column. A field of `transaction_amounts` (WB-83) moves
+with the columns Haute makes from it. The analyst exports, checks and runs it
 as now. To settle first: a quote saved after the script runs and before the new release is
 live still writes the old column, so either quotes are closed in between, as they are for a
 rename of the quote's reference, or the copy is run again once the release is live.
@@ -770,8 +771,8 @@ examples charge what they say in the app, in Preview and as test quotes, with th
 the table's outputs and nothing else built; what a policy's entries charged, read with SQL, adds up
 to its cost worked out day by day; and no pipeline node reads the version a change is made from.
 
-**Dependencies:** None. Haute's own fields are not renamed. A field a project adds has the columns
-Haute makes from it, which a rename (WB-82) moves with it.
+**Dependencies:** None. Until WB-82 is built, a field a project added and renames is moved in the
+database by hand, as any is, and a cancellation asks for its refund to be typed until then.
 
 **Evidence:** `src/haute/_workbench_input.py` (the `previous_<table>` ports and the reading of
 `haute_previous`); `src/haute/_workbench_form.py::SchemaColumn` (`validation`, a setting of one
