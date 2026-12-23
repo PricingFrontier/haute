@@ -42,6 +42,7 @@ A policy's page shows everything under one reference, before it is bound and aft
 
 - its type and number (**Option 1**, **MTA 2**), and how many [endorsements](#endorsing-a-quote) it has had;
 - its reference and option (`ABC-1/2`);
+- its transaction type: **New**, **MTA** or **Cancellation**;
 - its stage, **Archived** when it is, and whether it is out of date;
 - the day it takes effect;
 - under **Validation**, a green tick when it passes every check as last saved, and a red cross when it doesn't;

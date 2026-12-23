@@ -16,7 +16,7 @@ import { dayText } from "../utils/isoDate"
 import { relativeTime } from "../utils/relativeTime"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
-import { archiveBlock, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, takesEndorsement, undoBlock, type Relation } from "./quoteActions"
+import { archiveBlock, CHANGE_LABEL, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, takesEndorsement, undoBlock, type Relation } from "./quoteActions"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
 import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
@@ -181,7 +181,7 @@ function LeadingActions({ leading, policy }: { leading: WorkbenchAppPolicyQuote;
 /** A column's title, wrapped in its fixed width: the form names the reference and the dates, at any length. */
 const HEAD = "h-7 px-2 py-1 font-semibold wrap-anywhere"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [210, 170, null, 120, 95, 140, 90, 235] as const
+const WIDTHS = [190, 155, 130, null, 120, 95, 100, 80, 215] as const
 
 /** A term of the policy: its dates, the policies it was renewed from and to, and its entries in the order they were made. */
 function Term({ term, policy, entries, referenceHeading }: { term: number; policy: WorkbenchAppPolicyResponse; entries: WorkbenchAppPolicyQuote[]; referenceHeading: string }) {
@@ -214,6 +214,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
           <tr className="text-left text-[11px] tracking-wider uppercase" style={MUTED}>
             <th className={HEAD}>Type</th>
             <th className={HEAD}>{referenceHeading}</th>
+            <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.transaction_type)}</th>
             <th className={HEAD}>Stage</th>
             <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.effective_date)}</th>
             <th className={HEAD}>Validation</th>
@@ -299,6 +300,9 @@ function Entry({ entry }: { entry: WorkbenchAppPolicyQuote }) {
       </td>
       <td className="truncate px-2 font-mono" style={{ color: "var(--text-accent)" }} title={label}>
         {label}
+      </td>
+      <td className="px-2 whitespace-nowrap" style={MUTED}>
+        {entry.kind === "new" ? "New" : CHANGE_LABEL[entry.kind]}
       </td>
       <td className="px-2">
         <span className="inline-flex items-center gap-1.5">
