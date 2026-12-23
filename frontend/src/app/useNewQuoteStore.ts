@@ -2,7 +2,7 @@
  * The New quote window (specs/workbench): where the underwriter keys a new quote's reference
  * and the quote_details columns they type before the quote is made, over the page it was
  * asked for from, which it leaves as it was. New quote starts it from a new quote's defaults;
- * Duplicate, Renew and Create alternative from a quote's values as the store keeps them on the
+ * a duplicate, which its address alone asks for, Renew and Create alternative from a quote's values as the store keeps them on the
  * current sheets, its reference blank, a renewal ticked as one, an alternative under its
  * source's reference, which takes no typing; MTA and Cancel policy from the policy's current
  * version, under its reference too, asking when the change takes effect and why, over the

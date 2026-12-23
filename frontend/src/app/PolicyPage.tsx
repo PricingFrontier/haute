@@ -5,7 +5,7 @@
  * change quotes, Archive, Edit and Actions, a menu of what is done to the entry, each off saying
  * why while the entry does not take it (`quoteActions`).
  */
-import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, Check, CheckCheck, ChevronDown, Copy, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, X, type LucideIcon } from "lucide-react"
+import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, Check, CheckCheck, ChevronDown, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, X, type LucideIcon } from "lucide-react"
 import { useEffect } from "react"
 import { changeAppQuote } from "../api/app"
 import type { WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse } from "../api/types"
@@ -260,7 +260,6 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
     { label: "Cancel policy", icon: CalendarX2, ...ofPolicy("cancellation", "A cancellation of this policy", "This app does not price cancellations") },
     { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
     { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
-    { label: "Duplicate", icon: Copy, ...derive("duplicate", "A new quote with this quote's values") },
     { label: "Undo bind", icon: Undo2, ...onPage("undo bind", "undo", undoWhy, "Take it back to final, giving a reason") },
     { label: "Undo action", icon: Undo2, ...onPage("undo action", "undo", undoWhy, "Take it back to quote, giving a reason") },
   ]

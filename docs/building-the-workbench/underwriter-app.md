@@ -64,7 +64,6 @@ The **Actions** menu holds the rest of what you do to a quote. It is the same li
 | **Action** | On an MTA or a cancellation at **Quote**: makes the change to the policy ([MTAs and cancellations](#mtas-and-cancellations)) |
 | **Amend** | On a final quote: takes it back to draft. On a bound quote or an actioned MTA: changes its wording at the agreed price ([Amending a bound quote](#amending-a-bound-quote)) |
 | **Undo bind**, **Undo action** | Takes a bound quote back to **Final**, or an actioned change back to **Quote** |
-| **Duplicate** | Opens the [New quote](#new-quote) window over the page, filled from the quote as it is saved, its name included, with the reference blank. Key the new reference and **Create** |
 | **Renew** | Opens the window to [renew](#renewing-a-policy) the quote, with **is_renewal** ticked. Once an option of the term is [bound](#binding-a-quote), only the policy as it now stands can be renewed |
 | **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it. Greyed out while an option of the term is bound. An alternative of an MTA is another MTA of the same policy |
 | **MTA**, **Cancel policy** | Make a [mid-term adjustment or a cancellation](#mtas-and-cancellations) of a bound policy. Greyed out in an app that doesn't price them |
@@ -118,7 +117,7 @@ Assigning, archiving, restoring, marking final, amending, binding and actioning 
 The quote is priced as you enter it, as Preview prices the sample, with no **Price** to press and no **Clear**. A quote opened to edit is priced again when it was saved unpriced, or priced on another release.
 
 - **Save** (or Ctrl+S) waits for that pricing and keeps the quote with its price, or without one when it couldn't be priced (the bar says why). The app prices it again as it saves, and says so if the results it keeps changed.
-- A save replaces what the quote held, so to keep an offer as it stood, duplicate the quote from its policy's page first.
+- A save replaces what the quote held, so to keep an offer as it stood, use **Create alternative** on its policy's page first and work on the new option.
 - A save is refused only when a value isn't of its column's type, naming each one. A required value left empty, or a value outside its range, saves.
 - The app never shows underwriters whether a quote is priced: what they see is whether it is final.
 
@@ -130,7 +129,7 @@ When the insured takes a final quote up, press **Bind**. The quote becomes **Bou
 
 - It needs an inception date and an expiry date, in that order. If one is missing, **Bind** is greyed out: amend the quote, fill the date in and mark it final again.
 - One option of a term is bound at a time. While one is, no other option of it can be bound or renewed, and no alternative of a quote can be made in it. Options already there can still be saved and marked final.
-- A bound quote can't be saved or archived. You can still assign it, write its note, run its Exports, [amend its wording](#amending-a-bound-quote), duplicate it, renew it and make an MTA or a cancellation of it.
+- A bound quote can't be saved or archived. You can still assign it, write its note, run its Exports, [amend its wording](#amending-a-bound-quote), renew it and make an MTA or a cancellation of it.
 
 If a quote was bound by mistake, **Undo bind** takes it back to **Final** and asks for a reason. It is refused while the quote has a renewal, an MTA or a cancellation that isn't archived, naming it.
 
@@ -194,7 +193,7 @@ A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellatio
 If a colleague saves a quote while you have it open, your save is refused. The message names who saved it, and your values are kept. You can then:
 
 - open the newest; or
-- save yours as a new quote, keying its reference in the window filled from your values. It opens and prices as a duplicate does, and **Save** keeps its price.
+- save yours as a new quote, keying its reference in the window filled from your values. It is priced as it opens, and **Save** keeps its price.
 
 If your save's answer was lost and a colleague saved the quote after it landed, the app says your save was made and offers the newest.
 

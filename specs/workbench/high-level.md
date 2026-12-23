@@ -2953,7 +2953,7 @@ Out of scope:
   row shows, a little apart, Copy link and Archive, or Restore once archived, each an icon,
   then Read, Edit, a filled button in the accent blue, and Actions, a button of that word
   opening a menu of what else is done to an entry, the same list for each: Mark final, Bind,
-  Action, Amend, MTA, Cancel policy, Renew, Create alternative, Duplicate, Undo bind and Undo
+  Action, Amend, MTA, Cancel policy, Renew, Create alternative, Undo bind and Undo
   action; Copy link and Read alone for one who may only read quotes. An action, Archive among
   them, the entry does not take
   as it stands (the store, below) is off, saying why: its stage or its type, as that a draft
@@ -3065,9 +3065,11 @@ Out of scope:
   restoring, marking final, amending, binding, actioning and undoing each change the quote's details,
   its values and prices kept, which the sheets take on, what was typed kept. A new quote is
   keyed in a window before it is made. New quote opens it over the Quotes page, its list as
-  it was; Duplicate, Renew, Create alternative, MTA and Cancel policy over the policy's page
+  it was; Renew, Create alternative, MTA and Cancel policy over the policy's page
   they are pressed
-  on; and Save as new, after a save conflict, over the quote, its unsaved values kept. The window
+  on; and Save as new, after a save conflict, over the quote, its unsaved values kept. No page
+  has a button for a duplicate, a quote of its own from another's values, yet: its address
+  opens the window for one, and the store makes one. The window
   holds the quote's reference and the other columns of `quote_details` the underwriter types on
   a new quote
   (`quote_name`, `insured`, `broker`, `inception_date`, `expiry_date` and `is_renewal`) in
@@ -3090,7 +3092,7 @@ Out of scope:
   typing; under a new one it is a policy of its own, its reference keyed. Continue is off,
   naming it, once that next term has a bound option, which is the one to renew. New quote's
   starts as a new quote's defaults;
-  Duplicate's, Renew's and Create alternative's are filled from the source as it is kept,
+  a duplicate's, Renew's and Create alternative's are filled from the source as it is kept,
   without the details the app set for it, its name kept, its reference blank, but
   for an alternative, or a renewal that continues it, whose reference is the source's and
   takes no typing (an MTA's, which
@@ -3121,7 +3123,7 @@ Out of scope:
   sheets says so and shows the server's price. A save or change over a quote moved on since
   it was opened names who moved it, keeps the underwriter's values, and offers to open the
   newest or to save the values as a new quote, keyed in the window filled from them, made
-  unpriced as Duplicate makes one and priced as it opens, off on a cancellation, which none
+  unpriced as a duplicate is and priced as it opens, off on a cancellation, which none
   is made of; a page drawn for an earlier
   release says so and offers to reload. Values not yet saved are kept in the browser as they
   are typed, again as the quote is left, whatever another tab of it did with what was kept
@@ -4887,7 +4889,7 @@ Out of scope:
   schema says and joined on the quote's identity, rather than a schema of Haute's holding
   JSON a report would have to parse. A quote is its current state: a save replaces its rows,
   no revision is kept, and what happened to it is the activity log, so a copy of an offer is
-  made by duplicating the quote.
+  kept by making an alternative of the quote.
 - **One store across every environment.** A quote saved by `haute app serve` in `dev` and
   one saved by a hosted app in `staging` or `prod` go through the same code and the same
   catalogue check; only where the connection is read from differs (`connections.toml` and

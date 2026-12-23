@@ -184,7 +184,7 @@ describe("PolicyPage", () => {
       const view = await show(policyOf([entry]))
       const items = menu(entry.label)
       view.unmount()
-      expect(items.map(([name]) => name)).toEqual(["Mark final", "Bind", "Action", "Amend", "MTA", "Cancel policy", "Renew", "Create alternative", "Duplicate", "Undo bind", "Undo action"])
+      expect(items.map(([name]) => name)).toEqual(["Mark final", "Bind", "Action", "Amend", "MTA", "Cancel policy", "Renew", "Create alternative", "Undo bind", "Undo action"])
       const why = Object.fromEntries(items)
       return ["Mark final", "Bind", "Action", "Amend", "Undo bind", "Undo action"].map((item) => why[item])
     }
@@ -267,7 +267,7 @@ describe("PolicyPage", () => {
   it("turns off in a row's menu what an option bound in its term rules out, saying which", async () => {
     await show(policyOf([option({ bound_option: 2, current_option: 2 }), option({ option: 2, stage: "bound" }), option({ option: 3, term: 2, stage: "final", previous_ends: "2026-01-01" })], { leads: 2 }))
 
-    const made = ["MTA", "Cancel policy", "Renew", "Create alternative", "Duplicate"]
+    const made = ["MTA", "Cancel policy", "Renew", "Create alternative"]
     const off = (label: string) => menu(label).filter(([item, why]) => why !== null && made.includes(item ?? ""))
     expect(off("ABC-1/1")).toEqual(["MTA", "Cancel policy", "Renew", "Create alternative"].map((item) => [item, "ABC-1/2 is bound"]))
     expect(off("ABC-1/2")).toEqual([["Create alternative", "ABC-1/2 is bound"]])
@@ -300,7 +300,6 @@ describe("PolicyPage", () => {
   })
 
   it.each([
-    ["Duplicate", "Duplicate ABC-1/1"],
     ["Renew", "Renew ABC-1/1"],
     ["Create alternative", "Alternative of ABC-1/1"],
   ])("opens the window for %s from a row's menu", async (item, title) => {
