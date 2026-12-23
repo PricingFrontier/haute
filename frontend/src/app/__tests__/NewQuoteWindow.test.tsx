@@ -264,6 +264,13 @@ describe("NewQuoteWindow", () => {
       expect(createAppQuote).not.toHaveBeenCalled()
       act(() => store().close())
 
+      // An alternative of an MTA is another MTA.
+      policy({ ...HELD, transaction_type: "mta", effective_date: "2026-08-08" }, { option: 2, stage: "quote", details: changeQuote().details, relation: "mta" }, ["policy row 2 (CA)"])
+      await open("alternative", 2)
+      expect(create()).toHaveAttribute("title", "The policy holds a row with no place on the current sheets")
+      act(() => store().close())
+
+      policy(HELD, {}, ["policy row 2 (CA)"])
       await act(() => store().openDerived({ reference: "ABC-1", option: 1, relation: "duplicate" }, { label: "ABC-1/1" }))
       key("Quote reference", "XYZ-1")
       expect(create()).toBeEnabled()

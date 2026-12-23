@@ -204,6 +204,53 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
     assert refused.status_code == 422 and "changes no policy" in refused.text
 
 
+def _covering(*covers: str) -> dict[str, Any]:
+    """The form with a row for each of *covers*."""
+    listed = {"options": list(covers), "options_source": {"file": "covers.csv", "column": "cover"}}
+    cover = {**column("cover"), "index": "values", **listed}
+    others = {"name": "covers", "rows": "many", "inputs": [cover, column("sum_insured", "int")]}
+    return form_of(
+        [column("state"), column("exposure", "float"), column("mileage", "int")],
+        [column("premium", "float"), column("annual_premium", "float")],
+        others,
+    )
+
+
+def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_priced_on_it(
+    tmp_path: Path,
+) -> None:
+    """By the app that keeps it, or by another given its version, as the impact report gives
+    staging production's: without the row it would read as taken off the policy."""
+    held = [{"cover": "fire", "sum_insured": "1"}, {"cover": "theft", "sum_insured": "2"}]
+    sheets = {**changed(), "covers": held}
+    store = tmp_path / "store.sqlite"
+    before = written_release(tmp_path / "before", _covering("fire", "theft"), CODE)
+    with client_of(before, store) as client:
+        page = Page(client)
+        made = _ok(page.create(values={**VALUES, "covers": held}))["quote"]
+        saved = page.save(made, values={**VALUES, "covers": held}, shown=shown(500.0, 500.0))
+        final = _ok(page.change(_ok(saved)["quote"], "final"))["quote"]
+        bound = _ok(page.change(final, "bind", operation=page.key()))["quote"]
+        mta = _ok(_change(page, bound, sheets, "mta"))["quote"]
+        assert _priced(_ok(_price(page, sheets, entry=_entry(mta)))) == (300.0, 800.0)
+        previous = _ok(client.get(f"{address(mta)}/previous", headers=ANA))
+
+    after = written_release(tmp_path / "after", _covering("fire"), CODE)
+    with client_of(after, store) as client:
+        page, sent = Page(client), page
+        page.operations = sent.operations
+        refused = [
+            _price(page, sheets, entry=_entry(mta)),
+            page.save(mta, values=sheets, shown=shown(300.0, 800.0)),
+            page.save(mta, values=sheets, shown=None),
+            _price(page, {**sheets, **_identified(mta)}, previous=previous),
+        ]
+        for answer in refused:
+            assert 400 <= answer.status_code < 500, answer.text
+            assert "covers row 2 (theft), which the form no longer allows" in answer.text
+        assert refused[-1].status_code == 422
+
+
 def test_a_change_out_of_date_is_neither_priced_nor_saved_and_says_so(page: Page) -> None:
     bound = _bound(page)
     first, second = (_ok(_change(page, bound, changed(), "mta"))["quote"] for _ in range(2))

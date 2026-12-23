@@ -40,7 +40,7 @@ The app's user needs:
 | On | To |
 |---|---|
 | `quote_details` | read, insert and change |
-| The form's other tables | read, insert and delete |
+| The form's other tables | read, insert, change and delete |
 | `haute_activity` | read and insert |
 
 On Azure SQL, the user for a Container App's system-assigned managed identity takes the app's name, and a Microsoft Entra ID administrator of the server makes it in each database:

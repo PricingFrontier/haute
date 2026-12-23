@@ -676,33 +676,102 @@ def _covering(*covers: str) -> FormSpec:
     )
 
 
-def test_a_version_holding_a_row_the_form_no_longer_allows_takes_no_change(store: Target) -> None:
-    """A row left off the sheets would read as taken off the policy."""
-    details = policy_values()["quote_details"]
-    held = {
-        "quote_details": details,
-        "covers": [
-            {"cover": "fire", "sum_insured": "1"},
-            {"cover": "theft", "sum_insured": "2"},
-        ],
-    }
-    priced = {"premium": {"total_premium": 1.0, "referred": False}}
-    wide = _covering("fire", "theft")
-    store.make(wide)
-    with _opened(store, wide) as first:
-        ready = save(first, make(first, values=held), values=held, document=priced)
-        final = first.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE)
-        bound = bind(first, final)
+COVERED = {
+    "quote_details": policy_values()["quote_details"],
+    "covers": [{"cover": "fire", "sum_insured": "1"}, {"cover": "theft", "sum_insured": "2"}],
+}
+COVERED_PRICE = {"premium": {"total_premium": 1.0, "referred": False}}
+WIDE = _covering("fire", "theft")
 
-    dated = {**held, "quote_details": [{**details[0], "effective_date": MIDYEAR}]}
-    with _opened(store, _covering("fire")) as second:
+
+def _dated(values: Any = COVERED) -> Any:
+    """*values* as a change's sheets hold them, its date typed and a cancellation's reason."""
+    [details] = values["quote_details"]
+    typed = {**details, "effective_date": MIDYEAR, "cancellation_reason": "Sold the fleet"}
+    return {**values, "quote_details": [typed]}
+
+
+def _covered(store: Target) -> Any:
+    """A policy covering fire and theft, bound by a release that allows both alone."""
+    store.make(WIDE)
+    with _opened(store, WIDE) as book:
+        ready = save(book, make(book, values=COVERED), values=COVERED, document=COVERED_PRICE)
+        final = book.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE)
+        return bind(book, final)
+
+
+def _change_covered(book: QuoteBook, bound: Any, relation: Any) -> Any:
+    source = Source("A-1", 1, relation, bound.content_version)
+    return make(book, None, source=source, values=_dated())  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("relation", ["mta", "cancellation"])
+def test_a_version_holding_a_row_the_form_no_longer_allows_takes_no_change(
+    store: Target, relation: Any
+) -> None:
+    """A row left off the sheets would read as taken off the policy."""
+    bound = _covered(store)
+    with _opened(store, _covering("fire")) as book:
         with pytest.raises(QuoteNotReadyError, match=r"A-1/1 holds covers row 2 \(theft\)"):
-            make(
-                second,
-                None,  # type: ignore[arg-type]
-                source=Source("A-1", 1, "mta", bound.content_version),
-                values=dated,
-            )
+            _change_covered(book, bound, relation)
+
+
+@pytest.mark.parametrize("relation", ["mta", "cancellation"])
+def test_a_change_made_before_its_versions_row_was_disallowed_is_neither_priced_nor_saved(
+    store: Target, relation: Any
+) -> None:
+    """The row is on none of the sheets the change is typed on or read back to, so pricing it
+    would charge for its going, and a save would lose it."""
+    bound = _covered(store)
+    with _opened(store, WIDE) as book:
+        made = _change_covered(book, bound, relation)
+    rows = "SELECT cover, sum_insured FROM covers WHERE quote_option = 2 ORDER BY cover"
+    held = sql(store, rows)
+
+    with _opened(store, _covering("fire")) as book:
+        opened = book.read("A-1", 2)
+        assert opened.dropped == ["covers row 2 (theft)"]
+        refused = r"A-1/1 holds covers row 2 \(theft\), which the form no longer allows"
+        with pytest.raises(QuoteNotReadyError, match=refused):
+            book.written(made, opened.values, at=book.now(), actor=ANA)
+        with pytest.raises(QuoteNotReadyError, match=refused):
+            save(book, made, values=opened.values, document=COVERED_PRICE)
+        with pytest.raises(QuoteNotReadyError, match=refused):
+            save(book, made, values=opened.values, priced=False)
+        if relation == "mta":
+            with pytest.raises(QuoteNotReadyError, match=refused):
+                another = Source("A-1", 2, "alternative")
+                make(book, None, source=another, values=opened.values)  # type: ignore[arg-type]
+        assert sql(store, rows) == held
+
+    # Allowed again, it goes on as it was.
+    with _opened(store, WIDE) as book:
+        values = book.read("A-1", 2).values
+        assert save(book, made, values=values, document=COVERED_PRICE).priced
+
+
+def test_a_cancellation_has_no_row_for_a_value_allowed_since_its_policy_was_saved(
+    store: Target,
+) -> None:
+    """It holds what its version does; an MTA is typed on the sheets as they are now."""
+    bound = _covered(store)
+    wider = _covering("fire", "flood", "theft")
+    rows = "SELECT cover, sum_insured FROM covers WHERE quote_option = {} ORDER BY cover"
+    held = [("fire", 1), ("theft", 2)]
+    with _opened(store, wider) as book:
+        cancellation = _change_covered(book, bound, "cancellation")
+        assert sql(store, rows.format(2)) == held
+
+        values = book.read("A-1", 2).values
+        written = book.written(cancellation, values, at=book.now(), actor=ANA)
+        assert (
+            quote_request(wider, written)["covers"] == book.previous("A-1", 2)["inputs"]["covers"]
+        )
+        save(book, cancellation, values=values, document=COVERED_PRICE)
+        assert sql(store, rows.format(2)) == held
+
+        _change_covered(book, bound, "mta")
+        assert sql(store, rows.format(3)) == [("fire", 1), ("flood", None), ("theft", 2)]
 
 
 def test_a_change_at_quote_is_exported_once_it_could_be_actioned(

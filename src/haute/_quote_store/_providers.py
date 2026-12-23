@@ -339,18 +339,14 @@ def name_problems(provider: Provider, names: Iterable[str]) -> list[str]:
 
 def _privileges(schema: StoreSchema) -> list[tuple[str, str]]:
     """Each table of *schema* with each privilege a started app needs on it: quote_details read,
-    written and changed, every other table of the form's read, written and emptied, and the
-    activity read and written."""
+    written and changed, every other table of the form's read, written, emptied and, by an
+    endorsement, changed, and the activity read and written."""
     needed: list[tuple[str, str]] = []
     for stored in schema.tables:
         kinds = (
             ("SELECT", "INSERT", "UPDATE")
             if stored is schema.details
-            else (
-                "SELECT",
-                "INSERT",
-                "DELETE",
-            )
+            else ("SELECT", "INSERT", "UPDATE", "DELETE")
         )
         needed.extend((stored.table.name, kind) for kind in kinds)
     needed.extend((schema.activity.name, kind) for kind in ("SELECT", "INSERT"))

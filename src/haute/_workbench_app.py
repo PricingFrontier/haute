@@ -71,6 +71,7 @@ from haute._workbench_tables import (
     finite_document,
     priced_tables,
     quote_request,
+    unplaced_rows,
     version_as_held,
 )
 from haute.deploy._request_limits import (
@@ -1056,9 +1057,15 @@ def create_app(
         except QuoteStoreClosedError as refusal:
             raise RequestRefusedError(refusal.detail, status_code=503) from None
         values = body.values
-        previous: Mapping[str, Any] | None = (
-            None if body.previous is None else version_as_held(form, body.previous.model_dump())
-        )
+        previous: Mapping[str, Any] | None = None
+        if body.previous is not None:
+            previous = version_as_held(form, body.previous.model_dump())
+            unplaced = unplaced_rows(form, previous["inputs"])
+            if unplaced:
+                raise UnprocessableError(
+                    f"The version this changes holds {', '.join(unplaced)}, which the form no "
+                    "longer allows: the change would take that off the policy."
+                )
         if body.entry is not None:
             named = body.entry
             values, previous = await change_priced(

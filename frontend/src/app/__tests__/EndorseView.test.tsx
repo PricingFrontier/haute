@@ -270,6 +270,34 @@ describe("endorsing on the quote's page", () => {
     expect(window.localStorage.getItem(key)).toBeNull()
   })
 
+  it.each([
+    ["the page goes", () => act(() => void window.dispatchEvent(new Event("pagehide")))],
+    ["the quote is left", cleanup],
+  ])("keeps one again as %s, another tab having let it go since it was typed", async (_, leave) => {
+    await endorsing()
+    type("CA")
+    const key = endorsementKey("motor", "ana@example.com", "Q-000001/1")
+    await vi.waitFor(() => expect(window.localStorage.getItem(key)).toContain("CA"))
+    // Cancelled, or applied, in the other tab.
+    window.localStorage.removeItem(key)
+
+    leave()
+
+    expect(window.localStorage.getItem(key)).toContain("CA")
+  })
+
+  it("keeps nothing of one cancelled as its page goes", async () => {
+    await endorsing()
+    type("CA")
+    const key = endorsementKey("motor", "ana@example.com", "Q-000001/1")
+    await vi.waitFor(() => expect(window.localStorage.getItem(key)).toContain("CA"))
+    act(() => useOpenQuoteStore.getState().stopEndorsing())
+
+    cleanup()
+
+    expect(window.localStorage.getItem(key)).toBeNull()
+  })
+
   it("shows an endorsement in History: its date, its reason, what it changed and what it was warned of", async () => {
     vi.mocked(fetchAppQuoteActivity).mockResolvedValue({
       entries: [{

@@ -763,8 +763,9 @@ def previewed_quote(spec: FormSpec) -> dict[str, Any]:
     """The quote the editor's previews and runs read: :func:`sample_quote` and, under
     :data:`PREVIOUS_KEY`, the version of the policy it changes while it is an MTA or a
     cancellation. A whole number past 2^53, which the browser that wrote it holds as text, is
-    read back as that number; anything else that does not fit its column, as text in one made
-    a number since, is left for the Workbench Input to refuse."""
+    read back as that number, as the same digits typed as text into a column made a number
+    since are; anything else that does not fit its column, as other text in such a column, is
+    left for the Workbench Input to refuse."""
     quote = sample_quote(spec)
     if not quote or spec.previous is None:
         return quote
@@ -864,7 +865,8 @@ def _quoted(
     for table in spec.data_schema.tables:
         if not table.has_inputs:
             continue
-        rows = preset_rows(table, spec.sample.get(table.name, []))
+        # Numbered as the rows stand, from 1, so deleting a row renumbers those after it.
+        rows = numbered_rows(table, spec.sample.get(table.name, []), cancelled=held)
         if table.rows == "one":
             rows = rows[:1]
         if table.name == QUOTE_DETAILS_NAME:
@@ -880,14 +882,13 @@ def _quoted(
             ]
         typed = typed or any(
             _filled(row.get(column.name)) and not _starting(table, column, row.get(column.name))
-            for row in rows
+            for _, row in rows
             for column in columns
             if _is_typing(column) and (table.name, column.name) not in untyped
         )
-        # Numbered as the rows stand, from 1, so deleting a row renumbers those after it.
         numbered = [
             (number, record)
-            for number, row in enumerate(rows, 1)
+            for number, row in rows
             if (record := _record(columns, row, number, held=held))
             or (carried is not None and carried(row))
         ]
@@ -1033,6 +1034,48 @@ def preset_rows(
         {**(row if row is not None else next(free, {})), column.name: value}
         for row, value in zip(placed, column.options, strict=True)
     ]
+
+
+def numbered_rows(
+    table: SchemaTable, rows: Sequence[Mapping[str, str | bool]], *, cancelled: bool
+) -> list[tuple[int, Mapping[str, str | bool]]]:
+    """*rows* as *table* holds them (:func:`preset_rows`), each under its number on the sheet. A
+    quote *cancelled* holds what the version it cancels does, so a value allowed since, which none
+    of *rows* holds, gives it no row."""
+    numbered = list(enumerate(preset_rows(table, rows), 1))
+    column = _values_index(table)
+    if column is None or not cancelled:
+        return numbered
+    held = {
+        _typed(column.type, trim_typed(raw))
+        for row in rows
+        if isinstance(raw := row.get(column.name), str)
+    }
+    return [
+        (number, row)
+        for number, row in numbered
+        if _typed(column.type, str(row[column.name])) in held
+    ]
+
+
+def unplaced_rows(spec: FormSpec, inputs: Mapping[str, Any]) -> list[str]:
+    """Each row of *inputs*, those of a version as a request holds them, whose index of values
+    holds one *spec* no longer allows, named ``table row N (value)``. No sheet has a place for it,
+    so a change priced from that version would read as taking it off the policy
+    (``unplacedRow`` in the view)."""
+    unplaced: list[str] = []
+    for table in spec.data_schema.tables:
+        column = _values_index(table)
+        rows = inputs.get(table.name)
+        if column is None or not isinstance(rows, list):
+            continue
+        allowed = {_typed(column.type, value) for value in column.options}
+        for number, row in enumerate(rows, 1):
+            value = row.get(column.name) if isinstance(row, Mapping) else None
+            cell = sheet_cell(column, value)
+            if isinstance(cell, str) and _typed(column.type, cell) not in allowed:
+                unplaced.append(f"{table.name} row {number} ({value})")
+    return unplaced
 
 
 @dataclass(frozen=True, slots=True)

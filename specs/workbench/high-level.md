@@ -2202,11 +2202,15 @@ Out of scope:
   losing one removed, as the sample does; a column moved between its table's inputs and
   outputs takes its values there with it, as the quote store keeps the two together. Another change of the schema, as a column given
   another type or a table made many rows, does not rewrite it: it is what was priced, so one
-  that no longer fits is refused naming the spot until Reset. An Export in Preview is of the
+  that no longer fits is refused naming the spot until Reset. So is one holding a row whose
+  value its table's index no longer allows, naming the row, which the change would read as
+  taken off; a value allowed since gives a cancellation no row, as its version has none. An
+  Export in Preview is of the
   sample as it was priced, the version it changes included: one of another is refused as
   another sample is. A browser cannot hold a whole number past 2^53, so
   one is text there and in its file, and is read back as its column's number wherever the
-  form gives it; a request a deployed pipeline takes still refuses text for a number.
+  form gives it, as are the same digits held as text by a column that is a number's since; a
+  request a deployed pipeline takes still refuses text for a number.
 - **Priced live.** While Preview shows, the sample is priced on the pipeline open in the
   editor whenever the schema, the sample or which of the sample's values are left out
   (Shown when, below) changes, as soon as a value is entered (a text, number or date
@@ -2602,7 +2606,9 @@ Out of scope:
     value whose table or column the form no longer has, or that its column's type or
     allowed values no longer take, compared as the column's type reads both, is listed as
     not opened, and a row whose index value is no longer allowed is listed and left out
-    whole. An MTA's or a cancellation's previous version opens with it, as it is held. What
+    whole. An MTA's or a cancellation's previous version opens with it, as it is held, and a
+    cancellation as it holds its own: each box that is unticked, and no row for a value
+    allowed since. What
     is opened can be changed and saved as a new test quote, or replace
     the one opened, after asking.
   - **Run.** Run prices every test quote, or those ticked, one at a time, showing how far
@@ -3109,7 +3115,8 @@ Out of scope:
   unpriced as Duplicate makes one and priced as it opens, off on a cancellation, which none
   is made of; a page drawn for an earlier
   release says so and offers to reload. Values not yet saved are kept in the browser as they
-  are typed, at once as the quote is left, and again after a save for what was typed during
+  are typed, again as the quote is left, whatever another tab of it did with what was kept
+  meanwhile, and again after a save for what was typed during
   it, and offered back when the quote is opened again, or restored or amended, as not saved
   to the server, until they are saved or discarded; only a quote that may change offers
   them, and they are put back on its sheets' columns alone, the details the app sets as the
@@ -3975,7 +3982,8 @@ Out of scope:
   `content_version` is another by then, to be opened again, as the change would otherwise put
   the old contents back with nothing to say so; when
   it holds a row the form no longer allows, naming the row, which would read as taken off the
-  policy; and when its date, reason or fee fails a check, naming each. The version is its
+  policy, and while it does a change of it made already is neither priced nor saved and an MTA
+  of it given no alternative; and when its date, reason or fee fails a check, naming each. The version is its
   source, with the relation `mta` or `cancellation`, from which its `transaction_type` is
   set, so the two never differ. A version takes any number of them at quote. Create
   alternative of an MTA makes another MTA of the same version, holding what the first holds:
@@ -3989,7 +3997,8 @@ Out of scope:
   it does the details it sets, as the entry is made and at every save. What a cancellation
   holds does not depend on what its sheets show: an input they hide on the cancellation alone,
   as a condition on `transaction_type` can, is stored and priced as the version holds it. One
-  the version holds nothing in holds nothing: no default is filled in, and a tick box is
+  the version holds nothing in holds nothing: no default is filled in, a value its table's
+  index allows since gives it no row, and a tick box is
   unticked only where the version's is, which a cancellation's cells say with `false`, where
   any other entry's leave an unticked box out. An MTA is typed, so it leaves out what its
   sheets hide as any quote does.

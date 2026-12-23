@@ -146,4 +146,4 @@ These are fine: a column holding more than the schema's SQL makes, a key or inde
 
 Each part of the app checks only the tables it uses: the Quotes page's list needs `quote_details`, and a policy's page or a quote needs every table. It checks again at most every 10 seconds, so once the tables are put right, quotes open with no restart.
 
-The app's identity needs to read, insert and change `quote_details`, to read, insert and delete in the form's other tables, and to read and insert in `haute_activity`.
+The app's identity needs to read, insert and change `quote_details`, to read, insert, change and delete in the form's other tables, and to read and insert in `haute_activity`.

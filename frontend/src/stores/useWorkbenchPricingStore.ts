@@ -12,6 +12,7 @@ import type { FormSpec, WorkbenchTablesResponse } from "../api/types"
 import { fetchWorkbenchFormTables } from "../api/workbench"
 import { answer, watch } from "../utils/answers"
 import { canonicalJson } from "../utils/canonicalJson"
+import { unplacedRow } from "../utils/policyChange"
 import { appSetColumns, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
 import { transactionType } from "../utils/quoteIdentity"
 import { pricingBasis, type SampleRow } from "../utils/workbenchForm"
@@ -161,8 +162,9 @@ interface WorkbenchPricingState {
   /**
    * Price the sample as the form has it now, or, with nothing typed in the cells the sheets
    * show, have no price and nothing to say: a deployed request never holds a blank quote;
-   * while a typed index has a problem (`quoteIndexProblems`), have no price and its first
-   * message as the error. One pricing runs at a time: asked again meanwhile, it prices once
+   * while a typed index has a problem (`quoteIndexProblems`), or the version a change is of
+   * a row with no place on the sheets (`unplacedRow`), have no price and what is wrong as the
+   * error. One pricing runs at a time: asked again meanwhile, it prices once
    * more when it finishes, on the form as it is then.
    */
   priceNow: () => Promise<void>
@@ -179,9 +181,9 @@ const useWorkbenchPricingStore = create<WorkbenchPricingState>()((set, get, api)
       return
     }
     // A typed index blank, repeated or too long keys no row: the server refuses the sample.
-    const [unkeyed] = quoteIndexProblems(form, form.sample)
-    if (unkeyed !== undefined) {
-      set({ price: null, error: unkeyed.message })
+    const problem = quoteIndexProblems(form, form.sample)[0]?.message ?? unplacedRow(form)
+    if (problem !== null) {
+      set({ price: null, error: problem })
       return
     }
     // Stamped with the context it is priced in: an answer for one moved on since is shown

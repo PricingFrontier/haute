@@ -356,9 +356,12 @@ describe("typedIndexProblems", () => {
 describe("valuesBasis", () => {
   it("is what pricing the sample depends on, the schema, the columns hidden and the values, beside the version it changes", () => {
     const form = { version: 1 as const, name: "x", theme: { ...BLANK_THEME }, schema: { tables: [policy] }, pages: [], previous: null, sample: { policy: [{ state: "NY" }] } }
-    expect(pricingBasis(form)).toBe(`${valuesBasis(form.schema, new Set(), form.sample)}|null`)
-    expect(valuesBasis(form.schema, new Set(), { policy: [{ state: "CA" }] })).not.toBe(pricingBasis(form))
-    expect(valuesBasis(form.schema, new Set(["policy:state"]), form.sample)).not.toBe(pricingBasis(form))
+    const basis = valuesBasis(form.schema, new Set(), form.sample)
+    expect(valuesBasis(form.schema, new Set(), { policy: [{ state: "CA" }] })).not.toBe(basis)
+    expect(valuesBasis(form.schema, new Set(["policy:state"]), form.sample)).not.toBe(basis)
+    expect(valuesBasis({ tables: [equipment] }, new Set(), form.sample)).not.toBe(basis)
+    expect(pricingBasis(form)).toBe(`${basis}|null`)
+    expect(pricingBasis({ ...form, previous: { inputs: {}, outputs: {} } })).not.toBe(pricingBasis(form))
     // The columns hidden are a set: the order they were found in changes nothing.
     expect(valuesBasis(form.schema, new Set(["b", "a"]), {})).toBe(valuesBasis(form.schema, new Set(["a", "b"]), {}))
   })

@@ -39,7 +39,12 @@ def column(name: str, type_: str = "str") -> dict[str, Any]:
     return {"name": name, "type": type_}
 
 
-def form_of(policy: list[dict[str, Any]], pricing: list[dict[str, Any]]) -> dict[str, Any]:
+def form_of(
+    policy: list[dict[str, Any]],
+    pricing: list[dict[str, Any]],
+    *others: dict[str, Any],
+) -> dict[str, Any]:
+    """A form of a policy's inputs and its price, and of any *others* of its tables."""
     spec = {
         "version": 1,
         "name": "motor",
@@ -47,6 +52,7 @@ def form_of(policy: list[dict[str, Any]], pricing: list[dict[str, Any]]) -> dict
             "tables": [
                 {"name": "policy_details", "inputs": policy},
                 {"name": "pricing_output", "outputs": pricing},
+                *others,
             ]
         },
         "pages": [
@@ -167,9 +173,11 @@ def written_release(
 
 
 def client_of(directory: Path, store: Path) -> TestClient:
-    """The app of the release in *directory*, on a store of its form's tables at *store*."""
+    """The app of the release in *directory*, on the store at *store*, made of its form's tables
+    where there is none."""
     target = Target("sqlite", store_url(store))
-    target.make(read_release(directory)[1])
+    if not store.exists():
+        target.make(read_release(directory)[1])
     return TestClient(create_app(directory, store=StoreLocation(TEST, target.url)))
 
 

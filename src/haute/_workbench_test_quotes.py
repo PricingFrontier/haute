@@ -40,6 +40,7 @@ from haute._workbench_form import (
     PreviousVersion,
     SchemaColumn,
     SchemaTable,
+    cancels,
     identity_names,
 )
 from haute._workbench_input import with_stand_in
@@ -47,7 +48,7 @@ from haute._workbench_tables import (
     allowed_values,
     finite_document,
     input_tables,
-    preset_rows,
+    numbered_rows,
     previewed_quote,
     priced_tables,
     sheet_cell,
@@ -468,11 +469,12 @@ def _fits(column: SchemaColumn, value: Any) -> bool:
 
 
 def _row_values(
-    table: SchemaTable, row: Any, where: str, not_opened: list[str]
+    table: SchemaTable, row: Any, where: str, not_opened: list[str], *, cancelled: bool
 ) -> dict[str, str | bool] | None:
     """*row* as the sheets hold its values, each it cannot place named in *not_opened*, none
     when it is no row; None, the row named whole, when its index of values' value is no
-    longer allowed, since its other values would land on another value's row."""
+    longer allowed, since its other values would land on another value's row. A quote
+    *cancelled* says which of its boxes are unticked."""
     columns = {column.name: column for column in table.inputs}
     cells: dict[str, str | bool] = {}
     if not isinstance(row, Mapping):
@@ -495,7 +497,7 @@ def _row_values(
         if value is not None and not _fits(column, value):
             not_opened.append(f"{where}.{name}")
             continue
-        cell = sheet_cell(column, value)
+        cell = False if cancelled and value is False else sheet_cell(column, value)
         if cell is not None:
             cells[column.name] = cell
     return cells
@@ -509,6 +511,8 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
     values: dict[str, list[dict[str, str | bool]]] = {}
     not_opened: list[str] = []
     previous: PreviousVersion | None = None
+    details = request.get(QUOTE_DETAILS_NAME)
+    cancelled = isinstance(details, Mapping) and cancels({QUOTE_DETAILS_NAME: [details]})
     for name, held in request.items():
         if name == PREVIOUS_KEY:
             try:
@@ -527,12 +531,14 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
         else:
             not_opened.append(name)
             continue
-        read = (
-            _row_values(table, row, name if table.rows == "one" else f"{name}[{place}]", not_opened)
-            for place, row in enumerate(rows, 1)
-        )
-        cells = [row for row in read if row is not None]
-        values[table.name] = [dict(row) for row in preset_rows(table, cells)]
+        cells = []
+        for place, row in enumerate(rows, 1):
+            where = name if table.rows == "one" else f"{name}[{place}]"
+            read = _row_values(table, row, where, not_opened, cancelled=cancelled)
+            if read is not None:
+                cells.append(read)
+        placed = numbered_rows(table, cells, cancelled=cancelled)
+        values[table.name] = [dict(row) for _, row in placed]
     return HeldSample(values=values, previous=previous), not_opened
 
 

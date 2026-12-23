@@ -41,6 +41,7 @@ from haute._workbench_tables import (
     previewed_quote,
     request_schema,
     sample_quote,
+    unplaced_rows,
     version_as_held,
     workbench_tables,
 )
@@ -276,6 +277,54 @@ def test_the_cancellation_the_browser_makes_prices_every_input_as_its_version_do
     version = priced.pop("haute_previous")["inputs"]
     own = {"transaction_type": "cancellation", "effective_date": "2026-09-01"}
     assert priced == {**version, "quote_details": {**version["quote_details"], **own}}
+
+
+def _cancelled(*perils: str) -> FormSpec:
+    """The browser's cancellation on a form whose covers are *perils*."""
+    fixture = json.loads(CANCELLED.read_text(encoding="utf-8"))
+    form = {**fixture["form"], **fixture["changed"]}
+    for table in form["schema"]["tables"]:
+        for held in table["inputs"]:
+            if held["name"] == "peril":
+                held["options"] = list(perils)
+    return FormSpec.model_validate(form)
+
+
+def test_a_cancellation_in_preview_has_no_row_for_a_value_allowed_since() -> None:
+    priced = previewed_quote(_cancelled("Fire", "Flood", "Storm", "Theft"))
+
+    assert priced["covers"] == priced["haute_previous"]["inputs"]["covers"]
+    assert [row["peril"] for row in priced["covers"]] == ["Fire", "Flood", "Theft"]
+
+
+def test_a_cancellations_test_quote_opens_holding_what_its_version_does() -> None:
+    """Each box that is unticked, and no row for a value allowed since it was kept."""
+    request = test_quotes.effective_request(_cancelled("Fire", "Flood", "Theft"))
+    now = _cancelled("Fire", "Flood", "Storm", "Theft")
+
+    sample, not_opened = test_quotes.opened_values(now, request)
+
+    assert not_opened == []
+    assert sample.values["policy"] == [{"state": "NY", "alarm": False}]
+    opened = now.model_copy(update={"sample": sample.values, "previous": sample.previous})
+    again = test_quotes.effective_request(opened)
+    assert {name: again[name] for name in ("policy", "covers", "extensions")} == {
+        name: request[name] for name in ("policy", "covers", "extensions")
+    }
+
+
+def test_the_rows_a_version_holds_that_the_form_no_longer_allows_are_named() -> None:
+    form = _cancelled("Fire", "Flood", "Theft")
+    assert form.previous is not None
+    inputs = form.previous.inputs
+
+    assert unplaced_rows(form, inputs) == []
+    assert unplaced_rows(_cancelled("Flood"), inputs) == [
+        "covers row 1 (Fire)",
+        "covers row 3 (Theft)",
+    ]
+    # What is no row, or gives no value, is the Workbench Input's to refuse.
+    assert unplaced_rows(form, {"covers": [None, {"peril": None}], "extensions": "x"}) == []
 
 
 def test_the_version_is_read_in_one_order_whoever_sends_its_rows() -> None:

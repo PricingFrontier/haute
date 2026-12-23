@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { FormSpec } from "../../api/types"
-import { changeDates, sampleEarliest, withPolicyChange } from "../policyChange"
+import { changeDates, sampleEarliest, unplacedRow, withPolicyChange } from "../policyChange"
 import type { PricedRows } from "../sheetValues"
 import cancelled from "./fixtures/policyCancelled.json"
 import fixture from "./fixtures/policyChange.json"
@@ -58,6 +58,21 @@ describe("sampleEarliest", () => {
     expect(sampleEarliest(first)).toBe("2026-01-01")
     const details = { transaction_type: "mta", effective_date: "2026-08-08", inception_date: "2026-01-01", expiry_date: "2026-12-31" }
     expect(sampleEarliest(withPolicyChange(first, dated(details), "mta", "2026-10-01"))).toBe("2026-08-08")
+  })
+})
+
+describe("unplacedRow", () => {
+  /** The cancellation with `perils` alone allowed. */
+  const allowing = (...perils: string[]): FormSpec => {
+    const made = { ...cancelled.form, ...cancelled.changed } as unknown as FormSpec
+    const tables = made.schema.tables.map((table) => ({ ...table, inputs: table.inputs.map((column) => (column.name === "peril" ? { ...column, options: perils } : column)) }))
+    return { ...made, schema: { ...made.schema, tables } }
+  }
+
+  it("names each row of the version whose value the form no longer allows, and none while every one has its place or nothing is changed", () => {
+    expect(unplacedRow(allowing("Fire", "Flood", "Storm", "Theft"))).toBeNull()
+    expect(unplacedRow(allowing("Flood"))).toBe("The previous version holds covers row 1 (Fire), covers row 3 (Theft), which the form no longer allows")
+    expect(unplacedRow({ ...allowing("Flood"), previous: null })).toBeNull()
   })
 })
 

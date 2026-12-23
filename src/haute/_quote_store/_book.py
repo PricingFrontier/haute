@@ -737,7 +737,12 @@ class QuoteBook:
     def written(self, quote: AppQuote, values: Values, *, at: datetime, actor: str) -> Values:
         """*values* as a save of *quote* by *actor* at *at* keeps and prices them: the details the
         app sets over them (:meth:`managed`), and on a cancellation every input but its date,
-        reason and fee as it holds it, which is as the version it cancels does."""
+        reason and fee as it holds it, which is as the version it cancels does. Refused for a
+        change of a version holding a row the form no longer allows, as making one is."""
+        if quote.kind != "new":
+            assert quote.source is not None
+            with self._engine.connect() as connection:
+                self._refuse_unplaced(connection, quote.kind, quote.source)
         if quote.kind == "cancellation":
             held = self.read(quote.reference, quote.option).values
             values = as_cancelled(values, held, self._reference)
@@ -1712,6 +1717,8 @@ class QuoteBook:
         if source.relation == "alternative" and quote.stage == "quote":
             # Another MTA of the same version of the policy, holding what this one does.
             _refuse_out_of_date(quote)
+            assert quote.source is not None
+            self._refuse_unplaced(connection, "mta", quote.source)
             return _Made("mta", quote.source, quote.term, version=quote)
         if source.relation == "alternative":
             if quote.bound_option is not None:
@@ -1754,13 +1761,18 @@ class QuoteBook:
             )
         rows = self._rows(connection, quote.reference, quote.option)
         values, dropped = cells(self._form, rows, self._schema.kept, whole=kind == "cancellation")
-        if dropped:
-            raise QuoteNotReadyError(
-                f"{quote.label} holds {', '.join(dropped)}, which the form no longer "
-                f"allows: {said} of it would take that off the policy."
-            )
+        _refuse_dropped(quote.label, kind, dropped)
         held = values if kind == "cancellation" else None
         return _Made(kind, source, quote.term, version=quote, held=held)
+
+    def _refuse_unplaced(
+        self, connection: Connection, kind: TransactionType, source: Source
+    ) -> None:
+        """Refuse a change, *kind*, of the version *source* names while that holds a row the form
+        no longer allows: the change's own is on no sheet, so it would be priced, and kept,
+        without it."""
+        _, dropped = cells(self._form, self._rows(connection, source.reference, source.option))
+        _refuse_dropped(source.label, kind, dropped)
 
     def _refuse_not_current(self, quote: AppQuote, instead: str) -> None:
         """Refuse what only the current version of a term takes, once *quote*'s has one that is
@@ -2541,6 +2553,16 @@ def _refuse_out_of_date(quote: AppQuote) -> None:
     since."""
     if quote.out_of_date is not None:
         raise QuoteOutOfDateError(f"{quote.label} is out of date: {quote.out_of_date}.")
+
+
+def _refuse_dropped(version: str, kind: TransactionType, dropped: Sequence[str]) -> None:
+    """Refuse a change, *kind*, of *version* while that holds *dropped*, rows the form no longer
+    allows."""
+    if dropped:
+        raise QuoteNotReadyError(
+            f"{version} holds {', '.join(dropped)}, which the form no longer allows: "
+            f"{CHANGE_NAMES[kind]} of it would take that off the policy."
+        )
 
 
 class _NotMovedError(Exception):

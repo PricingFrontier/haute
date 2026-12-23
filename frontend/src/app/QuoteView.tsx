@@ -173,8 +173,9 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
     }
   }, [dirty, endorsing])
 
-  // Values not saved are kept in the browser as they are typed, and at once as the quote is
-  // left or the page goes, so the last keys typed are kept too.
+  // Values not saved are kept in the browser as they are typed, and again as the quote is left or
+  // the page goes: the last keys typed are kept too, and all of it where another tab of the
+  // quote's, which keeps its own in the same place, has let that go since.
   const typing = useRef(false)
   // Typed back to the saved values, the draft is reconciled too: kept no more.
   const wasDirty = useRef(false)
@@ -190,7 +191,7 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
   }, [dirty, values])
   useEffect(() => {
     const flush = () => {
-      if (!typing.current) return
+      if (!typing.current && !wasDirty.current) return
       typing.current = false
       useOpenQuoteStore.getState().keepDraft()
     }
