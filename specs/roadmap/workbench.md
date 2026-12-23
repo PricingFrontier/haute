@@ -46,6 +46,9 @@ without stopping Mark final.
 `WB-82` was found on 22 December 2026, as binding, endorsing and changing policies were
 designed, and is separate from them.
 
+`WB-83` was asked for on 23 December 2026, once MTAs and cancellations had been tried in the
+app. One of its questions is still to be decided.
+
 ## Priorities
 
 **Start with:** `WB-50`
@@ -72,6 +75,7 @@ designed, and is separate from them.
 | WB-78 | Planned | P3 | A validation can be a warning: shown failing, without stopping Mark final. |
 | WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
 | WB-82 | Planned | P3 | The SQL exported for a renamed field carries its saved values into the new column. |
+| WB-83 | Decision | P2 | The pipeline prices every quote for its full term, and Haute works out what an MTA or a cancellation charges from the premium columns the analyst ticks. |
 
 ## Planned improvements
 
@@ -729,3 +733,104 @@ and SQLite, a quote saved between the two included.
 **Evidence:** `src/haute/_quote_store/_migrate.py::render_sql` (the exported SQL);
 `frontend/src/workbench/ColumnDatabaseDetails.tsx` (**Renamed from**);
 `docs/workbench-deployment/database/changes.md` (moving the values is manual work).
+
+### WB-83 — Haute works out what an MTA or a cancellation charges
+**Why:** An MTA and a cancellation are already transactions of their own under the policy's
+reference, but what each one charges is left to the pipeline ([workbench](../workbench/high-level.md),
+The previous version). The analyst turns on **Previous version** in the Workbench Input, and
+builds a second rating of the policy as it was, the days left, the refund and the fee. Until
+they do, the app offers neither. Most projects need the same arithmetic, and a slip in it
+mis-prices without saying so. The pipeline should price a policy for its full term and
+nothing else, the same for a new quote and an MTA.
+
+**Plan:** Nothing is built. The design:
+
+- **The pipeline.** **Previous version** goes, with its `previous_<table>` ports and the
+  refusal to build while nothing reads them. The pipeline still reads `transaction_type` and
+  `effective_date`, so it can choose its rates by date.
+- **Premium columns.** The analyst ticks **Premium** on an output column of a one-row table,
+  as a True/false output is marked a validation. Several can be ticked, and each takes the
+  same arithmetic whatever it holds: Haute is for any country, so it keeps no tax or
+  commission rules. It does not guess from a column's name or its currency format, as a sum
+  insured is money too.
+- **An MTA.** Haute prices two versions on the running release, the one being changed and the
+  MTA, both with the MTA's type and effective date, as an endorsement is priced twice now.
+  *Held* is the premium saved on the version being changed:
+  - premium = held + price after - price before
+  - charge = (premium - held) x days left / days in the policy, the first and last days both
+    counted, rounded once
+- **A cancellation.** It is not priced. Its charge is -held x days left / days in the policy,
+  and its premium is 0. `cancellation_fee` stays a column of its own, added once.
+- **What is saved.** The ticked column holds the premium as the policy now stands, which the
+  next change starts from. Beside it Haute keeps `<name>_charged`, what this transaction
+  charged: for a new quote or a renewal, the whole premium. A policy's cost is the charges of
+  its bound and actioned transactions, and its cancellation fee. The two prices, the days and
+  any reason are kept in the history.
+- **When the price before is not what is held.** Rates, a model or data have moved since, or
+  the premium was an agreed one. No formula is then right every time (the table below), so
+  Haute says so and shows its figure, and the underwriter agrees it or types the premium,
+  with a reason. The charge is worked out from the premium agreed. A pipeline that keeps its
+  old rates and chooses them by the inception date seldom meets this.
+- **What differs.** The page lists every input that differs between the two versions, not
+  only those the underwriter typed: a field added since the policy was bound is empty on the
+  old version and holds its default on the MTA, which moves the price for something nobody
+  changed.
+- **One calculation.** The app, Preview and test quotes share it. Preview keeps **MTA** and
+  **Cancel policy**, so an analyst checks a charge before release. `haute_previous` stays in a
+  request, read by Haute and by no node. A deployed endpoint refuses an MTA or a cancellation
+  until a project needs one, and never prices it as a new quote.
+
+A policy held at 12,000, a ferry sold for 8,000 and a tug for 4,000, with 146 of its 365 days
+left:
+
+| Change | Price before | Price after | Premium | Charge | Right |
+|---|---:|---:|---:|---:|---|
+| A tug worth 150,000 added, rates as sold | 12,000 | 15,000 | 15,000 | 1,200 | Yes |
+| The same, all rates up 10% | 13,200 | 16,500 | 15,300 | 1,320 | Yes: only the new tug pays today's rates |
+| Nothing that is rated, all rates up 10% | 13,200 | 13,200 | 12,000 | 0 | Yes |
+| The tug taken off, all rates up 10% | 13,200 | 8,800 | 7,600 | -1,760 | No: the tug's own 4,000 returns 1,600 |
+| The tug taken off, tug rates up 50% | 14,000 | 8,000 | 6,000 | -2,400 | No: as above, 1,600 |
+| Cancelled, with a fee of 50 | | | 0 | -4,800 | Yes: -4,750 with the fee |
+
+Set aside: the new price less the held one, which charges a rate rise on vessels nobody
+touched (1,800 in the second row); and held x price after / price before, which is right in
+the fourth row, wrong in the fifth, and wrong for a vessel added when only another type's
+rates moved.
+
+To decide first: when the underwriter must agree the premium. On every MTA whose price
+before is not what is held (recommended), or only on one that lowers the premium. The second
+asks less often, but an MTA that adds one vessel and takes off another could hide a wrong
+refund.
+
+The specification then settles: what the app offers while no column is ticked; what Action
+needs of a cancellation, which would have no price of the running release, and what its other
+outputs hold; whether an MTA whose old version the pipeline can no longer price is refused, or
+has its premium typed; how a save and an endorsement compare prices, once a ticked column can
+differ from what the pipeline answered; and a table that already has a `<name>_charged`
+column.
+
+Two things Haute cannot see, for the docs: a pipeline that works out part of a year itself is
+charged for part of it twice; and rates that move in opposite directions can leave the price
+before equal to what is held. A flat fee is an output left unticked.
+
+Not in the first version: premiums and refunds for each vessel or other row, which need a
+place for the refund of a row taken off; short-period cancellation scales; a minimum retained
+premium; and a change that extends the policy.
+
+**Acceptance:** With one column ticked and nothing else built, the table's rows charge what it
+says in the app, in Preview and as test quotes, and the fourth and fifth rows cannot be
+actioned until the premium is agreed with a reason. A second MTA, and a cancellation after it,
+start from the premium the change before them left. The charges and the fee of a policy read
+from the database with SQL add up to its cost, worked out day by day. No pipeline node reads
+the version a change is made from.
+
+**Dependencies:** The decision above. WB-82 matters more once this is in: a renamed
+premium column leaves the held premium in the old one.
+
+**Evidence:** `src/haute/_workbench_input.py` (the `previous_<table>` ports and the reading of
+`haute_previous`); `src/haute/_workbench_form.py::SchemaColumn` (`validation`, which the tick
+follows); `src/haute/_workbench_app_quotes.py` (an endorsement priced twice, and the refusal of
+a change while the setting is off); `src/haute/_quote_store/_book.py::QuoteBook` (`previous`,
+`action`); `frontend/src/workbench/PolicyChangeButtons.tsx` (Preview's buttons);
+`docs/building-the-workbench/mtas-and-cancellations.md` (the arithmetic an analyst builds
+today).
