@@ -37,7 +37,7 @@ import { navigate, setLeaveGuard, type AppRoute } from "../route"
 import QuestionDialog from "../../components/QuestionDialog"
 import useQuestionStore from "../../stores/useQuestionStore"
 import useAppStore from "../useAppStore"
-import useOpenQuoteStore, { editQuote } from "../useOpenQuoteStore"
+import useOpenQuoteStore from "../useOpenQuoteStore"
 import { answer, appQuote, changed, changeQuote, release, VALUES } from "./fixtures"
 import { ServerUnreachableError } from "../../api/transportErrors"
 
@@ -230,38 +230,6 @@ describe("QuoteView", () => {
     expect(await screen.findByTestId("notice-final")).toBeInTheDocument()
     expect(await screen.findByText("Q-000001/1 is final again")).toBeInTheDocument()
     expect(screen.queryByTestId("notice-bound")).toBeNull()
-  })
-
-  it("asks why a bound quote is undone as it opens from its policy's page to be, and no more once answered", async () => {
-    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "bound", locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" }))
-    await navigate("/policies/Q-000001", { force: true })
-    await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, "undo")
-    const first = await opened()
-
-    expect(await screen.findByTestId("question")).toHaveTextContent("Undo the bind of Q-000001/1?")
-    fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name: "Cancel" }))
-    await vi.waitFor(() => expect(screen.queryByTestId("question")).toBeNull())
-    expect(changeAppQuoteOnce).not.toHaveBeenCalled()
-    first.unmount()
-
-    // Opened again, not from there, it asks nothing.
-    await opened()
-    expect(screen.queryByTestId("question")).toBeNull()
-  })
-
-  it.each([
-    ["final", {}, "Mark Q-000001/1 final?"],
-    ["bind", { stage: "final" }, "Bind Q-000001/1?"],
-    ["amend", { stage: "final" }, "Amend Q-000001/1?"],
-  ] as const)("asks to %s a quote as it opens from its policy's page to be", async (start, quote, asked) => {
-    const details = { ...appQuote().details, inception_date: "2026-11-01", expiry_date: "2027-10-31" }
-    vi.mocked(openAppQuote).mockResolvedValue(answer({ priced_release: release.id, details, ...quote }))
-    await navigate("/policies/Q-000001", { force: true })
-    await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, start)
-    await opened()
-
-    expect(await screen.findByTestId("question")).toHaveTextContent(asked)
-    expect(changeAppQuoteOnce).not.toHaveBeenCalled()
   })
 
   describe("on an MTA or a cancellation", () => {

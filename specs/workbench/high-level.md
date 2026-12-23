@@ -2959,11 +2959,14 @@ Out of scope:
   as it stands (the store, below) is off, saying why: its stage or its type, as that a draft
   is marked final before it is bound; that an option of its term is bound, or that something
   on the page rests on an entry to undo, naming it; or, of MTA and Cancel policy, that the
-  release prices none. Mark final, Bind, Action, Amend and both Undos open the entry to edit
-  and ask there what its own bar asks, so what is changed is on the sheets as it is asked.
+  release prices none. Mark final, Bind, Action, Amend of a final quote and both Undos ask on
+  this page what the quote's own bar asks, and are made of the entry as it was last saved, the
+  page staying where it is: Mark final and Action say so while this browser keeps values typed
+  on it and never saved. Amend of a bound quote or an actioned MTA opens it to edit, as its new
+  wording is typed on its sheets.
   What is made from an entry is the policy's page's alone: a quote open is for working on it. The
-  page is read again, once answered, after an Archive or a Restore, if it still shows that
-  policy. Back to Quotes returns to the list as it was last shown. Loading shows placeholder
+  page is read again, once answered, after a change made or refused here, if it still shows that
+  policy; one that had no answer is sent again as it was, and so made once. Back to Quotes returns to the list as it was last shown. Loading shows placeholder
   rows, a failure says why with Retry, a refusal of the quote store asked again as the
   list's is, and a reference the app keeps nothing under says so.
 - **A quote in the app.** A quote opens to read at `/quotes/{reference}/{option}`, the

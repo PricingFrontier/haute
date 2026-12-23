@@ -7,8 +7,9 @@
  */
 import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, Check, CheckCheck, ChevronDown, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, X, type LucideIcon } from "lucide-react"
 import { useEffect } from "react"
-import { changeAppQuote } from "../api/app"
-import type { WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse } from "../api/types"
+import type { QuoteChange, QuoteChangeFields } from "../api/app"
+import { apiErrorStatus } from "../api/errors"
+import type { WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../api/types"
 import { useRequestKind } from "../hooks/useRequestKind"
 import useToastStore from "../stores/useToastStore"
 import { answer, under } from "../utils/answers"
@@ -18,12 +19,13 @@ import { relativeTime } from "../utils/relativeTime"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
 import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
-import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
+import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
+import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
 import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, ROW_ICON_BUTTON, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
-import { editQuote, type QuoteStart } from "./useOpenQuoteStore"
+import { editQuote, openDraftKey } from "./useOpenQuoteStore"
 import usePolicyStore from "./usePolicyStore"
 
 const MUTED = { color: "var(--text-secondary)" }
@@ -214,17 +216,34 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
   const { label } = entry
   const passed = entry.details[QUOTE_DETAILS.validation_passed]
 
-  /** `done` to the entry while the page shows, the policy read again after it. */
-  const change = (done: "archive" | "restore", version: number, ok?: (version: number) => void) =>
-    answer([under(page)], changeAppQuote(entry.reference, entry.option, done, version, {}), {
+  const reload = () => void usePolicyStore.getState().reload(entry.reference)
+  /** `change` made of the entry as it was at `version`, while the page shows, the policy read again after it. */
+  const make = <C extends QuoteChange>(change: C, version: number, fields: QuoteChangeFields<C>, failed: string, ok: (quote: WorkbenchAppQuote) => void) =>
+    answer([under(page)], sendChange(change, entry, version, fields), {
       ok: ({ quote }) => {
-        void usePolicyStore.getState().reload(entry.reference)
-        ok?.(quote.version)
+        reload()
+        ok(quote)
       },
-      failed: (reason) => addToast("error", `Could not ${done} ${label}: ${appErrorMessage(reason, { oneLine: true })}`),
+      failed: (reason) => {
+        const why = appErrorMessage(reason, { oneLine: true })
+        // One that landed, its answer lost and the entry changed since, is done.
+        addToast("error", writeSuperseded(reason) ? why : `${failed}: ${why}`)
+        // Refused, the entry may no longer stand as the page shows it.
+        if (apiErrorStatus(reason) !== null) reload()
+      },
     })
-  const archive = () => change("archive", entry.version, (version) => addToast("success", `Archived ${label}`, { label: "Undo", run: () => void change("restore", version) }))
-  const restore = () => change("restore", entry.version, () => addToast("success", `Restored ${label}`))
+  const archive = () =>
+    make("archive", entry.version, {}, `Could not archive ${label}`, ({ version }) => addToast("success", `Archived ${label}`, { label: "Undo", run: () => void restore(version) }))
+  const restore = (version = entry.version) => make("restore", version, {}, `Could not restore ${label}`, () => addToast("success", `Restored ${label}`))
+  /** Ask whether to make `change` of the entry, here, and make it. */
+  const ask = async (change: AskedChange) => {
+    const { question, done, failed } = changeAsked(change, entry)
+    const kept = change === "final" || change === "action" ? openDraftKey({ quote: entry }) : null
+    // What was typed on its page and never saved is no part of it.
+    const unsaved = kept !== null && readDraft(kept) !== null
+    const fields = await askChange(unsaved ? { ...question, text: `${question.text} Your unsaved changes to it are left out.` } : question)
+    if (fields !== null) await make(change, entry.version, fields, failed, () => addToast("success", done))
+  }
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}${quotePath(entry.reference, entry.option)}`)
@@ -236,32 +255,33 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
   const archiveWhy = archiveBlock(entry)
   const stale = outOfDate(entry)
   const release = useAppStore((s) => s.release?.id)
-  /** `step`, done on the entry's own page, opened to edit there and started at once: off for its stage, as archived, or for the step's own `rule`. */
-  const onPage = (step: EntryStep, start: QuoteStart, rule: string | null, title: string) => {
-    const why = stageBlock(entry, step) ?? (entry.archived ? "Restore it first" : rule)
-    return { run: () => void editQuote(entry, start), disabled: why !== null, title: why ?? title }
+  /** `step`, done by `run`: off for the entry's stage, as archived, or for the step's own `rule`. */
+  const step = (name: EntryStep, run: () => void, rule: string | null, title: string) => {
+    const why = stageBlock(entry, name) ?? (entry.archived ? "Restore it first" : rule)
+    return { run, disabled: why !== null, title: why ?? title }
   }
   /** A change of the policy made from the entry, off where the release prices none. */
   const ofPolicy = (relation: PolicyChange, title: string, unpriced: string) => ({ ...derive(relation, title), ...(changesPolicies ? {} : { disabled: true, title: unpriced }) })
   const undoWhy = undoBlock(entry) ?? restingBlock(entry, policy)
   // The same list for every entry, what it does not take off and saying why; one who may only read quotes has no menu.
   const items: MenuItem[] = [
-    { label: "Mark final", icon: BadgeCheck, ...onPage("final", "final", savedBlock(entry, release), "Pin the quote as the final quotation") },
-    { label: "Bind", icon: Lock, ...onPage("bind", "bind", bindBlock(form, entry), "Make this the bound quote of its term") },
-    { label: "Action", icon: CheckCheck, ...onPage("action", "action", stale ?? savedBlock(entry, release), "Make this what the policy holds") },
+    { label: "Mark final", icon: BadgeCheck, ...step("final", () => void ask("final"), savedBlock(entry, release), "Pin the quote as the final quotation") },
+    { label: "Bind", icon: Lock, ...step("bind", () => void ask("bind"), bindBlock(form, entry), "Make this the bound quote of its term") },
+    { label: "Action", icon: CheckCheck, ...step("action", () => void ask("action"), stale ?? savedBlock(entry, release), "Make this what the policy holds") },
     {
       label: "Amend",
       icon: PenLine,
       ...(takesEndorsement(entry)
-        ? onPage("amend", "endorse", endorseBlock(entry), "Change its wording at its agreed price")
-        : onPage("amend", "amend", null, "Take it back to draft, giving a reason")),
+        ? // Its new wording is typed on its sheets.
+          step("amend", () => void editQuote(entry, true), endorseBlock(entry), "Change its wording at its agreed price")
+        : step("amend", () => void ask("amend"), null, "Take it back to draft, giving a reason")),
     },
     { label: "MTA", icon: FilePenLine, ...ofPolicy("mta", "A mid-term adjustment of this policy", "This app does not price MTAs") },
     { label: "Cancel policy", icon: CalendarX2, ...ofPolicy("cancellation", "A cancellation of this policy", "This app does not price cancellations") },
     { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
     { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
-    { label: "Undo bind", icon: Undo2, ...onPage("undo bind", "undo", undoWhy, "Take it back to final, giving a reason") },
-    { label: "Undo action", icon: Undo2, ...onPage("undo action", "undo", undoWhy, "Take it back to quote, giving a reason") },
+    { label: "Undo bind", icon: Undo2, ...step("undo bind", () => void ask("undo"), undoWhy, "Take it back to final, giving a reason") },
+    { label: "Undo action", icon: Undo2, ...step("undo action", () => void ask("undo"), undoWhy, "Take it back to quote, giving a reason") },
   ]
   const mark = (Icon: LucideIcon, said: string, color: string) => <Icon size={14} role="img" aria-label={said} style={{ color }} />
   return (

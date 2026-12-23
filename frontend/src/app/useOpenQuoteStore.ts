@@ -12,8 +12,6 @@
  */
 import { create } from "zustand"
 import {
-  changeAppQuote,
-  changeAppQuoteOnce,
   editAppQuote,
   endorseAppQuote,
   exportAppQuote,
@@ -22,15 +20,13 @@ import {
   openToEndorse,
   releaseAppQuote,
   saveAppQuote,
-  type KeyedQuoteChange,
-  type PlainQuoteChange,
   type QuoteChange,
   type QuoteChangeFields,
 } from "../api/app"
-import { contentWithout, keyedWriteSettled, memoryHold, sendHeld, type KeyedHold, type KeyedTicket } from "../api/keyedWrites"
+import { contentWithout, keyedWriteSettled, sendHeld, type KeyedHold, type KeyedTicket } from "../api/keyedWrites"
 import type { CellsExporter } from "../api/workbench"
 import { apiErrorMessage, apiErrorRawDetail, isStaleRevision } from "../api/errors"
-import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, WorkbenchAppQuoteChangeResponse, WorkbenchAppQuoteResponse } from "../api/types"
+import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, WorkbenchAppQuoteResponse } from "../api/types"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { answer, ask, newest, requestKind, under, watch, type Part } from "../utils/answers"
@@ -51,6 +47,7 @@ import {
   type Endorsing,
 } from "./endorsing"
 import { endorseBlock, ownEarliest, takesEndorsement } from "./quoteActions"
+import { sendChange } from "./quoteChanges"
 import {
   appDetails,
   appErrorMessage,
@@ -89,9 +86,6 @@ import useToastStore from "../stores/useToastStore"
  * endorsement's typing alone, its stage, or, an MTA or a cancellation at quote, something done
  * since that it would undo.
  */
-/** What a quote is opened from its policy's page to have done to it at once. */
-export type QuoteStart = "final" | "bind" | "action" | "amend" | "endorse" | "undo"
-
 export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "endorsing" | "final" | "bound" | "actioned" | "out_of_date" | null
 
 interface OpenQuoteState {
@@ -202,8 +196,8 @@ interface OpenQuoteState {
    * not keep them.
    */
   keepDraft: () => boolean
-  /** What it was opened to do at once, which its page starts and then lets go of (`started`). */
-  starting: QuoteStart | null
+  /** Whether it was opened to be endorsed, which its page starts at once and then lets go of (`started`). */
+  starting: boolean
   started: () => void
   /** Leave the quote: what is typed kept in this browser, and any answer still to come dropped. */
   close: () => void
@@ -241,7 +235,7 @@ const CLOSED: Closed = {
   renewals: 0,
   heldTyping: null,
   lease: null,
-  starting: null,
+  starting: false,
 }
 
 /** Why `quote` may not change. */
@@ -262,9 +256,10 @@ export const takesChanges = (reason: ReadOnlyReason): boolean => reason !== "rea
 
 /**
  * Open `quote` to edit when no one else is editing it, held as the asker's; else say who is,
- * the page staying where it is. What it is opened to `start`, its page then starts.
+ * the page staying where it is. One that is bound or actioned opened as it `amends` has its
+ * wording amended at once.
  */
-export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "option" | "label">, start: QuoteStart | null = null): Promise<void> {
+export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "option" | "label">, amends = false): Promise<void> {
   const { reference, option } = quote
   const session = operationKey()
   const letGo = () => void releaseAppQuote(reference, option, session).catch(() => undefined)
@@ -273,7 +268,7 @@ export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "op
   await answer([routePart()], editAppQuote(reference, option, session), {
     ok: async () => {
       // The quote's page holds it under the session that took it.
-      handedOver = { reference, option, session, start }
+      handedOver = { reference, option, session, amends }
       if ((await navigate(editPath(reference, option))) !== "moved") {
         handedOver = null
         letGo()
@@ -293,8 +288,8 @@ export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "op
 /** The session whose renewal is waiting for its answer. */
 let renewing: string | null = null
 
-/** A lease `editQuote` took for the quote's page to hold, and what that page is to start, until it opens. */
-let handedOver: { reference: string; option: number; session: string; start: QuoteStart | null } | null = null
+/** A lease `editQuote` took for the quote's page to hold, and whether that page amends it at once, until it opens. */
+let handedOver: { reference: string; option: number; session: string; amends: boolean } | null = null
 
 /** A save or a change is being made: no other is started, and the controls that make one are off. */
 export const busy = (state: Pick<OpenQuoteState, "saving" | "changing">): boolean => state.saving || state.changing
@@ -346,40 +341,6 @@ function forgetSaved(key: string | null, sent: Values): void {
 
 /** Send `write`. */
 const sendWrite = (write: QuoteWrite, ticket: KeyedTicket): Promise<WorkbenchAppQuoteResponse> => saveAppQuote(write.reference, write.option, write.body, write.version, ticket)
-
-/** A change made once, as it is sent under its operation key. */
-interface KeyedChange {
-  change: KeyedQuoteChange
-  reference: string
-  option: number
-  version: number
-  fields: QuoteChangeFields<KeyedQuoteChange>
-  operation: string
-}
-
-const isKeyed = (change: QuoteChange): change is KeyedQuoteChange => change === "bind" || change === "action" || change === "undo"
-
-/** A hold for one keyed change. */
-const changeHold = () => memoryHold<KeyedChange>((made) => made.operation, (made) => contentWithout(made, "operation"))
-
-/** The hold of the keyed change sent last, which may have landed unanswered. */
-let heldChange = changeHold()
-
-/**
- * Send `change`, a Bind, an Action or an Undo, once: asked for again as it was after its answer was lost,
- * it goes under the key it was first sent under. Anything else, another quote or version among
- * them, goes under a key and a hold of its own, the one before left to its own: each names the
- * version it is made on, so of two over one version the server takes one, and an answer come
- * late to the first lets go of nothing of the second's.
- */
-function changeOnce(asked: Omit<KeyedChange, "operation">): Promise<WorkbenchAppQuoteChangeResponse> {
-  const held = heldChange.held()
-  const made = { ...asked, operation: operationKey() }
-  const again = held !== null && heldChange.content(held) === heldChange.content(made)
-  if (!again) heldChange = changeHold()
-  return sendHeld(heldChange, again ? held : made, (made, ticket) =>
-    changeAppQuoteOnce(made.reference, made.option, made.change, made.version, made.fields, made.operation, ticket))
-}
 
 /**
  * The open quote's loads, newest wins: a save, a change or a read started under one load
@@ -873,7 +834,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
         await opening.answer(openAppQuote(reference, option), {
           ok: (answer) => {
             show(answer)
-            set({ status: "ready", loadError: null, refusedOpen: null, starting: taken?.start ?? null })
+            set({ status: "ready", loadError: null, refusedOpen: null, starting: taken?.amends ?? false })
             offerDraft()
             offerEndorsement()
             if (get().historyOpen) void get().loadActivity()
@@ -966,9 +927,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       let made: WorkbenchAppQuote | null = null
       const { reference, option } = quote
       const version = base ?? quote.version
-      const sent = isKeyed(change)
-        ? changeOnce({ change, reference, option, version, fields: fields as QuoteChangeFields<KeyedQuoteChange> })
-        : changeAppQuote(reference, option, change as PlainQuoteChange, version, fields as QuoteChangeFields<PlainQuoteChange>)
+      const sent = sendChange(change, { reference, option }, version, fields)
       try {
         await inQuote.answer(sent, {
           ok: ({ quote: changed }) => {
@@ -1136,7 +1095,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       if (open) void get().loadActivity()
     },
 
-    started: () => set({ starting: null }),
+    started: () => set({ starting: false }),
 
     dismiss: (notice) => {
       if (notice === "error") set({ error: null })

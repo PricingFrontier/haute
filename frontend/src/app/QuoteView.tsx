@@ -20,7 +20,6 @@ import useWorkbenchViewStore, { ZOOM_STEP } from "../stores/useWorkbenchViewStor
 import { answer } from "../utils/answers"
 import { canonicalJson } from "../utils/canonicalJson"
 import { relativeTime } from "../utils/relativeTime"
-import { dayText } from "../utils/isoDate"
 import { transactionType } from "../utils/quoteIdentity"
 import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
@@ -31,7 +30,8 @@ import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
 import { applyBlock, endorsedPeriod, warningTexts, type ConfirmedEndorsement, type EndorsementDraft } from "./endorsing"
 import HistoryPanel from "./HistoryPanel"
-import { bindBlock, CHANGE_LABEL, endorseBlock, madeBlock, ownEarliest, quoteKind, takesEndorsement, undoBlock } from "./quoteActions"
+import { bindBlock, CHANGE_LABEL, endorseBlock, madeBlock, ownEarliest, takesEndorsement, undoBlock } from "./quoteActions"
+import { askChange, changeAsked, type AskedChange } from "./quoteChanges"
 import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
 import { editPath, followLink, listPath, navigate, policyPath, quotePath, setLeaveGuard, type AppRoute } from "./route"
 import { BUTTON, ChangeLabel, Notice, ReleaseNotice, StageChip } from "./ui"
@@ -334,87 +334,17 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
                 ? "The quote does not pass Validation"
                 : null
 
-  const markFinal = async () => {
-    if (quote === null) return
-    const yes = await confirmed({
-      title: `Mark ${quote.label} final?`,
-      text: "It becomes the final quotation, and takes no save until someone amends it, giving a reason.",
-      confirm: "Mark final",
-    })
-    if (!yes) return
-    await answer([openQuotePart()], change("final", {}, quote), {
-      ok: (changed) => {
-        if (changed !== null) addToast("success", `${quote.label} is final`)
-      },
-    })
-  }
-
-  const amend = async () => {
-    if (quote === null) return
-    const given = await useQuestionStore.getState().ask({
-      title: `Amend ${quote.label}?`,
-      text: "It goes back to draft, and its next save replaces the final quotation.",
-      confirm: "Amend",
-      reason: { label: "Why it is being amended" },
-    })
-    if (given === null) return
-    await answer([openQuotePart()], change("amend", { reason: given.reason }, quote), {
-      ok: (changed) => {
-        if (changed !== null) addToast("success", `${quote.label} is a draft again`)
-      },
-    })
-  }
-
   const bindTitle = reason !== "final" || quote === null ? closedWhy : bindBlock(form, quote)
 
-  const bind = async () => {
+  /** Ask whether to make `kind` of the quote, and make it. */
+  const make = async (kind: AskedChange) => {
     if (quote === null) return
-    const yes = await confirmed({
-      title: `Bind ${quote.label}?`,
-      text: `It becomes the bound quote of ${quote.reference}, its values and price kept as they are. No other option of its term can then be bound or renewed.`,
-      confirm: "Bind",
-    })
-    if (!yes) return
-    await answer([openQuotePart()], change("bind", {}, quote), {
+    const asked = changeAsked(kind, quote)
+    const fields = await askChange(asked.question)
+    if (fields === null) return
+    await answer([openQuotePart()], change(kind, fields, quote), {
       ok: (changed) => {
-        if (changed !== null) addToast("success", `${quote.label} is bound`)
-      },
-    })
-  }
-
-  const action = async () => {
-    if (quote === null) return
-    const cancels = quoteKind(quote) === "cancellation"
-    const from = dayText(String(quote.details[QUOTE_DETAILS.effective_date]))
-    const yes = await confirmed({
-      title: `Action ${quote.label}?`,
-      text: cancels
-        ? `It cancels the policy from ${from}, its values and price kept as they are. The policy then takes no other change.`
-        : `It changes the policy from ${from}, its values and price kept as they are. Any other MTA or cancellation at quote is then out of date.`,
-      confirm: "Action",
-    })
-    if (!yes) return
-    await answer([openQuotePart()], change("action", {}, quote), {
-      ok: (changed) => {
-        if (changed !== null) addToast("success", `${quote.label} is actioned`)
-      },
-    })
-  }
-
-  /** Undo the Bind or the Action the quote stands by, back at the stage before. */
-  const undo = async () => {
-    if (quote === null) return
-    const [done, back] = quote.stage === "bound" ? ["bind", "final"] : ["action", "at quote"]
-    const given = await useQuestionStore.getState().ask({
-      title: `Undo the ${done} of ${quote.label}?`,
-      text: `It goes back to ${back === "final" ? "final" : "quote"}, its values and price kept as they are.`,
-      confirm: `Undo ${done}`,
-      reason: { label: "Why it is being undone" },
-    })
-    if (given === null) return
-    await answer([openQuotePart()], change("undo", { reason: given.reason }, quote), {
-      ok: (changed) => {
-        if (changed !== null) addToast("success", `${quote.label} is ${back} again`)
+        if (changed !== null) addToast("success", asked.done)
       },
     })
   }
@@ -423,17 +353,12 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
   // Only a quote read only for its stage alone is endorsed, and one sent before is answered first.
   const endorseTitle = quote === null || reason !== quote.stage ? closedWhy : (endorseBlock(quote) ?? (offered !== null && offered.pending !== null ? "An amendment sent before has no answer yet" : null))
 
-  // Opened from its policy's page to have something done to it, it is at once, where it takes it.
-  const starting = useOpenQuoteStore((s) => (s.status === "ready" ? s.starting : null))
+  // Opened from its policy's page to be endorsed, its sheets take that at once, where it takes it.
+  const starting = useOpenQuoteStore((s) => s.status === "ready" && s.starting)
   useEffect(() => {
-    if (starting === null || useOpenQuoteStore.getState().starting === null) return
+    if (!starting || !useOpenQuoteStore.getState().starting) return
     useOpenQuoteStore.getState().started()
-    if (starting === "final" && finalBlock === null) void markFinal()
-    if (starting === "action" && finalBlock === null) void action()
-    if (starting === "bind" && bindTitle === null) void bind()
-    if (starting === "amend" && reason === "final") void amend()
-    if (starting === "endorse" && endorseTitle === null) void useOpenQuoteStore.getState().startEndorsing()
-    if (starting === "undo" && undoTitle === null) void undo()
+    if (endorseTitle === null) void useOpenQuoteStore.getState().startEndorsing()
     // Once, as the quote opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [starting])
@@ -508,23 +433,23 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
             Cancel
           </ToolbarButton>
         ) : quote?.stage === "final" ? (
-          <ToolbarButton icon={LockOpen} onClick={() => void amend()} disabled={working || reason !== "final"} title={reason === "final" ? "Take the quote back to draft to amend it, giving a reason" : closedWhy}>
+          <ToolbarButton icon={LockOpen} onClick={() => void make("amend")} disabled={working || reason !== "final"} title={reason === "final" ? "Take the quote back to draft to amend it, giving a reason" : closedWhy}>
             Amend
           </ToolbarButton>
         ) : quote?.stage === "bound" ? (
-          <ToolbarButton icon={Undo2} onClick={() => void undo()} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to final, giving a reason"}>
+          <ToolbarButton icon={Undo2} onClick={() => void make("undo")} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to final, giving a reason"}>
             Undo bind
           </ToolbarButton>
         ) : quote?.stage === "actioned" ? (
-          <ToolbarButton icon={Undo2} onClick={() => void undo()} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to quote, giving a reason"}>
+          <ToolbarButton icon={Undo2} onClick={() => void make("undo")} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to quote, giving a reason"}>
             Undo action
           </ToolbarButton>
         ) : quote?.stage === "quote" ? (
-          <ToolbarButton icon={CheckCheck} onClick={() => void action()} disabled={working || finalBlock !== null} title={finalBlock ?? "Make this what the policy holds"}>
+          <ToolbarButton icon={CheckCheck} onClick={() => void make("action")} disabled={working || finalBlock !== null} title={finalBlock ?? "Make this what the policy holds"}>
             Action
           </ToolbarButton>
         ) : (
-          <ToolbarButton icon={BadgeCheck} onClick={() => void markFinal()} disabled={working || finalBlock !== null} title={finalBlock ?? "Pin the quote as the final quotation"}>
+          <ToolbarButton icon={BadgeCheck} onClick={() => void make("final")} disabled={working || finalBlock !== null} title={finalBlock ?? "Pin the quote as the final quotation"}>
             Mark final
           </ToolbarButton>
         )}
@@ -532,7 +457,7 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
       {endorsing !== null && quote !== null && <EffectiveDate effective={endorsing.effective} period={endorsedPeriod(quote)} disabled={working || unanswered !== null} />}
       {endorsing === null && quote?.stage === "final" && (
         <ToolbarColumn role="group" aria-label="Bind">
-          <ToolbarButton icon={Lock} onClick={() => void bind()} disabled={working || bindTitle !== null} title={bindTitle ?? "Make this the bound quote of its term"}>
+          <ToolbarButton icon={Lock} onClick={() => void make("bind")} disabled={working || bindTitle !== null} title={bindTitle ?? "Make this the bound quote of its term"}>
             Bind
           </ToolbarButton>
         </ToolbarColumn>

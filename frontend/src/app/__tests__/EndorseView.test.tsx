@@ -123,9 +123,9 @@ describe("endorsing on the quote's page", () => {
     ["not at all where a later version stands since", { ...BOUND, current_option: 3 }, 0],
   ])("starts %s when its policy's page opened it to be endorsed", async (_, quote, asked) => {
     await navigate("/policies/Q-000001", { force: true })
-    await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, "endorse")
+    await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, true)
     await opened(quote)
-    await waitFor(() => expect(useOpenQuoteStore.getState().starting).toBeNull())
+    await waitFor(() => expect(useOpenQuoteStore.getState().starting).toBe(false))
     expect(screen.queryAllByTestId("quote-endorsing")).toHaveLength(asked)
     expect(openToEndorse).toHaveBeenCalledTimes(asked)
   })

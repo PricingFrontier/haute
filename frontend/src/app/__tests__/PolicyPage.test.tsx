@@ -1,8 +1,7 @@
 /**
  * The policy's page (specs/workbench): who a reference is for, where it stands and what is in
- * force today, what is done to its leading entry from its head, a table for each term of its
- * entries, each read, edited and acted on from its row, an archive and its Undo reading the
- * page again, and what a loading, missing or refused policy says.
+ * force today, a table for each term of its entries, each read, edited and acted on from its
+ * row, what is asked there first, each change and an archive's Undo reading the page again, and what a loading, missing or refused policy says.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
@@ -10,22 +9,26 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 vi.mock("../../api/app", () => ({
   fetchAppPolicy: vi.fn(),
   changeAppQuote: vi.fn(),
+  changeAppQuoteOnce: vi.fn(),
   openAppQuote: vi.fn(),
   editAppQuote: vi.fn(async () => ({ editor: "ana@example.com", lease_seconds: 180 })),
   releaseAppQuote: vi.fn(async () => {}),
   createAppQuote: vi.fn(),
 }))
 
-import { changeAppQuote, editAppQuote, fetchAppPolicy, openAppQuote } from "../../api/app"
+import { changeAppQuote, changeAppQuoteOnce, editAppQuote, fetchAppPolicy, openAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
+import { ServerUnreachableError } from "../../api/transportErrors"
 import type { WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../../api/types"
+import QuestionDialog from "../../components/QuestionDialog"
 import ToastContainer from "../../components/Toast"
+import useQuestionStore from "../../stores/useQuestionStore"
 import useToastStore from "../../stores/useToastStore"
 import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
 import NewQuoteWindow from "../NewQuoteWindow"
 import PolicyPage from "../PolicyPage"
-import { QUOTES_RECHECK_MS } from "../quoteValues"
+import { draftKey, QUOTES_RECHECK_MS, writeDraft } from "../quoteValues"
 import { navigate, routeOf, setLeaveGuard } from "../route"
 import useAppStore from "../useAppStore"
 import useNewQuoteStore from "../useNewQuoteStore"
@@ -48,6 +51,7 @@ const Shown = ({ reference }: { reference: string }) => (
   <>
     <PolicyPage reference={reference} />
     <NewQuoteWindow />
+    <QuestionDialog />
     <ToastContainer />
   </>
 )
@@ -55,6 +59,7 @@ const row = (label: string) => screen.getByTestId(`entry-${label}`)
 /** What each cell of the entry labelled `label` says, but for its buttons. */
 const cells = (label: string) => [...row(label).querySelectorAll("td")].slice(0, 8).map((cell) => cell.textContent)
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }))
+const answerQuestion = (name: string) => fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name }))
 /** Pick `item` from the menu of the row of the entry labelled `label`. */
 const pick = (label: string, item: string) => {
   fireEvent.click(screen.getByRole("button", { name: `Actions for ${label}` }))
@@ -77,6 +82,7 @@ describe("PolicyPage", () => {
     useAppStore.setState({ release, form: { ...sheets, schema: { tables: [detailsTable(), ...sheets.schema.tables] } }, revision: "rev-9", people: [] })
     usePolicyStore.setState({ reference: null, policy: null, status: "idle", error: null, refusals: 0 })
     useNewQuoteStore.setState({ shown: null })
+    useQuestionStore.setState({ question: null })
     useToastStore.setState({ toasts: [] })
     await navigate("/policies/ABC-1", { force: true })
   })
@@ -87,6 +93,7 @@ describe("PolicyPage", () => {
     vi.useRealTimers()
     setLeaveGuard(null)
     window.sessionStorage.clear()
+    window.localStorage.clear()
   })
 
   it("shows who a policy is for, where it stands, what is in force and every entry of each term", async () => {
@@ -257,11 +264,73 @@ describe("PolicyPage", () => {
     expect(window.location.pathname).toBe("/policies/ABC-1")
   })
 
-  it.each(["Amend", "Undo bind"])("opens an entry to edit to %s it there", async (item) => {
+  const mta = changeQuote({ priced_release: release.id }, "mta")
+  it.each<[string, string, WorkbenchAppQuote, string, string, string]>([
+    ["Mark final", "final", option({ priced_release: release.id }), "Mark ABC-1/1 final?", "ABC-1/1 is final", ""],
+    ["Bind", "bind", option({ stage: "final" }), "Bind ABC-1/1?", "ABC-1/1 is bound", ""],
+    ["Action", "action", { ...mta, reference: "ABC-1", label: "ABC-1/2" }, "Action ABC-1/2?", "ABC-1/2 is actioned", ""],
+    ["Amend", "amend", option({ stage: "final" }), "Amend ABC-1/1?", "ABC-1/1 is a draft again", "Why it is being amended"],
+    ["Undo bind", "undo", BOUND, "Undo the bind of ABC-1/1?", "ABC-1/1 is final again", "Why it is being undone"],
+    ["Undo action", "undo", { ...mta, reference: "ABC-1", label: "ABC-1/2", stage: "actioned", current_option: 2 }, "Undo the action of ABC-1/2?", "ABC-1/2 is at quote again", "Why it is being undone"],
+  ])("asks before a %s and makes it, the page staying and read again", async (item, change, entry, question, done, why) => {
+    const sent = vi.mocked(change === "final" || change === "amend" ? changeAppQuote : changeAppQuoteOnce).mockResolvedValue({ quote: entry })
+    await show(policyOf([entry]))
+
+    pick(entry.label, item)
+    expect(screen.getByTestId("question")).toHaveTextContent(question)
+    answerQuestion("Cancel")
+    await vi.waitFor(() => expect(screen.queryByTestId("question")).toBeNull())
+    expect(sent).not.toHaveBeenCalled()
+
+    pick(entry.label, item)
+    if (why !== "") fireEvent.change(screen.getByLabelText(why), { target: { value: "A slip" } })
+    answerQuestion(item)
+    expect(await screen.findByText(done)).toBeInTheDocument()
+    expect(sent.mock.calls.map((call) => call.slice(0, 5))).toEqual([["ABC-1", entry.option, change, 1, why === "" ? {} : { reason: "A slip" }]])
+    expect(fetchAppPolicy).toHaveBeenCalledTimes(2)
+    expect([window.location.pathname, vi.mocked(editAppQuote).mock.calls]).toEqual(["/policies/ABC-1", []])
+  })
+
+  it("says that what was typed and never saved is no part of a quote marked final", async () => {
+    await show(policyOf([option({ priced_release: release.id })]))
+    pick("ABC-1/1", "Mark final")
+    expect(screen.getByTestId("question")).not.toHaveTextContent("unsaved")
+    answerQuestion("Cancel")
+
+    writeDraft(draftKey(release.pipeline_name, release.principal ?? "", "ABC-1/1"), { values: { policy: [{ state: "CA" }] }, version: 1, places: {}, keptAt: "2026-10-12T10:00:00Z", pending: null })
+    pick("ABC-1/1", "Mark final")
+    expect(screen.getByTestId("question")).toHaveTextContent("Your unsaved changes to it are left out.")
+  })
+
+  it("reads the page again when a change is refused, and sends one with no answer again as it was", async () => {
+    vi.mocked(changeAppQuoteOnce)
+      .mockRejectedValueOnce(new ApiError("HTTP 409", 409, "no", {}, { message: "jo is editing ABC-1/1.", error_code: "quote_being_edited", editor: "jo" }))
+      .mockRejectedValueOnce(new ServerUnreachableError("/api/app", new TypeError("Failed to fetch")))
+      .mockResolvedValueOnce(changed({ reference: "ABC-1", stage: "bound", version: 2 }))
+    await show(policyOf([option({ stage: "final" })]))
+    const bind = () => {
+      pick("ABC-1/1", "Bind")
+      answerQuestion("Bind")
+    }
+
+    bind()
+    expect(await screen.findByText("Could not bind ABC-1/1: jo is editing ABC-1/1.")).toBeInTheDocument()
+    await vi.waitFor(() => expect(fetchAppPolicy).toHaveBeenCalledTimes(2))
+    bind()
+    expect(await screen.findByText("Could not bind ABC-1/1: Haute's server could not be reached.")).toBeInTheDocument()
+    expect(fetchAppPolicy).toHaveBeenCalledTimes(2)
+    bind()
+    expect(await screen.findByText("ABC-1/1 is bound")).toBeInTheDocument()
+    const keys = vi.mocked(changeAppQuoteOnce).mock.calls.map((call) => call[5])
+    expect([keys[0] === keys[1], keys[1] === keys[2]]).toEqual([false, true])
+  })
+
+  it("opens a bound entry to edit for its wording to be amended there", async () => {
     await show(policyOf([BOUND]))
-    pick("ABC-1/1", item)
+    pick("ABC-1/1", "Amend")
     await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/1/edit"))
     expect(editAppQuote).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("question")).toBeNull()
   })
 
   it("turns off in a row's menu what an option bound in its term rules out, saying which", async () => {

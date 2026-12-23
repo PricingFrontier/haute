@@ -255,7 +255,8 @@ export function Menu({ label, icon: Icon, text, items, testId }: { label: string
                 disabled={item.disabled}
                 title={item.title}
                 onClick={() => {
-                  setOpen(false)
+                  // The button has the focus again, for a window the item opens to give back.
+                  escape()
                   item.run()
                 }}
                 className="flex h-7 shrink-0 items-center gap-2 px-2.5 text-left text-xs hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none disabled:opacity-40"

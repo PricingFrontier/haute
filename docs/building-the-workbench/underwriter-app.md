@@ -55,7 +55,7 @@ Each has these buttons and an **Actions** menu:
 - **Read** opens the quote to look at it, changing nothing.
 - **Edit** opens it to work on it. One person edits a quote at a time: **Edit** on a quote someone else is editing says who, and **Read** still opens it. A quote is free again as its editor leaves it, or a few minutes after their page closes.
 
-The **Actions** menu holds the rest of what you do to a quote. It is the same list for every quote: one the quote can't take as it stands is greyed out, and says why when you point at it. **Mark final**, **Bind**, **Action**, **Amend** and the two **Undo** actions open the quote first, so you can see what you are changing.
+The **Actions** menu holds the rest of what you do to a quote. It is the same list for every quote: one the quote can't take as it stands is greyed out, and says why when you point at it. **Mark final**, **Bind**, **Action**, **Amend** and the two **Undo** actions ask you to confirm on the page you are on. They act on the quote as it was last saved. Only **Amend** on a bound quote or an actioned MTA opens the quote, for you to type its new wording.
 
 | Action | What it does |
 |---|---|
