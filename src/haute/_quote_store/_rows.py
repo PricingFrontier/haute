@@ -35,6 +35,7 @@ from haute._workbench_form import (
     cancels,
     entry_type,
     identity_names,
+    kept_whole,
 )
 from haute._workbench_tables import (
     WorkbenchTable,
@@ -549,8 +550,8 @@ def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows
     table that the sheets hide for them, and that the store holds null, holding the default a
     new quote starts its column with: the store keeps nothing of a hidden cell, so a sheet
     hidden when the quote was saved shows its defaults once it shows. A box held unticked is
-    false, not null, and stays unticked, and ``quote_details`` is stored whole, its cells read
-    as saved. A default can show what holds it, as a box ticked by default showing the sheet it
+    false, not null, and stays unticked, and Haute's own tables are stored whole, their cells
+    read as saved. A default can show what holds it, as a box ticked by default showing the sheet it
     is on, which would show and price what the quote was not saved with: the defaults are filled
     together when together they change nothing that shows, else one at a time in the schema's
     order, each that would change it left out."""
@@ -558,7 +559,7 @@ def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows
     starts = [
         (table.name, column.name, start)
         for table in form.data_schema.tables
-        if table.name != QUOTE_DETAILS_NAME
+        if not kept_whole(table.name)
         for column in table.columns
         if (start := starting_value(table, column)) is not None
         and (table.name, column.name) in shown.hidden

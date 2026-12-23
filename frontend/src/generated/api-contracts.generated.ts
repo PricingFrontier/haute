@@ -6445,6 +6445,7 @@ export interface SchemaTable {
   rows: 'one' | 'many';
 }
 export interface SchemaColumn {
+  charge: Charge | null;
   decimal_places: number | null;
   default_value: string | boolean;
   group: string;
@@ -6463,6 +6464,14 @@ export interface SchemaColumn {
   use_grouping: boolean;
   validation: boolean;
   validation_message: string;
+}
+/**
+ * How a field of ``transaction_amounts`` is charged.
+ */
+export interface Charge {
+  charged: 'term' | 'once';
+  in_total: boolean;
+  on: ('new' | 'mta' | 'cancellation')[];
 }
 /**
  * A column of a CSV in the pipeline's ``files/params/`` folder: the file by its name in

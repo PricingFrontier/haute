@@ -15,10 +15,10 @@
 import type { Edge } from "@xyflow/react"
 import type { SchemaTable, WorkbenchColumn, WorkbenchTable } from "../api/types"
 import type { SubmodelBoundaryEdgeData } from "../types/node"
+import { indexTextLimit, keyText, listed } from "./indexText"
 import { NODE_TYPES } from "./nodeTypes"
 import { castFamily } from "./polarsDtypes"
-import { IDENTITY_LENGTH, QUOTE_DETAILS_NAME, tableIndex } from "./quoteIdentity"
-import { indexTextLimit, keyText, listed } from "./sheetValues"
+import { AMOUNTS_NAME, IDENTITY_LENGTH, QUOTE_DETAILS_NAME, tableIndex } from "./quoteIdentity"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 
 /** The workbench's tables and sample quote from one fetch, numbered so that only the newest counts. */
@@ -34,13 +34,17 @@ export interface WorkbenchTables {
 }
 
 /**
- * Tables' ports: those with a column, by `port`, in order, a port counting once. A table
- * without a column has no frame to read into or to fill, so no port.
+ * Whether a node has a port for `table`: it holds a column, and so a frame to read into or to
+ * fill, and is not the inputs of Haute's `transaction_amounts`, which Haute reads and no
+ * pipeline does (`WorkbenchTable.has_port`).
  */
+const isPort = (table: WorkbenchTable): boolean => table.columns.length > 0 && !(table.name === AMOUNTS_NAME && table.side === "input")
+
+/** Tables' ports (`isPort`), by `port`, in order, a port counting once. */
 export function workbenchTablePorts(tables: readonly WorkbenchTable[]): string[] {
   const ports: string[] = []
   for (const table of tables) {
-    if (table.columns.length > 0 && !ports.includes(table.port)) ports.push(table.port)
+    if (isPort(table) && !ports.includes(table.port)) ports.push(table.port)
   }
   return ports
 }

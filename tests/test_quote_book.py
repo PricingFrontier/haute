@@ -37,7 +37,7 @@ from haute._quote_store import (
     open_book,
 )
 from haute._quote_store._store import writing
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
 from tests._store_servers import Target, backends, configured, database
 
@@ -52,7 +52,7 @@ def column(name: str, type_: str = "str", **rest: Any) -> dict[str, Any]:
     return {"name": name, "type": type_, **rest}
 
 
-FORM = with_quote_details(
+FORM = with_own_tables(
     FormSpec.model_validate(
         {
             "name": PROJECT,
@@ -570,7 +570,7 @@ def test_text_of_spaces_alone_is_no_value(book: QuoteBook) -> None:
 
 #: A form whose columns hold every kind of rule: a range, allowed values, a required input
 #: the sheets show for the north alone, and a validation the pipeline fills.
-RULED = with_quote_details(
+RULED = with_own_tables(
     FormSpec.model_validate(
         {
             "name": PROJECT,
@@ -1501,6 +1501,7 @@ def test_a_quotes_outputs_open_as_the_pricing_rendered_them(book: QuoteBook) -> 
     identity = {"quote_reference": "A-1", "quote_option": 1}
     answered = finite_document(
         {
+            "transaction_amounts": identity,
             "premium": {**identity, **priced["premium"]},
             "vehicle_premium": [{**identity, **row} for row in priced["vehicle_premium"]],
         }
@@ -1545,7 +1546,7 @@ def test_a_preset_row_whose_value_is_no_longer_allowed_is_named_as_dropped(
     store: Target,
 ) -> None:
     def perils_form(options: list[str]) -> FormSpec:
-        return with_quote_details(
+        return with_own_tables(
             FormSpec.model_validate(
                 {
                     "name": PROJECT,
@@ -1608,7 +1609,7 @@ def _identity(quote: Any) -> tuple[str, int]:
 #: premium priced onto its own row: the equipment keyed by its index renamed item_number,
 #: the perils by the peril giving each row; a one-row table of both blocks; and a table of
 #: outputs alone, kept by its index in the pricing's order.
-BLOCKS = with_quote_details(
+BLOCKS = with_own_tables(
     FormSpec.model_validate(
         {
             "name": PROJECT,
@@ -1851,6 +1852,7 @@ def test_a_reopened_quote_answers_the_outputs_and_the_cells_it_was_saved_with(
     identity = {"quote_reference": "E-1", "quote_option": 1}
     answered = finite_document(
         {
+            "transaction_amounts": identity,
             "equipment": [
                 {**identity, "item_number": 1, "premium": 10.0, "loading": None},
                 {**identity, "item_number": 3, "premium": 30.0, "loading": 1.5},
@@ -1928,7 +1930,7 @@ def test_a_quotes_activity_names_who_did_what_and_the_quotes_made_from_it(book: 
 #: Sites keyed by a typed Text index the underwriter names, each priced on its row; items
 #: numbered by a Text index; and products, a table of outputs alone keyed by the product
 #: the pricing gives.
-KINDS = with_quote_details(
+KINDS = with_own_tables(
     FormSpec.model_validate(
         {
             "name": PROJECT,

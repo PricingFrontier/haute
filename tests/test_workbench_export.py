@@ -30,7 +30,7 @@ from haute._workbench_export import (
     preview_export,
     sheet_name_problem,
 )
-from haute._workbench_form import FormSpec, SchemaColumn, column_label, with_quote_details
+from haute._workbench_form import FormSpec, SchemaColumn, column_label, with_own_tables
 from haute._workbench_tables import previewed_quote, sample_quote
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
@@ -210,7 +210,7 @@ def spec_of(form: dict[str, Any]) -> FormSpec:
 
 def priced_sample(form: dict[str, Any]) -> dict[str, Any]:
     """The sample as the tables route types it for a pricing of *form*."""
-    typed: dict[str, Any] = to_json_safe(sample_quote(with_quote_details(spec_of(form))))
+    typed: dict[str, Any] = to_json_safe(sample_quote(with_own_tables(spec_of(form))))
     return typed
 
 
@@ -524,7 +524,7 @@ def test_each_problem_is_named_and_refuses_the_export(
     cells: list[dict[str, str]], file_name: str, problem: str
 ) -> None:
     form = with_cells(*cells, file_name=file_name)
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     widget = spec.pages[0].sections[0].widgets[1]
     assert cells_problems(spec, widget.target) == [problem]
@@ -609,7 +609,7 @@ def test_each_problem_of_a_block_is_named_and_refuses_the_export(
     cells: list[dict[str, str]], blocks: list[dict[str, Any]], problem: str
 ) -> None:
     form = with_blocks(*blocks, cells=tuple(cells))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [problem]
     with pytest.raises(ExportRefusedError) as refused:
@@ -636,7 +636,7 @@ def test_a_block_beside_or_under_what_else_is_written_has_no_problem(
     cells: list[dict[str, str]], blocks: list[dict[str, Any]]
 ) -> None:
     form = with_blocks(*blocks, cells=tuple(cells))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == []
 
@@ -646,7 +646,7 @@ def test_a_block_s_problems_follow_the_cells_in_the_view_s_order() -> None:
         block("items", ["nope", "value", "value"], "History", "A0"),
         cells=(cell("policy.nope", "Slip", "B3"),),
     )
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     # The same list `cellsProblems` gives in the view (workbenchForm.test.ts).
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [
@@ -815,7 +815,7 @@ def test_a_block_s_value_not_of_its_column_s_type_is_refused_naming_the_field() 
 
 def test_a_cell_s_problems_are_named_in_the_view_s_order() -> None:
     form = with_cells(cell("policy.nope", "History", "B03", "x"))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     widget = spec.pages[0].sections[0].widgets[1]
     # The same list `cellsProblems` gives in the view (workbenchForm.test.ts).
@@ -830,7 +830,7 @@ def test_a_cell_s_problems_are_named_in_the_view_s_order() -> None:
 @pytest.mark.parametrize("blank", ["", " "])
 def test_a_label_cell_left_blank_writes_no_label(blank: str) -> None:
     form = with_cells(cell("quote_details.insured", "Slip", "B3", blank))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == []
     _, data = export(form)
@@ -847,7 +847,7 @@ def test_one_label_cell_on_two_sheets_is_two_cells() -> None:
         cell("quote_details.insured", "Slip", "B3", "A3"),
         cell("policy.note", "Summary", "B3", "A3"),
     )
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == []
 
@@ -976,7 +976,7 @@ def test_a_priced_mta_is_exported_and_one_changing_another_version_is_refused_as
     form = copy.deepcopy(FORM)
     form["sample"]["quote_details"][0].update(transaction_type="mta", effective_date="2026-08-08")
     form["previous"] = {"inputs": {"policy": {"state": "TX"}}, "outputs": {"pricing": {}}}
-    priced = to_json_safe(previewed_quote(with_quote_details(spec_of(form))))
+    priced = to_json_safe(previewed_quote(with_own_tables(spec_of(form))))
 
     _, data = preview_export(spec_of(form), EXPORT_ID, priced, PRICED)
 
@@ -1198,7 +1198,7 @@ def test_true_false_text_where_no_tick_takes_it_is_a_problem_named_as_the_view_n
     cells: list[dict[str, Any]], blocks: list[dict[str, Any]], problem: str
 ) -> None:
     form = with_blocks(*blocks, cells=tuple(cells))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     # The same words `cellsProblems` gives in the view (workbenchForm.test.ts).
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [problem]
@@ -1206,7 +1206,7 @@ def test_true_false_text_where_no_tick_takes_it_is_a_problem_named_as_the_view_n
 
 def test_true_false_text_follows_its_cell_s_column_problems_and_precedes_its_sheet_s() -> None:
     form = with_cells(ticked("policy.note", "History", "B3", X_OR_BLANK))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [
         "writes policy.note with True/False text, but it is not a True/false column",
@@ -1366,7 +1366,7 @@ def test_an_empty_text_on_a_true_false_column_is_a_problem_named_as_the_view_nam
 ) -> None:
     form = with_blocks(*blocks, cells=tuple(cells))
     form["schema"]["tables"][3]["inputs"].append(column("insured_item", "bool"))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     # The same words `cellsProblems` gives in the view (workbenchForm.test.ts).
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [problem]
@@ -1379,7 +1379,7 @@ def test_an_empty_text_on_a_tick_follows_its_true_false_text_s_place_and_precede
     None
 ):
     form = with_cells(emptied("policy.sprinklered", "History", "B3", "None"))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [
         "writes policy.sprinklered with a text for when it is empty, but it is a True/false column",

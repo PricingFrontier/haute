@@ -16,7 +16,7 @@ from haute._workbench_form import (
     FieldRef,
     FormSpec,
     SingleCondition,
-    with_quote_details,
+    with_own_tables,
 )
 from haute._workbench_visibility import condition_fits, visibility
 
@@ -292,7 +292,7 @@ def test_a_condition_reads_an_entry_that_says_no_transaction_type_as_new(
         "op": "not_equals",
         "values": ["new"],
     }
-    spec = with_quote_details(every_type_form(match="all", conditions=[adjusted]))
+    spec = with_own_tables(every_type_form(match="all", conditions=[adjusted]))
     spec.pages[0].sections[0].widgets[0].fields.append(
         FieldRef(table="quote_details", column="transaction_type")
     )
@@ -319,7 +319,7 @@ def test_a_condition_reads_an_entry_that_says_no_transaction_type_as_new(
 def test_no_condition_tests_validation_passed_which_the_checks_work_out_from_what_shows(
     condition: dict[str, Any], fits: bool
 ) -> None:
-    form = with_quote_details(every_type_form())
+    form = with_own_tables(every_type_form())
     single = Condition.model_validate({"table": "quote_details", **condition})
 
     assert condition_fits(form, single) is fits

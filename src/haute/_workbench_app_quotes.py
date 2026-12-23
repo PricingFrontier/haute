@@ -80,8 +80,8 @@ from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     FormSpec,
     identity_names,
+    locked_inputs,
     managed_details,
-    untyped_details,
 )
 from haute._workbench_tables import (
     carries_identity,
@@ -156,17 +156,14 @@ Pricer = Callable[[WorkbenchValues, Mapping[str, Any] | None], Awaitable[Pricing
 
 
 def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
-    """The quote_details cells of a new quote the app sets in *form*, by table and column name,
-    those saying what a change is, empty on one, and the quote's name, which a save keeps as the
-    quote was made (:meth:`QuoteBook.managed`): no typing."""
-    return frozenset(
-        (QUOTE_DETAILS_NAME, column_name)
-        for column_name in (
-            *managed_details(form.reference),
-            *untyped_details("new"),
-            "quote_name",
-        )
-    )
+    """The cells of a new quote no underwriter types in *form*, by table and column name: the
+    quote_details the app sets, the quote's name, which a save keeps as the quote was made
+    (:meth:`QuoteBook.managed`), and those saying what a change is or what one charges, empty on
+    a new quote (:func:`haute._workbench_form.locked_inputs`)."""
+    managed = (*managed_details(form.reference), "quote_name")
+    return locked_inputs(form.data_schema, "new") | {
+        (QUOTE_DETAILS_NAME, column_name) for column_name in managed
+    }
 
 
 @dataclass(frozen=True)

@@ -26,7 +26,7 @@ from haute._workbench_app_test import (
     server_store,
     sqlite_store,
 )
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_input import with_stand_in
 from haute._workbench_rollout import Clock
 from haute._workbench_tables import input_tables, quote_request
@@ -105,7 +105,7 @@ def _run(project: Path, spec: FormSpec, quotes: list[tuple[str, Any]]) -> Any:
 
 def _request(spec: FormSpec) -> dict[str, Any]:
     """The request a test quote saved from Preview holds: the sample's, under the stand-in."""
-    full = with_quote_details(spec)
+    full = with_own_tables(spec)
     return with_stand_in(input_tables(full), quote_request(full, {**PROJECT_VALUES, **DETAILS}))
 
 

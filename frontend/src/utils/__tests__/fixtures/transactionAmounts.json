@@ -1,0 +1,367 @@
+{
+  "about": "What transaction_amounts holds and who types what, which haute._workbench_amounts and the view's transactionAmounts.ts both answer (tests/test_workbench_amounts.py, transactionAmounts.test.ts).",
+  "table": {
+    "given": {
+      "inputs": [
+        {
+          "name": "inspection_fee",
+          "charge": {
+            "charged": "once",
+            "on": [
+              "new",
+              "mta"
+            ]
+          }
+        },
+        {
+          "name": "short_notice_fee",
+          "charge": {
+            "charged": "once",
+            "on": [
+              "cancellation"
+            ]
+          }
+        },
+        {
+          "name": "mta_fee",
+          "default_value": "25"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "levy",
+          "label": "Fire levy",
+          "charge": {
+            "charged": "term"
+          }
+        },
+        {
+          "name": "commission",
+          "charge": {
+            "charged": "term",
+            "in_total": false
+          }
+        },
+        {
+          "name": "option",
+          "charge": {
+            "charged": "once",
+            "on": [
+              "mta"
+            ]
+          }
+        },
+        {
+          "name": "premium",
+          "decimal_places": 0,
+          "number_format": "currency_gbp"
+        }
+      ]
+    },
+    "inputs": [
+      "mta_fee",
+      "cancellation_fee",
+      "inspection_fee",
+      "short_notice_fee",
+      "premium_override",
+      "premium_charged",
+      "policy_fee_override",
+      "policy_fee_charged",
+      "levy_override",
+      "levy_charged",
+      "commission_override",
+      "commission_charged",
+      "option_override",
+      "option_charged",
+      "mta_fee_override",
+      "mta_fee_charged",
+      "cancellation_fee_override",
+      "cancellation_fee_charged",
+      "inspection_fee_override",
+      "inspection_fee_charged",
+      "short_notice_fee_override",
+      "short_notice_fee_charged",
+      "refund_fees",
+      "override_reason",
+      "total_charged"
+    ],
+    "outputs": [
+      "premium",
+      "policy_fee",
+      "levy",
+      "commission",
+      "option"
+    ],
+    "decimal_places": 0,
+    "shown_as": {
+      "premium_charged": "currency_gbp",
+      "total_charged": "currency_gbp",
+      "levy_charged": "general"
+    },
+    "kinds": {
+      "premium": "priced",
+      "levy": "priced",
+      "option": "priced",
+      "mta_fee": "typed",
+      "inspection_fee": "typed",
+      "premium_override": "typed",
+      "option_override": "typed",
+      "refund_fees": "typed",
+      "override_reason": "typed",
+      "premium_charged": "worked_out",
+      "short_notice_fee_charged": "worked_out",
+      "total_charged": "worked_out",
+      "quote_reference": null,
+      "quote_option": null,
+      "total": null,
+      "other_charged": null,
+      "other_override": null
+    },
+    "typed_on": {
+      "premium": [],
+      "option": [],
+      "premium_charged": [],
+      "total_charged": [],
+      "mta_fee": [
+        "mta"
+      ],
+      "cancellation_fee": [
+        "cancellation"
+      ],
+      "inspection_fee": [
+        "new",
+        "mta"
+      ],
+      "short_notice_fee": [
+        "cancellation"
+      ],
+      "premium_override": [
+        "mta",
+        "cancellation"
+      ],
+      "policy_fee_override": [
+        "mta",
+        "cancellation"
+      ],
+      "levy_override": [
+        "mta",
+        "cancellation"
+      ],
+      "option_override": [
+        "mta",
+        "cancellation"
+      ],
+      "mta_fee_override": [
+        "cancellation"
+      ],
+      "inspection_fee_override": [
+        "cancellation"
+      ],
+      "cancellation_fee_override": [
+        "mta",
+        "cancellation"
+      ],
+      "short_notice_fee_override": [
+        "mta",
+        "cancellation"
+      ],
+      "refund_fees": [
+        "cancellation"
+      ],
+      "override_reason": [
+        "mta",
+        "cancellation"
+      ],
+      "quote_reference": null,
+      "quote_option": null
+    }
+  },
+  "quote_details": {
+    "typed_on": {
+      "effective_date": [
+        "mta",
+        "cancellation"
+      ],
+      "cancellation_reason": [
+        "cancellation"
+      ],
+      "cancellation_fee": [
+        "cancellation"
+      ],
+      "insured": null,
+      "inception_date": null,
+      "stage": null,
+      "validation_passed": null
+    }
+  },
+  "names": [
+    {
+      "name": "levy",
+      "beside": [],
+      "taken": null
+    },
+    {
+      "name": "premium",
+      "beside": [],
+      "taken": "transaction_amounts already has a column named premium"
+    },
+    {
+      "name": "Premium",
+      "beside": [],
+      "taken": "transaction_amounts already has a column named premium"
+    },
+    {
+      "name": "premium_charged",
+      "beside": [],
+      "taken": "transaction_amounts already has a column named premium_charged"
+    },
+    {
+      "name": "refund_fees",
+      "beside": [],
+      "taken": "transaction_amounts already has a column named refund_fees"
+    },
+    {
+      "name": "quote_option",
+      "beside": [],
+      "taken": "transaction_amounts already has a column named quote_option"
+    },
+    {
+      "name": "quote_reference",
+      "beside": [],
+      "taken": "transaction_amounts already has a column named quote_reference"
+    },
+    {
+      "name": "total",
+      "beside": [],
+      "taken": "Haute makes total_charged for a field named total, and transaction_amounts already has total_charged"
+    },
+    {
+      "name": "levy",
+      "beside": [
+        "levy_override"
+      ],
+      "taken": "Haute makes levy_override for a field named levy, and transaction_amounts already has levy_override"
+    },
+    {
+      "name": "levy_charged",
+      "beside": [
+        "levy"
+      ],
+      "taken": "transaction_amounts already has a column named levy_charged"
+    },
+    {
+      "name": "levy_charged",
+      "beside": [],
+      "taken": null
+    },
+    {
+      "name": "option",
+      "beside": [],
+      "taken": null
+    },
+    {
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "beside": [],
+      "taken": null
+    },
+    {
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "beside": [],
+      "taken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is too long: Haute makes aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_override for it, and a name is at most 63 characters"
+    }
+  ],
+  "charges": [
+    {
+      "charge": {
+        "charged": "term"
+      },
+      "output": true,
+      "problem": null
+    },
+    {
+      "charge": {
+        "charged": "term",
+        "in_total": false
+      },
+      "output": true,
+      "problem": null
+    },
+    {
+      "charge": {
+        "charged": "term"
+      },
+      "output": false,
+      "problem": "is typed, so it is charged once: only an output is charged over the term"
+    },
+    {
+      "charge": {
+        "charged": "term",
+        "on": [
+          "new"
+        ]
+      },
+      "output": true,
+      "problem": "is charged over the term, on every entry: it names none"
+    },
+    {
+      "charge": {
+        "charged": "once",
+        "on": [
+          "new"
+        ]
+      },
+      "output": true,
+      "problem": null
+    },
+    {
+      "charge": {
+        "charged": "once",
+        "on": [
+          "mta",
+          "new"
+        ]
+      },
+      "output": true,
+      "problem": null
+    },
+    {
+      "charge": {
+        "charged": "once",
+        "on": [
+          "cancellation"
+        ]
+      },
+      "output": false,
+      "problem": null
+    },
+    {
+      "charge": {
+        "charged": "once",
+        "on": [
+          "cancellation"
+        ]
+      },
+      "output": true,
+      "problem": "is an output, and no pipeline runs on a cancellation to fill it"
+    },
+    {
+      "charge": {
+        "charged": "once",
+        "on": []
+      },
+      "output": true,
+      "problem": "is charged once, so it says on what: new quotes and renewals, MTAs, both, or cancellations alone"
+    },
+    {
+      "charge": {
+        "charged": "once",
+        "on": [
+          "new",
+          "cancellation"
+        ]
+      },
+      "output": false,
+      "problem": "is charged once, so it says on what: new quotes and renewals, MTAs, both, or cancellations alone"
+    }
+  ]
+}

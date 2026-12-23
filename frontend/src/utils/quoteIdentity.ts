@@ -8,8 +8,9 @@
  * Integer `quote_option`, whatever the first is named (`ledBy`). Also here: a table's two
  * blocks, its inputs and its outputs, as the server's `SchemaTable` reads them; and Haute's
  * quote_details columns, by name, with those the app sets, which every request holds whatever
- * the sheets hide. A table and a column are known by their names (READ-23). Imported by
- * `workbenchForm` and `sheetVisibility` alike, which import each other, so it imports neither.
+ * the sheets hide. Who types which column on which entry is `entryTyping`'s. A table and a
+ * column are known by their names (READ-23). Imported by `workbenchForm` and
+ * `sheetVisibility` alike, which import each other, so it imports neither.
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 
@@ -19,6 +20,15 @@ import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
  * quote, and its Quotes page lists them.
  */
 export const QUOTE_DETAILS_NAME = "quote_details"
+
+/**
+ * The name of Haute's own table of what each entry of the quotes charges, second in every form
+ * (`AMOUNTS_NAME` in `haute._workbench_amounts`); its columns are `transactionAmounts`'.
+ */
+export const AMOUNTS_NAME = "transaction_amounts"
+
+/** The longest table or column name the quote store keeps whole (`STORE_NAME_LENGTH`). */
+export const STORE_NAME_LENGTH = 63
 
 /** The quote's option, the second column of its identity: its name in every form (`QUOTE_OPTION`). */
 export const QUOTE_OPTION = "quote_option"
@@ -113,38 +123,6 @@ export function managedDetails(reference: string): ReadonlySet<string> {
 export const TRANSACTION_TYPES = ["new", "mta", "cancellation"] as const
 export type TransactionType = (typeof TRANSACTION_TYPES)[number]
 
-/** A rule a column of quote_details may take in the schema (`DETAILS_TYPED`). */
-export type DetailRule = "required" | "min" | "max" | "options" | "options_source" | "default_value"
-
-/**
- * The columns that say what a change is, by name: the entries an underwriter types each on,
- * empty and taking no typing on any other, and the rules it takes (`CHANGE_DETAILS`).
- */
-export const CHANGE_DETAILS: Readonly<Partial<Record<QuoteDetailName, { typedOn: readonly TransactionType[]; rules: readonly DetailRule[] }>>> = {
-  effective_date: { typedOn: ["mta", "cancellation"], rules: [] },
-  cancellation_reason: { typedOn: ["cancellation"], rules: ["options", "options_source"] },
-  cancellation_fee: { typedOn: ["cancellation"], rules: ["min", "max"] },
-}
-
-/** The columns of quote_details an MTA and a cancellation take from the version of the policy each changes (`VERSION_DETAILS`). */
-export const VERSION_DETAILS: ReadonlySet<string> = new Set([QUOTE_DETAILS.quote_name, QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date])
-
-/** The columns that say what a change is that are empty on an entry of `type` and take no typing there (`untyped_details`). */
-export const untypedDetails = (type: TransactionType): string[] =>
-  Object.entries(CHANGE_DETAILS).filter(([, detail]) => !detail.typedOn.includes(type)).map(([name]) => name)
-
-/**
- * Whether an entry of `type` takes the input `column` of `table` from the version of the policy
- * it changes, so that it takes no typing there: its name and policy dates on an MTA, and on a
- * cancellation every input but the ones that say what it is (`locked_inputs`).
- */
-export function isLockedInput(table: Pick<SchemaTable, "name">, column: Pick<SchemaColumn, "name">, type: TransactionType): boolean {
-  const details = table.name === QUOTE_DETAILS_NAME
-  if (type === "new") return false
-  if (type === "mta") return details && VERSION_DETAILS.has(column.name)
-  return !(details && CHANGE_DETAILS[column.name as QuoteDetailName]?.typedOn.includes(type))
-}
-
 /**
  * The earliest day, as ISO text, a change of the version of a policy whose quote_details are
  * `details` can take effect on: its inception, or its own effective date when it is a change
@@ -167,28 +145,6 @@ export const entryType = (value: unknown): TransactionType | null =>
 /** What change `values`, a quote's rows by table, say it is; `new` where the cell says none of the three. */
 export const transactionType = (values: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>): TransactionType =>
   entryType(values[QUOTE_DETAILS_NAME]?.[0]?.[QUOTE_DETAILS.transaction_type]) ?? "new"
-
-/** Whether `column` of `table` takes `rule`: of quote_details' columns, none the app sets does, and those saying what a change is take their own (`details_rules`). */
-export function takesRule(table: Blocks, column: Pick<SchemaColumn, "name">, rule: DetailRule): boolean {
-  if (table.name !== QUOTE_DETAILS_NAME) return true
-  if (isManagedDetail(table, column)) return false
-  return CHANGE_DETAILS[column.name as QuoteDetailName]?.rules.includes(rule) ?? true
-}
-
-/**
- * The columns of quote_details the app changes over a quote's life, which the quote store
- * keeps but no request holds (`QUOTE_DETAILS_STORE_ONLY`): changing one never leaves a stored
- * price that its stored inputs no longer give.
- */
-export const QUOTE_DETAILS_STORE_ONLY: ReadonlySet<string> = new Set([
-  QUOTE_DETAILS.stage,
-  QUOTE_DETAILS.assignee,
-  QUOTE_DETAILS.archived,
-  QUOTE_DETAILS.modified_date,
-  QUOTE_DETAILS.modified_by,
-  QUOTE_DETAILS.haute_version,
-  QUOTE_DETAILS.validation_passed,
-])
 
 /**
  * The quote's identity at the head of every table but quote_details, as name and type: the
@@ -248,6 +204,7 @@ export const blankColumn = (name: string, type: SchemaColumn["type"]): SchemaCol
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
+  charge: null,
 })
 
 /** Whether `column` is the column named `name` of `type` as Haute makes it: nothing else set. */
@@ -362,9 +319,6 @@ export const isQuoteKey = (table: Blocks, column: Pick<SchemaColumn, "name">): b
  */
 export const isManagedDetail = (table: Blocks, column: Pick<SchemaColumn, "name">): boolean =>
   table.name === QUOTE_DETAILS_NAME && managedDetails(tableReference(table) ?? DEFAULT_REFERENCE).has(column.name)
-
-/** Whether `column` of `table` is one of quote_details' that say what a change is (`CHANGE_DETAILS`). */
-export const isChangeDetail = (table: Blocks, column: Pick<SchemaColumn, "name">): boolean => table.name === QUOTE_DETAILS_NAME && column.name in CHANGE_DETAILS
 
 /** A table's columns the sheets can show and test: its own inputs then its own outputs, the quote's identity left out. */
 export const sheetColumns = (table: Blocks): SchemaColumn[] => [...ownInputs(table), ...ownOutputs(table)]

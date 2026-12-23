@@ -54,7 +54,7 @@ from haute._workbench_form import (
     identity_names,
     managed_details,
     render_form,
-    with_quote_details,
+    with_own_tables,
 )
 from haute._workbench_params import params_files
 from haute._workbench_tables import sample_quote
@@ -358,6 +358,7 @@ FORM_FILES = [
     "schema/policy.json",
     "schema/pricing.json",
     "schema/quote_details.json",
+    "schema/transaction_amounts.json",
     "sheets/br_coverages.json",
     "sheets/quote_summary.json",
 ]
@@ -451,6 +452,7 @@ MINIMAL_FILES = {
         '  "name": "m",',
         '  "schema": [',
         '    "quote_details",',
+        '    "transaction_amounts",',
         '    "a",',
         '    "b"',
         "  ],",
@@ -460,6 +462,7 @@ MINIMAL_FILES = {
         "}",
     ),
     "schema/quote_details.json": lines("{", '  "columns": []', "}"),
+    "schema/transaction_amounts.json": "{}\n",
     "schema/a.json": lines(
         "{",
         '  "rows": "one",',
@@ -553,7 +556,7 @@ def config(project: Path) -> WorkbenchConfig:
 def spec_of(form: dict[str, Any]) -> FormSpec:
     """*form* as the editor holds it: checked, Haute's quote_details and the quote's identity
     in it, each sheet, section and component given its id."""
-    return with_quote_details(FormSpec.model_validate(form))
+    return with_own_tables(FormSpec.model_validate(form))
 
 
 def files_of(form: dict[str, Any] | FormSpec, project: Path) -> dict[str, bytes]:
@@ -742,11 +745,12 @@ def test_the_blank_form_round_trips_through_its_folder(project: Path) -> None:
 
     files = write_form(project, spec)
 
-    # One sheet holding one empty section and Haute's quote_details alone: no component and
-    # no sample.
+    # One sheet holding one empty section and Haute's own tables alone: no component and no
+    # sample.
     assert sorted(files) == [
         "form.json",
         "schema/quote_details.json",
+        "schema/transaction_amounts.json",
         "sheets/sheet_1.json",
     ]
     read = read_form_document(config(project)).spec
@@ -766,13 +770,20 @@ def test_the_folder_holds_an_index_and_a_file_per_table_sheet_component_and_samp
     # component's its name in lower case (Perils' is perils.json).
     assert sorted(files) == FORM_FILES
     index = json.loads(files["form.json"])
-    # The index keeps the tables' names as spelt, quote_details first, and the sheets in their
+    # The index keeps the tables' names as spelt, Haute's own first, and the sheets in their
     # tabs' order.
     assert index == {
         "version": 3,
         "name": "Contractors' equipment",
         "theme": {"sheet_color": "#1E293B"},
-        "schema": ["quote_details", "policy", "layers", "BR_Perils", "pricing"],
+        "schema": [
+            "quote_details",
+            "transaction_amounts",
+            "policy",
+            "layers",
+            "BR_Perils",
+            "pricing",
+        ],
         "sheets": ["br_coverages", "quote_summary"],
     }
     assert list(index) == ["version", "name", "theme", "schema", "sheets"]
@@ -1499,6 +1510,7 @@ def test_a_table_renamed_moves_its_schema_and_sample_files(project: Path) -> Non
     assert after["sample/cover_layers.json"] == before["sample/layers.json"]
     assert json.loads(after["form.json"])["schema"] == [
         "quote_details",
+        "transaction_amounts",
         "policy",
         "cover_layers",
         "BR_Perils",
@@ -1536,11 +1548,11 @@ def test_a_case_only_table_rename_changes_the_index_entry_and_no_file_s_name(
         ],
         [],
     )
-    assert json.loads(after["form.json"])["schema"][2] == "Layers"
+    assert json.loads(after["form.json"])["schema"][3] == "Layers"
     put(form_folder(project), after)
     spec = read_form_document(config(project)).spec
     assert spec == spec_of(capitals)
-    assert spec.data_schema.tables[2].name == "Layers"
+    assert spec.data_schema.tables[3].name == "Layers"
 
 
 def test_a_sheet_retitled_moves_its_file_and_its_index_entry_and_takes_its_new_name(
@@ -1629,7 +1641,7 @@ def test_a_column_deleted_and_made_again_under_its_name_is_the_column_that_name_
     )
     spec = read_form_document(config(project)).spec
     assert ref(component(spec, LIMITS_CHART).category) == ("layers", "layer_name")
-    assert spec.data_schema.tables[2].columns[-1].type == "int"
+    assert spec.data_schema.tables[3].columns[-1].type == "int"
     assert unresolved_references(spec) == []
 
 
@@ -1734,8 +1746,8 @@ def test_a_sample_value_under_an_unknown_column_is_kept_through_a_save_and_price
     assert unresolved_references(spec) == []
     # An unrelated save, a label changed, writes it back as it was.
     relabelled = spec.model_copy(deep=True)
-    relabelled.data_schema.tables[2].columns[3].label = "Limit"
-    assert relabelled.data_schema.tables[2].columns[3].name == "limit"
+    relabelled.data_schema.tables[3].columns[3].label = "Limit"
+    assert relabelled.data_schema.tables[3].columns[3].name == "limit"
     after = form_files(relabelled, folder)
     assert after["sample/policy.json"] == edited
     assert changes(on_disk(folder), after) == (["schema/layers.json"], [])
@@ -2321,7 +2333,7 @@ def test_a_reference_never_binds_through_a_column_s_old_name(project: Path) -> N
     replace_in(folder / "schema/policy.json", '{"name": "state",', '{"name": "region",')
     spec = read_form_document(config(project)).spec
 
-    policy = spec.data_schema.tables[1]
+    policy = spec.data_schema.tables[2]
     assert [item.name for item in policy.columns[2:]] == ["region", "exposure", "renewal"]
     assert ref(component(spec, POLICY_BOXES).fields[0]) == ("policy", "state")
     assert ref(component(spec, POLICY_BOXES).column_looks[0]) == ("policy", "state")
@@ -2595,7 +2607,7 @@ READ_REFUSALS = [
             _edit("form.json", '"pricing"\n', '"pricing out"\n'),
             _rename("schema/pricing.json", "schema/pricing out.json"),
         ),
-        f"{FOLDER}/form.json: schema.4: ",
+        f"{FOLDER}/form.json: schema.5: ",
         (),
         ValidationError,
         id="a table name not an identifier",
@@ -2913,7 +2925,7 @@ READ_REFUSALS = [
         id="a placement's width under 1",
     ),
     pytest.param(
-        _edit("form.json", '"quote_details",\n    "policy",', '"policy",\n    "quote_details",'),
+        _edit("form.json", '"quote_details",\n', '"cover",\n    "quote_details",\n'),
         f"{FOLDER}/form.json",
         ("quote_details",),
         None,
@@ -3216,13 +3228,13 @@ def test_every_name_the_folder_cannot_hold_is_listed(tmp_path: Path) -> None:
 
 
 #: A component whose file's path is longer than any other of the blank form's.
-_LONG_NAME = "Heading_Named_At_Length"
+_LONG_NAME = "Heading_Named_At_Some_Length"
 
 
 @pytest.mark.parametrize(
     ("component", "longest"),
     [
-        pytest.param(None, "schema/quote_details.json", id="a schema file"),
+        pytest.param(None, "schema/transaction_amounts.json", id="a schema file"),
         # Named in capitals, its file is its name in lower case, as long.
         pytest.param(_LONG_NAME, f"components/{_LONG_NAME.lower()}.json", id="a component's file"),
     ],
@@ -3248,7 +3260,13 @@ def test_a_file_whose_full_path_would_pass_240_characters_is_refused(
     files = folder_files(spec, folder(240))
     assert max(files, key=len) == longest
     assert sorted(files) == sorted(
-        {"form.json", "schema/quote_details.json", "sheets/sheet_1.json", longest}
+        {
+            "form.json",
+            "schema/quote_details.json",
+            "schema/transaction_amounts.json",
+            "sheets/sheet_1.json",
+            longest,
+        }
     )
     with pytest.raises(FormFolderNameError) as caught:
         folder_files(spec, folder(241))

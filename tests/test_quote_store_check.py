@@ -80,7 +80,7 @@ from haute._quote_store._schema import (
 )
 from haute._quote_store._store import make_engine, open_engine
 from haute._workbench_catalogue import api_tables, catalogue_of
-from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_quote_details
+from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_own_tables
 from haute.schemas import WorkbenchCatalogueTable
 from tests._store_servers import HOSTED, Target, backends, configured, database
 
@@ -94,7 +94,7 @@ def _column(name: str, type_: str = "str", **rest: Any) -> dict[str, Any]:
 #: A form of every table and column the store makes: quote_details, a one-row table of every
 #: type, a many-row table numbered by an Integer index with inputs and outputs, one indexed
 #: by typed Text, and a table of outputs alone.
-FORM: FormSpec = with_quote_details(
+FORM: FormSpec = with_own_tables(
     FormSpec.model_validate(
         {
             "name": "motor",

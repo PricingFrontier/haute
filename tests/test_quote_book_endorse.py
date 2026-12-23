@@ -27,7 +27,7 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
 from tests.test_quote_book import (
     ANA,
@@ -72,7 +72,7 @@ def form_of(covers: tuple[str, ...] = COVERS, limit_from: int = 0) -> FormSpec:
     """A policy whose sheets hide its breakdown wording while it has no breakdown cover, clauses
     under a typed index, interests numbered, covers of an index of values, and items whose premium
     is kept beside them."""
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": "marine",
@@ -530,6 +530,31 @@ def test_the_quotes_name_and_dates_and_what_the_app_sets_stand(
     values["quote_details"][0].update(insured="Acme Ltd", assignee=JO, stage="draft")
     after = endorse(book, quote, values).quote
     assert (after.details["insured"], after.assignee, after.stage) == ("Acme Ltd", ANA, "final")
+
+
+def test_what_a_quote_charges_is_no_endorsements_to_change(book: QuoteBook, store: Target) -> None:
+    made = change(book, bind(book, final(book)))
+    typed = {
+        **VALUES,
+        "quote_details": [{"effective_date": MIDYEAR, "insured": "Acme"}],
+        "transaction_amounts": [{"mta_fee": "25", "override_reason": "Agreed"}],
+    }
+    quote = action(book, save(book, made, values=typed, document=DOCUMENT))
+    held = "SELECT mta_fee, premium_override FROM transaction_amounts WHERE quote_option = 2"
+    for changed in ({"mta_fee": "30"}, {"premium_override": "0"}, {"override_reason": ""}):
+        values = sheets(book, quote)
+        values["policy"][0]["address"] = "2 Low Rd"
+        values["transaction_amounts"][0].update(changed)
+        _refused(book, quote, values, "An endorsement changes nothing A-1/2 charges")
+
+    # Sent as they are, or what nobody types there, they stand.
+    values = sheets(book, quote)
+    values["policy"][0]["address"] = "2 Low Rd"
+    values["transaction_amounts"][0].update(mta_fee="25.00", total_charged="1")
+    after = endorse(book, quote, values).quote
+    assert sql(store, held) == [(25.0, None)]
+    [change_kept] = book.activity("A-1", 2).entries[-1].changes
+    assert (after.option, change_kept["column"]) == (2, "address")
 
 
 def test_rows_that_are_not_those_opened_are_refused(book: QuoteBook) -> None:

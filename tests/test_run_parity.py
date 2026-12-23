@@ -273,6 +273,8 @@ class Target:
     #: A file whose response or single leaf is *node*, for plain Python; ``None`` when
     #: *node* is the project's response node.
     leaf: str | None = None
+    #: Which of the node's frames it reads, where it has several: a Workbench Output's table.
+    port: str | None = None
 
 
 @dataclass
@@ -347,7 +349,11 @@ def _preview(project: Project, target: Target, row_limit: int | None = None) -> 
 
     try:
         result = execute_graph(
-            _graph(project), target_node_id=target.node, source=target.source, row_limit=row_limit
+            _graph(project),
+            target_node_id=target.node,
+            source=target.source,
+            row_limit=row_limit,
+            port_label=target.port,
         )[target.node]
     except (HauteError, ValueError) as exc:
         return Answer.refused(exc)
@@ -369,7 +375,11 @@ def _trace(project: Project, target: Target, rows: int) -> Answer:
     try:
         for row_index in range(max(rows, 1)):
             trace = execute_trace(
-                graph, row_index=row_index, target_node_id=target.node, source=target.source
+                graph,
+                row_index=row_index,
+                target_node_id=target.node,
+                source=target.source,
+                port_label=target.port,
             )
             if rows:
                 traced.append(dict(trace.output_value))
@@ -388,7 +398,11 @@ def _haute_run(project: Project, target: Target, capsys: pytest.CaptureFixture[s
         )
     except SystemExit:
         return Answer.refused(capsys.readouterr().err)
-    ((_label, frame),) = frames
+    (frame,) = (
+        frame
+        for label, frame in frames
+        if target.port is None or label.endswith(f"[{target.port}]")
+    )
     return Answer.of_frame(frame)
 
 
@@ -1730,7 +1744,7 @@ def _workbench_project(
     return Project(
         root=root,
         pipeline=folder / "main.py",
-        targets=[Target("workbench_output")],
+        targets=[Target("workbench_output", port="pricing_output")],
         request=[{"policy": {"state": "NY", "limit": 1000}}],
         response="workbench_output",
     )

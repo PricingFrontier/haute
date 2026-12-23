@@ -2046,6 +2046,44 @@
       "title": "CatalogListResponse",
       "type": "object"
     },
+    "Charge": {
+      "additionalProperties": false,
+      "description": "How a field of ``transaction_amounts`` is charged.",
+      "properties": {
+        "charged": {
+          "enum": [
+            "term",
+            "once"
+          ],
+          "title": "Charged",
+          "type": "string"
+        },
+        "in_total": {
+          "default": true,
+          "title": "In Total",
+          "type": "boolean"
+        },
+        "on": {
+          "items": {
+            "enum": [
+              "new",
+              "mta",
+              "cancellation"
+            ],
+            "type": "string"
+          },
+          "title": "On",
+          "type": "array"
+        }
+      },
+      "required": [
+        "charged",
+        "on",
+        "in_total"
+      ],
+      "title": "Charge",
+      "type": "object"
+    },
     "ChartAxes": {
       "additionalProperties": false,
       "properties": {
@@ -24661,6 +24699,17 @@
     "SchemaColumn": {
       "additionalProperties": false,
       "properties": {
+        "charge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Charge"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "decimal_places": {
           "anyOf": [
             {
@@ -24834,7 +24883,8 @@
         "default_value",
         "number_format",
         "decimal_places",
-        "use_grouping"
+        "use_grouping",
+        "charge"
       ],
       "title": "SchemaColumn",
       "type": "object"

@@ -157,6 +157,8 @@ import {
   withSampleCell,
   withSampleRows,
   tablePorts,
+  columnUses,
+  takesImport,
   withIndexAsNeeded,
   exportFileName,
   referenceNameProblem,
@@ -169,6 +171,7 @@ import {
   textBoxColumns,
 } from "../workbenchForm"
 import {
+  AMOUNTS_NAME,
   DEFAULT_REFERENCE,
   detailsColumns,
   identityCount,
@@ -189,6 +192,7 @@ import {
   withIdentityPlaced,
 } from "../quoteIdentity"
 import { columnKey, sheetVisibility, testableColumns } from "../sheetVisibility"
+import { amountFields, type Charge, withMadeColumns } from "../transactionAmounts"
 
 
 /** A section `height` tall holding `widgets`, always shown unless `showWhen` says otherwise. */
@@ -235,6 +239,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
+  charge: null,
   ...overrides,
 })
 
@@ -282,6 +287,141 @@ describe("Haute's own table", () => {
     expect(managedDetails(DEFAULT_REFERENCE).has(DEFAULT_REFERENCE)).toBe(true)
     // The same set for the same name, so what holds it compares equal from one reading to the next.
     expect(managedDetails("policy_number")).toBe(managed)
+  })
+})
+
+describe("Haute's transaction_amounts", () => {
+  const amount = (name: string, charge: Partial<Charge>, overrides: Partial<SchemaColumn> = {}) =>
+    column(name, { type: "float", charge: { charged: "once", on: [], in_total: true, ...charge }, ...overrides })
+  /** A form of Haute's two tables and a project's `policy`, `levy` and `survey_fee` the project's own amounts. */
+  const charging = (): FormSpec => {
+    const made = withMadeColumns(
+      table(AMOUNTS_NAME, {
+        inputs: [column("quote_reference"), column("quote_option", { type: "int" }), amount("mta_fee", { on: ["mta"] }), amount("survey_fee", { on: ["new"] })],
+        outputs: [amount("premium", { charged: "term" }), amount("levy", { charged: "term" })],
+      }),
+    )
+    const details = table(QUOTE_DETAILS_NAME, { inputs: detailsColumns().map(([name, type]) => column(name, { type })) })
+    return { ...blank(), schema: { tables: [details, made, table("policy", { inputs: [column("quote_reference"), column("quote_option", { type: "int" }), column("state")] })] } }
+  }
+  const amountsOf = (spec: FormSpec) => spec.schema.tables.find((t) => t.name === AMOUNTS_NAME)!
+  const held = (spec: FormSpec, block: "inputs" | "outputs") => amountsOf(spec)[block].map((c) => c.name)
+  const fields = (spec: FormSpec) => amountFields(amountsOf(spec)).map((c) => c.name)
+  const charge = (spec: FormSpec, name: string) => fieldColumn(spec, { table: AMOUNTS_NAME, column: name })?.column.charge
+
+  it("stays whole and in its place: neither renamed, removed, moved, given many rows nor passed by another table", () => {
+    const spec = charging()
+    expect(updateSchemaTable(spec, AMOUNTS_NAME, { name: "charges" })).toBe(spec)
+    expect(removeSchemaTable(spec, AMOUNTS_NAME)).toBe(spec)
+    expect(setSchemaTableRows(spec, AMOUNTS_NAME, "many")).toBe(spec)
+    expect(moveSchemaTable(spec, 1, 2)).toBe(spec)
+    expect(moveSchemaTable(spec, 2, 1)).toBe(spec)
+    expect(updateSchemaTable(spec, "policy", { name: "Transaction_Amounts" })).toBe(spec)
+  })
+
+  it("takes a new amount in either block, with the columns Haute makes for it, charged as its block starts one", () => {
+    let spec = charging()
+    for (const block of ["outputs", "outputs", "inputs"] as const) spec = addSchemaColumn(spec, AMOUNTS_NAME, block, createSchemaColumn(spec, AMOUNTS_NAME, block))
+    expect(held(spec, "outputs")).toEqual(["premium", "levy", "amount", "amount_2"])
+    expect(held(spec, "inputs").slice(0, 5)).toEqual(["quote_reference", "quote_option", "mta_fee", "survey_fee", "amount_3"])
+    expect(held(spec, "inputs")).toEqual(expect.arrayContaining(["amount_charged", "amount_2_override", "amount_3_charged"]))
+    expect(held(spec, "inputs").slice(-3)).toEqual(["refund_fees", "override_reason", "total_charged"])
+    expect([charge(spec, "amount"), charge(spec, "amount_3")]).toEqual([
+      { charged: "term", on: [], in_total: true },
+      { charged: "once", on: ["new"], in_total: true },
+    ])
+    expect(fieldColumn(spec, { table: AMOUNTS_NAME, column: "amount_3" })?.column).toMatchObject({ type: "float", decimal_places: 2 })
+  })
+
+  it("keeps Haute's fields as it charges them and at the head of their blocks, and lets the project label them", () => {
+    const spec = charging()
+    for (const patch of [{ name: "price" }, { charge: { charged: "once" as const, on: ["new" as const], in_total: true } }, { type: "int" as const }, { decimal_places: null }]) {
+      expect(updateSchemaColumn(spec, AMOUNTS_NAME, "premium", patch)).toBe(spec)
+    }
+    expect(removeSchemaColumn(spec, AMOUNTS_NAME, "premium")).toBe(spec)
+    expect(moveSchemaColumn(spec, AMOUNTS_NAME, "premium", "outputs", 1)).toBe(spec)
+    expect(moveSchemaColumn(spec, AMOUNTS_NAME, "levy", "outputs", 0)).toBe(spec)
+    expect(moveSchemaColumn(spec, AMOUNTS_NAME, "levy", "inputs", 2)).toBe(spec)
+    expect(fieldColumn(updateSchemaColumn(spec, AMOUNTS_NAME, "premium", { label: "Annual premium" }), { table: AMOUNTS_NAME, column: "premium" })?.column.label).toBe("Annual premium")
+  })
+
+  it("rounds every amount to the places premium is given, and to no others", () => {
+    const spec = charging()
+    expect(updateSchemaColumn(spec, AMOUNTS_NAME, "levy", { decimal_places: 0 })).toBe(spec)
+    const whole = amountsOf(updateSchemaColumn(spec, AMOUNTS_NAME, "premium", { decimal_places: 0 }))
+    expect(new Set([...whole.inputs, ...whole.outputs].filter((c) => c.type === "float").map((c) => c.decimal_places))).toEqual(new Set([0]))
+  })
+
+  it("charges the project's as their block can be, and none of its made columns", () => {
+    const spec = charging()
+    const once = { charged: "once" as const, on: ["cancellation" as const], in_total: false }
+    expect(charge(updateSchemaColumn(spec, AMOUNTS_NAME, "survey_fee", { charge: once }), "survey_fee")).toEqual(once)
+    expect(updateSchemaColumn(spec, AMOUNTS_NAME, "levy", { charge: once })).toBe(spec)
+    expect(updateSchemaColumn(spec, AMOUNTS_NAME, "survey_fee", { charge: { charged: "term", on: [], in_total: true } })).toBe(spec)
+    expect(updateSchemaColumn(spec, AMOUNTS_NAME, "levy", { charge: null })).toBe(spec)
+    expect(updateSchemaColumn(spec, AMOUNTS_NAME, "levy_charged", { label: "Levy" })).toBe(spec)
+    expect(changeSchemaColumnType(spec, AMOUNTS_NAME, "levy", "int")).toBe(spec)
+  })
+
+  it("charges an amount moved to the other block as one there, where it could not stay as it was", () => {
+    const spec = charging()
+    const typed = moveSchemaColumn(spec, AMOUNTS_NAME, "levy", "inputs", held(spec, "inputs").length)
+    expect([held(typed, "outputs"), fields(typed)]).toEqual([["premium"], ["mta_fee", "survey_fee", "levy", "premium"]])
+    expect(charge(typed, "levy")).toEqual({ charged: "once", on: ["new"], in_total: true })
+    const ruled = updateSchemaColumn(spec, AMOUNTS_NAME, "survey_fee", { required: true, min: 0, placeholder: "0.00", default_value: "10" })
+    const priced = moveSchemaColumn(ruled, AMOUNTS_NAME, "survey_fee", "outputs", 2)
+    expect(fieldColumn(priced, { table: AMOUNTS_NAME, column: "survey_fee" })?.column).toMatchObject({
+      required: false,
+      min: null,
+      placeholder: "",
+      default_value: "",
+      charge: { charged: "once", on: ["new"], in_total: true },
+    })
+    // Last among the fields of its block, it goes no lower: what follows is Haute's.
+    expect(moveSchemaColumn(spec, AMOUNTS_NAME, "survey_fee", "inputs", 4)).toBe(spec)
+  })
+
+  /** `charging` with a Collection for each of `columns`, `w_0` on, and a survey fee typed and typed over in its sample. */
+  const placed = (...columns: string[]): FormSpec => {
+    let spec = charging()
+    for (const [at, name] of columns.entries()) {
+      const collection = createWidget("collection", { x: 0, y: at * 48, w: 384, h: 40 }, spec) as FieldsWidget
+      spec = addWidget(spec, "s", { ...collection, id: `w_${at}`, fields: [{ table: AMOUNTS_NAME, column: name }] } as Widget)
+    }
+    return { ...spec, sample: { [AMOUNTS_NAME]: [{ survey_fee: "10", survey_fee_override: "8" }] } }
+  }
+  const shown = (spec: FormSpec) => widgetsOf(spec).flatMap((w) => ("fields" in w ? w.fields.map((field) => field.column) : []))
+
+  it("renames the columns Haute makes with their field, wherever each is used, even to the name of one of them", () => {
+    const spec = placed("levy", "levy_override", "levy_charged", "survey_fee", "survey_fee_override")
+    const duty = updateSchemaColumn(spec, AMOUNTS_NAME, "levy", { name: "duty" })
+    expect(shown(duty)).toEqual(["duty", "duty_override", "duty_charged", "survey_fee", "survey_fee_override"])
+    expect(held(duty, "inputs").filter((name) => name.startsWith("levy"))).toEqual([])
+    const longer = updateSchemaColumn(spec, AMOUNTS_NAME, "levy", { name: "levy_charged" })
+    expect(shown(longer).slice(0, 3)).toEqual(["levy_charged", "levy_charged_override", "levy_charged_charged"])
+    expect(shown(updateSchemaColumn(longer, AMOUNTS_NAME, "levy_charged", { name: "levy" })).slice(0, 3)).toEqual(["levy", "levy_override", "levy_charged"])
+    const fee = updateSchemaColumn(spec, AMOUNTS_NAME, "survey_fee", { name: "inspection_fee" })
+    expect(fee.sample[AMOUNTS_NAME]).toEqual([{ inspection_fee: "10", inspection_fee_override: "8" }])
+    // None the table has or Haute makes already.
+    for (const name of ["premium_charged", "mta_fee", "total"]) expect(updateSchemaColumn(spec, AMOUNTS_NAME, "levy", { name })).toBe(spec)
+  })
+
+  it("counts the columns Haute makes as a field's uses, and takes them out with it", () => {
+    const spec = placed("levy_charged", "survey_fee_override", "premium_charged")
+    expect(fieldUses(spec, AMOUNTS_NAME, "levy").map((w) => w.id)).toEqual(["w_0"])
+    expect(columnUses(spec, AMOUNTS_NAME, "survey_fee").flatMap((use) => use.components.map((w) => w.id))).toEqual(["w_1"])
+    const without = removeSchemaColumn(removeSchemaColumn(spec, AMOUNTS_NAME, "levy"), AMOUNTS_NAME, "survey_fee")
+    expect([shown(without), fields(without), without.sample[AMOUNTS_NAME]]).toEqual([["premium_charged"], ["mta_fee", "premium"], [{}]])
+  })
+
+  it("is filled by no Import, and gives a Workbench Input no port", () => {
+    let spec = charging()
+    expect(spec.schema.tables.filter(takesImport).map((t) => t.name)).toEqual([QUOTE_DETAILS_NAME, "policy"])
+    const rect = { x: 0, y: 0, w: 176, h: 40 }
+    spec = addWidget(spec, "s", { ...createWidget("import", rect, spec), id: "w_in" })
+    spec = setImportTable(spec, "w_in", AMOUNTS_NAME)
+    expect(widgetProblems(spec).map((problem) => problem.message)).toContainEqual(expect.stringContaining("fills transaction_amounts, which no Import does"))
+    expect(tablePorts(amountsOf(spec))).toEqual(["transaction_amounts_output"])
   })
 })
 
@@ -3041,7 +3181,11 @@ describe("Imports and Exports", () => {
     const noLayers = removeSchemaTable(spec, "layers")
     expect(imported(noLayers)).toMatchObject({ table: null, column_names: [] })
     expect(exported(noLayers)).toMatchObject({ tables: [] })
-    expect(parameters(removeSchemaTable(spec, QUOTE_DETAILS_NAME))).toEqual([])
+    // Haute's own table stays, and what it gives an Import with it; a project's takes it out.
+    expect(removeSchemaTable(spec, QUOTE_DETAILS_NAME)).toBe(spec)
+    const given = bindParameter(setImportQuery(addSchemaTable(spec, table("policy", { inputs: [column("state")] })), "w_in", "select :st"), "w_in", "st", { table: "policy", column: "state" })
+    expect(parameters(given).map((p) => p.name)).toEqual(["st"])
+    expect(parameters(removeSchemaTable(given, "policy"))).toEqual([])
   })
 
   it("counts an Import as using each column it reads, by its own name or another, and an Export each column of a table it exports", () => {

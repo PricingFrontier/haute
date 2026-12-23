@@ -34,6 +34,7 @@ from haute._quote_store._rows import (
 )
 from haute._quote_store._store import QuoteNotReadyError, QuoteStoreError
 from haute._typed_numbers import trim_typed
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_checks import Check, CheckKind, broken_rules, check_text
 from haute._workbench_form import (
     CHANGE_DETAILS,
@@ -45,8 +46,9 @@ from haute._workbench_form import (
     SchemaTable,
     column_label,
     managed_details,
+    typed_on,
 )
-from haute._workbench_tables import numbered_value, preset_rows
+from haute._workbench_tables import _typed, numbered_value, preset_rows
 from haute._workbench_visibility import visibility
 
 #: A change as the history keeps it: a cell's ``table``, ``row``, ``column``, ``before`` and
@@ -81,11 +83,15 @@ def endorsed(
 ) -> Endorsed:
     """The endorsement *values*, sent back from the sheets the quote *label* was opened to
     endorse on, makes of its stored *rows*. Refused, with nothing to write, when it changes the
-    quote's name, its dates or what says what a change is; adds, takes off or renames a row
-    whose price is kept beside it; holds a changed value that is not its column's or breaks a
-    rule of it; or changes nothing."""
+    quote's name, its dates, what says what a change is or what it charges; adds, takes off or
+    renames a row whose price is kept beside it; holds a changed value that is not its column's
+    or breaks a rule of it; or changes nothing."""
     opened, _ = cells(form, rows, kept, keyed=True)
-    sent = {**values, QUOTE_DETAILS_NAME: [_details(form, label, opened, values)]}
+    sent = {
+        **values,
+        QUOTE_DETAILS_NAME: [_details(form, label, opened, values)],
+        AMOUNTS_NAME: _amounts(form, label, opened, values),
+    }
     comparison = _Comparison(
         form=form,
         label=label,
@@ -129,6 +135,27 @@ def _details(form: FormSpec, label: str, opened: Values, values: Values) -> dict
         **{name: cell for name, cell in sent.items() if name not in aside},
         **{name: cell for name, cell in held.items() if name in aside},
     }
+
+
+def _amounts(form: FormSpec, label: str, opened: Values, values: Values) -> list[dict[str, Any]]:
+    """The ``transaction_amounts`` rows an endorsement sends, as they were opened; refused when
+    any of what is typed there is sent otherwise."""
+    held = [dict(row) for row in opened.get(AMOUNTS_NAME) or []]
+    was, sent = (next(iter(rows), {}) for rows in (held, values.get(AMOUNTS_NAME) or []))
+    for table in form.data_schema.tables:
+        if table.name == AMOUNTS_NAME and any(
+            _amount(column, sent.get(column.name)) != _amount(column, was.get(column.name))
+            for column in table.inputs
+            if typed_on(table, column.name)
+        ):
+            raise QuoteStoreError(f"An endorsement changes nothing {label} charges.")
+    return held
+
+
+def _amount(column: SchemaColumn, cell: Any) -> Any:
+    """A *cell* as entered, a number typed another way the number it was."""
+    entered = _entered(cell)
+    return _typed(column.type, entered) if isinstance(entered, str) else entered
 
 
 def _entered(cell: Any) -> str | bool | None:

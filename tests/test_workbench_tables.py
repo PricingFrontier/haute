@@ -22,7 +22,7 @@ from haute._workbench_form import (
     FormSpec,
     SchemaColumn,
     SchemaTable,
-    with_quote_details,
+    with_own_tables,
 )
 from haute._workbench_input import (
     WorkbenchInputError,
@@ -137,7 +137,7 @@ def side(
 
 
 def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_side() -> None:
-    spec = with_quote_details(
+    spec = with_own_tables(
         form(
             # Keyed by its index, renamed: a table of both blocks.
             {
@@ -194,8 +194,10 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         )
     )
 
-    details, equipment, perils, policy, pricing = input_tables(spec)
+    details, amounts, equipment, perils, policy, pricing = input_tables(spec)
 
+    # What a request holds of Haute's transaction_amounts is on no port.
+    assert (amounts.name, amounts.has_port) == ("transaction_amounts", False)
     # quote_details' only side is its input side, quote_details_input.
     assert (details.name, details.side, details.port) == (
         "quote_details",
@@ -272,8 +274,13 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
     ]
     # Each output side is the identity, then a many-row input table's index, then the
     # table's outputs; a table of outputs alone keys its rows by its own index, and one of
-    # inputs alone has no side.
-    assert dumped(output_tables(spec)) == [
+    # inputs alone has no side. Haute's own fills on one, its fields the project's outputs.
+    amounts, *filled = output_tables(spec)
+    assert (amounts.port, [item.name for item in amounts.columns]) == (
+        "transaction_amounts_output",
+        ["quote_reference", "quote_option", "premium", "policy_fee"],
+    )
+    assert dumped(filled) == [
         {
             "name": "equipment",
             "side": "output",
@@ -556,7 +563,7 @@ def test_a_quotes_rows_open_in_their_indexs_order(
 
 
 def test_the_null_quote_gives_a_many_row_tables_row_its_index_and_nothing_else() -> None:
-    spec = with_quote_details(
+    spec = with_own_tables(
         form(
             {
                 "name": "equipment",
@@ -677,7 +684,7 @@ def _sites(*rows: dict[str, Any], kind: str = "str") -> FormSpec:
 
 @pytest.mark.parametrize("site", ["", "   "])
 def test_a_request_refuses_a_blank_text_index(site: str) -> None:
-    tables = input_tables(with_quote_details(_sites()))
+    tables = input_tables(with_own_tables(_sites()))
     quote = with_stand_in(tables, {"sites": [{"site": site, "value": 1}]})
 
     with pytest.raises(WorkbenchInputError, match="sites's row 1 holds no site"):
@@ -1214,7 +1221,7 @@ def test_a_number_is_typed_by_the_rule_the_view_applies() -> None:
 
 
 def test_a_sample_with_an_empty_many_row_table_prices_as_its_quote_would_when_deployed() -> None:
-    spec = with_quote_details(
+    spec = with_own_tables(
         form(
             {
                 "name": "policy_details",
@@ -1491,7 +1498,7 @@ def test_a_one_row_table_may_name_a_column_quote_row() -> None:
 def test_quote_details_reaches_the_pipeline_without_the_details_the_app_changes() -> None:
     # The details the app changes over a quote's life are the store's alone: no request
     # holds them and no frame has a column for them.
-    [details] = input_tables(with_quote_details(form()))
+    [details, _] = input_tables(with_own_tables(form()))
     assert [column.name for column in details.columns] == [
         "quote_reference",
         "quote_option",
@@ -1511,7 +1518,7 @@ def test_quote_details_reaches_the_pipeline_without_the_details_the_app_changes(
 
 
 def test_quote_details_is_priced_whatever_the_sheets_hide_but_never_its_store_columns() -> None:
-    spec = with_quote_details(
+    spec = with_own_tables(
         form(
             {
                 "name": "policy",
@@ -1586,9 +1593,7 @@ def test_quote_details_is_priced_whatever_the_sheets_hide_but_never_its_store_co
 
 
 def test_a_stored_quote_holds_its_request_and_the_details_the_store_keeps_alone() -> None:
-    spec = with_quote_details(
-        form({"name": "policy", "rows": "one", "inputs": [column("assured")]})
-    )
+    spec = with_own_tables(form({"name": "policy", "rows": "one", "inputs": [column("assured")]}))
     policy = {"policy": [{"assured": "Acme"}]}
     identity = {"quote_reference": "Q-000007", "quote_option": "2"}
     values = {
@@ -1633,7 +1638,7 @@ def test_a_stored_quote_holds_its_request_and_the_details_the_store_keeps_alone(
 def _identity_tables() -> list[dict[str, Any]]:
     return dumped(
         input_tables(
-            with_quote_details(
+            with_own_tables(
                 form(
                     {
                         "name": "policy",
@@ -1722,7 +1727,7 @@ def test_a_request_without_the_quotes_identity_or_giving_it_twice_is_refused(
 def test_a_quote_that_says_no_transaction_type_is_a_new_one(
     given: dict[str, Any], read: str
 ) -> None:
-    tables = input_tables(with_quote_details(form()))
+    tables = input_tables(with_own_tables(form()))
     details = {"quote_reference": "Q-1", "quote_option": 1, **given}
 
     frame = read_quote(tables, {"quote_details": details})["quote_details_input"]
@@ -1732,7 +1737,7 @@ def test_a_quote_that_says_no_transaction_type_is_a_new_one(
 
 @pytest.mark.parametrize("given", ["", "MTA", "endorsement", 3])
 def test_a_transaction_type_that_is_none_of_the_three_is_refused_naming_them(given: Any) -> None:
-    tables = input_tables(with_quote_details(form()))
+    tables = input_tables(with_own_tables(form()))
     details = {"quote_reference": "Q-1", "quote_option": 1, "transaction_type": given}
 
     with pytest.raises(WorkbenchInputError, match="it is new, mta or cancellation$"):

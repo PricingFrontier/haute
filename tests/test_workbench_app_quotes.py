@@ -45,7 +45,7 @@ from haute._workbench_app import (
     write_release,
 )
 from haute._workbench_config import ENVIRONMENT_ENV, StoreEnvironment
-from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_quote_details
+from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_own_tables
 from haute._workbench_tables import input_tables
 from haute.deploy._utils import shipped_graph
 from tests._failure_assertions import incident_in
@@ -65,15 +65,18 @@ DETAILS = {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-11-
 VALUES = {"policy_details": [{"state": "NY", "exposure": "1000"}], "quote_details": [DETAILS]}
 #: The pipeline's answer for VALUES, as the page shows it.
 PRICED = {"pricing_output": [{"premium": 500.0}]}
-FORM = with_quote_details(FormSpec.model_validate(form(POLICY, PRICING))).model_dump(
+FORM = with_own_tables(FormSpec.model_validate(form(POLICY, PRICING))).model_dump(
     mode="json", by_alias=True
 )
 
 
 def _kept(reference: str = "Q-000001", option: int = 1) -> dict[str, Any]:
-    """The pricing as the store keeps it for VALUES: the quote's identity on its row."""
+    """The pricing as the store keeps it for VALUES: the quote's identity on each row, all
+    there is of Haute's ``transaction_amounts``, which the pipeline fills none of."""
+    identity = {"quote_reference": reference, "quote_option": option}
     return {
-        "pricing_output": [{"quote_reference": reference, "quote_option": option, "premium": 500.0}]
+        "transaction_amounts": [identity],
+        "pricing_output": [{**identity, "premium": 500.0}],
     }
 
 

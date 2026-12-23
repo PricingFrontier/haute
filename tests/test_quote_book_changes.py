@@ -27,7 +27,7 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import quote_request
 from tests._store_servers import Target
 from tests.test_quote_book import (
@@ -193,6 +193,62 @@ def test_a_cancellation_holds_what_its_version_does_but_its_date_reason_and_fee(
     assert (ticked["policy"], ticked["vehicles"]) == (held["policy"], held["vehicles"])
 
 
+#: Something typed under every column of ``transaction_amounts``, and prices no pipeline gave.
+AMOUNTS = {
+    "mta_fee": "25",
+    "cancellation_fee": "40",
+    "premium_override": "160",
+    "policy_fee_override": "0",
+    "mta_fee_override": "-25",
+    "cancellation_fee_override": "15",
+    "refund_fees": True,
+    "override_reason": "Agreed",
+    "premium_charged": "9999",
+    "total_charged": "9999",
+}
+
+
+def _amounts(store: Target, option: int) -> dict[str, Any]:
+    """What the store holds of what an entry charges, but its empty cells."""
+    query = f"SELECT {', '.join(AMOUNTS)} FROM transaction_amounts WHERE quote_option = {option}"
+    [row] = sql(store, query)
+    return {name: cell for name, cell in zip(AMOUNTS, row, strict=True) if cell is not None}
+
+
+def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
+    book: QuoteBook, store: Target
+) -> None:
+    sent = {"transaction_amounts": [AMOUNTS]}
+    typed = {**policy_values(), **sent}
+    quote = save(book, make(book, values=typed), values=typed)
+    release = {"version": quote.version, "actor": ANA, "release": RELEASE}
+    bound = bind(book, book.finalise("A-1", 1, **release))
+    assert _amounts(store, 1) == {}
+
+    mta = change(book, bound)
+    mta = save_change(book, mta, values={**change_values(), **sent})
+    amounts = {
+        "mta_fee": 25.0,
+        "premium_override": 160.0,
+        "policy_fee_override": 0.0,
+        "cancellation_fee_override": 15.0,
+        "override_reason": "Agreed",
+    }
+    assert _amounts(store, 2) == amounts
+    # A cancellation holds its version's inputs, but what it charges is its own.
+    cancellation = change(book, action(book, mta), "cancellation")
+    assert _amounts(store, 3) == {}
+    save_change(book, cancellation, values={**change_values(cancellation_reason="Sold"), **sent})
+    assert _amounts(store, 3) == {
+        **{name: cell for name, cell in amounts.items() if name != "mta_fee"},
+        "cancellation_fee": 40.0,
+        "mta_fee_override": -25.0,
+        "refund_fees": True,
+    }
+    # The entries before it charge what they did.
+    assert (_amounts(store, 1), _amounts(store, 2)) == ({}, amounts)
+
+
 def _hiding() -> FormSpec:
     """The policy with sheets hiding on a cancellation what they show on any other entry, and,
     unless the region is the south, a limit started at 5,000 and a box."""
@@ -222,7 +278,7 @@ def _hiding() -> FormSpec:
     ]
     section = {"id": "s", "title": "s", "height": 600, "widgets": widgets}
     page = {"id": "p", "title": "Sheet 1", "width": 1280, "sections": [section]}
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate({"name": PROJECT, "schema": schema, "pages": [page]})
     )
 
@@ -656,7 +712,7 @@ def _covering(*covers: str) -> FormSpec:
         options_source={"file": "covers.csv", "column": "cover"},
     )
     tables = [table for table in schema["tables"] if table["name"] in ("quote_details", "premium")]
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": PROJECT,

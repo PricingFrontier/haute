@@ -1112,13 +1112,19 @@ class TestStarterFiles:
     def test_starter_form_is_the_blank_form_s_folder(self, tmp_path: Path) -> None:
         from haute._workbench_config import WorkbenchConfig
         from haute._workbench_folder import form_from_files
-        from haute._workbench_form import blank_form, quote_details_table, render_form
+        from haute._workbench_form import (
+            amounts_table,
+            blank_form,
+            quote_details_table,
+            render_form,
+        )
 
         folder = tmp_path / "rating" / "workbench"
         files = starter_form("motor", folder)
         assert sorted(files) == [
             "form.json",
             "schema/quote_details.json",
+            "schema/transaction_amounts.json",
             "sheets/sheet_1.json",
         ]
         config = WorkbenchConfig(enabled=True, project_root=tmp_path, form="rating/workbench")
@@ -1130,8 +1136,8 @@ class TestStarterFiles:
         assert repairs == ()
         assert render_form(spec) == render_form(blank_form("motor"))
         assert (spec.pages[0].id, spec.pages[0].sections[0].id) == ("sheet_1", "sheet_1/Section 1")
-        # Haute's quote_details table alone, which every form holds.
-        assert spec.data_schema.tables == [quote_details_table()]
+        # Haute's own tables alone, which every form holds.
+        assert spec.data_schema.tables == [quote_details_table(), amounts_table()]
         assert all(text.endswith("\n") for text in files.values())
 
 

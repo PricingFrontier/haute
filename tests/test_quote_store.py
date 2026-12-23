@@ -22,14 +22,14 @@ from haute._quote_store import (
 from haute._quote_store import _store as store_module
 from haute._quote_store._catalogue import CatalogueMovedError
 from haute._quote_store._store import RERUN_WAITS, make_engine, read_store, rerun_asked, writing
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
 
 PROJECT = "motor"
 
 
 def form(*tables: dict[str, Any]) -> FormSpec:
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": PROJECT,
@@ -84,7 +84,13 @@ def test_a_database_opens_from_its_catalogue_alone_in_any_environment(url: str) 
 
     # Nothing records the shape, the project or the environment: a copy of one environment's
     # tables serves another as it stands, dev's as any other's.
-    assert tables(url) == {"quote_details", "policy", "vehicles", "haute_activity"}
+    assert tables(url) == {
+        "quote_details",
+        "transaction_amounts",
+        "policy",
+        "vehicles",
+        "haute_activity",
+    }
     for environment in ("dev", "test", "prod"):
         open_book(url, form(POLICY, VEHICLES), environment=environment, haute_version="1").close()
 

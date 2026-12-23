@@ -186,7 +186,8 @@ def test_a_workbench_node_inside_a_submodel_takes_the_form_too(project: Path) ->
     given = with_form_tables(graph, project_root=project)
 
     nested = given.submodels["pricing"].graph.nodes[0].data.config
-    assert [table["name"] for table in nested["tables"]] == ["quote_details", "policy", "items"]
+    held = ["quote_details", "transaction_amounts", "policy", "items"]
+    assert [table["name"] for table in nested["tables"]] == held
     assert nested["sample"]["policy"] == {"state": "NY", "limit": 1000}
     # The graph given them is a copy: the one the request held is as it was.
     assert graph.submodels is not None
@@ -303,10 +304,12 @@ def test_deploy_bundles_the_forms_tables_without_its_sample(project: Path) -> No
 
     assert resolved.workbench_form is not None
     request = resolved.pruned_graph.node_map["workbench_input"].data.config
-    assert [table["name"] for table in request["tables"]] == ["quote_details", "policy", "items"]
+    held = ["quote_details", "transaction_amounts", "policy", "items"]
+    assert [table["name"] for table in request["tables"]] == held
     assert request["sample"]["policy"] == {"state": "NY", "limit": 1000}
     response = resolved.pruned_graph.node_map["workbench_output"].data.config
-    assert [table["name"] for table in response["tables"]] == ["pricing", "item_prices"]
+    filled = ["transaction_amounts", "pricing", "item_prices"]
+    assert [table["name"] for table in response["tables"]] == filled
     # The bundle carries the tables the deployed pipeline was validated on, never the sample.
     shipped = {
         node["id"]: node["data"]["config"] for node in shipped_graph(resolved.pruned_graph)["nodes"]

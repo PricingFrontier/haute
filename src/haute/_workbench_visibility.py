@@ -38,8 +38,8 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 from haute._typed_numbers import trim_typed
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_form import (
-    QUOTE_DETAILS_CHECKED,
     QUOTE_DETAILS_NAME,
     TRANSACTION_TYPE,
     CollectionWidget,
@@ -65,6 +65,7 @@ from haute._workbench_form import (
     Widget,
     cancels,
     entry_type,
+    worked_out,
 )
 from haute._workbench_tables import _filled, _typed, preset_rows
 
@@ -233,8 +234,8 @@ def condition_fits(spec: FormSpec, condition: SingleCondition) -> bool:
     many-row table, input or output, each of its tests of a row on a column of the table
     other than its index and fitting so, and a total's column a number column of the table
     other than its index, its value a number. An output's is tested against values typed
-    alone, never another field. None tests quote_details' ``validation_passed``, or tests
-    against it: the checks work it out from what shows (:func:`_worked_out`)."""
+    alone, never another field. None tests a column Haute works out or makes, or tests
+    against it (:func:`_untested`)."""
     if isinstance(condition, Condition):
         found = _one_row_column(spec, condition.table, condition.column)
         if found is None:
@@ -438,44 +439,41 @@ def _typed_rows(
 
 
 def _tested_column(spec: FormSpec, table_name: str, column_name: str) -> SchemaColumn | None:
-    """A one-row table's input: a condition's, or the field one tests against. Never the
-    column the checks work out (:func:`_worked_out`)."""
-    if _worked_out(table_name, column_name):
-        return None
+    """A one-row table's input: a condition's, or the field one tests against. Never one
+    Haute works out or makes (:func:`_untested`)."""
     return next(
         (
             column
             for table in spec.data_schema.tables
             if table.name == table_name and table.rows == "one"
             for column in table.inputs
-            if column.name == column_name
+            if column.name == column_name and not _untested(table, column)
         ),
         None,
     )
 
 
-def _worked_out(table_name: str, column_name: str) -> bool:
-    """Whether a column is quote_details' ``validation_passed``, which the checks work out
-    from the rules of what shows: were it to decide what shows, the quote's saved answer
-    would change what the next check of the same values reads, so no condition tests it or
-    tests against it."""
-    return table_name == QUOTE_DETAILS_NAME and column_name == QUOTE_DETAILS_CHECKED
+def _untested(table: SchemaTable, column: SchemaColumn) -> bool:
+    """Whether no condition tests *column* of *table* or tests against it: quote_details'
+    ``validation_passed``, which the checks work out from the rules of what shows, so were it to
+    decide what shows, the quote's saved answer would change what the next check of the same
+    values reads; and what Haute makes in ``transaction_amounts`` beside its fields."""
+    made = table.name == AMOUNTS_NAME and column.charge is None
+    return made or worked_out(table, column.name)
 
 
 def _one_row_column(
     spec: FormSpec, table_name: str, column_name: str
 ) -> tuple[SchemaTable, SchemaColumn] | None:
     """A one-row table's column with its table, input or output: a condition's own. Never
-    the column the checks work out (:func:`_worked_out`)."""
-    if _worked_out(table_name, column_name):
-        return None
+    one Haute works out or makes (:func:`_untested`)."""
     return next(
         (
             (table, column)
             for table in spec.data_schema.tables
             if table.name == table_name and table.rows == "one"
             for column in table.columns
-            if column.name == column_name
+            if column.name == column_name and not _untested(table, column)
         ),
         None,
     )

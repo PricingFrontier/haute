@@ -19,7 +19,7 @@ from haute._quote_store import StoreLocation, store_url
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from haute._workbench_app import EASY_AUTH_NAME, create_app, read_release, write_release
 from haute._workbench_config import StoreEnvironment
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_rollout import AppState, HttpAnswer, _recorded
 from haute._workbench_tables import input_tables, output_tables, previous_tables
 from haute.deploy._utils import shipped_graph
@@ -65,7 +65,7 @@ def form_of(
         ],
         "sample": {},
     }
-    return with_quote_details(FormSpec.model_validate(spec)).model_dump(mode="json", by_alias=True)
+    return with_own_tables(FormSpec.model_validate(spec)).model_dump(mode="json", by_alias=True)
 
 
 #: Production keeps a note and takes the vehicles as text, pricing half the exposure.

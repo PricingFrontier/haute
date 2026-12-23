@@ -22,6 +22,12 @@ from pydantic import (
     model_validator,
 )
 
+from haute._workbench_amounts import (
+    AMOUNTS_NAME,
+    FIELD_TYPED,
+    PREMIUM,
+    standard_field,
+)
 from haute._workbench_form import (
     DEFAULT_REFERENCE,
     DETAILS_TYPED,
@@ -275,6 +281,7 @@ if TYPE_CHECKING:
     ComponentFile = Any
     ColumnFile = Any
     QuoteDetailsColumnFile = Any
+    AmountFile = Any
 else:
     ColumnLookFile = _derived(
         "ColumnLookFile",
@@ -393,12 +400,25 @@ else:
     ]
     # An identifier, as the writer holds it to: `table.column` splits at its one dot.
     ColumnFile = _derived(
-        "ColumnFile", SchemaColumn, replace={"name": (Name, ...)}, required=frozenset({"type"})
+        "ColumnFile",
+        SchemaColumn,
+        drop=frozenset({"charge"}),
+        replace={"name": (Name, ...)},
+        required=frozenset({"type"}),
     )
     QuoteDetailsColumnFile = _derived(
         "QuoteDetailsColumnFile",
         SchemaColumn,
-        drop=frozenset({"id", "type", "index"}),
+        drop=frozenset({"id", "type", "index", "charge"}),
+        replace={"name": (Name, ...)},
+    )
+    #: A field of ``transaction_amounts``, always a Decimal.
+    AmountFile = _derived(
+        "AmountFile",
+        SchemaColumn,
+        drop=frozenset(
+            {"type", "index", "options", "options_source", "validation", "validation_message"}
+        ),
         replace={"name": (Name, ...)},
     )
 
@@ -524,6 +544,47 @@ class QuoteDetailsFile(_File):
             if given:
                 set_by = "is set by the underwriter app and " if column.name in managed else ""
                 raise ValueError(f"{column.name} {set_by}takes no {', '.join(given)}")
+        return self
+
+
+class AmountsFile(_File):
+    """What the project sets on Haute's ``transaction_amounts``: each of Haute's fields it gives
+    something, with what it gives it, and its own fields, each saying how it is charged. The
+    columns Haute makes for them are written nowhere, and how a field is named and charged is
+    held to by the form (``haute._workbench_form._check_amounts``)."""
+
+    inputs: list[AmountFile] = Field(default_factory=list)
+    outputs: list[AmountFile] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _sets_only_what_a_field_takes(self) -> AmountsFile:
+        names = [column.name for column in (*self.inputs, *self.outputs)]
+        if len(set(names)) != len(names):
+            raise ValueError("a field is given twice")
+        for block, output in ((self.inputs, False), (self.outputs, True)):
+            for column in block:
+                given = column.model_fields_set
+                standard = standard_field(column.name)
+                if standard is not None and standard.output is not output:
+                    where = "outputs" if standard.output else "inputs"
+                    raise ValueError(f"{column.name} is Haute's, one of the {where} of the table")
+                if standard is not None and "charge" in given:
+                    raise ValueError(f"{column.name} is Haute's, and how it is charged is not set")
+                if standard is None and column.charge is None:
+                    raise ValueError(
+                        f"{column.name} does not say how it is charged, which every field of "
+                        f"{AMOUNTS_NAME} the project adds does"
+                    )
+                if column.name != PREMIUM and "decimal_places" in given:
+                    raise ValueError(
+                        f"{column.name} holds decimal_places, which {PREMIUM} gives every field"
+                    )
+                typed = [key for key in FIELD_TYPED if output and key in given]
+                if typed:
+                    raise ValueError(
+                        f"{column.name} is an output and holds {', '.join(typed)}, which only an "
+                        "input takes"
+                    )
         return self
 
 

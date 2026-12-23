@@ -35,7 +35,7 @@ from haute._workbench_form import (
     TrueFalseText,
     column_label,
     earliest_change,
-    with_quote_details,
+    with_own_tables,
 )
 from haute._workbench_input import with_stand_in
 from haute._workbench_tables import (
@@ -685,7 +685,7 @@ def preview_export(
     refuses (:class:`StaleExportError`) a *sample* the form does not give now, so a
     workbook never holds one sample's outputs beside another's inputs.
     """
-    spec = with_quote_details(form)
+    spec = with_own_tables(form)
     tables = finite_tables(tables)
     typed = previewed_quote(spec)
     if to_json_safe(typed) != to_json_safe(dict(sample)):
@@ -743,7 +743,7 @@ def quote_export(
     (:func:`haute._workbench_tables.stored_quote`), *tables* its priced rows as the store
     keeps them, and *release* the release that priced them, which the workbook names.
     Refused as :func:`preview_export` refuses an Export."""
-    spec = with_quote_details(form)
+    spec = with_own_tables(form)
     target = _target(spec, component)
     return _written(spec, target, stored_quote(spec, values), tables, release)
 

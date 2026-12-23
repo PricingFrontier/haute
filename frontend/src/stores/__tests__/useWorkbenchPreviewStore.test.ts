@@ -33,6 +33,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
+  charge: null,
   ...overrides,
 })
 const policy: SchemaTable = {

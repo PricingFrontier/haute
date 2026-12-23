@@ -15,14 +15,14 @@ import pytest
 from haute._quote_store import _migrate, offline_plan, open_book, render_sql, store_url
 from haute._quote_store._rows import KEPT_KEY
 from haute._quote_store._schema import structure
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 
 PROJECT = "motor"
 TEST = "test"
 
 
 def form(*tables: dict[str, Any]) -> FormSpec:
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": PROJECT,
@@ -201,16 +201,13 @@ def test_the_sql_from_none_makes_every_table_and_the_activity(url: str) -> None:
 
     written = script(None, release)
 
-    for name in ("quote_details", "policy", "vehicles", "haute_activity"):
+    made = {"quote_details", "transaction_amounts", "policy", "vehicles", "haute_activity"}
+    for name in made:
         assert f"CREATE TABLE {name}" in written
     # Run, its tables fit the release's form: keys and references are as the app's check reads.
     script_run(url, written)
-    assert {row[0] for row in sql(url, "SELECT name FROM sqlite_master WHERE type = 'table'")} == {
-        "quote_details",
-        "policy",
-        "vehicles",
-        "haute_activity",
-    }
+    held = sql(url, "SELECT name FROM sqlite_master WHERE type = 'table'")
+    assert {row[0] for row in held} == made
     open_book(url, release, environment=TEST, haute_version="1").close()
 
 
@@ -542,7 +539,14 @@ INDEX = {"name": "row_number", "type": "int", "index": "numbered"}
 COVER = table("cover", column("peril"))
 VEHICLES = table("vehicles", INDEX, column("reg", "int"), rows="many")
 #: Every table a database made from ``_before()`` holds the reference in, by its name there.
-HOLDING = ("quote_details", "policy", "cover", "vehicles", "haute_activity")
+HOLDING = (
+    "quote_details",
+    "transaction_amounts",
+    "policy",
+    "cover",
+    "vehicles",
+    "haute_activity",
+)
 
 
 def _before(*more: dict[str, Any]) -> dict[str, Any]:

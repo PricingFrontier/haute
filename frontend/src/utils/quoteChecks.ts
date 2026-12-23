@@ -16,7 +16,8 @@
  * takes from the version it changes are not checked.
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
-import { earliestChange, hasInputs, isLockedInput, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { earliestChange, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { isLockedInput } from "./entryTyping"
 import { dayText } from "./isoDate"
 import { KEPT_KEY, rowFilled, typedIndexValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"

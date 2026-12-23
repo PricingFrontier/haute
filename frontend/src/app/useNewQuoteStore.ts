@@ -25,7 +25,8 @@ import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { cellKey, cellProblem, newQuoteValues } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
 import { CHANGE_CHECKS, changePeriod, inPeriod, periodText, type Period } from "../utils/quoteChecks"
-import { isChangeDetail, isLockedInput, untypedDetails, type TransactionType } from "../utils/quoteIdentity"
+import { detailTypedOn, isLockedInput } from "../utils/entryTyping"
+import type { TransactionType } from "../utils/quoteIdentity"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
 import { nextBound, quoteKind, underSource, type Relation } from "./quoteActions"
@@ -143,15 +144,14 @@ export function windowFields(form: FormSpec, kind: TransactionType): ShownField[
   if (table === undefined) return []
   const named = referenceName(form)
   const managed = managedDetails(named)
-  const untyped = new Set(untypedDetails(kind))
   const reference = table.inputs.find((column) => column.name === named)
   const typed = table.inputs
-    .filter((column) => !managed.has(column.name) && !untyped.has(column.name) && !isLockedInput(table, column, kind))
+    .filter((column) => !managed.has(column.name) && !isLockedInput(table, column, kind))
     .map((column) => (askedFor(column.name, kind) ? { ...column, required: true } : column))
   const columns = [
     ...(reference === undefined ? [] : [{ ...reference, required: true }]),
-    ...typed.filter((column) => isChangeDetail(table, column)),
-    ...typed.filter((column) => !isChangeDetail(table, column)),
+    ...typed.filter((column) => detailTypedOn(column.name) !== null),
+    ...typed.filter((column) => detailTypedOn(column.name) === null),
   ]
   return columns.map((column) => ({ key: columnKey(table.name, column.name), found: { table, column } }))
 }
@@ -202,9 +202,9 @@ const heldReference = (): string => referenceName(useAppStore.getState().form)
  * those saying what a change is that a `kind` does not hold.
  */
 function typedDetails(values: Values, kind: TransactionType): SampleRow {
-  const left = new Set([...managedDetails(heldReference()), ...untypedDetails(kind)])
+  const managed = managedDetails(heldReference())
   const row = values[QUOTE_DETAILS_NAME]?.[0] ?? {}
-  return Object.fromEntries(Object.entries(row).filter(([id]) => !left.has(id)))
+  return Object.fromEntries(Object.entries(row).filter(([id]) => !managed.has(id) && (detailTypedOn(id)?.includes(kind) ?? true)))
 }
 
 /** The quote holding a reference, as a `reference_taken` refusal names it. */

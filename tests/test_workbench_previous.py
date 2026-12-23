@@ -24,6 +24,7 @@ from haute._config_validation import validate_node_config
 from haute._json_safe import carried_whole, to_json_safe
 from haute._project_context import current_project
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_app import resolve_release
 from haute._workbench_folder import folder_files, form_from_files
 from haute._workbench_form import (
@@ -46,6 +47,7 @@ from haute._workbench_tables import (
     WorkbenchTable,
     WorkbenchTablesError,
     parse_workbench_tables,
+    port_tables,
     previewed_quote,
     request_schema,
     sample_quote,
@@ -149,8 +151,9 @@ def _request(**quote_details: Any) -> dict[str, Any]:
 def test_the_setting_gives_each_table_of_the_form_again_after_the_nodes_own() -> None:
     own = ["quote_details_input", "policy_input", "items_input"]
 
-    assert [table.port for table in _tables(on=False)] == own
-    assert [table.port for table in _tables()] == [
+    # Haute's transaction_amounts has neither a port of its own nor one of the version before.
+    assert [table.port for table in port_tables(_tables(on=False))] == own
+    assert [table.port for table in port_tables(_tables())] == [
         *own,
         "previous_quote_details_input",
         "previous_policy_input",
@@ -165,6 +168,9 @@ def test_a_previous_table_holds_the_columns_its_own_port_does() -> None:
     held = {table.port: table for table in gathered.previous_tables}
 
     for table in (*gathered.tables, *gathered.response_tables):
+        if table.name == AMOUNTS_NAME:
+            assert f"previous_{table.port}" not in held
+            continue
         previous = held[f"previous_{table.port}"]
         assert (previous.columns, previous.rows, previous.key, previous.reference) == (
             table.columns,
@@ -177,7 +183,7 @@ def test_a_previous_table_holds_the_columns_its_own_port_does() -> None:
 def test_a_port_that_is_a_tables_own_too_is_refused_naming_both_while_the_setting_is_on() -> None:
     tables = [form_table("policy", ("x", "int")), form_table("previous_policy", ("x", "int"))]
 
-    assert len(_tables(on=False, tables=tables)) == 3
+    assert len(port_tables(_tables(on=False, tables=tables))) == 3
     with pytest.raises(
         WorkbenchTablesError,
         match="port 'previous_policy_input' is table 'previous_policy''s own and the previous "

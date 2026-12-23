@@ -10,7 +10,7 @@ import { dayText } from "../../utils/isoDate"
 import { inputRowLayout } from "../../utils/sheetRowAlignment"
 import { withPresetRows } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
-import { column, detailsTable, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
+import { amountColumn, amountsTable, column, detailsTable, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
 import { withGridCells } from "../../workbench/sheet/gridCells"
 import { applyBlock, changeText, endorsementKey, endorsingSheets, keptSheets, readEndorsement, restored, warningTexts, withoutRowKeys, type EndorsementDraft } from "../endorsing"
 import { draftKey, readDraft, valuesKey, writeDraft, writeKept, type Values } from "../quoteValues"
@@ -47,6 +47,13 @@ describe("endorsingSheets", () => {
     expect(locked.has(columnKey("items", "item_id"))).toBe(true)
     expect([columnKey("items", "note"), columnKey("policy", "state"), columnKey("equipment", "row_number"), columnKey("perils", "peril"), columnKey("quote_details", "insured")].filter((key) => locked.has(key))).toEqual([])
     expect([...fixedRows]).toEqual(["items", "perils"])
+  })
+
+  it("locks what the entry charges, a fee typed on it among them, which only pricing it again changes", () => {
+    const form = endorsedForm()
+    form.schema.tables.push(amountsTable({ inputs: [amountColumn("survey_fee", { on: ["new"] })] }))
+    const { locked } = endorsingSheets(form, OPENED)
+    for (const name of ["mta_fee", "survey_fee", "premium_override", "premium_charged", "refund_fees", "total_charged"]) expect(locked.has(columnKey("transaction_amounts", name)), name).toBe(true)
   })
 
   it("takes any rows of a table without outputs, and a priced one's own rows alone", () => {

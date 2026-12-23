@@ -11,7 +11,7 @@ from typing import Any
 from haute._config_validation import FORM_GIVEN_KEYS
 from haute._types import NodeType, PipelineGraph
 from haute._workbench_folder import folder_files
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import WorkbenchTables, parse_workbench_tables
 
 #: Where a test project's pipeline is, and so its form folder.
@@ -42,7 +42,7 @@ def form_folder(project: Path) -> Path:
 def form_files(spec: FormSpec | dict[str, Any], folder: Path) -> dict[str, bytes]:
     """The files of *spec*'s folder at *folder*, as a save writes them."""
     form = spec if isinstance(spec, FormSpec) else FormSpec.model_validate(spec)
-    return folder_files(with_quote_details(form), folder)
+    return folder_files(with_own_tables(form), folder)
 
 
 def write_files(folder: Path, files: dict[str, bytes]) -> None:
@@ -157,7 +157,7 @@ def tables_form(
     """A form of one blank sheet whose schema holds *tables* (:func:`form_table`), with
     *sample* by table and column name, each value as typed, the version it changes,
     *previous*, when it is an MTA or a cancellation, and Haute's ``quote_details``."""
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "version": 1,

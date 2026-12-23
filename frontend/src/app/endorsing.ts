@@ -8,7 +8,8 @@ import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppEndorsementCheck,
 import type { EndorsingSheets } from "../stores/useWorkbenchPreviewStore"
 import { formatValue } from "../utils/formatValue"
 import { inPeriod, periodText, type Period } from "../utils/quoteChecks"
-import { CHANGE_DETAILS, hasInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, VERSION_DETAILS } from "../utils/quoteIdentity"
+import { typedOn, VERSION_DETAILS } from "../utils/entryTyping"
+import { hasInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType } from "../utils/quoteIdentity"
 import { formattedNumber, indexKey, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, valuesIndex, withPresetRows } from "../utils/sheetValues"
 import { columnKey, enteredValue, lockedColumns, quoteIndexProblems, sheetVisibility } from "../utils/sheetVisibility"
 import { readableName, type SampleRow } from "../utils/workbenchForm"
@@ -22,8 +23,11 @@ export interface Endorsing {
 
 // ── What its sheets take ─────────────────────────────────────────────────
 
-/** The quote_details columns no endorsement changes beside those the app sets: the quote's name and its policy's dates, and what says what a change is. */
-const STANDING = [...VERSION_DETAILS, ...Object.keys(CHANGE_DETAILS)].map((name) => columnKey(QUOTE_DETAILS_NAME, name))
+/** The inputs no endorsement changes beside those the app sets: the quote's name and its policy's dates, and what says what a change is or what an entry charges (`typedOn`). */
+const standing = (form: FormSpec): string[] => [
+  ...[...VERSION_DETAILS].map((name) => columnKey(QUOTE_DETAILS_NAME, name)),
+  ...form.schema.tables.flatMap((table) => table.inputs.filter((column) => typedOn(table, column.name) !== null).map((column) => columnKey(table.name, column.name))),
+]
 
 /** Which stored row `row` of `table` is: the one a many-row table's row names, or a one-row table's one; null for one added, or a gap in its numbers. */
 const storedAs = (table: SchemaTable, row: SampleRow): string | null => (table.rows === "one" ? "" : isStoredRow(row) ? String(row[ROW_KEY]) : null)
@@ -48,7 +52,7 @@ export function endorsingSheets(form: FormSpec, opened: Values): EndorsingSheets
   return {
     locked: new Set([
       ...lockedColumns(form, transactionType(opened)),
-      ...STANDING,
+      ...standing(form),
       // An index numbered or of values takes no typing anywhere.
       ...priced.flatMap((table) => (tableIndex(table)?.index === "typed" ? [columnKey(table.name, tableIndex(table)?.name ?? "")] : [])),
     ]),

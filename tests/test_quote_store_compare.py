@@ -44,7 +44,7 @@ from haute._quote_store._providers import PROVIDERS
 from haute._quote_store._review import review_plan
 from haute._quote_store._schema import is_store_column, store_schema
 from haute._quote_store._store import make_engine
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target, backends, configured, database
 
 ENVIRONMENT = "dev"
@@ -53,7 +53,7 @@ IDENTITY = ("quote_reference", "quote_option")
 
 
 def form(*tables: dict[str, Any]) -> FormSpec:
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": "motor",
@@ -215,7 +215,12 @@ def test_review_includes_every_table_for_an_empty_database() -> None:
 
     comparison = compare(RELEASED, Catalogue(tables=()), provider=PROVIDERS["sqlite"])
     changes = review_plan(comparison.plan, RELEASED, PROVIDERS["sqlite"])
-    assert {each.table for each in changes} == {"quote_details", "policy", "haute_activity"}
+    assert {each.table for each in changes} == {
+        "quote_details",
+        "transaction_amounts",
+        "policy",
+        "haute_activity",
+    }
     assert all(each.kind == "create table" and each.disposition == "sql" for each in changes)
 
 
@@ -1208,6 +1213,7 @@ def test_a_renamed_reference_is_the_only_difference_and_its_sql_keeps_every_quot
     # foreign key compared under the form's name, so nothing else differs.
     assert kinds(comparison) == {
         ("quote_details", "policy_number", "renamed"),
+        ("transaction_amounts", "policy_number", "renamed"),
         ("policy", "policy_number", "renamed"),
         ("vehicles", "policy_number", "renamed"),
         (None, None, "renamed"),
@@ -1219,6 +1225,7 @@ def test_a_renamed_reference_is_the_only_difference_and_its_sql_keeps_every_quot
         ("rename reference", "haute_activity", "quote_reference"),
         ("rename reference", "policy", "quote_reference"),
         ("rename reference", "quote_details", "quote_reference"),
+        ("rename reference", "transaction_amounts", "quote_reference"),
         ("rename reference", "vehicles", "quote_reference"),
     ]
     target.script(sql(target, renamed, comparison))
@@ -1436,7 +1443,7 @@ def test_a_reshaped_table_has_the_reference_renamed_in_place_with_every_other(
     assert comparison.plan.reference_refusals == ()
     assert sorted(
         step.table for step in comparison.plan.steps if step.kind == "rename reference"
-    ) == ["cover", "haute_activity", "policy", "quote_details"]
+    ) == ["cover", "haute_activity", "policy", "quote_details", "transaction_amounts"]
     written = sql(target, after, comparison)
     # The reshape is still the analyst's, a note; the reference is renamed under it.
     assert "changes from a table of one row per quote to a table of many rows" in written

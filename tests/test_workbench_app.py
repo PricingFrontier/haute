@@ -37,7 +37,7 @@ from haute._workbench_form import (
     OptionsSource,
     WorkbenchFormError,
     form_revision,
-    with_quote_details,
+    with_own_tables,
 )
 from haute._workbench_params import ParamFileError
 from haute.deploy._lock import uv_command as real_uv_command
@@ -51,7 +51,7 @@ from tests._store_servers import Target
 from tests._workbench_helpers import form_files, form_table, write_files
 from tests.test_workbench_routes import POLICY, PRICING, form
 
-FORM = with_quote_details(
+FORM = with_own_tables(
     FormSpec.model_validate(
         form(POLICY, PRICING, sample={"policy_details": [{"state": "NY", "exposure": "1000"}]})
     )
@@ -213,7 +213,7 @@ def test_a_release_holds_the_form_without_its_sample_what_it_is_and_its_entry(re
     shipped, spec, manifest = read_release(directory)
 
     assert spec.sample == {}
-    assert [table.name for table in spec.data_schema.tables][1] == "policy_details"
+    assert [table.name for table in spec.data_schema.tables][2] == "policy_details"
     assert shipped.form_revision == form_revision((directory / "form.json").read_bytes())
     assert (shipped.pipeline_name, shipped.haute_version) == ("motor", "9.9.9")
     assert shipped.created_at == "2026-10-12T09:00:00+00:00"
@@ -479,6 +479,7 @@ def test_the_form_is_served_without_its_sample(release: Any) -> None:
     assert answered["form"]["sample"] == {}
     assert [table["name"] for table in answered["form"]["schema"]["tables"]] == [
         "quote_details",
+        "transaction_amounts",
         "policy_details",
         "pricing_output",
     ]
@@ -870,6 +871,7 @@ def test_a_project_builds_a_release_that_prices_as_its_pipeline(project: Path) -
     # Priced under the quote's own identity, which every output row holds.
     identity = {"quote_reference": "A-1", "quote_option": 1}
     assert priced.json()["tables"] == {
+        "transaction_amounts": [identity],
         "pricing": [{**identity, "premium": 100.0, "limit": 1000.0, "referral": "none"}],
         "item_prices": [
             {**identity, "row_number": 1, "item_id": "A", "premium": 20.0},
@@ -1095,7 +1097,7 @@ def test_a_release_allows_what_its_params_files_hold_when_it_is_built(
 
     build_release(project, project / "build" / "app")
 
-    shipped = read_release(project / "build" / "app")[1].data_schema.tables[1].columns[2]
+    shipped = read_release(project / "build" / "app")[1].data_schema.tables[2].columns[2]
     assert shipped.options == ["NY", "CA", "TX"]
     assert shipped.options_source == OptionsSource(file="states.csv", column="state")
 
@@ -1108,7 +1110,7 @@ def test_a_release_allows_what_its_params_files_hold_when_it_is_built(
         "The allowed values of policy.state could not be read: "
         "rating/files/params/states.csv doesn't exist."
     )
-    assert read_release(project / "build" / "app")[1].data_schema.tables[1].columns[2] == shipped
+    assert read_release(project / "build" / "app")[1].data_schema.tables[2].columns[2] == shipped
 
 
 def test_a_release_is_refused_for_what_the_project_cannot_ship(project: Path) -> None:

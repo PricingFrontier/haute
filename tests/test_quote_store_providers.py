@@ -63,7 +63,7 @@ from haute._quote_store._store import make_engine, reaching, unreached
 from haute._workbench_app import create_app, hosted_store, read_release, store_dependencies
 from haute._workbench_app_store import StoreGate
 from haute._workbench_config import StoreEnvironment
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 from tests._project import use_project
 from tests._store_servers import Target, backends, configured, database
 from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, save, undo
@@ -78,7 +78,7 @@ PASSWORD = {"username_env": "STORE_USER", "password_env": "STORE_PASSWORD"}
 
 
 def form(*tables: dict[str, Any]) -> FormSpec:
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": PROJECT,

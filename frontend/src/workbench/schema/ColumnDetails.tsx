@@ -2,11 +2,14 @@
 import { useId } from "react"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
 import { COMPACT_FIELD_CLASS, CommittedTextField, ConfigCheckbox, INPUT_STYLE, NumberField } from "../../components/form"
-import { isOutputColumn, tableColumns, takesRule } from "../../utils/quoteIdentity"
+import { takesRule } from "../../utils/entryTyping"
+import { isOutputColumn, tableColumns } from "../../utils/quoteIdentity"
 import { PIVOT_DECIMAL_PLACES_MAX, PIVOT_NUMBER_FORMATS } from "../../panels/explore/pivotConfig"
 import { NUMBER_FORMAT_LABELS } from "../../panels/explore/pivotNumberFormat"
+import { isStandardField, PREMIUM } from "../../utils/transactionAmounts"
 import { isNumeric } from "../columnTypes"
 import { AllowedField } from "./AllowedField"
+import { ChargeSettings } from "./ChargeSettings"
 import { DefaultField } from "./DefaultField"
 import { IndexKindSelect } from "./IndexControl"
 
@@ -20,7 +23,9 @@ const DECIMAL_PLACES = Array.from({ length: PIVOT_DECIMAL_PLACES_MAX + 1 }, (_, 
  * number, how the sheets show it. The index's kind is chosen here too. Always filled, it takes no Required, range or
  * default: a typed one among the inputs takes what an empty cell shows, an index of values
  * the allowed values that give its rows, and an Integer one other than numbered its format.
- * A quote_details column shows the rules it takes alone (`takesRule`).
+ * A quote_details column shows the rules it takes alone (`takesRule`), and so does an amount of
+ * `transaction_amounts`, with how it is charged; the decimal places are the table's, chosen on
+ * `premium`.
  * The boxes hold no hint text: the docs say what each is.
  */
 export function ColumnDetails({
@@ -54,6 +59,7 @@ export function ColumnDetails({
   const groups = [...new Set(tableColumns(table).map((other) => other.group).filter((group) => group !== ""))]
   // General with automatic decimal places shows a number as it is, separators and all.
   const grouped = column.number_format !== "general" || column.decimal_places !== null
+  const amount = column.charge !== null
   return (
     <fieldset
       disabled={readOnly}
@@ -96,6 +102,9 @@ export function ColumnDetails({
         className={`${COMPACT_FIELD_CLASS} w-full`}
         style={INPUT_STYLE}
       />
+      {column.charge !== null && (
+        <ChargeSettings column={column} charge={column.charge} block={isOutputColumn(table, column) ? "outputs" : "inputs"} fixed={isStandardField(table, column.name)} set={set} />
+      )}
       {isNumeric(column.type) && column.index !== "numbered" && (
         <>
           <span style={{ color: "var(--text-muted)" }}>Format</span>
@@ -113,21 +122,23 @@ export function ColumnDetails({
                 </option>
               ))}
             </select>
-            <select
-              aria-label={`Decimal places of ${column.name}`}
-              value={column.decimal_places ?? "automatic"}
-              onChange={(e) => set({ decimal_places: e.target.value === "automatic" ? null : Number(e.target.value) })}
-              title="Decimal places"
-              className={COMPACT_FIELD_CLASS}
-              style={INPUT_STYLE}
-            >
-              <option value="automatic">Auto decimals</option>
-              {DECIMAL_PLACES.map((places) => (
-                <option key={places} value={places}>
-                  {places} {places === 1 ? "decimal" : "decimals"}
-                </option>
-              ))}
-            </select>
+            {(!amount || column.name === PREMIUM) && (
+              <select
+                aria-label={`Decimal places of ${column.name}`}
+                value={column.decimal_places ?? "automatic"}
+                onChange={(e) => set({ decimal_places: e.target.value === "automatic" ? null : Number(e.target.value) })}
+                title="Decimal places"
+                className={COMPACT_FIELD_CLASS}
+                style={INPUT_STYLE}
+              >
+                {!amount && <option value="automatic">Auto decimals</option>}
+                {DECIMAL_PLACES.map((places) => (
+                  <option key={places} value={places}>
+                    {places} {places === 1 ? "decimal" : "decimals"}
+                  </option>
+                ))}
+              </select>
+            )}
             <ConfigCheckbox
               label="Separators (1,000)"
               checked={grouped && column.use_grouping}

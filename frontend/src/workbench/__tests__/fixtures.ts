@@ -24,6 +24,8 @@ import {
   type FieldsWidget,
   type Widget,
 } from "../../utils/workbenchForm"
+import { AMOUNTS_NAME, identityColumns } from "../../utils/quoteIdentity"
+import { type Charge, withMadeColumns } from "../../utils/transactionAmounts"
 
 const ALWAYS: ShowWhen = { match: "all", conditions: [] }
 
@@ -85,6 +87,7 @@ export const column = (name: string, overrides: Partial<SchemaColumn> = {}): Sch
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
+  charge: null,
   ...overrides,
 })
 
@@ -105,6 +108,24 @@ export const detailsTable = (labels: Record<string, string> = {}, reference: str
   table(QUOTE_DETAILS_NAME, {
     inputs: detailsColumns(reference).map(([name, type]) => column(name, { type, label: labels[name] ?? "" })),
   })
+
+/** An amount of `transaction_amounts`, charged once on nothing in particular unless `charge` says otherwise. */
+export const amountColumn = (name: string, charge: Partial<Charge>, overrides: Partial<SchemaColumn> = {}): SchemaColumn =>
+  column(name, { type: "float", charge: { charged: "once", on: [], in_total: true, ...charge }, ...overrides })
+
+/** Haute's transaction_amounts table, as every form holds it, the project's own amounts after Haute's in each block. */
+export const amountsTable = ({ inputs = [], outputs = [] }: Partial<Pick<SchemaTable, "inputs" | "outputs">> = {}): SchemaTable =>
+  withMadeColumns(
+    table(AMOUNTS_NAME, {
+      inputs: [
+        ...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => column(name, { type })),
+        amountColumn("mta_fee", { on: ["mta"] }),
+        amountColumn("cancellation_fee", { on: ["cancellation"] }),
+        ...inputs,
+      ],
+      outputs: [amountColumn("premium", { charged: "term" }), amountColumn("policy_fee", { on: ["new"] }), ...outputs],
+    }),
+  )
 
 export const sheetForm = (): FormSpec => ({
   version: 1,

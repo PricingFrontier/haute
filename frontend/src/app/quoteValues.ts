@@ -14,6 +14,7 @@ import { canonicalJson } from "../utils/canonicalJson"
 import { formatValue } from "../utils/formatValue"
 import { dayText } from "../utils/isoDate"
 import { operationKey } from "../utils/operationKey"
+import { keptWhole } from "../utils/entryTyping"
 import { hasInputs, tableIndex, TRANSACTION_TYPES, type TransactionType } from "../utils/quoteIdentity"
 import { formattedNumber, indexKey, KEPT_KEY, ROW_KEY, withPresetRows } from "../utils/sheetValues"
 import { basisOf, columnKey, sheetVisibility } from "../utils/sheetVisibility"
@@ -112,7 +113,7 @@ export const withoutAppDetails = (values: Values, reference: string): Values => 
  * was typed on (`sentRows`); one on a row the answer does not hold stays on its own row in a
  * table whose rows are in their places, blank rows before it, and after the rows answered in
  * one keyed by an index typed or of values.
- * `quote_details` is stored whole, so it is the answer's.
+ * Haute's own tables are stored whole, so they are the answer's.
  */
 export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Values {
   const { hidden } = sheetVisibility(form, withAppDetails(sent, saved, referenceName(form)))
@@ -120,7 +121,7 @@ export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Va
   const placed = withPresetRows(form.schema, sent)
   const merged: Values = { ...saved }
   for (const table of form.schema.tables) {
-    if (!hasInputs(table) || table.name === QUOTE_DETAILS_NAME) continue
+    if (!hasInputs(table) || keptWhole(table.name)) continue
     const kept = new Set(table.inputs.filter((column) => hidden.has(columnKey(table.name, column.name))).map((column) => column.name))
     if (kept.size === 0) continue
     const hiddenOf = (row: SampleRow | undefined): SampleRow => Object.fromEntries(Object.entries(row ?? {}).filter(([id]) => kept.has(id)))

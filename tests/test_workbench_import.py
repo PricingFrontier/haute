@@ -731,6 +731,27 @@ def test_a_sources_empty_false_and_null_values_clear_cells_and_its_dates_are_day
     assert from_database.rows == [{"inception": "2026-01-02", "enabled": True, "note": ""}]
 
 
+def test_no_import_fills_what_a_quote_charges_or_what_says_what_a_change_is() -> None:
+    source = {"format": "csv", "delimiter": "comma"}
+    data = form(DETAILS)
+    data["pages"][0]["sections"] = [
+        section(
+            "s",
+            _import(source, table="transaction_amounts", column_names=[]),
+            _import(
+                source, id="w_details", name="w_details", table="quote_details", column_names=[]
+            ),
+        )
+    ]
+    spec = FormSpec.model_validate(data)
+    given = b"mta_fee,insured,effective_date,cancellation_reason\n25,Acme,2027-03-01,Sold\n"
+
+    with pytest.raises(ImportRefusedError, match="fills transaction_amounts, which no Import"):
+        run_import(spec, "w_in", {}, source=_no_source, upload=given)
+    filled = run_import(spec, "w_details", {}, source=_no_source, upload=given)
+    assert filled.rows == [{"insured": "Acme"}]
+
+
 def test_a_source_holding_none_of_the_columns_read_is_refused() -> None:
     with pytest.raises(ImportRefusedError, match="holds none of the columns"):
         run_import(

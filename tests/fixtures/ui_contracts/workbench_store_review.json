@@ -34,7 +34,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "quote_option",
@@ -54,7 +55,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "quote_name",
@@ -74,7 +76,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "insured",
@@ -94,7 +97,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "broker",
@@ -114,7 +118,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "inception_date",
@@ -134,7 +139,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "expiry_date",
@@ -154,7 +160,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "is_renewal",
@@ -174,7 +181,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "transaction_type",
@@ -194,7 +202,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "effective_date",
@@ -214,7 +223,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "cancellation_reason",
@@ -234,7 +244,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "cancellation_fee",
@@ -254,7 +265,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "stage",
@@ -274,7 +286,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "assignee",
@@ -294,7 +307,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "archived",
@@ -314,7 +328,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "created_date",
@@ -334,7 +349,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "created_by",
@@ -354,7 +370,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "modified_date",
@@ -374,7 +391,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "modified_by",
@@ -394,7 +412,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "haute_version",
@@ -414,7 +433,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "validation_passed",
@@ -434,10 +454,398 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             }
           ],
           "outputs": []
+        },
+        {
+          "name": "transaction_amounts",
+          "rows": "one",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "mta_fee",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": {
+                "charged": "once",
+                "on": [
+                  "mta"
+                ],
+                "in_total": true
+              }
+            },
+            {
+              "name": "cancellation_fee",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": {
+                "charged": "once",
+                "on": [
+                  "cancellation"
+                ],
+                "in_total": true
+              }
+            },
+            {
+              "name": "premium_override",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "premium_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "policy_fee_override",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "policy_fee_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "mta_fee_override",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "mta_fee_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "cancellation_fee_override",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "cancellation_fee_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "refund_fees",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "override_reason",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "total_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": null
+            }
+          ],
+          "outputs": [
+            {
+              "name": "premium",
+              "type": "float",
+              "label": "Full-term premium",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": {
+                "charged": "term",
+                "on": [],
+                "in_total": true
+              }
+            },
+            {
+              "name": "policy_fee",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true,
+              "charge": {
+                "charged": "once",
+                "on": [
+                  "new"
+                ],
+                "in_total": true
+              }
+            }
+          ]
         },
         {
           "name": "policy_details",
@@ -461,7 +869,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "quote_option",
@@ -481,7 +890,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "territory",
@@ -501,7 +911,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "exposure",
@@ -521,7 +932,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             }
           ],
           "outputs": []
@@ -549,7 +961,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "quote_option",
@@ -569,7 +982,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "premium",
@@ -589,7 +1003,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             }
           ]
         },
@@ -615,7 +1030,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "quote_option",
@@ -635,7 +1051,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             },
             {
               "name": "new_location",
@@ -655,7 +1072,8 @@
               "default_value": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true
+              "use_grouping": true,
+              "charge": null
             }
           ],
           "outputs": []
@@ -1766,6 +2184,303 @@
       "unique": [],
       "references": [],
       "quotes": 0
+    },
+    {
+      "name": "transaction_amounts",
+      "columns": [
+        {
+          "name": "quote_reference",
+          "kind": "string",
+          "type": "VARCHAR(40)",
+          "nullable": false,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "quote_option",
+          "kind": "integer",
+          "type": "BIGINT",
+          "nullable": false,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "mta_fee",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "cancellation_fee",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "premium_override",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "premium_charged",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "policy_fee_override",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "policy_fee_charged",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "mta_fee_override",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "mta_fee_charged",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "cancellation_fee_override",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "cancellation_fee_charged",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "refund_fees",
+          "kind": "boolean",
+          "type": "BOOLEAN",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "override_reason",
+          "kind": "string",
+          "type": "TEXT",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "total_charged",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "premium",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "policy_fee",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        }
+      ],
+      "primary_key": [
+        "quote_reference",
+        "quote_option"
+      ],
+      "unique": [],
+      "references": [
+        {
+          "columns": [
+            "quote_reference",
+            "quote_option"
+          ],
+          "table": "quote_details",
+          "referred": [
+            "quote_reference",
+            "quote_option"
+          ],
+          "sql_schema": null
+        }
+      ],
+      "quotes": 0
     }
   ],
   "renames": [
@@ -1856,7 +2571,8 @@
       "locations": "quote_reference",
       "policy_details": "quote_reference",
       "pricing_output": "quote_reference",
-      "quote_details": "quote_reference"
+      "quote_details": "quote_reference",
+      "transaction_amounts": "quote_reference"
     },
     "matches": false,
     "sql": "-- Run with sqlite3 -bail, which stops at a failing statement before the COMMIT.\nBEGIN;\n\nALTER TABLE policy_details ADD COLUMN territory TEXT;\n\nALTER TABLE locations ADD COLUMN new_location TEXT;\n\nCOMMIT;\n",

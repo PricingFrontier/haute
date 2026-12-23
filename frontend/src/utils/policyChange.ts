@@ -7,9 +7,11 @@
  * Closed, the change is a new quote again.
  */
 import type { FormSpec, SchemaTable } from "../api/types"
-import { CHANGE_DETAILS, earliestChange, hasInputs, hasOutputs, identityNames, managedDetails, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { earliestChange, hasInputs, hasOutputs, identityNames, managedDetails, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { isUntyped, keptWhole, typedOn } from "./entryTyping"
 import { rowFilled, withPresetRows, type PricedRows } from "./sheetValues"
 import { columnKey, sheetVisibility } from "./sheetVisibility"
+import { isAmounts } from "./transactionAmounts"
 import type { SampleRow } from "./workbenchForm"
 import { holdsOutput } from "./workbenchTables"
 
@@ -73,6 +75,8 @@ export function pricedVersion(form: FormSpec, price: Priced): PreviousVersion {
   const withoutIdentity = (row: Row): Record<string, unknown> => Object.fromEntries(Object.entries(row).filter(([name]) => !identity.has(name)))
   const version: PreviousVersion = { inputs: {}, outputs: {} }
   for (const table of form.schema.tables) {
+    // What it charged is Haute's to read, and no part of the version a pipeline is given.
+    if (isAmounts(table)) continue
     const rows = requestRows(price.sample[table.name]).map(withoutIdentity)
     if (hasInputs(table)) version.inputs[table.name] = table.rows === "many" ? rows : (rows[0] ?? {})
     if (hasOutputs(table)) version.outputs[table.name] = keptRows(table, rows, price.tables[table.name] ?? [])
@@ -82,30 +86,42 @@ export function pricedVersion(form: FormSpec, price: Priced): PreviousVersion {
 
 /**
  * `form` with its sample, which `price` is the price of, made an MTA or a cancellation from
- * the ISO date `effective`: its values as they are but for what says what the change is, and
- * the sample as priced the version it changes, in place of any it changed itself.
+ * the ISO date `effective`: its values as they are but for what says what the change is and
+ * what it charges, which start empty (`typedOn`), and the sample as priced the version it
+ * changes, in place of any it changed itself.
  */
 export function withPolicyChange(form: FormSpec, price: Priced, change: PolicyChange, effective: string): FormSpec {
-  const [details = {}, ...rest] = form.sample[QUOTE_DETAILS_NAME] ?? []
+  const own = withoutCells(form, (table, name) => typedOn(table, name) !== null)
+  const [details = {}, ...rest] = own[QUOTE_DETAILS_NAME] ?? []
   const row: SampleRow = { ...details, [QUOTE_DETAILS.transaction_type]: change, [QUOTE_DETAILS.effective_date]: effective }
-  delete row[QUOTE_DETAILS.cancellation_reason]
-  delete row[QUOTE_DETAILS.cancellation_fee]
-  const sample = { ...form.sample, [QUOTE_DETAILS_NAME]: [row, ...rest] }
+  const sample = { ...own, [QUOTE_DETAILS_NAME]: [row, ...rest] }
   return { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(form, price) }
+}
+
+/** `form`'s sample without the cells of its schema's tables `gone` names, a table left holding nothing there with none. */
+function withoutCells(form: FormSpec, gone: (table: SchemaTable, name: string, value: SampleRow[string]) => boolean): FormSpec["sample"] {
+  const sample: FormSpec["sample"] = { ...form.sample }
+  for (const table of form.schema.tables) {
+    const rows = form.sample[table.name]
+    if (rows === undefined) continue
+    const left = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([name, value]) => !gone(table, name, value))))
+    if (isAmounts(table) && left.every((row) => Object.keys(row).length === 0)) delete sample[table.name]
+    else sample[table.name] = left
+  }
+  return sample
 }
 
 /**
  * `form` with its sample, an MTA or a cancellation, a new quote again: what its sheets hold as
- * it is, without what said what the change was and the version it changed, an unticked box
- * a cancellation held as a cell of its own (`asCancelled`) no cell, as a new quote's.
+ * it is, without what said what the change was or what it charged (`isUntyped`) and the version
+ * it changed, an unticked box a cancellation held as a cell of its own (`asCancelled`) no cell,
+ * as a new quote's.
  */
-export function withoutPolicyChange(form: FormSpec): FormSpec {
-  const said = (table: string, name: string): boolean => table === QUOTE_DETAILS_NAME && (name === QUOTE_DETAILS.transaction_type || name in CHANGE_DETAILS)
-  const sample = Object.fromEntries(
-    Object.entries(form.sample).map(([table, rows]) => [table, rows.map((row) => Object.fromEntries(Object.entries(row).filter(([name, value]) => value !== false && !said(table, name))))]),
-  )
-  return { ...form, sample, previous: null }
-}
+export const withoutPolicyChange = (form: FormSpec): FormSpec => ({
+  ...form,
+  sample: withoutCells(form, (table, name, value) => value === false || isUntyped(table, name, "new") || (table.name === QUOTE_DETAILS_NAME && name === QUOTE_DETAILS.transaction_type)),
+  previous: null,
+})
 
 /**
  * `sample`, made of `form`'s as a cancellation of it, each input as the version it cancels holds
@@ -122,8 +138,8 @@ function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["samp
   for (const table of form.schema.tables) {
     const rows = priced[table.name]
     if (rows === undefined || !hasInputs(table)) continue
-    const whole = table.name === QUOTE_DETAILS_NAME
-    const inputs = table.inputs.filter((column) => (whole ? !managed.has(column.name) : !hidden.has(columnKey(table.name, column.name))))
+    const whole = keptWhole(table.name)
+    const inputs = table.inputs.filter((column) => (whole ? !managed.has(column.name) && typedOn(table, column.name) === null : !hidden.has(columnKey(table.name, column.name))))
     const boxes = Object.fromEntries(inputs.filter((column) => column.type === "bool").map((column) => [column.name, false]))
     held[table.name] = rows.map((row) => {
       const cells = whole ? row : Object.fromEntries(Object.entries(row).filter(([name]) => !hidden.has(columnKey(table.name, name))))

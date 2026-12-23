@@ -48,6 +48,7 @@ import {
   type Size,
 } from "./sheetGeometry"
 import {
+  AMOUNTS_NAME,
   blankColumn,
   type Block,
   hasInputs,
@@ -57,7 +58,6 @@ import {
   identityNames,
   type IndexKind,
   isIdentityColumn,
-  isChangeDetail,
   isManagedDetail,
   isOutputColumn,
   isQuoteKey,
@@ -70,6 +70,7 @@ import {
   QUOTE_OPTION,
   referenceName,
   sheetColumns,
+  STORE_NAME_LENGTH,
   tableColumns,
   tableIndex,
   tableReference,
@@ -77,11 +78,12 @@ import {
   withIdentityPlaced,
 } from "./quoteIdentity"
 import { canonicalJson } from "./canonicalJson"
+import { keptWhole, typedOn } from "./entryTyping"
+import { indexTextLimit } from "./indexText"
 import { isDay } from "./isoDate"
 import {
   cellProblem,
   filled,
-  indexTextLimit,
   isTyping,
   newQuoteValues,
   pricedRows,
@@ -89,6 +91,7 @@ import {
   type PricedRows,
   type RowsByTable,
 } from "./sheetValues"
+import { fieldNameProblem, isAmounts, isMadeColumn, isStandardField, madeFor, newCharge, PREMIUM, takesCharge, withMadeColumns } from "./transactionAmounts"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { keyCollisions } from "./workbenchTables"
 import {
@@ -384,10 +387,17 @@ export const createSchemaTable = (spec: FormSpec): SchemaTable => ({
 /**
  * A new column for a block of a table, to go at `at` in the block (its end by default): of
  * the type of the column above it there, or Text first in the block or under the quote's
- * identity or the index; named apart from every column of the table, in either block.
+ * identity or the index; named apart from every column of the table, in either block. One of
+ * `transaction_amounts` is a field: an amount, charged as a new one of its block is.
  */
 export const createSchemaColumn = (spec: FormSpec, tableId: string, block: Block, at?: number): SchemaColumn => {
   const table = schemaTableOf(spec, tableId)
+  if (isAmounts(table)) {
+    const reference = referenceName(spec)
+    let name = "amount"
+    for (let n = 2; fieldNameProblem(table, name, reference) !== null; n += 1) name = `amount_${n}`
+    return { ...blankColumn(name, "float"), charge: newCharge(block) }
+  }
   const columns = table[block]
   const above = columns[(at ?? columns.length) - 1]
   const type = above === undefined || above.index || isIdentityColumn(table, above) ? "str" : above.type
@@ -405,9 +415,9 @@ export const addSchemaTable = (spec: FormSpec, table: SchemaTable): FormSpec =>
     draft.schema.tables.push(table)
   })
 
-/** A table renamed, each use of its name with it; neither its rows nor its blocks, which their own operations change. */
+/** A table renamed, each use of its name with it; neither its rows nor its blocks, which their own operations change, nor one of Haute's own. */
 export const updateSchemaTable = (spec: FormSpec, id: string, patch: Pick<SchemaTable, "name">): FormSpec =>
-  patch.name === id || nameTaken(spec.schema.tables.map((table) => table.name), patch.name, id)
+  patch.name === id || keptWhole(id) || nameTaken(spec.schema.tables.map((table) => table.name), patch.name, id)
     ? spec
     : edit(spec, (draft) => {
         schemaTableOf(draft, id).name = patch.name
@@ -476,6 +486,7 @@ export const withIndexAsNeeded = (spec: FormSpec, tableId: string): FormSpec => 
  * them; and a table left with no inputs, its last moved to the outputs or removed, gives up
  * its rows in the sample, which holds input tables' alone, as the form folder's save does, and
  * in the inputs of the version the sample changes, as one left with no outputs does in its outputs.
+ * `transaction_amounts` holds the columns Haute makes for its fields as they now are.
  */
 const settleBlocks = (draft: FormSpec, tableId: string): void => {
   placeIndex(draft, tableId)
@@ -486,6 +497,7 @@ const settleBlocks = (draft: FormSpec, tableId: string): void => {
     delete draft.previous?.inputs[tableId]
   }
   if (!hasOutputs(table)) delete draft.previous?.outputs[tableId]
+  if (isAmounts(table)) draft.schema.tables = draft.schema.tables.map((held) => (held === table ? withMadeColumns(table) : held))
 }
 
 /**
@@ -595,15 +607,15 @@ const INPUT_ONLY_RULES: Pick<SchemaColumn, "min" | "max" | "options" | "options_
 const NO_VALIDATION: Pick<SchemaColumn, "validation" | "validation_message"> = { validation: false, validation_message: "" }
 
 /**
- * Move the table at `from` in the schema to `to`; Haute's quote_details table, first, stays
- * first: it is not moved, and nothing is moved above it. A move to where it is changes nothing.
+ * Move the table at `from` in the schema to `to`; Haute's own tables, first, stay first: they
+ * are not moved, and nothing is moved above them. A move to where it is changes nothing.
  */
 export function moveSchemaTable(spec: FormSpec, from: number, to: number): FormSpec {
   const { tables } = spec.schema
   if (tables[from] === undefined || tables[to] === undefined) {
     throw new Error(`Cannot move the table at ${from} to ${to}: the schema has ${tables.length} tables`)
   }
-  if (from === to || isQuoteDetails(tables[from]) || (to === 0 && isQuoteDetails(tables[0]))) return spec
+  if (from === to || keptWhole(tables[from].name) || keptWhole(tables[to].name)) return spec
   return edit(spec, (draft) => {
     const [table] = draft.schema.tables.splice(from, 1)
     draft.schema.tables.splice(to, 0, table)
@@ -714,30 +726,35 @@ function withoutColumn(condition: SingleCondition, tableId: string, columnId: st
 
 /**
  * Removing a table removes its columns from the widgets that show them, or label a Chart's
- * rows, the conditions on it, what Imports and Exports use of it, and its sample rows.
+ * rows, the conditions on it, what Imports and Exports use of it, and its sample rows. One of
+ * Haute's own stays.
  */
 export const removeSchemaTable = (spec: FormSpec, id: string): FormSpec =>
-  edit(spec, (draft) => {
-    draft.schema.tables = draft.schema.tables.filter((table) => table.name !== id)
-    dropFields(draft, (field) => field.table === id)
-    dropConditions(draft, (condition) => (conditionTables(condition).includes(id) ? null : condition))
-    for (const widget of allWidgets(draft)) dropButtonUses(widget, (table) => table === id, (field) => field.table === id)
-    for (const held of [draft.sample, ...previousParts(draft)]) delete held[id]
-  })
+  keptWhole(id)
+    ? spec
+    : edit(spec, (draft) => {
+        draft.schema.tables = draft.schema.tables.filter((table) => table.name !== id)
+        dropFields(draft, (field) => field.table === id)
+        dropConditions(draft, (condition) => (conditionTables(condition).includes(id) ? null : condition))
+        for (const widget of allWidgets(draft)) dropButtonUses(widget, (table) => table === id, (field) => field.table === id)
+        for (const held of [draft.sample, ...previousParts(draft)]) delete held[id]
+      })
 
 /**
  * A table with one row per quote has no index, which keys many rows: switching to one row
  * drops it with what shows it, as removing a column does. A many-row table's columns take
  * no default: switching to many rows clears them, and the table gains its index, numbered,
- * an empty table's too (`withIndexAsNeeded`).
+ * an empty table's too (`withIndexAsNeeded`). Haute's own tables keep their one.
  */
 export const setSchemaTableRows = (spec: FormSpec, id: string, rows: SchemaTable["rows"]): FormSpec =>
-  edit(spec, (draft) => {
-    const table = schemaTableOf(draft, id)
-    table.rows = rows
-    if (rows === "many") for (const column of tableColumns(table)) column.default_value = ""
-    settleBlocks(draft, id)
-  })
+  keptWhole(id)
+    ? spec
+    : edit(spec, (draft) => {
+        const table = schemaTableOf(draft, id)
+        table.rows = rows
+        if (rows === "many") for (const column of tableColumns(table)) column.default_value = ""
+        settleBlocks(draft, id)
+      })
 
 /**
  * How the index of the table `tableId` gets its values (`IndexKind`): numbered by Haute,
@@ -775,9 +792,14 @@ export const addSchemaColumn = (spec: FormSpec, tableId: string, block: Block, c
 /**
  * How many columns head a block and stay there: the quote's identity at its head, and after
  * it the index, in whichever block holds it; in quote_details its reference and option, the
- * reference being its first column whatever it is named.
+ * reference being its first column whatever it is named; in `transaction_amounts` the fields
+ * Haute gives every form too.
  */
 const fixedHead = (table: SchemaTable, block: Block): number => {
+  if (isAmounts(table)) {
+    const own = table[block].findIndex((column) => !isIdentityColumn(table, column) && !isStandardField(table, column.name))
+    return own === -1 ? table[block].length : own
+  }
   if (isQuoteDetails(table)) {
     const own = table.inputs.findIndex((column) => !isQuoteKey(table, column))
     return block === "outputs" ? 0 : own === -1 ? table.inputs.length : own
@@ -796,14 +818,16 @@ const fixedHead = (table: SchemaTable, block: Block): number => {
  * in the version the sample changes, which move with it (`carryPrevious`). Then the table
  * holds its index as the server holds it (`withIndexAsNeeded`), and the identity heads its first block
  * (`withIdentityPlaced`), so a table whose last typed input moves to its outputs has no
- * inputs left, the identity and then its index heading its outputs: Control flow 18.
+ * inputs left, the identity and then its index heading its outputs: Control flow 18. A field of
+ * `transaction_amounts` moved to the other block is charged as a new one there where how it was
+ * cannot be, and the columns Haute makes after its inputs' fields stay after them.
  */
 export const moveSchemaColumn = (spec: FormSpec, tableId: string, columnId: string, block: Block, at: number): FormSpec => {
   const table = schemaTableOf(spec, tableId)
   const own: Block = isOutputColumn(table, columnId) ? "outputs" : "inputs"
   const from = table[own].findIndex((column) => column.name === columnId)
   if (from === -1 || table[own][from].index || from < fixedHead(table, own) || at < fixedHead(table, block)) return spec
-  if (own === block && (from === at || at >= table[own].length)) return spec
+  if (own === block && (from === at || at >= table[own].length || isMadeColumn(table, table[own][at]))) return spec
   if (own !== block && at > table[block].length) return spec
   return edit(spec, (draft) => {
     const held = schemaTableOf(draft, tableId)
@@ -813,6 +837,10 @@ export const moveSchemaColumn = (spec: FormSpec, tableId: string, columnId: stri
       for (const row of draft.sample[tableId] ?? []) delete row[columnId]
     }
     if (own !== block && block === "inputs") Object.assign(column, NO_VALIDATION)
+    if (own !== block && column.charge !== null) {
+      if (block === "outputs") Object.assign(column, { required: false, placeholder: "" })
+      if (!takesCharge(block, column.charge)) column.charge = newCharge(block)
+    }
     if (own !== block) carryPrevious(draft, table, columnId, own, block)
     held[block].splice(at, 0, column)
     settleBlocks(draft, tableId)
@@ -842,10 +870,42 @@ const indexTakes = (column: SchemaColumn, patch: Partial<SchemaColumn>): boolean
   (column.index === "values" || ((patch.options ?? []).length === 0 && (patch.options_source ?? null) === null))
 
 /**
+ * Whether the column `columnId` of `transaction_amounts` may take `patch`, as the server's
+ * `_check_amounts` holds it: a field alone, whose type is an amount's; how a field of Haute's
+ * is named and charged stays; another is named so that no column Haute makes for it is one the
+ * table has (`fieldNameProblem`) and charged as its block lets it (`takesCharge`); and the
+ * decimal places are the table's, set on `premium` and never none.
+ */
+function amountTakes(spec: FormSpec, table: SchemaTable, columnId: string, patch: Partial<SchemaColumn>): boolean {
+  const { charge } = schemaColumnOf(table, columnId)
+  if (charge === null || patch.type !== undefined || patch.charge === null) return false
+  if (patch.decimal_places !== undefined && (columnId !== PREMIUM || patch.decimal_places === null)) return false
+  if (isStandardField(table, columnId)) return patch.name === undefined && patch.charge === undefined
+  if (patch.charge !== undefined && !takesCharge(isOutputColumn(table, columnId) ? "outputs" : "inputs", patch.charge)) return false
+  return (
+    patch.name === undefined ||
+    (fieldNameProblem(table, patch.name, referenceName(spec), columnId) === null && !madeFor(patch.name).some((name) => sampleHolds(spec, table.name, name)))
+  )
+}
+
+/**
+ * What a column renamed `to` renames: itself, and, for a field of `transaction_amounts`, the
+ * columns Haute makes for it, in an order that takes no name before it is free: `levy` renamed
+ * `levy_charged` follows its own `levy_charged`.
+ */
+function renamedWith(tableId: string, from: string, to: string): [from: string, to: string][] {
+  if (tableId !== AMOUNTS_NAME) return [[from, to]]
+  const now = madeFor(to)
+  const made = madeFor(from).map((name, at): [string, string] => [name, now[at]])
+  return madeFor(from).includes(to) ? [...made, [from, to]] : [[from, to], ...made]
+}
+
+/**
  * Change a column; the quote's identity is Haute's, in quote_details as at the head of every
  * other table (`isQuoteKey`), and nothing of it changes, and the index holds only what the
- * server lets it (`indexTakes`). The reference's name is every table's, changed in them all
- * at once (`renameReference`), and the option keeps its own.
+ * server lets it (`indexTakes`), as a field of `transaction_amounts` does (`amountTakes`), whose
+ * made columns follow it. The reference's name is every table's, changed in them all at once
+ * (`renameReference`), and the option keeps its own.
  */
 export const updateSchemaColumn = (
   spec: FormSpec,
@@ -855,13 +915,18 @@ export const updateSchemaColumn = (
 ): FormSpec =>
   isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) ||
   (isIndex(schemaTableOf(spec, tableId), columnId) && !indexTakes(schemaColumnOf(schemaTableOf(spec, tableId), columnId), patch)) ||
+  (tableId === AMOUNTS_NAME && !amountTakes(spec, schemaTableOf(spec, tableId), columnId, patch)) ||
   (patch.name !== undefined &&
     patch.name !== columnId &&
-    (nameTaken(tableColumns(schemaTableOf(spec, tableId)).map((column) => column.name), patch.name, columnId) || sampleHolds(spec, tableId, patch.name)))
+    // A field of transaction_amounts is held to more, and may take the name of a column made for it (`amountTakes`).
+    ((tableId !== AMOUNTS_NAME && nameTaken(tableColumns(schemaTableOf(spec, tableId)).map((column) => column.name), patch.name, columnId)) || sampleHolds(spec, tableId, patch.name)))
     ? spec
     : edit(spec, (draft) => {
         Object.assign(schemaColumnOf(schemaTableOf(draft, tableId), columnId), patch)
-        if (patch.name !== undefined && patch.name !== columnId) renameColumnUses(draft, tableId, columnId, patch.name)
+        if (patch.name !== undefined && patch.name !== columnId) {
+          for (const [from, to] of renamedWith(tableId, columnId, patch.name)) renameColumnUses(draft, tableId, from, to)
+        }
+        if (tableId === AMOUNTS_NAME) settleBlocks(draft, tableId)
       })
 
 /** Whether a column of `type` can have allowed values: any but a tick box or a date. */
@@ -875,8 +940,9 @@ export const takesOptions = (type: SchemaColumn["type"]): boolean => type !== "b
  * tick box; and the default of one that
  * becomes or stops being a tick box, a tick or text no longer its kind of value, or that
  * becomes a date while its default is not a day, which a date's box cannot show. The quote's
- * identity keeps its types, and the index is an Integer or Text alone (`INDEX_TYPES`), an
- * index of values keeping its allowed values, which give its rows.
+ * identity keeps its types, as an amount of `transaction_amounts` does, and the index is an
+ * Integer or Text alone (`INDEX_TYPES`), an index of values keeping its allowed values, which
+ * give its rows.
  */
 export const changeSchemaColumnType = (
   spec: FormSpec,
@@ -884,7 +950,7 @@ export const changeSchemaColumnType = (
   columnId: string,
   type: SchemaColumn["type"],
 ): FormSpec =>
-  isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) || (isIndex(schemaTableOf(spec, tableId), columnId) && !INDEX_TYPES.has(type))
+  tableId === AMOUNTS_NAME || isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) || (isIndex(schemaTableOf(spec, tableId), columnId) && !INDEX_TYPES.has(type))
     ? spec
     : edit(spec, (draft) => {
         const column = schemaColumnOf(schemaTableOf(draft, tableId), columnId)
@@ -911,29 +977,43 @@ export const changeSchemaColumnType = (
  * and what the conditions test of it (`withoutColumn`), and its sample values; a many-row
  * table's index, which is never removed, goes to the head of the block it now belongs to
  * (`withIndexAsNeeded`), and the quote's identity, which stays, heads its first block
- * (`withIdentityPlaced`).
+ * (`withIdentityPlaced`). The columns Haute makes for a field of `transaction_amounts` go with
+ * it, and its own fields stay.
  */
 export const removeSchemaColumn = (spec: FormSpec, tableId: string, columnId: string): FormSpec =>
-  isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) || isIndex(schemaTableOf(spec, tableId), columnId)
+  isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) ||
+  isIndex(schemaTableOf(spec, tableId), columnId) ||
+  isStandardField(schemaTableOf(spec, tableId), columnId) ||
+  isMadeColumn(schemaTableOf(spec, tableId), { name: columnId })
     ? spec
     : edit(spec, (draft) => {
         const table = schemaTableOf(draft, tableId)
         table.inputs = table.inputs.filter((column) => column.name !== columnId)
         table.outputs = table.outputs.filter((column) => column.name !== columnId)
-        dropColumnUses(draft, tableId, columnId)
+        for (const name of [columnId, ...(isAmounts(table) ? madeFor(columnId) : [])]) dropColumnUses(draft, tableId, name)
         settleBlocks(draft, tableId)
       })
 
-/** Whether a component shows a schema table's columns, or just one of them, a Chart labelling its rows by one included. */
-const showsColumn = (widget: Widget, tableId: string, columnId: string | undefined): boolean =>
+/**
+ * The columns a schema column's uses are counted of: itself, and, for an amount of
+ * `transaction_amounts`, the columns Haute makes for it, which go and are renamed with it;
+ * undefined for a whole table's.
+ */
+const usedAs = (tableId: string, columnId: string | undefined): ReadonlySet<string> | undefined =>
+  columnId === undefined ? undefined : new Set([columnId, ...(isAmounts({ name: tableId }) ? madeFor(columnId) : [])])
+
+/** Whether a component shows a schema table's columns, or one of `columns`, a Chart labelling its rows by one included. */
+const showsColumn = (widget: Widget, tableId: string, columns: ReadonlySet<string> | undefined): boolean =>
   holdsFields(widget) &&
   [...widget.fields, ...(widget.type === "chart" && widget.category !== null ? [widget.category] : [])].some(
-    (field) => field.table === tableId && (columnId === undefined || field.column === columnId),
+    (field) => field.table === tableId && (columns === undefined || columns.has(field.column)),
   )
 
 /** The widgets showing a schema table's columns, or just one of them, a Chart labelling its rows by one included. */
-export const fieldUses = (spec: FormSpec, tableId: string, columnId?: string): Widget[] =>
-  allWidgets(spec).filter((widget) => showsColumn(widget, tableId, columnId))
+export const fieldUses = (spec: FormSpec, tableId: string, columnId?: string): Widget[] => {
+  const columns = usedAs(tableId, columnId)
+  return allWidgets(spec).filter((widget) => showsColumn(widget, tableId, columns))
+}
 
 /** The names of the columns an Import of a schema table reads by their own names. */
 const importRead = (spec: FormSpec, tableId: string): ReadonlySet<string> => {
@@ -943,31 +1023,33 @@ const importRead = (spec: FormSpec, tableId: string): ReadonlySet<string> => {
 
 /**
  * Whether a button uses a schema table: filling it, giving a parameter one of its columns or
- * exporting it; or, given one of its columns, reading it, by its own name (`read`) or
+ * exporting it; or, given `columns` of it, reading one, by its own name (`read`) or
  * another, giving a parameter it or exporting it with its table.
  */
-const buttonUsesColumn = (widget: ButtonWidget, tableId: string, columnId: string | undefined, read: ReadonlySet<string>): boolean => {
+const buttonUsesColumn = (widget: ButtonWidget, tableId: string, columns: ReadonlySet<string> | undefined, read: ReadonlySet<string>): boolean => {
+  const counted = (column: string): boolean => columns === undefined || columns.has(column)
   if (widget.type === "export") {
     return widget.target.format === "excel_cells"
-      ? widget.target.cells.some((cell) => cell.table === tableId && (columnId === undefined || cell.column === columnId)) ||
-          widget.target.blocks.some((block) => block.table === tableId && (columnId === undefined || block.columns.includes(columnId)))
+      ? widget.target.cells.some((cell) => cell.table === tableId && counted(cell.column)) ||
+          widget.target.blocks.some((block) => block.table === tableId && (columns === undefined || block.columns.some(counted)))
       : widget.tables.includes(tableId)
   }
   const reads =
-    widget.table === tableId && (columnId === undefined || read.has(columnId) || widget.column_names.some((named) => named.column === columnId))
+    widget.table === tableId && (columns === undefined || [...columns].some((column) => read.has(column)) || widget.column_names.some((named) => counted(named.column)))
   const gives =
     (widget.source.format === "sql" || widget.source.format === "http") &&
-    widget.source.parameters.some((given) => given.table === tableId && (columnId === undefined || given.column === columnId))
-  const looks = widget.lookup !== null && widget.lookup.table === tableId && (columnId === undefined || widget.lookup.column === columnId)
+    widget.source.parameters.some((given) => given.table === tableId && counted(given.column))
+  const looks = widget.lookup !== null && widget.lookup.table === tableId && counted(widget.lookup.column)
   return reads || gives || looks
 }
 
 /** The Imports and Exports using a schema table, or one of its columns (`buttonUsesColumn`). */
 export const buttonUses = (spec: FormSpec, tableId: string, columnId?: string): ButtonWidget[] => {
   const read = importRead(spec, tableId)
+  const columns = usedAs(tableId, columnId)
   return allWidgets(spec)
     .filter(isButton)
-    .filter((widget) => buttonUsesColumn(widget, tableId, columnId, read))
+    .filter((widget) => buttonUsesColumn(widget, tableId, columns, read))
 }
 
 /**
@@ -977,18 +1059,20 @@ export const buttonUses = (spec: FormSpec, tableId: string, columnId?: string): 
 export const keptUses = (spec: FormSpec, tableId: string, columnId?: string): ButtonWidget[] =>
   buttonUses(spec, tableId, columnId).filter((widget) => widget.type === "export" && widget.target.format === "excel_cells")
 
-/** Whether a sheet's, a section's or a widget's conditions, or its fields', are on a schema table, or test just one of its columns. */
-const testsColumn = (holder: Page | Section | Widget, tableId: string, columnId: string | undefined): boolean => {
+/** Whether a sheet's, a section's or a widget's conditions, or its fields', are on a schema table, or test one of `columns`. */
+const testsColumn = (holder: Page | Section | Widget, tableId: string, columns: ReadonlySet<string> | undefined): boolean => {
   const uses = (showWhen: ShowWhen): boolean =>
     leafConditions(showWhen).some((condition) =>
-      columnId === undefined ? conditionTables(condition).includes(tableId) : conditionColumns(condition).some((field) => field.table === tableId && field.column === columnId),
+      columns === undefined ? conditionTables(condition).includes(tableId) : conditionColumns(condition).some((field) => field.table === tableId && columns.has(field.column)),
     )
   return uses(holder.show_when) || ("column_looks" in holder && holder.column_looks.some((look) => uses(look.show_when)))
 }
 
 /** The sheets, sections and widgets whose conditions, or whose fields' conditions, are on a schema table, or test just one of its columns. */
-export const conditionUses = (spec: FormSpec, tableId: string, columnId?: string): (Page | Section | Widget)[] =>
-  [...spec.pages, ...allSections(spec), ...allWidgets(spec)].filter((holder) => testsColumn(holder, tableId, columnId))
+export const conditionUses = (spec: FormSpec, tableId: string, columnId?: string): (Page | Section | Widget)[] => {
+  const columns = usedAs(tableId, columnId)
+  return [...spec.pages, ...allSections(spec), ...allWidgets(spec)].filter((holder) => testsColumn(holder, tableId, columns))
+}
 
 /** A sheet using a schema column: its sections whose own conditions test it, and its components using it. */
 export interface SheetUse {
@@ -1005,12 +1089,13 @@ export interface SheetUse {
  */
 export const columnUses = (spec: FormSpec, tableId: string, columnId: string): SheetUse[] => {
   const read = importRead(spec, tableId)
+  const columns = usedAs(tableId, columnId)
   const uses = (widget: Widget): boolean =>
-    showsColumn(widget, tableId, columnId) || testsColumn(widget, tableId, columnId) || (isButton(widget) && buttonUsesColumn(widget, tableId, columnId, read))
+    showsColumn(widget, tableId, columns) || testsColumn(widget, tableId, columns) || (isButton(widget) && buttonUsesColumn(widget, tableId, columns, read))
   return spec.pages.flatMap((page) => {
-    const sections = page.sections.filter((section) => testsColumn(section, tableId, columnId))
+    const sections = page.sections.filter((section) => testsColumn(section, tableId, columns))
     const components = pageWidgets(page).filter(uses)
-    return testsColumn(page, tableId, columnId) || sections.length > 0 || components.length > 0 ? [{ page, sections, components }] : []
+    return testsColumn(page, tableId, columns) || sections.length > 0 || components.length > 0 ? [{ page, sections, components }] : []
   })
 }
 
@@ -2133,7 +2218,10 @@ export function bindParameter(spec: FormSpec, id: string, name: string, field: F
  * saying what a change is, keyed as the change is made.
  */
 export const importColumns = (table: SchemaTable): SchemaColumn[] =>
-  ownInputs(table).filter((column) => isTyping(column) && !isManagedDetail(table, column) && !isChangeDetail(table, column))
+  ownInputs(table).filter((column) => isTyping(column) && !isManagedDetail(table, column) && typedOn(table, column.name) === null)
+
+/** Whether an Import can fill `table`: one with inputs but `transaction_amounts`, whose amounts are typed or worked out from the price. */
+export const takesImport = (table: SchemaTable): boolean => hasInputs(table) && !isAmounts(table)
 
 /** The columns a query's parameter can be given: a one-row table's inputs. */
 export const parameterColumns = (table: SchemaTable): SchemaColumn[] => (table.rows === "one" ? typedInputs(table) : [])
@@ -2907,6 +2995,7 @@ function importProblems(spec: FormSpec, widget: ImportWidget): string[] {
   if (widget.table === null) problems.push("fills no table")
   else if (table === undefined) problems.push("fills a table that is no longer in the schema")
   else if (!hasInputs(table)) problems.push("fills a table with no inputs, which pricing fills")
+  else if (!takesImport(table)) problems.push(`fills ${table.name}, which no Import does`)
   else {
     const typed = new Set(importColumns(table).map((column) => column.name))
     const named = widget.column_names.map((entry) => tableColumns(table).find((column) => column.name === entry.column))
@@ -3364,8 +3453,6 @@ export interface SchemaProblem {
   message: string
 }
 
-/** The longest table or column name the quote store keeps whole (`STORE_NAME_LENGTH`). */
-export const STORE_NAME_LENGTH = 63
 /** What starts a name the quote store keeps for its own tables and columns. */
 const STORE_PREFIX = "haute_"
 
@@ -3412,9 +3499,9 @@ const isNumber = (text: string, whole: boolean): boolean =>
   // A whole number is told from its digits, never from a rounded Number.
   whole ? readTypedWhole(text) !== null : readTypedNumber(text) !== null
 
-/** A table's ports, as the pipeline's tables name them: `<name>_input` while it has inputs and `<name>_output` while it has outputs. */
+/** A table's ports, as the pipeline's tables name them: `<name>_input` while it has inputs, but those of `transaction_amounts`, and `<name>_output` while it has outputs. */
 export const tablePorts = (table: SchemaTable): string[] => [
-  ...(hasInputs(table) ? [`${table.name}_input`] : []),
+  ...(hasInputs(table) && !isAmounts(table) ? [`${table.name}_input`] : []),
   ...(hasOutputs(table) ? [`${table.name}_output`] : []),
 ]
 

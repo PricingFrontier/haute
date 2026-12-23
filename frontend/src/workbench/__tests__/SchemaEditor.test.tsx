@@ -17,7 +17,7 @@ import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
 import { answerQuestion, asked } from "../../test-utils/question"
 import { BLANK_THEME, buttonUses, COLLECTION_OPTIONS, conditionUses, createWidget, fieldUses, TABLE_OPTIONS, tablePorts, updateSchemaColumn } from "../../utils/workbenchForm"
 import SchemaEditor from "../SchemaEditor"
-import { detailsTable } from "./fixtures"
+import { amountColumn, amountsTable, detailsTable } from "./fixtures"
 
 vi.mock("../../api/projectFiles", () => ({ listProjectFiles: vi.fn() }))
 vi.mock("../../api/workbench", async (importOriginal) => ({
@@ -61,6 +61,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
+  charge: null,
   ...overrides,
 })
 
@@ -221,6 +222,141 @@ describe("SchemaEditor", () => {
       label: "Client",
       required: true,
       default_value: "Acme Ltd",
+    })
+  })
+
+  describe("Haute's transaction_amounts", () => {
+    const LEVY = amountColumn("levy", { charged: "term" })
+    const amounts = () => current().schema.tables.find((each) => each.name === "transaction_amounts")!
+    const chargeOf = (name: string) => [...amounts().inputs, ...amounts().outputs].find((each) => each.name === name)?.charge
+    const openRules = (name: string) => fireEvent.click(within(tableNamed("transaction_amounts")).getByRole("button", { name: `Label and rules of ${name}` }))
+
+    it("lists its amounts alone, Haute's own fixed, and the table in its place", () => {
+      load(form(detailsTable(), amountsTable({ outputs: [LEVY] }), POLICY))
+      render(<SchemaEditor />)
+      const shown = within(tableNamed("transaction_amounts"))
+      expect(blockNames("transaction_amounts", "Inputs")).toEqual(["mta_fee", "cancellation_fee"])
+      expect(blockNames("transaction_amounts", "Outputs")).toEqual(["premium", "policy_fee", "levy"])
+      expect(shown.getByText("7 cols")).toBeInTheDocument()
+
+      expect(tableNameField("transaction_amounts")).toHaveAttribute("readonly")
+      expect(shown.getByRole("combobox", { name: "Rows of transaction_amounts" })).toBeDisabled()
+      expect(shown.queryByRole("button", { name: "Delete table transaction_amounts" })).toBeNull()
+      expect(tableGrip("transaction_amounts")).toBe(columnGrip("levy"))
+      expect(shown.queryAllByRole("combobox", { name: /^Type of/ })).toEqual([])
+      expect(shown.getAllByRole<HTMLInputElement>("textbox", { name: "Column name" }).filter((name) => !name.hasAttribute("readonly")).map((name) => name.value)).toEqual(["levy"])
+      expect(shown.getAllByRole("button", { name: /^Remove column/ }).map((button) => button.getAttribute("aria-label"))).toEqual(["Remove column levy"])
+      expect(shown.queryByText(/Quote details for the form/)).toBeNull()
+    })
+
+    it("says how each is charged under its name", () => {
+      load(form(detailsTable(), amountsTable({
+        inputs: [amountColumn("survey_fee", { on: ["new", "mta"] })],
+        outputs: [LEVY, amountColumn("commission", { charged: "term", in_total: false })],
+      })))
+      render(<SchemaEditor />)
+      const summary = (name: string) => screen.getByTestId(`schema-column-${name}-summary`).textContent
+      // The premium alone says how many places every amount rounds to.
+      expect(summary("premium")).toBe("over the term · General, 2 decimals")
+      expect(summary("levy")).toBe("over the term")
+      expect(summary("commission")).toBe("over the term · outside the total")
+      expect(summary("survey_fee")).toBe("once, on new quotes, renewals and MTAs")
+      expect(summary("cancellation_fee")).toBe("once, on cancellations")
+    })
+
+    it("adds an amount with the next name free, and one after it on Enter", () => {
+      load(form(detailsTable(), amountsTable()))
+      render(<SchemaEditor />)
+      const [inputs, outputs] = within(tableNamed("transaction_amounts")).getAllByRole("button", { name: "Add amount" })
+      fireEvent.click(outputs)
+      expect(screen.getByDisplayValue("amount")).toHaveFocus()
+      expect(chargeOf("amount")).toEqual({ charged: "term", on: [], in_total: true })
+      fireEvent.keyDown(screen.getByDisplayValue("amount"), { key: "Enter" })
+      fireEvent.click(inputs)
+      expect(blockNames("transaction_amounts", "Outputs")).toEqual(["premium", "policy_fee", "amount", "amount_2"])
+      expect(blockNames("transaction_amounts", "Inputs")).toEqual(["mta_fee", "cancellation_fee", "amount_3"])
+      // The last typed amount adds the next on Enter, though Haute's columns follow it in the table.
+      fireEvent.keyDown(screen.getByDisplayValue("amount_3"), { key: "Enter" })
+      expect(blockNames("transaction_amounts", "Inputs")).toEqual(["mta_fee", "cancellation_fee", "amount_3", "amount_4"])
+    })
+
+    it("charges an output over the term or once, on what is chosen, in the total or outside it", () => {
+      load(form(detailsTable(), amountsTable({ outputs: [LEVY] })))
+      render(<SchemaEditor />)
+      openRules("levy")
+      const row = within(screen.getByTestId("schema-column-levy"))
+      const how = row.getByRole("combobox", { name: "How levy is charged" })
+      expect(row.queryByRole("combobox", { name: "What levy is charged on" })).toBeNull()
+      expect(row.getByText("levy_override, levy_charged")).toBeInTheDocument()
+
+      fireEvent.change(how, { target: { value: "once" } })
+      expect(chargeOf("levy")).toEqual({ charged: "once", on: ["new"], in_total: true })
+      const on = row.getByRole("combobox", { name: "What levy is charged on" })
+      expect(within(on).getAllByRole("option").map((option) => option.textContent)).toEqual(["New quotes and renewals", "MTAs", "New quotes, renewals and MTAs"])
+      fireEvent.change(on, { target: { value: "new,mta" } })
+      fireEvent.click(row.getByRole("checkbox", { name: "levy counts in the total" }))
+      expect(chargeOf("levy")).toEqual({ charged: "once", on: ["new", "mta"], in_total: false })
+      fireEvent.change(how, { target: { value: "term" } })
+      expect(chargeOf("levy")).toEqual({ charged: "term", on: [], in_total: false })
+    })
+
+    it("charges an input once alone, a cancellation's among them, and shows how Haute's are charged unchanged", () => {
+      load(form(detailsTable(), amountsTable({ inputs: [amountColumn("survey_fee", { on: ["new"] })] })))
+      render(<SchemaEditor />)
+      openRules("survey_fee")
+      expect(within(screen.getByRole("combobox", { name: "How survey_fee is charged" })).getAllByRole("option").map((option) => option.textContent)).toEqual(["Once"])
+      fireEvent.change(screen.getByRole("combobox", { name: "What survey_fee is charged on" }), { target: { value: "cancellation" } })
+      expect(chargeOf("survey_fee")).toEqual({ charged: "once", on: ["cancellation"], in_total: true })
+      openRules("cancellation_fee")
+      expect(screen.getByRole("combobox", { name: "How cancellation_fee is charged" })).toBeDisabled()
+      expect(screen.getByRole("combobox", { name: "What cancellation_fee is charged on" })).toHaveValue("cancellation")
+      expect(screen.getByRole("checkbox", { name: "cancellation_fee counts in the total" })).toBeDisabled()
+    })
+
+    it("gives a typed amount an input's rules and one the pipeline fills none, and the premium alone the decimal places", () => {
+      load(form(detailsTable(), amountsTable({ outputs: [LEVY] })))
+      render(<SchemaEditor />)
+      const rulesOf = (name: string): string[] => {
+        openRules(name)
+        const row = within(screen.getByTestId(`schema-column-${name}`))
+        const places = row.queryByRole("combobox", { name: `Decimal places of ${name}` }) === null ? [] : ["Decimals"]
+        return [...["Default", "Placeholder", "Required", "Range", "Allowed"].filter((rule) => row.queryByText(rule) !== null), ...places]
+      }
+      expect(rulesOf("mta_fee")).toEqual(["Default", "Placeholder", "Required", "Range"])
+      expect(rulesOf("levy")).toEqual([])
+      expect(rulesOf("premium")).toEqual(["Decimals"])
+      const places = screen.getByRole("combobox", { name: "Decimal places of premium" })
+      expect(within(places).queryByRole("option", { name: "Auto decimals" })).toBeNull()
+      fireEvent.change(places, { target: { value: "0" } })
+      expect(new Set([...amounts().inputs, ...amounts().outputs].filter((each) => each.type === "float").map((each) => each.decimal_places))).toEqual(new Set([0]))
+    })
+
+    it("renames an amount with what Haute makes for it, and says why it cannot have a name", () => {
+      load(form(detailsTable(), amountsTable({ outputs: [LEVY] })))
+      render(<SchemaEditor />)
+      openRules("levy")
+      commit(screen.getByDisplayValue("levy"), "duty")
+      expect(amounts().inputs.map((each) => each.name)).toEqual(expect.arrayContaining(["duty_override", "duty_charged"]))
+      expect(screen.getByText("duty_override, duty_charged")).toBeInTheDocument()
+      commit(screen.getByDisplayValue("duty"), "total")
+      expect(useToastStore.getState().toasts.map((toast) => toast.text)).toContain("Haute makes total_charged for a field named total, and transaction_amounts already has total_charged")
+      expect(screen.getByDisplayValue("duty")).toBeInTheDocument()
+    })
+
+    it("asks before removing an amount a sheet shows only by what it charged, and moves one to the inputs", async () => {
+      const spec = form(detailsTable(), amountsTable({ outputs: [LEVY] }))
+      const collection = { ...createWidget("collection", { x: 0, y: 0, w: 384, h: 40 }, spec), id: "w_1", fields: [{ table: "transaction_amounts", column: "levy_charged" }] }
+      spec.pages[0].sections[0].widgets.push(collection as (typeof spec.pages)[0]["sections"][0]["widgets"][0])
+      load(spec)
+      render(<SchemaEditor />)
+      dragOnto(columnGrip("levy")!, headingOf("transaction_amounts", "Inputs"))
+      expect(blockNames("transaction_amounts", "Inputs")).toEqual(["mta_fee", "cancellation_fee", "levy"])
+      expect(chargeOf("levy")).toEqual({ charged: "once", on: ["new"], in_total: true })
+      fireEvent.click(screen.getByRole("button", { name: "Remove column levy" }))
+      expect(asked()?.title).toBe("Remove column levy?")
+      await answerQuestion("confirm")
+      expect(current().pages[0].sections[0].widgets.flatMap((widget) => ("fields" in widget ? widget.fields : []))).toEqual([])
+      expect(blockNames("transaction_amounts", "Inputs")).toEqual(["mta_fee", "cancellation_fee"])
     })
   })
 

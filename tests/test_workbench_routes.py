@@ -89,6 +89,24 @@ DETAILS = {
     "index_values": [],
     "reference": "quote_reference",
 }
+#: What a request holds of ``transaction_amounts``: what is typed there, on no port.
+AMOUNTS = {
+    **DETAILS,
+    "name": "transaction_amounts",
+    "port": "transaction_amounts_input",
+    "columns": [
+        {"name": "quote_reference", "type": "str"},
+        {"name": "quote_option", "type": "int"},
+        {"name": "mta_fee", "type": "float"},
+        {"name": "cancellation_fee", "type": "float"},
+        {"name": "premium_override", "type": "float"},
+        {"name": "policy_fee_override", "type": "float"},
+        {"name": "mta_fee_override", "type": "float"},
+        {"name": "cancellation_fee_override", "type": "float"},
+        {"name": "refund_fees", "type": "bool"},
+        {"name": "override_reason", "type": "str"},
+    ],
+}
 
 
 @pytest.fixture()
@@ -197,6 +215,7 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
     body = response.json()
     assert body["tables"] == [
         DETAILS,
+        AMOUNTS,
         {
             "name": "policy_details",
             "side": "input",
@@ -217,10 +236,12 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
         },
     ]
     assert body["sample"] == {"policy_details": {"state": "NY", "exposure": 1000.0}}
-    assert [t["name"] for t in body["response_tables"]] == ["pricing_output"]
+    filled = ["transaction_amounts", "pricing_output"]
+    assert [t["name"] for t in body["response_tables"]] == filled
     # Nothing of the quote store's own columns, which no view of the editor lists.
     assert set(body) == {"tables", "previous_tables", "sample", "response_tables"}
-    # Each side again, as a Workbench Input with Previous version on holds them.
+    # Each side with a port again, as a Workbench Input with Previous version on holds them,
+    # but those of Haute's transaction_amounts.
     assert [table["port"] for table in body["previous_tables"]] == [
         "previous_quote_details_input",
         "previous_policy_details_input",
@@ -233,7 +254,7 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
         path.unlink()
     write_form(project, form({**POLICY, "name": "policy"}, PRICING))
     tables = client().get("/api/workbench/tables").json()["tables"]
-    assert [t["name"] for t in tables] == ["quote_details", "policy"]
+    assert [t["name"] for t in tables] == ["quote_details", "transaction_amounts", "policy"]
 
 
 def test_a_form_key_in_haute_toml_is_refused_naming_what_replaced_it(project: Path) -> None:
@@ -289,7 +310,7 @@ def test_tables_serve_large_integer_indexes_exactly_without_retyping_pipeline_ke
     response = client().post("/api/workbench/tables", json={"form": spec})
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["response_tables"][0]["index_values"] == list(map(str, keys))
+    assert body["response_tables"][1]["index_values"] == list(map(str, keys))
     assert next(t for t in body["tables"] if t["name"] == "inputs")["null_key"] == str(keys[0])
     assert [r["product"] for r in body["sample"]["inputs"]] == list(map(str, keys))
     internal = workbench_tables(FormSpec.model_validate(spec))
@@ -303,11 +324,12 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
     write_form(project, form(POLICY, PRICING))
 
     body = served()
-    # Every field is served, defaults included; Haute's quote_details table first.
-    assert body["form"]["schema"]["tables"][0]["name"] == "quote_details"
+    # Every field is served, defaults included; Haute's own tables first.
+    details, amounts, policy, pricing = body["form"]["schema"]["tables"]
+    assert (details["name"], amounts["name"]) == ("quote_details", "transaction_amounts")
     # A table and a column are known by their names: neither holds an id (READ-23).
-    assert "id" not in body["form"]["schema"]["tables"][1]
-    assert body["form"]["schema"]["tables"][1]["inputs"][3] == {
+    assert "id" not in policy
+    assert policy["inputs"][3] == {
         "name": "exposure",
         "type": "float",
         "label": "",
@@ -326,14 +348,14 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
         "number_format": "general",
         "decimal_places": None,
         "use_grouping": True,
+        "charge": None,
     }
     revision = body["revision"]
     assert isinstance(revision, str) and len(revision) == 16
 
-    details, policy, pricing = body["form"]["schema"]["tables"]
     renamed = {
         **body["form"],
-        "schema": {"tables": [details, {**policy, "name": "policy"}, pricing]},
+        "schema": {"tables": [details, amounts, {**policy, "name": "policy"}, pricing]},
     }
     saved = save(renamed, revision)
 
@@ -348,14 +370,16 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
     assert served() == {"form": renamed, "revision": saved.json()["revision"], "repairs": []}
     assert [t["name"] for t in client().get("/api/workbench/tables").json()["tables"]] == [
         "quote_details",
+        "transaction_amounts",
         "policy",
     ]
 
-    # A form saved without the table, as no view of Haute's sends one, is written with it.
+    # A form saved without them, as no view of Haute's sends one, is written with them.
     without = {**renamed, "schema": {"tables": [{**policy, "name": "policy"}, pricing]}}
     again = save(without, saved.json()["revision"])
     assert again.status_code == 200, again.text
-    assert again.json()["form"]["schema"]["tables"][0]["name"] == "quote_details"
+    held = [table["name"] for table in again.json()["form"]["schema"]["tables"]]
+    assert held == ["quote_details", "transaction_amounts", "policy", "pricing_output"]
 
 
 @pytest.mark.parametrize("change", ["edit", "add", "delete", "params"])
@@ -590,8 +614,8 @@ def test_a_save_whose_files_cannot_all_be_written_puts_every_file_back(
         "name": "renamed",
         "schema": {
             "tables": [
-                body["form"]["schema"]["tables"][0],
-                {**body["form"]["schema"]["tables"][1], "name": "policy"},
+                *body["form"]["schema"]["tables"][:2],
+                {**body["form"]["schema"]["tables"][2], "name": "policy"},
             ]
         },
     }
@@ -621,10 +645,10 @@ def test_a_file_the_rollback_cannot_put_back_is_named_by_its_path_in_the_folder(
 
     monkeypatch.setattr(routes, "_stage_artifact_write_bytes", write_fails)
     monkeypatch.setattr(routes, "_rollback_artifacts", lambda touched: tried)
-    policy = body["form"]["schema"]["tables"][1]
+    policy = body["form"]["schema"]["tables"][2]
     labelled = {**policy["inputs"][2], "label": "State"}
     tables = [
-        body["form"]["schema"]["tables"][0],
+        *body["form"]["schema"]["tables"][:2],
         {**policy, "inputs": [*policy["inputs"][:2], labelled, *policy["inputs"][3:]]},
     ]
     failed = save({**body["form"], "schema": {"tables": tables}}, body["revision"])
@@ -1053,13 +1077,14 @@ def test_the_tables_of_an_unsaved_form_are_served_without_writing_it(project: Pa
 
     assert posted.status_code == 200, posted.text
     body = posted.json()
-    assert [t["name"] for t in body["tables"]] == ["quote_details", "policy"]
+    own = ["quote_details", "transaction_amounts"]
+    assert [t["name"] for t in body["tables"]] == [*own, "policy"]
     assert body["sample"] == {"policy": {"state": "CA"}}
-    assert [t["name"] for t in body["response_tables"]] == ["pricing_output"]
+    assert [t["name"] for t in body["response_tables"]] == [own[1], "pricing_output"]
     # The folder is as it was, and the saved form is what the GET still serves.
     assert files_of(project) == before
     assert [t["name"] for t in client().get("/api/workbench/tables").json()["tables"]] == [
-        "quote_details",
+        *own,
         "policy_details",
     ]
 
@@ -1369,14 +1394,14 @@ def _dev_database(project: Path, spec: dict[str, Any]) -> Path:
     """dev's connection to a SQLite file of the project's, its tables made from the SQL Haute
     writes for *spec* from none, as their owner makes them."""
     from haute._quote_store import store_url
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
     from tests._store_servers import Target
 
     (project / "connections.toml").write_bytes(
         b'[dev]\nprovider = "sqlite"\ndatabase = "dev.sqlite"\n'
     )
     database = project / "dev.sqlite"
-    Target("sqlite", store_url(database)).make(with_quote_details(FormSpec.model_validate(spec)))
+    Target("sqlite", store_url(database)).make(with_own_tables(FormSpec.model_validate(spec)))
     return database
 
 
@@ -1417,7 +1442,12 @@ def test_the_catalogue_is_read_through_the_environment_s_connection_changing_not
     body = answered.json()
     assert body["environment"] == "dev"
     tables = {each["name"]: each for each in body["tables"]}
-    assert set(tables) == {"quote_details", "policy_details", "haute_activity"}
+    assert set(tables) == {
+        "quote_details",
+        "transaction_amounts",
+        "policy_details",
+        "haute_activity",
+    }
     assert {each["name"] for each in tables["policy_details"]["columns"]} >= {
         "quote_reference",
         "quote_option",
@@ -1606,13 +1636,13 @@ def test_store_review_keeps_retention_separate_from_additions(project: Path) -> 
     assert any(
         each["column"] == "territory" and each["kind"] == "null" for each in answer["differences"]
     )
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
 
     fixture = json.loads(
         (Path(__file__).parent / "fixtures/ui_contracts/workbench_store_review.json").read_text()
     )
     assert fixture == {
-        "form": with_quote_details(FormSpec.model_validate(proposed)).model_dump(
+        "form": with_own_tables(FormSpec.model_validate(proposed)).model_dump(
             mode="json", by_alias=True
         ),
         "tables": tables,
@@ -1768,7 +1798,7 @@ def test_store_export_adds_new_names_without_moving_or_removing_old_values(
     import sqlite3
 
     from haute._quote_store import open_book, store_url
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
 
     enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
     old = form(
@@ -1779,7 +1809,7 @@ def test_store_export_adds_new_names_without_moving_or_removing_old_values(
     database = _dev_database(project, old)
     with open_book(
         store_url(database),
-        with_quote_details(FormSpec.model_validate(old)),
+        with_own_tables(FormSpec.model_validate(old)),
         environment="dev",
         haute_version="1",
     ) as book:
@@ -2002,13 +2032,13 @@ def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(proj
     from contextlib import closing
 
     from haute._quote_store import open_book, store_url
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
 
     enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
     released = form(POLICY, PRICING)
     write_form(project, released)
     database = _dev_database(project, released)
-    spec = with_quote_details(FormSpec.model_validate(released))
+    spec = with_own_tables(FormSpec.model_validate(released))
     with open_book(store_url(database), spec, environment="dev", haute_version="1") as book:
         book.create(
             operation="operation-000001",
@@ -2024,7 +2054,13 @@ def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(proj
         for block in ("inputs", "outputs"):
             if table[block] and table[block][0]["name"] == "quote_reference":
                 table[block][0]["name"] = "policy_number"
-    stores = ("haute_activity", "policy_details", "pricing_output", "quote_details")
+    stores = (
+        "haute_activity",
+        "policy_details",
+        "pricing_output",
+        "quote_details",
+        "transaction_amounts",
+    )
 
     read = _catalogue()
     assert read.status_code == 200, read.text
@@ -2037,6 +2073,7 @@ def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(proj
     assert not answer["matches"]
     assert {(each["table"], each["column"], each["kind"]) for each in answer["differences"]} == {
         ("quote_details", "policy_number", "renamed"),
+        ("transaction_amounts", "policy_number", "renamed"),
         ("policy_details", "policy_number", "renamed"),
         ("pricing_output", "policy_number", "renamed"),
         (None, None, "renamed"),
@@ -2093,10 +2130,10 @@ _COVER_MANY = {
 
 def _referenced(spec: dict[str, Any], name: str) -> dict[str, Any]:
     """*spec* as the editor sends it once the quote's reference is renamed *name*."""
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
     from tests.test_quote_store_compare import renamed_reference
 
-    made = renamed_reference(with_quote_details(FormSpec.model_validate(spec)), name)
+    made = renamed_reference(with_own_tables(FormSpec.model_validate(spec)), name)
     document: dict[str, Any] = made.model_dump(mode="json", by_alias=True)
     return document
 
@@ -2125,7 +2162,16 @@ def test_the_schema_pane_renames_the_reference_in_a_reshaped_table_and_its_expor
         (each["table"], each["disposition"])
         for each in body["changes"]
         if each["kind"] == "rename reference"
-    } == {(name, "sql") for name in ("quote_details", "policy_details", "cover", "haute_activity")}
+    } == {
+        (name, "sql")
+        for name in (
+            "quote_details",
+            "transaction_amounts",
+            "policy_details",
+            "cover",
+            "haute_activity",
+        )
+    }
     # The pane's own export, run: one name in every table, the reshape left to the analyst.
     _store(database).script(body["sql"])
     again = _compare(after, _catalogue().json()["tables"]).json()

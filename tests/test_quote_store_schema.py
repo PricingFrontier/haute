@@ -18,11 +18,11 @@ from haute._quote_store._schema import (
     store_schema,
     structure,
 )
-from haute._workbench_form import INDEX_TEXT_LENGTH, FormSpec, with_quote_details
+from haute._workbench_form import INDEX_TEXT_LENGTH, FormSpec, with_own_tables
 
 
 def form(*tables: dict[str, Any]) -> FormSpec:
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": "motor",
@@ -89,6 +89,7 @@ def test_each_schema_table_is_a_sql_table_of_its_name_and_its_columns_types() ->
 
     assert [stored.table.name for stored in schema.tables] == [
         "quote_details",
+        "transaction_amounts",
         "policy",
         "vehicles",
         "premium",
@@ -138,6 +139,7 @@ def test_tables_are_keyed_by_the_quotes_identity_and_refer_to_its_details() -> N
         return [column.name for column in schema.by_name(name).table.primary_key.columns]
 
     assert key("quote_details") == ["quote_reference", "quote_option"]
+    assert key("transaction_amounts") == ["quote_reference", "quote_option"]
     assert key("policy") == ["quote_reference", "quote_option"]
     # A many-row table is keyed by its index under its name, among its inputs or, in a table
     # of outputs alone, its outputs.
@@ -152,7 +154,7 @@ def test_tables_are_keyed_by_the_quotes_identity_and_refer_to_its_details() -> N
         "site",
     ]
     assert sites.c["site"].type.length == INDEX_TEXT_LENGTH
-    for name in ("policy", "vehicles", "premium", "layers"):
+    for name in ("transaction_amounts", "policy", "vehicles", "premium", "layers"):
         [foreign] = schema.by_name(name).table.foreign_key_constraints
         assert [element.target_fullname for element in foreign.elements] == [
             "quote_details.quote_reference",
@@ -162,6 +164,7 @@ def test_tables_are_keyed_by_the_quotes_identity_and_refer_to_its_details() -> N
     assert schema.activity.name == ACTIVITY_TABLE
     assert set(schema.metadata.tables) == {
         "quote_details",
+        "transaction_amounts",
         "policy",
         "vehicles",
         "premium",

@@ -15,9 +15,12 @@ whether it is archived, which the underwriter app sets itself, whether it is a r
 its option, which the app sets too). Its structure is Haute's and a form that changes it is
 refused; a form read or saved without it has it added, and one holding its columns as an
 earlier Haute wrote them has the newer ones added after them, the one exception to nothing
-migrating, so a project written before either takes them on. Every other table leads with
-the quote's identity, its reference and option, locked, added the same way to a table
-without it unless a column of the table's own holds either name.
+migrating, so a project written before either takes them on. Second is Haute's
+``transaction_amounts`` (``haute._workbench_amounts``), what each quote charges, added the
+same way: its fields are Haute's and the project's, and Haute makes its other columns.
+Every table but ``quote_details`` leads with the quote's identity, its reference and option,
+locked, added the same way to a table without it unless a column of the table's own holds
+either name.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -43,6 +46,20 @@ from pydantic import (
 from haute._explore_pivots import PIVOT_DECIMAL_PLACES_MAX
 from haute._hashing import content_hash_bytes
 from haute._json_safe import to_json_safe
+from haute._workbench_amounts import (
+    AMOUNTS_NAME,
+    FIELD_TYPED,
+    TRANSACTION_TYPES,
+    Charge,
+    TransactionType,
+    amount_kind,
+    amount_typed_on,
+    charge_problem,
+    field_name_problem,
+    made_columns,
+    raw_amounts,
+    standard_field,
+)
 from haute._workbench_config import WorkbenchError
 
 #: The column types of the Quote Input's tables (``haute._api_input_schema.ColumnType``).
@@ -52,6 +69,10 @@ ColumnType = Literal["int", "float", "str", "bool", "date"]
 #: underwriter types them (in a table of outputs alone, the pricing gives them); or the table
 #: has a row for each of the index's allowed values, read from a params file's column.
 IndexKind = Literal["numbered", "typed", "values"]
+
+#: The longest table or column name the quote store keeps: PostgreSQL's limit for an
+#: identifier, so no database shortens one and two long names never become one.
+STORE_NAME_LENGTH = 63
 
 #: Portable Text index limits. SQL Server's complete primary key is at most 900 bytes:
 #: reserve 40 supplementary reference characters (160 bytes), and a BIGINT option (8).
@@ -964,6 +985,9 @@ class SchemaColumn(_Strict):
     number_format: ColumnFormat = "general"
     decimal_places: int | None = Field(default=None, ge=0, le=PIVOT_DECIMAL_PLACES_MAX)
     use_grouping: bool = True
+    #: How it is charged, which marks it a field of Haute's ``transaction_amounts``; None for
+    #: a column Haute makes there, and for every column of any other table.
+    charge: Charge | None = None
 
 
 class SchemaTable(_Strict):
@@ -1022,6 +1046,12 @@ class SchemaTable(_Strict):
         return self.has_outputs and not self.has_inputs
 
     @property
+    def amounts(self) -> dict[str, SchemaColumn]:
+        """The fields of Haute's ``transaction_amounts``, by name, its outputs then its inputs:
+        the columns that say how they are charged. None in any other table."""
+        return {c.name: c for c in (*self.outputs, *self.inputs) if c.charge is not None}
+
+    @property
     def index(self) -> SchemaColumn | None:
         """Its index, the column keying its rows within a quote, which every many-row table
         has: among its outputs while it is a table of outputs alone, else among its inputs.
@@ -1058,6 +1088,18 @@ class SchemaTable(_Strict):
                     "outputs alone, whose index is among its outputs"
                 )
             _check_index(f"{self.name}.{column.name}", column)
+        return self
+
+    @model_validator(mode="after")
+    def _check_charges(self) -> SchemaTable:
+        """Only a field of Haute's ``transaction_amounts`` says how it is charged."""
+        if self.name != AMOUNTS_NAME:
+            for column in self.columns:
+                if column.charge is not None:
+                    raise ValueError(
+                        f"{self.name}.{column.name} says how it is charged, which only a field "
+                        f"of {AMOUNTS_NAME} does"
+                    )
         return self
 
     @model_validator(mode="after")
@@ -1316,11 +1358,42 @@ class FormSpec(_Strict):
                 held.append({**table, "inputs": inputs, "outputs": [*identity, *outputs]})
         return {**data, "schema": {**schema, "tables": held}}
 
+    @model_validator(mode="before")
+    @classmethod
+    def _holds_what_each_quote_charges(cls, data: Any) -> Any:
+        """Every form holding ``quote_details`` holds Haute's ``transaction_amounts`` after it,
+        its fields as the form gives them and its other columns as Haute makes them
+        (:func:`haute._workbench_amounts.raw_amounts`), added to one from before it. The quote's
+        identity is given it as to every table
+        (:meth:`_gives_every_table_the_quote_identity`), which runs after this, a model's
+        before-validators running from the last to the first. The caller's data is left as it
+        was."""
+        schema = data.get("schema") if isinstance(data, dict) else None
+        if not isinstance(schema, dict) or not isinstance(schema.get("tables"), list):
+            return data
+        tables = schema["tables"]
+        named = [table.get("name") if isinstance(table, dict) else None for table in tables]
+        if QUOTE_DETAILS_NAME not in named:
+            return data
+        at = named.index(AMOUNTS_NAME) if AMOUNTS_NAME in named else None
+        made = raw_amounts(None if at is None else tables[at], raw_reference(tables))
+        if made is None:
+            return data
+        others = [table for place, table in enumerate(tables) if place != at]
+        after = next(
+            place
+            for place, table in enumerate(others, 1)
+            if isinstance(table, dict) and table.get("name") == QUOTE_DETAILS_NAME
+        )
+        return {**data, "schema": {**schema, "tables": [*others[:after], made, *others[after:]]}}
+
     @model_validator(mode="after")
-    def _keeps_quote_details_as_hautes(self) -> FormSpec:
+    def _keeps_hautes_tables_as_hautes(self) -> FormSpec:
         for table in self.data_schema.tables:
             if table.name == QUOTE_DETAILS_NAME:
                 _check_quote_details(table)
+            if table.name == AMOUNTS_NAME:
+                _check_amounts(table, self.reference)
         return self
 
     @model_validator(mode="after")
@@ -1445,11 +1518,7 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "changes",
     }
 )
-#: What an entry of the quotes is: an option of its own, or a mid-term adjustment or a
-#: cancellation of one.
-TransactionType = Literal["new", "mta", "cancellation"]
-TRANSACTION_TYPES: tuple[TransactionType, ...] = get_args(TransactionType)
-#: The column of quote_details that says which.
+#: The column of quote_details that says which of ``TRANSACTION_TYPES`` an entry is.
 TRANSACTION_TYPE = "transaction_type"
 #: What an entry that changes a policy is called in a message.
 CHANGE_NAMES: Mapping[TransactionType, str] = {"mta": "an MTA", "cancellation": "a cancellation"}
@@ -1465,9 +1534,10 @@ class ChangeDetail:
     rules: frozenset[str]
 
 
-#: The columns that say what a change is, by name: who sets each, which ``managed_details``
-#: cannot say as its columns take no typing on any entry, and the rules each takes. The view
-#: holds the same (``CHANGE_DETAILS`` in ``frontend/src/utils/quoteIdentity.ts``).
+#: The columns of ``quote_details`` that say what a change is, by name: who sets each, which
+#: ``managed_details`` cannot say as its columns take no typing on any entry, and the rules each
+#: takes. Everything that asks which entry types a column asks :func:`typed_on`. The view holds
+#: the same (``CHANGE_DETAILS`` in ``frontend/src/utils/entryTyping.ts``).
 CHANGE_DETAILS: Mapping[str, ChangeDetail] = {
     "effective_date": ChangeDetail(frozenset({"mta", "cancellation"}), frozenset()),
     "cancellation_reason": ChangeDetail(
@@ -1545,31 +1615,99 @@ POLICY_DATES = ("inception_date", "expiry_date")
 VERSION_DETAILS = ("quote_name", *POLICY_DATES)
 
 
-def untyped_details(transaction_type: TransactionType) -> frozenset[str]:
-    """The columns that say what a change is that are empty on an entry of
-    *transaction_type* and take no typing there (:data:`CHANGE_DETAILS`)."""
+def typed_on(table: SchemaTable, name: str) -> frozenset[TransactionType] | None:
+    """The entries an underwriter types the column *name* of *table* on, for a column that says
+    what a change is or what an entry charges: on any other it is empty and takes no typing, and
+    one with none is filled by the pipeline or by Haute. None for every other column, which says
+    neither. The view holds the same: ``typedOn`` in ``frontend/src/utils/entryTyping.ts``, held
+    to one set of examples with this."""
+    if table.name == QUOTE_DETAILS_NAME:
+        detail = CHANGE_DETAILS.get(name)
+        return None if detail is None else detail.typed_on
+    if table.name != AMOUNTS_NAME:
+        return None
+    fields = table.amounts
+    if amount_kind(name, {held: table.is_output(held) for held in fields}) is None:
+        return None
+    return amount_typed_on(
+        name,
+        {
+            held: column.charge
+            for held, column in fields.items()
+            if column.charge is not None and not table.is_output(held)
+        },
+    )
+
+
+def worked_out(table: SchemaTable, name: str) -> bool:
+    """Whether the column *name* of *table* is one Haute works out from the rest, among its
+    inputs though nobody types it and no request holds it: ``quote_details``'
+    ``validation_passed``, and what each field of ``transaction_amounts`` charges and their
+    total."""
+    if table.name == QUOTE_DETAILS_NAME:
+        return name == QUOTE_DETAILS_CHECKED
+    if table.name != AMOUNTS_NAME:
+        return False
+    return amount_kind(name, {held: table.is_output(held) for held in table.amounts}) == (
+        "worked_out"
+    )
+
+
+def kept_whole(name: str) -> bool:
+    """Whether the table *name* is one of Haute's, which a quote holds whole whatever its sheets
+    hide."""
+    return name in (QUOTE_DETAILS_NAME, AMOUNTS_NAME)
+
+
+def request_inputs(table: SchemaTable) -> list[SchemaColumn]:
+    """The inputs of *table* a request holds: every one but those of ``quote_details`` the quote
+    store keeps alone (:data:`QUOTE_DETAILS_STORE_ONLY`) and those Haute works out."""
+    if not kept_whole(table.name):
+        return table.inputs
+    store_only = QUOTE_DETAILS_STORE_ONLY if table.name == QUOTE_DETAILS_NAME else frozenset()
+    return [
+        column
+        for column in table.inputs
+        if column.name not in store_only and not worked_out(table, column.name)
+    ]
+
+
+def untyped_inputs(
+    schema: FormSchema, transaction_type: TransactionType
+) -> frozenset[tuple[str, str]]:
+    """The inputs, each a table's name and a column's, that are typed on some entry and not on
+    one of *transaction_type*, where each is empty (:func:`typed_on`)."""
     return frozenset(
-        name for name, detail in CHANGE_DETAILS.items() if transaction_type not in detail.typed_on
+        (table.name, column.name)
+        for table in schema.tables
+        for column in table.inputs
+        if (entries := typed_on(table, column.name)) and transaction_type not in entries
     )
 
 
 def locked_inputs(
     schema: FormSchema, transaction_type: TransactionType
 ) -> frozenset[tuple[str, str]]:
-    """The inputs, each a table's name and a column's, an entry of *transaction_type* takes from
-    the version of the policy it changes, and takes no typing in: :data:`VERSION_DETAILS` on an
-    MTA, and on a cancellation every input but the ones that say what it is. None on a new
-    quote. The view holds the same: ``isLockedInput`` in ``frontend/src/utils/quoteIdentity.ts``."""
-    if transaction_type == "new":
-        return frozenset()
-    if transaction_type == "mta":
-        return frozenset((QUOTE_DETAILS_NAME, name) for name in VERSION_DETAILS)
-    typed = CHANGE_DETAILS.keys() - untyped_details(transaction_type)
+    """The inputs, each a table's name and a column's, that take no typing on an entry of
+    *transaction_type* for what it is: those that say what another entry is or charges
+    (:func:`typed_on`), and those it takes from the version of the policy it changes, which are
+    :data:`VERSION_DETAILS` on an MTA, and on a cancellation every input but the ones that say
+    what it is and what it charges. The view holds the same: ``isLockedInput`` in
+    ``frontend/src/utils/entryTyping.ts``."""
+
+    def locked(table: SchemaTable, column: SchemaColumn) -> bool:
+        entries = typed_on(table, column.name)
+        if entries is not None:
+            return transaction_type not in entries
+        if transaction_type == "mta":
+            return table.name == QUOTE_DETAILS_NAME and column.name in VERSION_DETAILS
+        return transaction_type == "cancellation"
+
     return frozenset(
         (table.name, column.name)
         for table in schema.tables
         for column in table.inputs
-        if not (table.name == QUOTE_DETAILS_NAME and column.name in typed)
+        if locked(table, column)
     )
 
 
@@ -1728,6 +1866,61 @@ def _check_quote_details(table: SchemaTable) -> None:
             )
 
 
+def _check_amounts(table: SchemaTable, reference: str) -> None:
+    """Refuse a ``transaction_amounts`` that is not Haute's: a column that is no field, or a field
+    of another type, named as another column is, charged as none can be, or given what no field
+    takes. *reference* is the name the form gives the quote's reference."""
+    where = f"{AMOUNTS_NAME} is Haute's own table of what each quote charges"
+    if table.rows != "one":
+        raise ValueError(f"{where}, one row for each: name yours otherwise")
+    fields = table.amounts
+    made = {column.name for column in made_columns(fields)}
+    for block, outputs in ((table.own_inputs, False), (table.own_outputs, True)):
+        for column in block:
+            standard = standard_field(column.name)
+            if standard is not None and standard.output is not outputs:
+                raise ValueError(
+                    f"{AMOUNTS_NAME}.{column.name} is Haute's, one of its "
+                    f"{'outputs' if standard.output else 'inputs'}, and is not moved"
+                )
+            if column.charge is None and (outputs or column.name not in made):
+                raise ValueError(
+                    f"{where}, and {column.name} is no field of it, as it does not say how it is "
+                    "charged: a table of the project's own takes another name"
+                )
+    before = [name for name in fields if standard_field(name) is not None]
+    for name, column in fields.items():
+        assert column.charge is not None
+        standard = standard_field(name)
+        output = table.is_output(name)
+        spot = f"{AMOUNTS_NAME}.{name}"
+        if column.type != "float":
+            raise ValueError(f"{spot} is an amount, so it is a Decimal")
+        if standard is not None:
+            if column.charge != standard.charge:
+                raise ValueError(f"{spot} is Haute's, and how it is charged is not changed")
+        else:
+            taken = field_name_problem(name, before, identity_names(reference), STORE_NAME_LENGTH)
+            if taken is not None:
+                raise ValueError(f"{spot} cannot be named so: {taken}")
+            before.append(name)
+            problem = charge_problem(column.charge, output=output)
+            if problem is not None:
+                raise ValueError(f"{spot} {problem}")
+        given = {
+            "placeholder": bool(column.placeholder),
+            "required": column.required,
+            "min": column.min is not None,
+            "max": column.max is not None,
+            "default_value": column.default_value not in ("", False),
+        }
+        refused = [key for key in FIELD_TYPED if output and given[key]]
+        if column.options or column.options_source is not None:
+            refused.append("options")
+        if refused:
+            raise ValueError(f"{spot} takes no {', '.join(refused)}")
+
+
 def led_by(block: Sequence[SchemaColumn]) -> str | None:
     """The quote's reference's name when *block* leads with the quote's identity as Haute
     makes it: a Text column and ``quote_option``, an Integer, neither holding anything
@@ -1809,11 +2002,28 @@ def identity_clashes(spec: FormSpec) -> list[str]:
     ]
 
 
-def with_quote_details(spec: FormSpec) -> FormSpec:
-    """*spec* holding Haute's ``quote_details`` table, first, added when it has none."""
-    if any(table.name == QUOTE_DETAILS_NAME for table in spec.data_schema.tables):
+def amounts_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:
+    """Haute's table of what each quote charges, as a form holds it when the project adds
+    nothing to it, led by the quote's identity under *reference*."""
+    made = raw_amounts(None, reference)
+    assert made is not None
+    identity = [{"name": name, "type": kind} for name, kind in identity_columns(reference)]
+    return SchemaTable.model_validate({**made, "inputs": [*identity, *made["inputs"]]})
+
+
+def with_own_tables(spec: FormSpec) -> FormSpec:
+    """*spec* holding Haute's own tables: ``quote_details`` first and ``transaction_amounts``
+    after it, each added when it has none."""
+    tables = list(spec.data_schema.tables)
+    names = [table.name for table in tables]
+    if QUOTE_DETAILS_NAME not in names:
+        tables.insert(0, quote_details_table())
+        names.insert(0, QUOTE_DETAILS_NAME)
+    if AMOUNTS_NAME not in names:
+        reference = FormSchema(tables=tables).reference
+        tables.insert(names.index(QUOTE_DETAILS_NAME) + 1, amounts_table(reference))
+    if len(tables) == len(spec.data_schema.tables):
         return spec
-    tables = [quote_details_table(), *spec.data_schema.tables]
     return spec.model_copy(
         update={"data_schema": spec.data_schema.model_copy(update={"tables": tables})}
     )
@@ -1832,11 +2042,11 @@ class FormDocument:
 
 
 def blank_form(name: str) -> FormSpec:
-    """The form a project starts with: one blank sheet holding one section, Haute's
-    ``quote_details`` table alone, no sample."""
+    """The form a project starts with: one blank sheet holding one section, Haute's own tables
+    alone, no sample."""
     section = Section(id="section_0001", title="Section 1", height=BLANK_SECTION_HEIGHT)
     page = Page(id="sheet_0001", title="Sheet 1", width=BLANK_SHEET_WIDTH, sections=[section])
-    return with_quote_details(FormSpec(name=name, pages=[page]))
+    return with_own_tables(FormSpec(name=name, pages=[page]))
 
 
 def render_form(spec: FormSpec) -> str:

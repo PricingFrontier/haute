@@ -36,6 +36,9 @@ describe("withPolicyChange", () => {
     const priced = cancelled.price as unknown as typeof price
 
     expect(withPolicyChange(version, priced, "cancellation", "2026-09-01")).toEqual({ ...version, ...cancelled.changed })
+    // What an earlier change charged was its own: the next starts with nothing typed over.
+    const over = { ...version, sample: { ...version.sample, transaction_amounts: [{ premium_override: "10", refund_fees: true }] } }
+    for (const kind of ["mta", "cancellation"] as const) expect(withPolicyChange(over, priced, kind, "2026-09-01").sample).not.toHaveProperty("transaction_amounts")
     // An MTA is typed, so its cells stay as they are, the hidden among them.
     expect(withPolicyChange(version, priced, "mta", "2026-09-01").sample).toMatchObject({ policy: version.sample.policy, items: version.sample.items })
   })
@@ -49,6 +52,12 @@ describe("withPolicyChange", () => {
     expect(second.previous?.inputs).not.toHaveProperty("haute_previous")
     expect(second.sample.quote_details[0]).toMatchObject({ transaction_type: "mta", effective_date: "2026-10-01" })
   })
+
+  it("gives the change no part of what the version it changes charged", () => {
+    const charged = { quote_reference: "PREVIEW", quote_option: 1, premium: 100, policy_fee: 0 } as unknown as PricedRows
+    const changed = withPolicyChange(form, { ...price, tables: { ...price.tables, transaction_amounts: charged } }, "mta", "2026-08-08")
+    expect(changed.previous).toEqual(fixture.changed.previous)
+  })
 })
 
 describe("withoutPolicyChange", () => {
@@ -58,6 +67,12 @@ describe("withoutPolicyChange", () => {
 
     const typed = { ...changed, sample: { ...changed.sample, policy: [{ state: "CA", limit: "2,000" }] } }
     expect(withoutPolicyChange(typed)).toEqual({ ...form, sample: { ...form.sample, policy: [{ state: "CA", limit: "2,000" }] } })
+  })
+
+  it("keeps none of what the change charged", () => {
+    const changed = withPolicyChange(form, price, "mta", "2026-08-08")
+    const typed = { ...changed, sample: { ...changed.sample, transaction_amounts: [{ mta_fee: "25", premium_override: "60", override_reason: "Agreed" }] } }
+    expect(withoutPolicyChange(typed)).toEqual(form)
   })
 
   it("makes a cancellation a new quote, without its reason and fee and with no cell for an unticked box, as a new quote's", () => {

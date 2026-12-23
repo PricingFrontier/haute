@@ -10,7 +10,9 @@ the form. In a quote, and in a priced
 quote, a one-row table is an object under its table's name and a many-row table a list of
 objects, ``{"policy_details": {...}, "equipment": [{...}, ...]}``: a request holds the
 inputs and a response the outputs. A block with no column of its own is not a port: there
-is nothing to read into or to fill. Every table but ``quote_details`` leads with the quote's
+is nothing to read into or to fill. Nor are the inputs of Haute's ``transaction_amounts``,
+what is typed of a charge, which a request holds and no node reads
+(:attr:`WorkbenchTable.has_port`). Every table but ``quote_details`` leads with the quote's
 identity, its ``reference`` and ``option``: a request gives them in ``quote_details`` alone
 (:func:`request_columns`), and the frames and the response carry them on every row. A
 Workbench Input with Previous version on holds each side a second time, of the version of
@@ -34,18 +36,24 @@ from haute._graph_utils import is_frame_label
 from haute._json_safe import carried_whole, non_finite_float_token, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_form import (
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
-    QUOTE_DETAILS_STORE_ONLY,
     QUOTE_OPTION,
+    STORE_NAME_LENGTH,
+    TRANSACTION_TYPE,
     ColumnType,
     IndexKind,
     cancels,
+    entry_type,
     identity_columns,
     index_text_limit,
+    kept_whole,
     led_by,
+    request_inputs,
     table_reference,
+    typed_on,
 )
 from haute.errors import HauteError
 
@@ -64,9 +72,6 @@ COLUMN_DTYPES: dict[ColumnType, pl.DataType] = {
 
 _NAME_RULE = "letters, digits and underscores, not starting with a digit and not a Python keyword"
 
-#: The longest table or column name the quote store keeps: PostgreSQL's limit for an
-#: identifier, so no database shortens one and two long names never become one.
-STORE_NAME_LENGTH = 63
 #: What starts a name the quote store keeps for its own tables and columns.
 _STORE_PREFIX = "haute_"
 #: What starts a table name SQLite keeps for its own tables.
@@ -231,6 +236,13 @@ class WorkbenchTable(_Strict):
         return self.rows == "one"
 
     @property
+    def has_port(self) -> bool:
+        """Whether a node has a port for it: it holds a column, and is not the inputs of Haute's
+        ``transaction_amounts``, which Haute reads and no pipeline does (``isPort`` in the
+        view)."""
+        return bool(self.columns) and not (self.name == AMOUNTS_NAME and self.side == "input")
+
+    @property
     def block(self) -> Literal["inputs", "outputs"]:
         """What its side is called under :data:`PREVIOUS_KEY`."""
         return "inputs" if self.side == "input" else "outputs"
@@ -337,8 +349,8 @@ def check_tables(tables: Sequence[WorkbenchTable], *, owner: str) -> None:
 
 
 def port_tables(tables: Iterable[WorkbenchTable]) -> tuple[WorkbenchTable, ...]:
-    """The tables that are ports: those with a column."""
-    return tuple(table for table in tables if table.columns)
+    """The tables that are ports (:attr:`WorkbenchTable.has_port`)."""
+    return tuple(table for table in tables if table.has_port)
 
 
 def carries_identity(table: WorkbenchTable) -> bool:
@@ -430,8 +442,9 @@ def previous_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
     """The version of the policy a quote changes, as a Workbench Input with Previous version
     on holds it: each of the form's :func:`input_tables` and then each of its
     :func:`output_tables`, with the same columns, read from the request alike, an index of
-    values' inputs with the values it allows. Their ports are checked beside the node's own,
-    where the setting is on (:func:`parse_workbench_tables`)."""
+    values' inputs with the values it allows; but neither side of ``transaction_amounts``,
+    whose sums are Haute's. Their ports are checked beside the node's own, where the setting is
+    on (:func:`parse_workbench_tables`)."""
     allowed = {
         table.name: index_values(table.index)
         for table in spec.data_schema.tables
@@ -450,6 +463,7 @@ def previous_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
             reference=table.reference,
         )
         for table in (*input_tables(spec), *output_tables(spec))
+        if table.name != AMOUNTS_NAME
     )
 
 
@@ -458,8 +472,6 @@ def _column(column: SchemaColumn) -> WorkbenchColumn:
 
 
 def _input_side(table: SchemaTable) -> WorkbenchTable:
-    # quote_details' columns the store keeps alone (QUOTE_DETAILS_STORE_ONLY) are no port's.
-    store_only = QUOTE_DETAILS_STORE_ONLY if table.name == QUOTE_DETAILS_NAME else frozenset()
     index = table.index
     return WorkbenchTable(
         name=table.name,
@@ -467,7 +479,7 @@ def _input_side(table: SchemaTable) -> WorkbenchTable:
         previous=False,
         port=f"{table.name}_input",
         rows=table.rows,
-        columns=[_column(column) for column in table.inputs if column.name not in store_only],
+        columns=[_column(column) for column in request_inputs(table)],
         key=None if index is None else index.name,
         null_key=None if index is None else null_index(index),
         # What its inputs lead with, read where the columns hold all their settings.
@@ -750,9 +762,9 @@ def sample_quote(
     numbered index's, so a quote holding nothing else
     is empty, as a blank one is, and so are the defaults a new quote starts with, which are
     not typing either. A value in a column the sheets hide is left out, as if it had
-    never been typed, save in ``quote_details``, which every request holds whole whatever the
-    sheets hide, but for the columns the quote store keeps alone
-    (``QUOTE_DETAILS_STORE_ONLY``), which no request holds. Values
+    never been typed, save in Haute's own tables, which every request holds whole whatever the
+    sheets hide, but for the columns no request holds
+    (:func:`haute._workbench_form.request_inputs`). Values
     take their column's type: a number typed with a currency sign or separators becomes a
     number, and an unticked box in a filled row is false. A value that isn't of its column's
     type stays as typed, for the Workbench Input to report. A cell of *untyped*, by table and
@@ -867,6 +879,8 @@ def _quoted(
     the sheet, by its name, and whether anything is typed. A row nothing is typed in is left
     out, unless *carried* says it holds something the sheets do not show."""
     held = cancels(spec.sample)
+    details = next(iter(spec.sample.get(QUOTE_DETAILS_NAME) or []), {})
+    kind = entry_type(details.get(TRANSACTION_TYPE))
     sample: dict[str, Any] = {}
     numbers: dict[str, list[int]] = {}
     typed = False
@@ -877,9 +891,13 @@ def _quoted(
         rows = numbered_rows(table, spec.sample.get(table.name, []), cancelled=held)
         if table.rows == "one":
             rows = rows[:1]
-        if table.name == QUOTE_DETAILS_NAME:
+        if kept_whole(table.name):
+            # Whole but for what is typed on other entries alone, which is empty on this one: a
+            # box among them is not one left unticked.
             columns = [
-                column for column in table.inputs if column.name not in QUOTE_DETAILS_STORE_ONLY
+                column
+                for column in request_inputs(table)
+                if kind is None or (on := typed_on(table, column.name)) is None or kind in on
             ]
         else:
             # The index says which row is which, so it is sent whatever the sheets hide.
@@ -942,24 +960,23 @@ def quote_request(
 
 def stored_quote(spec: FormSpec, values: Mapping[str, Any]) -> dict[str, Any]:
     """A saved quote's *values* as the quote store holds them: the request
-    :func:`quote_request` builds from them and, in its ``quote_details``, the columns the
-    store keeps alone (``QUOTE_DETAILS_STORE_ONLY``) too, typed as every other detail is.
+    :func:`quote_request` builds from them and, in each of Haute's own tables, the columns no
+    request holds (:func:`haute._workbench_form.request_inputs`) too, typed as every other is.
     What an Export of the quote writes, and no request: no pricing reads it."""
     quote = quote_request(spec, values)
-    details = next(
-        (table for table in spec.data_schema.tables if table.name == QUOTE_DETAILS_NAME), None
-    )
-    rows = values.get(QUOTE_DETAILS_NAME) or []
-    if details is None or not rows:
-        return quote
-    kept = _record(
-        [column for column in details.inputs if column.name in QUOTE_DETAILS_STORE_ONLY],
-        rows[0],
-        1,
-    )
-    if not kept:
-        return quote
-    return {**quote, QUOTE_DETAILS_NAME: {**quote.get(QUOTE_DETAILS_NAME, {}), **kept}}
+    for table in spec.data_schema.tables:
+        rows = values.get(table.name) or []
+        if not kept_whole(table.name) or not rows:
+            continue
+        sent = {column.name for column in request_inputs(table)}
+        kept = _record(
+            [column for column in table.inputs if column.name not in sent],
+            rows[0],
+            1,
+        )
+        if kept:
+            quote = {**quote, table.name: {**quote.get(table.name, {}), **kept}}
+    return quote
 
 
 def _finite(value: Any) -> Any:
@@ -1207,10 +1224,13 @@ def _record(
 
 def starting_value(table: SchemaTable, column: SchemaColumn) -> str | bool | None:
     """What a new quote starts *column* with: its default, in a one-row input table, as if
-    typed; None for none, and for any other table's column, which takes none
+    typed; None for none, for any other table's column, which takes none, and for one typed on
+    other entries alone (:func:`haute._workbench_form.typed_on`), as an MTA's fee is
     (``startingValue`` in the view)."""
+    entries = typed_on(table, column.name)
     if (
         not table.is_output(column.name)
+        and (entries is None or "new" in entries)
         and table.rows == "one"
         and not column.index
         and _filled(column.default_value)

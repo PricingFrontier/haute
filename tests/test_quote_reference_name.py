@@ -38,7 +38,7 @@ from haute._workbench_form import (
     identity_clashes,
     led_by,
     managed_details,
-    with_quote_details,
+    with_own_tables,
 )
 from haute._workbench_impact import _named_for
 from haute._workbench_input import WorkbenchInputError, null_quote, read_quote, with_stand_in
@@ -118,7 +118,7 @@ def test_a_form_names_the_reference_once_and_every_table_leads_with_it() -> None
 
 
 def test_a_form_that_names_nothing_keeps_quote_reference() -> None:
-    spec = with_quote_details(FormSpec.model_validate(document(POLICY)))
+    spec = with_own_tables(FormSpec.model_validate(document(POLICY)))
 
     assert spec.reference == DEFAULT_REFERENCE
     assert head(spec, "policy") == [DEFAULT_REFERENCE, QUOTE_OPTION]
@@ -468,6 +468,7 @@ def test_two_releases_naming_the_reference_differently_share_every_field() -> No
     assert fields.added == ()
     assert fields.removed == ()
     assert {table.name: table.columns for table in fields.tables} == {
+        "transaction_amounts": ("premium", "policy_fee"),
         "policy": ("premium",),
         "prices": ("total",),
     }

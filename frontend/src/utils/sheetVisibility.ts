@@ -7,7 +7,8 @@
  * are held to the cases in __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { entryType, hasInputs, isLockedInput, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, transactionType, typedInputs, untypedDetails, type TransactionType } from "./quoteIdentity"
+import { entryType, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, sheetColumns, tableColumns, tableIndex, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
+import { isLockedInput, isUntested, keptWhole, requestInputs, typedOn } from "./entryTyping"
 import { isDay } from "./isoDate"
 import {
   filled,
@@ -214,16 +215,12 @@ const countFits = (test: ConditionTest, count: number): boolean => {
   return takes === "none" ? count === 0 : takes === "one" ? count === 1 : count >= 1
 }
 
-/**
- * Whether a column is quote_details' validation_passed, which the checks work out from the
- * rules of what shows (`quoteChecks`): were it to decide what shows, the answer saved would
- * change what the next check of the same values reads, so no condition tests it or tests
- * against it (`_worked_out` in `src/haute/_workbench_visibility.py`).
- */
-export const isWorkedOut = (tableId: string, columnId: string): boolean => tableId === QUOTE_DETAILS_NAME && columnId === QUOTE_DETAILS.validation_passed
+/** A table's inputs a condition can test or test against: what is typed into it (`typedInputs`) but what Haute works out or makes (`isUntested`). */
+export const conditionInputs = (table: SchemaTable): SchemaColumn[] => typedInputs(table).filter((column) => !isUntested(table, column))
 
-/** A table's inputs a condition can test or test against: what is typed into it (`typedInputs`) but the column the checks work out. */
-export const conditionInputs = (table: SchemaTable): SchemaColumn[] => typedInputs(table).filter((column) => !isWorkedOut(table.name, column.name))
+/** What a condition cannot test in `column` of `table`, one of Haute's (`isUntested`). */
+const untestedAs = (table: SchemaTable, column: SchemaColumn): string =>
+  table.name === QUOTE_DETAILS_NAME ? `${column.name}, which the checks work out from what shows` : `${column.name}, which Haute makes in ${table.name}`
 
 /**
  * What stops a condition holding as written, or null when it fits: a clause completing a
@@ -238,7 +235,7 @@ export function conditionFault(spec: FormSpec, condition: SingleCondition): stri
   if (isListCondition(condition)) return listFault(table, condition)
   const column = table === undefined ? undefined : tableColumns(table).find((candidate) => candidate.name === condition.column)
   if (table === undefined || column === undefined) return "tests a column that is no longer in the schema"
-  if (isWorkedOut(table.name, column.name)) return `tests ${column.name}, which the checks work out from what shows`
+  if (isUntested(table, column)) return `tests ${untestedAs(table, column)}`
   if (table.rows === "many") return `tests ${column.name}, which is in a table with many rows`
   const { field } = condition
   if (field === null) return testFault(column, condition, null)
@@ -254,7 +251,7 @@ export function conditionFault(spec: FormSpec, condition: SingleCondition): stri
 function otherFault(column: SchemaColumn, table: SchemaTable | undefined, columnId: string): SchemaColumn | string {
   const other = table === undefined ? undefined : tableColumns(table).find((candidate) => candidate.name === columnId)
   if (table === undefined || other === undefined) return `tests ${column.name} against a field that is no longer in the schema`
-  if (isWorkedOut(table.name, other.name)) return `tests ${column.name} against ${other.name}, which the checks work out from what shows`
+  if (isUntested(table, other)) return `tests ${column.name} against ${untestedAs(table, other)}`
   if (isOutputColumn(table, other)) return `tests ${column.name} against ${other.name}, which is an output`
   if (table.rows === "many") return `tests ${column.name} against ${other.name}, which is in a table with many rows`
   return other
@@ -832,21 +829,33 @@ function withoutColumns(schema: FormSchema, columns: ReadonlySet<string>): FormS
   return removed ? { ...schema, tables } : schema
 }
 
-/** Whether a column, by `columnKey`, is one of quote_details, which a request holds whatever the sheets hide. */
-const ofDetails = (key: string): boolean => key.startsWith(`${QUOTE_DETAILS_NAME}:`)
+const unsentBySchema = new WeakMap<FormSchema, ReadonlySet<string>>()
 
-/** The columns of quote_details no request holds (`QUOTE_DETAILS_STORE_ONLY`), by `columnKey`. */
-const STORE_ONLY_KEYS: ReadonlySet<string> = new Set([...QUOTE_DETAILS_STORE_ONLY].map((id) => columnKey(QUOTE_DETAILS_NAME, id)))
+/** The inputs of Haute's own tables no request holds (`requestInputs`), by `columnKey`; the same set for the same schema. */
+function unsentColumns(schema: FormSchema): ReadonlySet<string> {
+  const held = unsentBySchema.get(schema)
+  if (held !== undefined) return held
+  const made = new Set(
+    schema.tables.filter((table) => keptWhole(table.name)).flatMap((table) => {
+      const sent = new Set(requestInputs(table))
+      return table.inputs.filter((column) => !sent.has(column)).map((column) => columnKey(table.name, column.name))
+    }),
+  )
+  unsentBySchema.set(schema, made)
+  return made
+}
 
 /**
  * The schema without the columns no request holds, the quote's tables as the server reads
- * them: the hidden columns of every table but quote_details, which a request holds whole
- * whatever the sheets hide, and the columns of quote_details the quote store keeps alone.
- * Each table's index stays whatever the sheets hide, an index of values with its allowed
- * values, as the server sends it, so `presetRows` reads the table as the server does.
+ * them: the hidden columns of every table but Haute's own, which a request holds whole
+ * whatever the sheets hide, and the inputs of those the quote store keeps alone or Haute
+ * works out (`requestInputs`). Each table's index stays whatever the sheets hide, an index of
+ * values with its allowed values, as the server sends it, so `presetRows` reads the table as
+ * the server does.
  */
 export function quotedSchema(schema: FormSchema, hidden: ReadonlySet<string>): FormSchema {
-  return withoutColumns(schema, new Set([...[...hidden].filter((key) => !ofDetails(key)), ...STORE_ONLY_KEYS]))
+  const whole = new Set(schema.tables.filter((table) => keptWhole(table.name)).flatMap((table) => tableColumns(table).map((column) => columnKey(table.name, column.name))))
+  return withoutColumns(schema, new Set([...[...hidden].filter((key) => !whole.has(key)), ...unsentColumns(schema)]))
 }
 
 const NO_COLUMNS: ReadonlySet<string> = new Set()
@@ -877,23 +886,27 @@ export function withLocked<R extends Record<string, unknown>>(schema: FormSchema
   )
 }
 
-const appSetByReference = new Map<string, ReadonlySet<string>>()
+const appSetBySchema = new WeakMap<FormSchema, Partial<Record<TransactionType, ReadonlySet<string>>>>()
+
+/** The columns of quote_details the app sets whatever the entry, by `columnKey`: its managed ones (`managedDetails`), the reference under `reference` among them, and the quote's name. */
+const managedColumns = (reference: string): string[] => [...managedDetails(reference), QUOTE_DETAILS.quote_name].map((id) => columnKey(QUOTE_DETAILS_NAME, id))
 
 /**
- * The quote_details columns the app sets itself in `form` on an entry of `type`, by
- * `columnKey`, which take no typing on a sheet, in Preview as in the app: its managed columns
- * (`managedDetails`), the quote's reference under the form's name for it among them, those
- * saying what a change is that are empty on it (`untypedDetails`), and the quote's name, given
- * in the New quote window as the quote is made and never changed after. The same set for the
- * same reference and type, so what is locked stays one object while the form names it so.
+ * The columns the app sets itself in `form` on an entry of `type`, by `columnKey`, which take
+ * no typing on a sheet, in Preview as in the app: quote_details' managed columns, the quote's
+ * reference under the form's name for it among them; the quote's name, given in the New quote
+ * window as the quote is made and never changed after; and, of the columns saying what a change
+ * is or what an entry charges, those not typed on such an entry (`typedOn`), empty or worked
+ * out there. The same set for the same schema and type.
  */
 export function appSetColumns(form: Pick<FormSpec, "schema"> | null, type: TransactionType): ReadonlySet<string> {
-  const reference = referenceName(form)
-  const held = appSetByReference.get(`${type}:${reference}`)
-  if (held !== undefined) return held
-  const names = [...managedDetails(reference), ...untypedDetails(type), QUOTE_DETAILS.quote_name]
-  const made: ReadonlySet<string> = new Set(names.map((id) => columnKey(QUOTE_DETAILS_NAME, id)))
-  appSetByReference.set(`${type}:${reference}`, made)
+  if (form === null) return new Set(managedColumns(referenceName(form)))
+  const held = appSetBySchema.get(form.schema) ?? {}
+  const made = held[type] ?? new Set([
+    ...managedColumns(referenceName(form)),
+    ...form.schema.tables.flatMap((table) => table.inputs.filter((column) => typedOn(table, column.name)?.includes(type) === false).map((column) => columnKey(table.name, column.name))),
+  ])
+  appSetBySchema.set(form.schema, { ...held, [type]: made })
   return made
 }
 
@@ -932,8 +945,8 @@ export function quoteEligible(form: FormSpec, values: RowsByTable, locked: Reado
   const { hidden } = sheetVisibility(form, values)
   return quoteTyped(form.schema, withPresetRows(form.schema, values), (table, column) => {
     const key = columnKey(table.name, column.name)
-    return !locked.has(key) && !STORE_ONLY_KEYS.has(key)
-      && (ofDetails(key) || column.index !== null || !hidden.has(key))
+    return !locked.has(key) && !unsentColumns(form.schema).has(key)
+      && (keptWhole(table.name) || column.index !== null || !hidden.has(key))
   })
 }
 
@@ -946,16 +959,17 @@ export const enteredValue = (value: string | boolean | null | undefined): string
  * quote starts them with (`startingValue`), in any row: a tick taken off a column ticked to
  * start, or text cleared from a default, counts, as does a value where none starts; a box
  * left unticked or text left blank where nothing starts does not, nor does a table holding
- * no row, a column the app sets (`appSet`) or the store keeps, a numbered index or an index
+ * no row, a column the app sets (`appSet`) or no request holds, a numbered index or an index
  * of values. What a closed section's bar counts, and what opens one that starts closed.
  */
 export function changedColumns(schema: FormSchema, values: RowsByTable, keys: Iterable<string>, appSet: ReadonlySet<string>): Set<string> {
   const wanted = new Set(keys)
   const changed = new Set<string>()
+  const unsent = unsentColumns(schema)
   for (const table of schema.tables) {
     for (const column of table.inputs) {
       const key = columnKey(table.name, column.name)
-      if (!wanted.has(key) || appSet.has(key) || STORE_ONLY_KEYS.has(key) || !isTyping(column)) continue
+      if (!wanted.has(key) || appSet.has(key) || unsent.has(key) || !isTyping(column)) continue
       const held = values[table.name] ?? []
       const rows = table.rows === "one" ? held.slice(0, 1) : presetRows(table, held)
       const start = enteredValue(startingValue(table, column))
@@ -1106,7 +1120,7 @@ export function testFields(schema: FormSchema, tableId: string, column: SchemaCo
   const tables = own.rows === "many" ? [own] : schema.tables.filter((table) => table.rows === "one")
   return tables.flatMap((table) =>
     ownInputs(table)
-      .filter((other) => other.index !== "numbered" && other.type === column.type && !(table.name === tableId && other.name === column.name) && !isWorkedOut(table.name, other.name))
+      .filter((other) => other.index !== "numbered" && other.type === column.type && !(table.name === tableId && other.name === column.name) && !isUntested(table, other))
       .map((other) => ({ table, column: other })),
   )
 }

@@ -1,0 +1,315 @@
+"""What each entry of the quotes charges, as every form's ``transaction_amounts`` holds it
+(specs/workbench).
+
+Haute's own one-row table, second in every form after ``quote_details``: a *field* for each
+amount, and the columns Haute makes beside them. Four fields are Haute's, the premium and the
+three fees, and a project adds its own, each saying how it is charged (:class:`Charge`): an
+output, which the pipeline prices, or an input, which the underwriter types. For each field
+Haute makes ``<field>_override``, typed over what it worked out, and ``<field>_charged``, what
+this entry charges; and once in the table ``refund_fees``, ``override_reason`` and
+``total_charged``. They are made as a form loads (:func:`raw_amounts`) and written in no file of
+the project's.
+
+This module knows a table's columns as data and by name, so the form's own models can read it;
+who types which column on which entry is ``haute._workbench_form.typed_on``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal, get_args
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+#: What an entry of the quotes is: an option of its own, or a mid-term adjustment or a
+#: cancellation of one.
+TransactionType = Literal["new", "mta", "cancellation"]
+TRANSACTION_TYPES: tuple[TransactionType, ...] = get_args(TransactionType)
+
+#: Haute's table of what each entry charges, by its name, which identifies it.
+AMOUNTS_NAME = "transaction_amounts"
+
+#: What ends the name of the column typed over what a field charges, and of what it charges.
+OVERRIDE = "_override"
+CHARGED = "_charged"
+#: The columns Haute makes once in the table: whether a cancellation refunds the fees, why
+#: anything was typed over, and the sum of what the fields in the total charge.
+REFUND_FEES = "refund_fees"
+OVERRIDE_REASON = "override_reason"
+TOTAL_CHARGED = f"total{CHARGED}"
+#: The decimal places every amount is rounded to until the project gives ``premium`` others.
+AMOUNT_DECIMALS = 2
+
+#: How a field's column is filled: by the underwriter, by the pipeline, or by Haute.
+AmountKind = Literal["typed", "priced", "worked_out"]
+
+
+class Charge(BaseModel):
+    """How a field of ``transaction_amounts`` is charged."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    #: ``term``, over the term: changed and refunded for the days left. ``once``: charged
+    #: whole, and kept or refunded whole.
+    charged: Literal["term", "once"]
+    #: The entries a ``once`` field is charged on, in the order of :data:`TRANSACTION_TYPES`;
+    #: none for a ``term`` one, which is charged on every entry.
+    on: list[TransactionType] = Field(default_factory=list)
+    #: Whether it is part of what the customer pays: false for an amount already inside
+    #: another, as a commission is inside the premium.
+    in_total: bool = True
+
+    @field_validator("on")
+    @classmethod
+    def _in_order(cls, on: list[TransactionType]) -> list[TransactionType]:
+        return [kind for kind in TRANSACTION_TYPES if kind in on]
+
+    def on_entry(self, kind: TransactionType) -> bool:
+        """Whether an entry of *kind* charges it an amount of its own. A cancellation refunds a
+        ``term`` field, which is no amount of its own."""
+        return kind != "cancellation" if self.charged == "term" else kind in self.on
+
+
+#: What a ``once`` field can be charged on: new quotes, renewals among them, MTAs or both; or,
+#: for one the underwriter types alone, cancellations, as no pipeline runs on one.
+ONCE_ON: tuple[tuple[TransactionType, ...], ...] = (
+    ("new",),
+    ("mta",),
+    ("new", "mta"),
+    ("cancellation",),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class StandardField:
+    """A field every form's table holds, whose settings are Haute's."""
+
+    name: str
+    output: bool
+    charge: Charge
+    #: What heads it until the project labels it; empty for its name.
+    label: str = ""
+
+
+STANDARD_FIELDS: tuple[StandardField, ...] = (
+    StandardField("premium", True, Charge(charged="term"), label="Full-term premium"),
+    StandardField("policy_fee", True, Charge(charged="once", on=["new"])),
+    StandardField("mta_fee", False, Charge(charged="once", on=["mta"])),
+    StandardField("cancellation_fee", False, Charge(charged="once", on=["cancellation"])),
+)
+#: The field whose decimal places are the table's.
+PREMIUM = STANDARD_FIELDS[0].name
+_STANDARD: Mapping[str, StandardField] = {field.name: field for field in STANDARD_FIELDS}
+
+#: What a made column takes from its field: how its numbers show.
+_SHOWN_AS = ("number_format", "use_grouping")
+#: What a project sets on any field, whichever block it is in; an input takes
+#: :data:`FIELD_TYPED` too. Its decimal places are the table's, set on ``premium`` alone.
+FIELD_ANY = ("label", "group", "help", *_SHOWN_AS)
+FIELD_TYPED = ("placeholder", "required", "min", "max", "default_value")
+
+
+def override_of(name: str) -> str:
+    """The column typed over what the field *name* charges."""
+    return f"{name}{OVERRIDE}"
+
+
+def charged_of(name: str) -> str:
+    """The column holding what the field *name* charges."""
+    return f"{name}{CHARGED}"
+
+
+@dataclass(frozen=True, slots=True)
+class MadeColumn:
+    """A column Haute makes in the table, and the field it is made for; None for one it makes
+    once in the table."""
+
+    name: str
+    type: Literal["float", "bool", "str"]
+    field: str | None
+
+
+def made_columns(fields: Iterable[str]) -> list[MadeColumn]:
+    """The columns Haute makes for a table of *fields*, in their order."""
+    made: list[MadeColumn] = []
+    for name in fields:
+        made += [
+            MadeColumn(override_of(name), "float", name),
+            MadeColumn(charged_of(name), "float", name),
+        ]
+    return [
+        *made,
+        MadeColumn(REFUND_FEES, "bool", None),
+        MadeColumn(OVERRIDE_REASON, "str", None),
+        MadeColumn(TOTAL_CHARGED, "float", None),
+    ]
+
+
+def amount_kind(name: str, fields: Mapping[str, bool]) -> AmountKind | None:
+    """How the column *name* of a table of *fields*, each saying whether it is an output, is
+    filled; None for the quote's identity, and any other column that is none of the table's."""
+    if name in fields:
+        return "priced" if fields[name] else "typed"
+    if name in (REFUND_FEES, OVERRIDE_REASON):
+        return "typed"
+    if name == TOTAL_CHARGED:
+        return "worked_out"
+    if name.endswith(OVERRIDE) and name.removesuffix(OVERRIDE) in fields:
+        return "typed"
+    if name.endswith(CHARGED) and name.removesuffix(CHARGED) in fields:
+        return "worked_out"
+    return None
+
+
+def amount_typed_on(name: str, fields: Mapping[str, Charge]) -> frozenset[TransactionType]:
+    """The entries an underwriter types the column *name* on, in a table whose typed fields are
+    *fields*, each with how it is charged; none for a column the pipeline or Haute fills. A
+    field typed on an MTA has its own box there, so its override is typed on a cancellation
+    alone."""
+    if name in fields:
+        return frozenset(fields[name].on)
+    if name == REFUND_FEES:
+        return frozenset({"cancellation"})
+    if name == OVERRIDE_REASON:
+        return frozenset({"mta", "cancellation"})
+    if not name.endswith(OVERRIDE):
+        return frozenset()
+    own = fields.get(name.removesuffix(OVERRIDE))
+    if own is not None and "mta" in own.on:
+        return frozenset({"cancellation"})
+    return frozenset({"mta", "cancellation"})
+
+
+def field_name_problem(
+    name: str, fields: Iterable[str], identity: Iterable[str], longest: int
+) -> str | None:
+    """Why a field cannot be named *name* beside the table's other *fields* and the quote's
+    *identity*, its reference and its option; None when it can. A name is refused when it, or a
+    column made from it, is one the table has, whatever its case, and when the longest of those
+    would pass *longest*, the characters a database keeps."""
+    held = [*fields]
+    taken = {
+        column.casefold(): column
+        for column in (*identity, *held, *(made.name for made in made_columns(held)))
+    }
+    if name.casefold() in taken:
+        return f"{AMOUNTS_NAME} already has a column named {taken[name.casefold()]}"
+    for own in (override_of(name), charged_of(name)):
+        if own.casefold() in taken:
+            return (
+                f"Haute makes {own} for a field named {name}, and {AMOUNTS_NAME} already has "
+                f"{taken[own.casefold()]}"
+            )
+    if len(override_of(name)) > longest:
+        return (
+            f"{name} is too long: Haute makes {override_of(name)} for it, and a name is at most "
+            f"{longest} characters"
+        )
+    return None
+
+
+def charge_problem(charge: Charge, *, output: bool) -> str | None:
+    """Why a field that is an *output*, or else an input, cannot be charged as *charge* says;
+    None when it can."""
+    if charge.charged == "term":
+        if not output:
+            return "is typed, so it is charged once: only an output is charged over the term"
+        return "is charged over the term, on every entry: it names none" if charge.on else None
+    if tuple(charge.on) not in ONCE_ON:
+        return (
+            "is charged once, so it says on what: new quotes and renewals, MTAs, both, or "
+            "cancellations alone"
+        )
+    if output and "cancellation" in charge.on:
+        return "is an output, and no pipeline runs on a cancellation to fill it"
+    return None
+
+
+def raw_amounts(table: Mapping[str, Any] | None, reference: str) -> dict[str, Any] | None:
+    """The form's ``transaction_amounts`` as data, made from *table*, what a form or a project's
+    file holds of it, None for one from before the table: Haute's fields first in each block,
+    then the project's own in their order, and after the inputs the columns Haute makes. Every
+    amount has the decimal places of ``premium``. A column that is no field and that Haute does
+    not make stays where it is, for the form's check to refuse; None when *table* is too
+    misshapen to read. The quote's identity, under *reference*, is the form's to give and is not
+    here."""
+    blocks: dict[str, list[Mapping[str, Any]]] = {}
+    for name in ("inputs", "outputs"):
+        block = [] if table is None else table.get(name, [])
+        if not isinstance(block, list) or not all(
+            isinstance(column, Mapping) and isinstance(column.get("name"), str) for column in block
+        ):
+            return None
+        # The identity as the form gave it; a field under either name is left to be refused.
+        blocks[name] = [
+            column
+            for column in block
+            if column.get("charge") is not None or column["name"] not in (reference, "quote_option")
+        ]
+    inputs, outputs = (
+        _fields_of(blocks["inputs"], output=False),
+        _fields_of(blocks["outputs"], output=True),
+    )
+    decimals = outputs[0].get("decimal_places")
+    fields = [*outputs, *inputs]
+    for field in fields:
+        field["decimal_places"] = AMOUNT_DECIMALS if decimals is None else decimals
+    by_name = {field["name"]: field for field in fields}
+    made: list[dict[str, Any]] = []
+    for column in made_columns(by_name):
+        given: dict[str, Any] = {"name": column.name, "type": column.type}
+        if column.type == "float":
+            shown = by_name[column.field or PREMIUM]
+            given |= {key: shown[key] for key in (*_SHOWN_AS, "decimal_places") if key in shown}
+        made.append(given)
+    known = {column["name"] for column in made}
+    # A field in a block it is not one of's, or a column that says no charge, is no field.
+    strays = {
+        name: [
+            column
+            for column in block
+            if not _is_field(column, output=name == "outputs")
+            and not (name == "inputs" and column["name"] in known)
+        ]
+        for name, block in blocks.items()
+    }
+    return {
+        "name": AMOUNTS_NAME,
+        "rows": "one" if table is None else table.get("rows", "one"),
+        "inputs": [*inputs, *made, *strays["inputs"]],
+        "outputs": [*outputs, *strays["outputs"]],
+    }
+
+
+def _is_field(column: Mapping[str, Any], *, output: bool) -> bool:
+    """Whether *column*, as data, of the outputs or else the inputs, is a field: one of Haute's
+    of that block, or one that says how it is charged."""
+    standard = _STANDARD.get(column["name"])
+    return column.get("charge") is not None if standard is None else standard.output is output
+
+
+def _fields_of(block: Sequence[Mapping[str, Any]], *, output: bool) -> list[dict[str, Any]]:
+    """The fields of one *block*, Haute's own first, each given what Haute sets on it, whether
+    the block holds it or not."""
+    held = [{"type": "float", **column} for column in block if _is_field(column, output=output)]
+    standard: list[dict[str, Any]] = []
+    for field in STANDARD_FIELDS:
+        if field.output is not output:
+            continue
+        given = next((column for column in held if column["name"] == field.name), {})
+        standard.append(
+            {
+                "type": "float",
+                "charge": field.charge.model_dump(mode="json"),
+                **given,
+                "name": field.name,
+                "label": given.get("label") or field.label,
+            }
+        )
+    return [*standard, *(field for field in held if field["name"] not in _STANDARD)]
+
+
+def standard_field(name: str) -> StandardField | None:
+    """Haute's own field *name*, whose block and charge are fixed; None for a project's."""
+    return _STANDARD.get(name)

@@ -429,7 +429,7 @@ def test_a_workbench_output_with_nothing_connected_runs(project: Path) -> None:
     # On its own, the form's tables lead with the quote's identity, which the response gives.
     pipeline = _import(pipeline_file).pipeline
     assert render_output_document(_collected(pipeline.run(source="live"))) == [
-        {"pricing": _STAND_IN}
+        {"transaction_amounts": _STAND_IN, "pricing": _STAND_IN}
     ]
 
 
@@ -781,6 +781,7 @@ def test_generated_code_runs_a_workbench_output(project: Path) -> None:
     pipeline = _import(pipeline_file).pipeline
     assert render_output_document(_collected(pipeline.run(source="live"))) == [
         {
+            "transaction_amounts": _STAND_IN,
             "pricing": {**_STAND_IN, "premium": 100.0, "limit": 1000.0, "referral": "none"},
             # A table of outputs alone numbered by its index in the order it is answered.
             "item_prices": [
@@ -850,7 +851,7 @@ def test_deploy_answers_with_a_workbench_output(project: Path) -> None:
     )
     resolved = resolve_config(DeployConfig(pipeline_file=main, model_name="m"))
     assert resolved.output_node_id == "workbench_output"
-    assert list(resolved.output_schema) == ["pricing"]
+    assert list(resolved.output_schema) == ["transaction_amounts", "pricing"]
 
     # `[deploy].output_fields` names the response's fields, which a Workbench Output's tables
     # become.
@@ -1739,13 +1740,15 @@ def test_with_no_sample_the_null_quote_prices_a_pipeline_carrying_the_key_throug
     # Run with no sample, as Preview prices it: the null quote's one row holds its index, 1
     # for a numbered or typed Integer one, and the answer carrying it through fits; its premium is
     # null, so the row holds no output.
-    assert render_output_document(_collected(_import(main).pipeline.run(source="live"))) == [{}]
+    assert render_output_document(_collected(_import(main).pipeline.run(source="live"))) == [
+        {"transaction_amounts": _STAND_IN}
+    ]
     # Deploy's dry run reads the null quote too, and fits.
     graph = with_tables(_equipment_pipeline(code), workbench_tables(spec))
     schema = infer_output_schema(
         graph, "workbench_output", ["workbench_input"], project_root=project
     )
-    assert list(schema) == ["equipment"]
+    assert list(schema) == ["transaction_amounts", "equipment"]
 
 
 @pytest.mark.meta

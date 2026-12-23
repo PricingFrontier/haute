@@ -54,7 +54,7 @@ from haute._workbench_folder import (
     read_folder_unlocked,
     read_form_document,
 )
-from haute._workbench_form import FormDocument, FormSpec, WorkbenchFormError, with_quote_details
+from haute._workbench_form import FormDocument, FormSpec, WorkbenchFormError, with_own_tables
 from haute._workbench_params import read_param_file
 from haute._workbench_tables import (
     WorkbenchTable,
@@ -168,7 +168,7 @@ def _browser_table(table: WorkbenchTable) -> WorkbenchTable:
 def _tables_response(spec: FormSpec) -> WorkbenchTablesResponse:
     """The tables, sample and response tables of *spec*, holding Haute's ``quote_details``
     as every form read or saved does, the tables checked as the pipeline's."""
-    spec = with_quote_details(spec)
+    spec = with_own_tables(spec)
     try:
         tables = workbench_tables(spec)
     except WorkbenchTablesError as exc:
@@ -223,7 +223,7 @@ def _save_form(
 def _write_form(
     config: WorkbenchConfig, body: WorkbenchFormSaveRequest
 ) -> WorkbenchFormSaveResponse:
-    form = with_quote_details(body.form)
+    form = with_own_tables(body.form)
     try:
         files = folder_files(form, config.form_folder)
     except FormFolderNameError as exc:
@@ -343,7 +343,7 @@ def _checked_form(form: FormSpec) -> FormSpec:
     """*form* as the SQL is written for it: holding quote_details as every form holds it once
     read, whatever the view sent of it, and each name checked as the tables' are, so the SQL
     holds none a database cannot."""
-    spec = with_quote_details(form)
+    spec = with_own_tables(form)
     try:
         input_tables(spec)
         output_tables(spec)
@@ -865,7 +865,7 @@ async def open_test_quote(
             path = _named_file(config, _test_quote_folder(config), file)
             _, quote = _held(path)
         assert quote.input is not None
-        sample, not_opened = opened_values(with_quote_details(body.form), quote.input)
+        sample, not_opened = opened_values(with_own_tables(body.form), quote.input)
         return WorkbenchTestQuoteOpenResponse(sample=sample, not_opened=not_opened)
 
     try:

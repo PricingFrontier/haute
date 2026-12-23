@@ -70,6 +70,7 @@ from haute._quote_store._policy_list import (
     read_cursor,
 )
 from haute._quote_store._rows import (
+    KEPT_KEY,
     PricedTables,
     Rows,
     Values,
@@ -108,6 +109,7 @@ from haute._quote_store._store import (
     store_mismatch,
     writing,
 )
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_checks import (
     Check,
     check_text,
@@ -133,7 +135,8 @@ from haute._workbench_form import (
     earliest_change,
     entry_type,
     managed_details,
-    untyped_details,
+    typed_on,
+    untyped_inputs,
 )
 from haute._workbench_visibility import visibility
 
@@ -554,19 +557,54 @@ def without_app_details(values: Values, reference: str) -> Values:
     return {**values, QUOTE_DETAILS_NAME: typed}
 
 
-def as_written(values: Values, managed: Mapping[str, Any], reference: str) -> Values:
+def as_written(values: Values, managed: Mapping[str, Any], form: FormSpec) -> Values:
     """*values* as a write keeps and prices them: the cells the app sets left out, whatever a
-    page sent, and its *managed* details (:meth:`QuoteBook.managed`) set over the rest."""
-    typed = without_app_details(values, reference)
-    return with_details(typed, {**details_of(typed, reference), **managed}, reference)
+    page sent, its *managed* details (:meth:`QuoteBook.managed`) set over the rest, and of what
+    *form*'s quote charges the cells typed on an entry of its type alone."""
+    typed = without_app_details(values, form.reference)
+    written = with_details(typed, {**details_of(typed, form.reference), **managed}, form.reference)
+    return _with_own_amounts(written, managed[TRANSACTION_TYPE], form)
+
+
+def _with_own_amounts(values: Values, kind: TransactionType, form: FormSpec) -> Values:
+    """*values* with the ``transaction_amounts`` cells an underwriter types on an entry of *kind*
+    (:func:`haute._workbench_form.typed_on`), and no other of *form*'s: an amount another entry
+    is charged, and one Haute works out, are never read from what a page sends."""
+    table = next((each for each in form.data_schema.tables if each.name == AMOUNTS_NAME), None)
+    rows = values.get(AMOUNTS_NAME)
+    if table is None or rows is None:
+        return values
+    own = [
+        {
+            name: cell
+            for name, cell in row.items()
+            if (entries := typed_on(table, name)) is None or kind in entries
+        }
+        for row in rows
+    ]
+    return {**values, AMOUNTS_NAME: own}
 
 
 def as_cancelled(values: Values, held: Values, reference: str) -> Values:
     """What a cancellation holds of *values*: everything as *held*, the version it cancels, holds
-    it, but the date, the reason and the fee it is typed in."""
+    it, but the date, the reason and the fee it is typed in, and what it charges."""
     typed = details_of(values, reference)
     own = {name: typed.get(name) for name in CHANGE_DETAILS}
-    return with_details(held, {**details_of(held, reference), **own}, reference)
+    cancelled = with_details(held, {**details_of(held, reference), **own}, reference)
+    return {
+        **{table: rows for table, rows in cancelled.items() if table != AMOUNTS_NAME},
+        **({AMOUNTS_NAME: values[AMOUNTS_NAME]} if AMOUNTS_NAME in values else {}),
+    }
+
+
+def _without_amounts_of_another(values: Values) -> Values:
+    """*values* a new entry is made with, without what the store's columns outside the form hold
+    of the charges of the one it was made from."""
+    rows = values.get(AMOUNTS_NAME)
+    if rows is None:
+        return values
+    own = [{name: cell for name, cell in row.items() if name != KEPT_KEY} for row in rows]
+    return {**values, AMOUNTS_NAME: own}
 
 
 def _out_of_date(source: Source, versions: Sequence[_Version]) -> str | None:
@@ -746,7 +784,11 @@ class QuoteBook:
     def _stamped(self, kind: TransactionType, at: datetime, actor: str) -> dict[str, Any]:
         return {
             TRANSACTION_TYPE: kind,
-            **dict.fromkeys(untyped_details(kind)),
+            **{
+                name: None
+                for table, name in untyped_inputs(self._form.data_schema, kind)
+                if table == QUOTE_DETAILS_NAME
+            },
             "modified_date": _day(at),
             "modified_by": actor,
             "haute_version": self.haute_version,
@@ -764,7 +806,7 @@ class QuoteBook:
         if quote.kind == "cancellation":
             held = self.read(quote.reference, quote.option).values
             values = as_cancelled(values, held, self._reference)
-        return as_written(values, self.managed(quote, at=at, actor=actor), self._reference)
+        return as_written(values, self.managed(quote, at=at, actor=actor), self._form)
 
     # ── Reading ───────────────────────────────────────────────────────────
 
@@ -1404,7 +1446,7 @@ class QuoteBook:
         }
         if made.held is not None:
             values = as_cancelled(values, made.held, self._reference)
-        written = as_written(values, managed, self._reference)
+        written = as_written(_without_amounts_of_another(values), managed, self._form)
         rows = input_rows(self._form, written, (reference, option), self._schema.kept)
         earliest = None if made.version is None else made.version.earliest
         if made.version is not None:

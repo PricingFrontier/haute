@@ -26,9 +26,9 @@ from typing import Any
 from urllib.parse import quote as url_quoted
 from urllib.parse import urlsplit
 
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
-    CHANGE_DETAILS,
     QUOTE_DETAILS_NAME,
     CsvImport,
     ExcelImport,
@@ -40,7 +40,8 @@ from haute._workbench_form import (
     SchemaTable,
     SqlImport,
     managed_details,
-    with_quote_details,
+    typed_on,
+    with_own_tables,
 )
 from haute._workbench_tables import quote_request, sheet_cell
 
@@ -249,7 +250,7 @@ def run_import(
     on, a parameter with no value, a query not a single read, a host not its connection's,
     and more rows than :data:`IMPORT_ROW_LIMIT`; a source that fails is an
     :class:`ImportSourceError`."""
-    spec = with_quote_details(form)
+    spec = with_own_tables(form)
     widget = import_of(spec, component)
     label = widget.label.strip() or widget.name
     table = _table(spec, widget, label)
@@ -465,6 +466,11 @@ def _table(spec: FormSpec, widget: ImportWidget, label: str) -> SchemaTable:
     if table is None:
         raise ImportRefusedError(
             f'Import "{label}" fills {widget.table}, which is no longer in the schema.'
+        )
+    if table.name == AMOUNTS_NAME:
+        raise ImportRefusedError(
+            f'Import "{label}" fills {table.name}, which no Import does: what a quote charges is '
+            "typed, or worked out from its price."
         )
     if not table.has_inputs:
         raise ImportRefusedError(f'Import "{label}" fills {table.name}, which has no inputs.')
@@ -833,14 +839,13 @@ def read_columns(table: SchemaTable, widget: ImportWidget) -> list[SchemaColumn]
     the app sets aside, and those saying what a change is, keyed as it is made), and the
     index, which an update by key matches rows by."""
     aside = (
-        managed_details(table.columns[0].name) | CHANGE_DETAILS.keys()
-        if table.name == QUOTE_DETAILS_NAME
-        else frozenset()
+        managed_details(table.columns[0].name) if table.name == QUOTE_DETAILS_NAME else frozenset()
     )
     return [
         column
         for column in table.inputs
         if column.name not in aside
+        and typed_on(table, column.name) is None
         and (column.index in (None, "typed") or (widget.mode == "update" and column.index))
     ]
 

@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from haute._explore_pivots import PIVOT_DECIMAL_PLACES_MAX
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_config import WorkbenchConfig
 from haute._workbench_folder import read_form_document
 from haute._workbench_form import (
@@ -34,6 +35,7 @@ from haute._workbench_form import (
     HeadingWidget,
     SchemaColumn,
     SchemaTable,
+    amounts_table,
     blank_form,
     details_columns,
     form_revision,
@@ -43,7 +45,7 @@ from haute._workbench_form import (
     managed_details,
     quote_details_table,
     render_form,
-    with_quote_details,
+    with_own_tables,
 )
 from tests._workbench_helpers import form_files, write_files
 
@@ -70,6 +72,7 @@ def column(name: str, type_: str = "str", **rest: Any) -> dict[str, Any]:
         "number_format": "general",
         "decimal_places": None,
         "use_grouping": True,
+        "charge": None,
         **rest,
     }
 
@@ -374,7 +377,7 @@ def widgets(form: dict[str, Any]) -> list[dict[str, Any]]:
 def read_document(document: dict[str, Any]) -> FormSpec:
     """*document* read as the form is wherever it is held whole (a save, a release, the
     quote store): Haute's quote_details first."""
-    return with_quote_details(FormSpec.model_validate(document))
+    return with_own_tables(FormSpec.model_validate(document))
 
 
 #: The sheet the test form's folder files, by its title "Sheet 1": its width, its sections'
@@ -445,7 +448,8 @@ def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     assert len(named) + 1 == len(managed_details(DEFAULT_REFERENCE))
     # The columns that say what a change is: who types each, and the rules it takes.
     types = re.search(r"export const TRANSACTION_TYPES = \[([^\]]*)\]", identity)
-    changes = re.search(r"export const CHANGE_DETAILS\b.*?= \{\n(.*?)\n\}", identity, re.DOTALL)
+    typing = (utils / "entryTyping.ts").read_text(encoding="utf-8")
+    changes = re.search(r"\nconst CHANGE_DETAILS\b.*?= \{\n(.*?)\n\}", typing, re.DOTALL)
     assert types is not None and changes is not None
     assert tuple(re.findall(r'"(\w+)"', types.group(1))) == TRANSACTION_TYPES
     held = {
@@ -503,7 +507,12 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
             "input_cell_color": None,
             "output_cell_color": None,
         },
-        "schema": {"tables": [quote_details_table().model_dump(mode="json")]},
+        "schema": {
+            "tables": [
+                table.model_dump(mode="json")
+                for table in (quote_details_table(), amounts_table(DEFAULT_REFERENCE))
+            ]
+        },
         "pages": [
             {
                 "title": "Sheet 1",
@@ -533,11 +542,14 @@ def test_a_form_round_trips_as_one_document_with_its_revision() -> None:
     data = render_form(spec).encode("utf-8")
 
     assert json.loads(data) == FORM
-    # Read, it holds Haute's quote_details table first, as every form read whole does, and
+    # Read, it holds Haute's own tables first, as every form read whole does, and
     # each part takes the id its sheet's name, its section's title and its name give it.
     document = read_document(json.loads(data))
-    assert document == with_quote_details(spec)
-    assert document.data_schema.tables[0].name == QUOTE_DETAILS_NAME
+    assert document == with_own_tables(spec)
+    assert [table.name for table in document.data_schema.tables[:2]] == [
+        QUOTE_DETAILS_NAME,
+        AMOUNTS_NAME,
+    ]
     assert [widget.id for section in document.pages[0].sections for widget in section.widgets] == [
         "sheet_1/Cover/policy",
         "sheet_1/Cover/layers",
@@ -669,7 +681,7 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
     spec = read_document(sparse)
 
     assert spec.sample == {}
-    assert [c.index for c in spec.data_schema.tables[2].columns] == [
+    assert [c.index for c in spec.data_schema.tables[3].columns] == [
         None,
         None,
         "numbered",
@@ -681,8 +693,9 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
     assert all(
         "index" in c for t in written["schema"]["tables"] for c in [*t["inputs"], *t["outputs"]]
     )
-    assert written["schema"]["tables"][1]["inputs"][3] == column("exposure", "float", min=0.0)
-    assert written["schema"]["tables"][1]["inputs"][2]["default_value"] == ""
+    policy = written["schema"]["tables"][2]
+    assert policy["inputs"][3] == column("exposure", "float", min=0.0)
+    assert policy["inputs"][2]["default_value"] == ""
     grid = widgets(written)[1]
     assert {field: grid[field] for field in options} == {
         "row_numbers": True,
@@ -1230,7 +1243,8 @@ def _with_details_table(change: Any = None) -> dict[str, Any]:
     table = quote_details_table().model_dump(mode="json")
     if change is not None:
         change(table)
-    form["schema"]["tables"].insert(0, table)
+    amounts = amounts_table(DEFAULT_REFERENCE).model_dump(mode="json")
+    form["schema"]["tables"][:0] = [table, amounts]
     return form
 
 
@@ -1253,7 +1267,7 @@ def test_a_form_holding_hautes_quote_details_reads_and_writes_as_it_is() -> None
     assert [c.name for c in spec.data_schema.tables[0].columns] == [
         name for name, _ in details_columns()
     ]
-    assert with_quote_details(spec) is spec
+    assert with_own_tables(spec) is spec
 
 
 def test_a_cancellations_reason_takes_allowed_values_and_its_fee_a_range() -> None:
@@ -1325,9 +1339,10 @@ def test_a_form_saved_by_an_earlier_haute_takes_todays_quote_details_by_name(cou
 
 
 def _without_identity(change: Any = None) -> dict[str, Any]:
-    """The form as an earlier Haute wrote it: no table led by the quote's identity, its
-    quote_details changed by *change*."""
+    """The form as an earlier Haute wrote it: no table led by the quote's identity and none
+    of what each quote charges, its quote_details changed by *change*."""
     form = _with_details_table(change)
+    del form["schema"]["tables"][1]
     for table in form["schema"]["tables"][1:]:
         for block in ("inputs", "outputs"):
             if [c["name"] for c in table[block][:2]] == ["quote_reference", "quote_option"]:
@@ -1346,7 +1361,8 @@ def test_every_table_but_quote_details_takes_the_quote_identity_at_its_head() ->
     ]
     details, *others = spec.data_schema.tables
     assert [table.columns[:2] for table in others] == [identity] * len(others)
-    assert [c.name for c in others[0].columns[2:]] == ["state", "exposure"]
+    assert others[0].name == AMOUNTS_NAME
+    assert [c.name for c in others[1].columns[2:]] == ["state", "exposure"]
     # quote_details holds its own reference and option among its columns, and takes no
     # identity at its head besides.
     assert [(c.name, c.type) for c in details.columns] == list(details_columns())
@@ -1451,7 +1467,7 @@ def test_a_table_with_its_own_quote_reference_or_option_keeps_it_and_the_clash_i
 
     spec = FormSpec.model_validate(held)
 
-    table = spec.data_schema.tables[1]
+    table = spec.data_schema.tables[2]
     assert [c.name for c in table.columns] == [
         "quote_reference",
         "state",
@@ -1471,7 +1487,7 @@ def test_a_table_with_its_own_quote_reference_or_option_keeps_it_and_the_clash_i
     policy["inputs"][0]["name"] = "broker_reference"
     policy["inputs"][-2]["name"] = "option_load"
     renamed = FormSpec.model_validate(held)
-    assert [c.name for c in renamed.data_schema.tables[1].columns] == [
+    assert [c.name for c in renamed.data_schema.tables[2].columns] == [
         "quote_reference",
         "quote_option",
         "broker_reference",
@@ -1480,7 +1496,7 @@ def test_a_table_with_its_own_quote_reference_or_option_keeps_it_and_the_clash_i
         "option_load",
         "option",
     ]
-    assert holds_identity(renamed.data_schema.tables[1])
+    assert holds_identity(renamed.data_schema.tables[2])
     assert identity_clashes(renamed) == []
 
 

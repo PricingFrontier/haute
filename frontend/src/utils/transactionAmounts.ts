@@ -1,0 +1,142 @@
+/**
+ * What each entry of the quotes charges, as every form's `transaction_amounts` holds it
+ * (specs/workbench): Haute's own one-row table, a field for each amount and the columns Haute
+ * makes beside them. Each field says how it is charged (`Charge`), an output priced by the
+ * pipeline or an input typed by the underwriter; four are Haute's. For each, Haute makes
+ * `<field>_override`, typed over what it worked out, and `<field>_charged`, what the entry
+ * charges; and once in the table `refund_fees`, `override_reason` and `total_charged`. The
+ * server's rules are `src/haute/_workbench_amounts.py`, held to one set of examples with these
+ * (`fixtures/transactionAmounts.json`). Who types which on which entry is `entryTyping`'s.
+ */
+import type { SchemaColumn, SchemaTable } from "../api/types"
+import { AMOUNTS_NAME, blankColumn, type Block, identityNames, isOutputColumn, ownInputs, STORE_NAME_LENGTH, tableColumns, type TransactionType } from "./quoteIdentity"
+
+/** How a field is charged: `term`, changed and refunded for the days left, or `once`, on the entries `on` names. */
+export type Charge = NonNullable<SchemaColumn["charge"]>
+
+type Table = Pick<SchemaTable, "name" | "inputs" | "outputs">
+
+const OVERRIDE = "_override"
+const CHARGED = "_charged"
+const REFUND_FEES = "refund_fees"
+const OVERRIDE_REASON = "override_reason"
+const TOTAL_CHARGED = `total${CHARGED}`
+/** The decimal places every amount is rounded to until the project gives `premium` others. */
+const AMOUNT_DECIMALS = 2
+
+/** The field whose decimal places are the table's (`PREMIUM`). */
+export const PREMIUM = "premium"
+/** What heads the premium until the project labels it, as the server's `StandardField` does. */
+const PREMIUM_LABEL = "Full-term premium"
+/** The fields every form's table holds, whose settings are Haute's (`STANDARD_FIELDS`). */
+const STANDARD_FIELDS: ReadonlySet<string> = new Set([PREMIUM, "policy_fee", "mta_fee", "cancellation_fee"])
+
+/** Whether `table` is Haute's own table of what each entry charges. */
+export const isAmounts = (table: Pick<SchemaTable, "name">): boolean => table.name === AMOUNTS_NAME
+
+/** Whether the column `name` of `table` is a field Haute gives every form's `transaction_amounts`. */
+export const isStandardField = (table: Pick<SchemaTable, "name">, name: string): boolean => isAmounts(table) && STANDARD_FIELDS.has(name)
+
+/** The fields of `table`, its inputs then its outputs, each saying how it is charged; none for any other table. */
+export const amountFields = (table: Table): SchemaColumn[] => tableColumns(table).filter((column) => column.charge !== null)
+
+/** The two columns Haute makes for the field `name`: the one typed over what it charges, and what it charges. */
+export const madeFor = (name: string): readonly [override: string, charged: string] => [`${name}${OVERRIDE}`, `${name}${CHARGED}`]
+
+/** A column Haute makes, and the field it is made for; null for one it makes once in the table. */
+interface MadeColumn {
+  name: string
+  type: SchemaColumn["type"]
+  field: string | null
+}
+
+/** The columns Haute makes for a table of `fields`, in their order (`made_columns`). */
+const madeColumns = (fields: readonly string[]): MadeColumn[] => [
+  ...fields.flatMap((field) => madeFor(field).map((name) => ({ name, type: "float" as const, field }))),
+  { name: REFUND_FEES, type: "bool", field: null },
+  { name: OVERRIDE_REASON, type: "str", field: null },
+  { name: TOTAL_CHARGED, type: "float", field: null },
+]
+
+/** Whether `column` of `table` is one Haute makes in `transaction_amounts`, beside its fields. */
+export const isMadeColumn = (table: Table, column: Pick<SchemaColumn, "name">): boolean =>
+  isAmounts(table) && madeColumns(amountFields(table).map((field) => field.name)).some((made) => made.name === column.name)
+
+/** How a column of the table is filled: by the underwriter, by the pipeline, or by Haute. */
+export type AmountKind = "typed" | "priced" | "worked_out"
+
+/** How the column `name` of the `transaction_amounts` `table` is filled; null for the quote's identity and any that is none of its (`amount_kind`). */
+export function amountKind(table: Table, name: string): AmountKind | null {
+  const fields = amountFields(table).map((field) => field.name)
+  if (fields.includes(name)) return isOutputColumn(table, name) ? "priced" : "typed"
+  if (!madeColumns(fields).some((made) => made.name === name)) return null
+  return name.endsWith(CHARGED) ? "worked_out" : "typed"
+}
+
+/**
+ * The entries an underwriter types the column `name` of the `transaction_amounts` `table` on;
+ * none for one the pipeline or Haute fills, and null for one that is none of its. A field typed
+ * on an MTA has its own box there, so its override is typed on a cancellation alone
+ * (`amount_typed_on`).
+ */
+export function amountTypedOn(table: Table, name: string): readonly TransactionType[] | null {
+  const kind = amountKind(table, name)
+  if (kind !== "typed") return kind === null ? null : []
+  if (name === REFUND_FEES) return ["cancellation"]
+  const typed = amountFields(table).filter((field) => !isOutputColumn(table, field))
+  const own = typed.find((field) => field.name === name)
+  if (own !== undefined) return own.charge?.on ?? []
+  const over = typed.find((field) => madeFor(field.name)[0] === name)
+  return over?.charge?.on.includes("mta") ? ["cancellation"] : ["mta", "cancellation"]
+}
+
+/**
+ * Why a field of `table` cannot be named `name`, or null when it can: `name`, or a column Haute
+ * makes from it, is one the table has beside the field `own` and its columns, whatever its case,
+ * or is longer than a database keeps (`field_name_problem`). `reference` is the form's name for
+ * the quote's reference.
+ */
+export function fieldNameProblem(table: Table, name: string, reference: string, own: string | null = null): string | null {
+  const fields = amountFields(table).map((field) => field.name).filter((field) => field !== own)
+  const names = [...identityNames(reference), ...fields, ...madeColumns(fields).map((made) => made.name)]
+  const held = (column: string): string | undefined => names.find((each) => each.toLowerCase() === column.toLowerCase())
+  const taken = held(name)
+  if (taken !== undefined) return `${AMOUNTS_NAME} already has a column named ${taken}`
+  for (const made of madeFor(name)) {
+    const other = held(made)
+    if (other !== undefined) return `Haute makes ${made} for a field named ${name}, and ${AMOUNTS_NAME} already has ${other}`
+  }
+  const [override] = madeFor(name)
+  return override.length > STORE_NAME_LENGTH ? `${name} is too long: Haute makes ${override} for it, and a name is at most ${STORE_NAME_LENGTH} characters` : null
+}
+
+/** What a `once` field of a block can be charged on, in the order it is offered: an output never on a cancellation, which no pipeline runs on (`ONCE_ON`). */
+export const onceOn = (block: Block): readonly (readonly TransactionType[])[] => [["new"], ["mta"], ["new", "mta"], ...(block === "inputs" ? [["cancellation"] as const] : [])]
+
+/** How a new field of a block is charged. */
+export const newCharge = (block: Block): Charge => (block === "outputs" ? { charged: "term", on: [], in_total: true } : { charged: "once", on: ["new"], in_total: true })
+
+/** Whether a field of `block` can be charged as `charge` says: over the term, an output alone, naming no entry; or once, on what `onceOn` offers (`charge_problem`). */
+export const takesCharge = (block: Block, charge: Charge): boolean =>
+  charge.charged === "term" ? block === "outputs" && charge.on.length === 0 : onceOn(block).some((on) => on.join() === charge.on.join())
+
+/**
+ * The `transaction_amounts` `table` with the columns Haute makes for its fields as they are now,
+ * after them among its inputs, and every amount with the decimal places of `premium`, as the
+ * server makes them as a form loads (`raw_amounts`). A made column shows its numbers as its
+ * field does, and the total as `premium` does.
+ */
+export function withMadeColumns(table: SchemaTable): SchemaTable {
+  const decimals = table.outputs.find((column) => column.name === PREMIUM)?.decimal_places ?? AMOUNT_DECIMALS
+  const amount = (column: SchemaColumn): SchemaColumn => ({ ...column, decimal_places: decimals })
+  const own = ownInputs(table)
+  const inputs = own.filter((column) => column.charge !== null).map(amount)
+  const outputs = table.outputs.map((column) => (column.name === PREMIUM ? { ...amount(column), label: column.label || PREMIUM_LABEL } : amount(column)))
+  const fields = new Map([...outputs, ...inputs].map((field) => [field.name, field]))
+  const made = madeColumns([...fields.keys()]).map(({ name, type, field }): SchemaColumn => {
+    const shown = type === "float" ? fields.get(field ?? PREMIUM) : undefined
+    const blank = blankColumn(name, type)
+    return shown === undefined ? blank : { ...blank, number_format: shown.number_format, use_grouping: shown.use_grouping, decimal_places: decimals }
+  })
+  return { ...table, inputs: [...table.inputs.slice(0, table.inputs.length - own.length), ...inputs, ...made], outputs }
+}

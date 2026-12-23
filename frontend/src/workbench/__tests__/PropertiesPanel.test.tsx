@@ -18,7 +18,7 @@ import { answerQuestion, asked } from "../../test-utils/question"
 import PropertiesPanel from "../PropertiesPanel"
 import type { ExcelCellsExport, ExportBlock, ExportWidget, FieldRef, FormSpec, HttpImport, ImportWidget, Section, TextBoxWidget } from "../../api/types"
 import { COMPONENT_COLOR } from "../widgetKinds"
-import { addTo, chartWidget, chooseColour, column, coverForm, currentForm, fieldsWidget, headingWidget, loadForm, openColour, openFold, sectionedForm, sheetForm, table, widgetsOf } from "./fixtures"
+import { amountsTable, addTo, chartWidget, chooseColour, column, coverForm, currentForm, fieldsWidget, headingWidget, loadForm, openColour, openFold, sectionedForm, sheetForm, table, widgetsOf } from "./fixtures"
 
 const grid = () => fieldsWidget(currentForm(), "w_grid")
 const select = (id: string | null) => useWorkbenchViewStore.setState({ selectedId: id })
@@ -1393,6 +1393,16 @@ describe("PropertiesPanel", () => {
     expect(sectionIds()).toEqual(["s_p1"])
     expect(widgetsOf(currentForm())).toHaveLength(2)
     expect(useWorkbenchViewStore.getState().sectionId).toBe("s_p1")
+  })
+
+  it("offers an Import every input table but what an entry charges", () => {
+    const form = sheetForm()
+    form.schema.tables.push(amountsTable())
+    addTo(form, { ...createWidget("import", { x: 16, y: 380, w: 160, h: 40 }, form), id: "w_in" })
+    loadForm(form)
+    select("w_in")
+    render(<PropertiesPanel />)
+    expect(choices(screen.getByRole("combobox", { name: "Into" })).map(([value]) => value)).toEqual(["", "policy", "equipment"])
   })
 
   it("sets an Import's format and its settings, the table it fills and where its columns are read from, and its label in Display", () => {
