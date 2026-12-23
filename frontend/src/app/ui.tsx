@@ -171,8 +171,9 @@ const MENU_GAP = 4
 /**
  * A button showing `icon` alone, or the word `text` where one is given, named `label`,
  * opening a menu of `items`: drawn on the
- * document's body below the button, flush with its right edge, or above it where the window
- * has no room below, so a list's scrolling never clips it. A press or the focus elsewhere, a
+ * document's body below the button, flush with its right edge, above it where the window
+ * has no room below, or to its left where it has none above either, so a list's scrolling
+ * never clips it and it never covers its button. A press or the focus elsewhere, a
  * scroll or the window's resize closes it, so one menu is open at a time, and Escape, which
  * gives the focus back to the button.
  */
@@ -191,9 +192,11 @@ export function Menu({ label, icon: Icon, text, items, testId }: { label: string
     if (!open || button.current === null || panel.current === null) return
     const at = button.current.getBoundingClientRect()
     const box = panel.current.getBoundingClientRect()
-    const below = at.bottom + MENU_GAP
-    const top = below + box.height <= window.innerHeight - MENU_GAP ? below : Math.max(MENU_GAP, at.top - MENU_GAP - box.height)
-    const left = Math.max(MENU_GAP, Math.min(at.right - box.width, window.innerWidth - MENU_GAP - box.width))
+    const [below, above, lowest] = [at.bottom + MENU_GAP, at.top - MENU_GAP - box.height, window.innerHeight - MENU_GAP - box.height]
+    const beside = below > lowest && above < MENU_GAP
+    const top = below <= lowest ? below : beside ? Math.max(MENU_GAP, Math.min(at.top, lowest)) : above
+    const right = beside ? at.left - MENU_GAP : at.right
+    const left = Math.max(MENU_GAP, Math.min(right - box.width, window.innerWidth - MENU_GAP - box.width))
     panel.current.style.top = `${top}px`
     panel.current.style.left = `${left}px`
   }, [open])

@@ -317,6 +317,21 @@ describe("PolicyPage", () => {
     expect(await screen.findByText("Link to ABC 1/2 copied")).toBeInTheDocument()
   })
 
+  it.each([
+    ["below its button", 100, { top: "134px", left: "810px" }],
+    ["above it where the window has no room below", 600, { top: "196px", left: "810px" }],
+    ["to its left where it has room neither below nor above", 380, { top: "364px", left: "726px" }],
+  ])("opens a row's menu %s", async (_, buttonTop, at) => {
+    await show(policyOf([option()]))
+    const [button, menu] = [new DOMRect(920, buttonTop, 80, 30), new DOMRect(0, 0, 190, 400)]
+    const measured = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.getAttribute("role") === "menu" ? menu : button
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))
+    expect(screen.getByRole("menu")).toHaveStyle(at)
+    measured.mockRestore()
+  })
+
   it("keeps one row's menu open at a time, closing one the focus leaves, and gives the focus back on Escape", async () => {
     await show(policyOf([option(), option({ option: 2 })]))
     const [first, second] = [1, 2].map((each) => screen.getByRole("button", { name: `Actions for ABC-1/${each}` }))
