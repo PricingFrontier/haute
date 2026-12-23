@@ -53,7 +53,7 @@ const Shown = ({ reference }: { reference: string }) => (
 )
 const row = (label: string) => screen.getByTestId(`entry-${label}`)
 /** What each cell of the entry labelled `label` says, but for its buttons. */
-const cells = (label: string) => [...row(label).querySelectorAll("td")].slice(0, 7).map((cell) => cell.textContent)
+const cells = (label: string) => [...row(label).querySelectorAll("td")].slice(0, 8).map((cell) => cell.textContent)
 const head = (name: string) => within(screen.getByRole("group", { name: "Actions for ABC-1" })).queryByRole("button", { name })
 /** Pick `item` from the menu of the row of the entry labelled `label`. */
 const pick = (label: string, item: string) => {
@@ -107,11 +107,11 @@ describe("PolicyPage", () => {
     // Each term's entries in the order they were made, the newest term first.
     expect(screen.getAllByRole("table").map((table) => [table.getAttribute("aria-label"), within(table).getAllByTestId(/^entry-/).length])).toEqual([["Term 2", 1], ["Term 1", 4]])
     expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dayText("2027-01-01")} to —`)
-    expect(cells("ABC-1/1")).toEqual(["Option 1", "ABC-1/1", "New", "Bound", dayText("2026-01-01"), "", "You"])
-    expect(cells("ABC-1/2")).toEqual(["Option 2", "ABC-1/2", "New", "Draft", dayText("2026-01-01"), "", "jo@example.com"])
-    expect(cells("ABC-1/3")).toEqual(["MTA 1 · 2 endorsements", "ABC-1/3", "MTA", "Actioned", dayText("2026-08-08"), "", "You"])
-    expect(cells("ABC-1/4")).toEqual(["MTA 2 · 1 endorsement", "ABC-1/4", "MTA", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "", "You"])
-    expect(cells("ABC-1/5")).toEqual(["Option 1", "ABC-1/5", "New", "DraftArchived", dayText("2027-01-01"), "", "You"])
+    expect(cells("ABC-1/1")).toEqual(["Option 1", "ABC-1", "1", "Quote", "Bound", dayText("2026-01-01"), "", "You"])
+    expect(cells("ABC-1/2")).toEqual(["Option 2", "ABC-1", "2", "Quote", "Draft", dayText("2026-01-01"), "", "jo@example.com"])
+    expect(cells("ABC-1/3")).toEqual(["MTA 1 · 2 endorsements", "ABC-1", "3", "MTA", "Actioned", dayText("2026-08-08"), "", "You"])
+    expect(cells("ABC-1/4")).toEqual(["MTA 2 · 1 endorsement", "ABC-1", "4", "MTA", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "", "You"])
+    expect(cells("ABC-1/5")).toEqual(["Option 1", "ABC-1", "5", "Quote", "DraftArchived", dayText("2027-01-01"), "", "You"])
     // A quote saved before the store held whether it passes says neither.
     expect([1, 2, 3].map((each) => within(row(`ABC-1/${each}`)).queryByRole("img")?.getAttribute("aria-label"))).toEqual([undefined, "Validation failed", "Validation passed"])
   })
@@ -156,7 +156,7 @@ describe("PolicyPage", () => {
   it("reads an entry from its row's Read and edits it from Edit, the row itself opening nothing", async () => {
     await show(policyOf([BOUND]))
 
-    fireEvent.click(within(row("ABC-1/1")).getByText("ABC-1/1"))
+    fireEvent.click(within(row("ABC-1/1")).getByText("ABC-1"))
     expect(window.location.pathname).toBe("/policies/ABC-1")
     fireEvent.click(screen.getByRole("button", { name: "Read ABC-1/1" }))
     expect(window.location.pathname).toBe("/quotes/ABC-1/1")

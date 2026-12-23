@@ -181,7 +181,7 @@ function LeadingActions({ leading, policy }: { leading: WorkbenchAppPolicyQuote;
 /** A column's title, wrapped in its fixed width: the form names the reference and the dates, at any length. */
 const HEAD = "h-7 px-2 py-1 font-semibold wrap-anywhere"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [190, 155, 130, null, 120, 95, 100, 80, 215] as const
+const WIDTHS = [175, 145, 75, 110, null, 95, 90, 95, 75, 215] as const
 
 /** A term of the policy: its dates, the policies it was renewed from and to, and its entries in the order they were made. */
 function Term({ term, policy, entries, referenceHeading }: { term: number; policy: WorkbenchAppPolicyResponse; entries: WorkbenchAppPolicyQuote[]; referenceHeading: string }) {
@@ -214,6 +214,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
           <tr className="text-left text-[11px] tracking-wider uppercase" style={MUTED}>
             <th className={HEAD}>Type</th>
             <th className={HEAD}>{referenceHeading}</th>
+            <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.quote_option)}</th>
             <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.transaction_type)}</th>
             <th className={HEAD}>Stage</th>
             <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.effective_date)}</th>
@@ -299,10 +300,13 @@ function Entry({ entry }: { entry: WorkbenchAppPolicyQuote }) {
         )}
       </td>
       <td className="truncate px-2 font-mono" style={{ color: "var(--text-accent)" }} title={label}>
-        {label}
+        {entry.reference}
+      </td>
+      <td className="px-2 font-mono" style={{ color: "var(--text-accent)" }}>
+        {entry.option}
       </td>
       <td className="px-2 whitespace-nowrap" style={MUTED}>
-        {entry.kind === "new" ? "New" : CHANGE_LABEL[entry.kind]}
+        {entry.kind === "new" ? "Quote" : CHANGE_LABEL[entry.kind]}
       </td>
       <td className="px-2">
         <span className="inline-flex items-center gap-1.5">

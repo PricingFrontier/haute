@@ -2950,8 +2950,8 @@ Out of scope:
   link to the policy it
   was renewed from or to under another reference, and a table of its entries in the order
   they were made: each one's type and number and how many endorsements it has had, its
-  reference and option, `ABC-1/2`, its transaction type (New, MTA or Cancellation, under the
-  form's label for the column), its stage, Archived when it is, and, for an MTA or a
+  reference and its option, each in a column of its own, its transaction type (Quote, MTA or
+  Cancellation, under the form's label for the column), its stage, Archived when it is, and, for an MTA or a
   cancellation out of date, that it is and what was done since; its effective date (an
   option's inception), under
   Validation a green tick where its `validation_passed` is true and a red cross where it is

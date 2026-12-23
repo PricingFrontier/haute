@@ -41,8 +41,8 @@ To find a policy:
 A policy's page shows everything under one reference, before it is bound and after. At the top are its insured and broker, its dates, its status and, once it is bound, the version in force today. Beneath is a table for each term, the newest first. It lists the term's options, MTAs and cancellations in the order they were made, each with:
 
 - its type and number (**Option 1**, **MTA 2**), and how many [endorsements](#endorsing-a-quote) it has had;
-- its reference and option (`ABC-1/2`);
-- its transaction type: **New**, **MTA** or **Cancellation**;
+- its reference and its option number, each in its own column;
+- its transaction type: **Quote**, **MTA** or **Cancellation**;
 - its stage, **Archived** when it is, and whether it is out of date;
 - the day it takes effect;
 - under **Validation**, a green tick when it passes every check as last saved, and a red cross when it doesn't;
