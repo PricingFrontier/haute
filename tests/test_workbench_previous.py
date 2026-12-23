@@ -41,6 +41,7 @@ from haute._workbench_tables import (
     previewed_quote,
     request_schema,
     sample_quote,
+    version_as_held,
     workbench_tables,
 )
 from haute.deploy._config import DeployConfig, resolve_config
@@ -468,6 +469,42 @@ def test_a_quote_whose_type_and_previous_version_do_not_go_together_is_refused(
         read_quote(_tables(), request)
 
     assert refusal in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("table", "held", "refusal"),
+    [
+        ("policy", "NY", "haute_previous.inputs.policy is a value, not an object"),
+        ("items", [7], "haute_previous.inputs.items[0] is a value, not a row"),
+    ],
+)
+def test_what_is_no_row_of_a_version_is_carried_as_it_is_for_the_read_to_refuse(
+    table: str, held: Any, refusal: str
+) -> None:
+    """From the form's own file, which a person can write, and from another app."""
+    previous = copy.deepcopy(PREVIOUS)
+    previous["inputs"][table] = held
+    spec = tables_form(TABLES, SAMPLE, previous=previous)
+
+    for carried in (previewed_quote(spec)["haute_previous"], version_as_held(spec, previous)):
+        assert carried["inputs"][table] == held
+        with pytest.raises(WorkbenchInputError) as refused:
+            read_quote(_tables(), {**_request(), "haute_previous": carried})
+        assert refusal in str(refused.value)
+
+
+def test_a_quote_is_new_where_its_details_name_no_reference_and_it_gives_none() -> None:
+    """Only details that name the quote's reference must be given."""
+    held = [table.model_dump(mode="json") for table in _tables(on=False)]
+    plain = [{**table, "reference": None, "columns": table["columns"][2:]} for table in held]
+    tables = parse_workbench_tables(plain, owner="Workbench Input")
+    request = {"policy": {"state": "NY", "limit": 5}, "items": []}
+
+    assert read_quote(tables, request)["quote_details_input"]["transaction_type"].to_list() == [
+        "new"
+    ]
+    with pytest.raises(WorkbenchInputError, match="quote_details is a value, not an object"):
+        read_quote(tables, {**request, "quote_details": "mta"})
 
 
 @pytest.mark.parametrize("kind", ["mta", "cancellation"])
