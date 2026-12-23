@@ -63,7 +63,17 @@ NEXT_YEAR = {"inception_date": "2028-01-01", "expiry_date": "2028-12-31"}
 
 
 #: What a quote opened is given from its activity.
-BY_ACTIVITY = ("final_by", "final_at", "locked_by", "locked_at", "archived_by", "archived_at")
+BY_ACTIVITY = (
+    "final_by",
+    "final_at",
+    "locked_by",
+    "locked_at",
+    "closed_by",
+    "closed_at",
+    "closed_reason",
+    "archived_by",
+    "archived_at",
+)
 
 
 def continued(option: int, reference: str = "A-1") -> Source:
@@ -512,7 +522,8 @@ _COMMON: dict[str, Any] = {
 
 def _reference(rng: random.Random, name: str) -> Iterator[dict[str, Any]]:
     """The rows of a reference the rules could have left: terms, one bound option in each but
-    perhaps the last, changes of it in a line, and changes at quote, in date and out."""
+    perhaps the last, others closed or not, changes of it in a line, and changes at quote, in date
+    and out."""
     options = iter(range(1, 100))
     began = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=rng.randrange(100_000))
     start = TODAY + timedelta(days=rng.choice([-400, -100, 0, 1, 90]))
@@ -540,7 +551,7 @@ def _reference(rng: random.Random, name: str) -> Iterator[dict[str, Any]]:
     for term in range(1, rng.choice([1, 1, 2, 3]) + 1):
         written = None if term == 1 and rng.random() < 0.5 else term
         made = [
-            entry(term=written, stage=rng.choice(["draft", "final"]))
+            entry(term=written, stage=rng.choice(["draft", "final", "declined", "not_taken_up"]))
             for _ in range(rng.choice([1, 1, 2, 3]))
         ]
         stands = rng.choice(made) if rng.random() < 0.7 else None
@@ -580,6 +591,7 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
     def kind(entry: dict[str, Any]) -> Any:
         return entry["source_relation"] if entry["stage"] in ("quote", "actioned") else "new"
 
+    closed = ("declined", "not_taken_up")
     versions: dict[int, list[dict[str, Any]]] = {}
     for entry in entries:
         if entry["stage"] in ("bound", "actioned"):
@@ -587,7 +599,7 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
 
     def in_progress(entry: dict[str, Any]) -> bool:
         stands = versions.get(term(entry), [])[-1:]
-        if entry["archived"] or entry["stage"] in ("bound", "actioned"):
+        if entry["archived"] or entry["stage"] in ("bound", "actioned", *closed):
             return False
         if entry["stage"] != "quote":
             return not stands
@@ -605,9 +617,10 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
         leads = versions[max(begun) if begun else min(versions)][-1]
     else:
         live = [entry for entry in entries if not entry["archived"]] or entries
+        live = [entry for entry in live if entry["stage"] not in closed] or live
         leads = max(live, key=lambda entry: (entry["saved_at"], entry["quote_option"]))
     cancels = leads["effective_date"] if kind(leads) == "cancellation" else None
-    stage = leads["stage"] if leads["stage"] in ("draft", "final") else "bound"
+    stage = leads["stage"] if leads["stage"] in ("draft", "final", *closed) else "bound"
     following = versions.get(term(leads) + 1)
     named = [leads[column] for column in ("quote_name", "insured") if leads[column]]
     return PolicyRow(
@@ -659,6 +672,8 @@ def test_the_list_is_what_the_rules_say_of_each_reference(
         return {view for view, holds in on_it.items() if holds}
 
     views = ("all", "mine", "archived")
+    statuses = ("draft", "final", "bound", "cancelled", "declined", "not_taken_up")
+    assert {"declined", "not_taken_up"} <= {row.status for row in want.values()}
     counts = {view: sum(view in lists(name) for name in names) for view in views}
     searches = ["", "acme", "r_ x", "R-00/1", "fleet MARSH_1", "nothing"]
     for view in views:
@@ -675,7 +690,7 @@ def test_the_list_is_what_the_rules_say_of_each_reference(
                     )
                 ]
                 sort = rng.choice(["saved", "reference", "insured"])
-                for status in (None, "bound", rng.choice(["draft", "final", "cancelled"])):
+                for status in (None, "bound", rng.choice([s for s in statuses if s != "bound"])):
                     said = (view, search, assignee, sort, status)
                     got: list[PolicyRow] = []
                     cursor = None
@@ -690,7 +705,7 @@ def test_the_list_is_what_the_rules_say_of_each_reference(
                             **counts,
                             **{
                                 each: sum(row.status == each for row in narrowed)
-                                for each in ("draft", "final", "bound", "cancelled")
+                                for each in statuses
                             },
                         }, said
                         cursor = page.next_cursor

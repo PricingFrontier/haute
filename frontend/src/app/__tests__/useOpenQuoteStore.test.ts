@@ -1003,15 +1003,17 @@ describe("the quote open's Export", () => {
     expect(useWorkbenchPreviewStore.getState().exporter).not.toBeNull()
   })
 
-  it("runs on the sheets while the quote open is final, bound or actioned, and on no draft", () => {
-    for (const stage of ["final", "bound", "actioned"] as const) {
+  it("runs on the sheets while the quote open is final, bound, actioned or not taken up, and on none a draft or declined", () => {
+    for (const stage of ["final", "bound", "actioned", "not_taken_up"] as const) {
       useOpenQuoteStore.setState({ quote: null })
       useOpenQuoteStore.setState({ quote: appQuote({ stage }) })
       expect(useWorkbenchPreviewStore.getState().exporter).not.toBeNull()
     }
 
-    useOpenQuoteStore.setState({ quote: appQuote({ stage: "draft" }) })
-    expect(useWorkbenchPreviewStore.getState().exporter).toBeNull()
+    for (const stage of ["draft", "declined"] as const) {
+      useOpenQuoteStore.setState({ quote: appQuote({ stage }) })
+      expect(useWorkbenchPreviewStore.getState().exporter).toBeNull()
+    }
     useOpenQuoteStore.setState({ quote: null })
     expect(useWorkbenchPreviewStore.getState().exporter).toBeNull()
   })

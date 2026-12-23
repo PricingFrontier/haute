@@ -8,7 +8,8 @@ renewal that continues its source's reference take that and the next option unde
 a reference is in terms, the periods of its policy in order: a continued renewal is in the term
 after its source's. A quote is ``draft``, which takes saves, ``final``, which takes none until it is
 amended back to draft, or ``bound``, the policy as it was sold, one of a term's options, which takes
-none until the bind is undone. An MTA or a
+none until the bind is undone. One that will not be bound is closed, ``declined`` or
+``not_taken_up``, holding what it held until it is amended. An MTA or a
 cancellation changes the policy from the version it is made of, its term's current one: it is
 ``quote``, which takes saves while that version stands as it was, and then ``actioned``, the
 current version itself, which takes none until that is undone. A save writes the quote's rows
@@ -81,11 +82,13 @@ from haute._quote_store._rows import (
     with_outputs,
 )
 from haute._quote_store._schema import (
+    CLOSED_STAGES,
     LOCKED_STAGES,
     NAME_LENGTH,
     OPERATION_LENGTH,
     PRINCIPAL_LENGTH,
     REFERENCE_LENGTH,
+    Outcome,
     Stage,
     StoreSchema,
     carries_kept,
@@ -134,7 +137,7 @@ from haute._workbench_form import (
 )
 from haute._workbench_visibility import visibility
 
-#: Every stage, in the order a quote goes through them, and then a change of a policy.
+#: Every stage: a quote's in the order it goes through them, a change's, and a closed quote's.
 STAGES: tuple[Stage, ...] = get_args(Stage)
 #: The stages that take saves.
 EDITED_STAGES: tuple[Stage, ...] = ("draft", "quote")
@@ -160,6 +163,8 @@ Action = Literal[
     "actioned",
     "undone",
     "endorsed",
+    "declined",
+    "not_taken_up",
     "noted",
     "exported",
 ]
@@ -176,20 +181,29 @@ READS = 3
 _DATES = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "date")
 _WHOLE = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "int")
 _OPERATION = re.compile(rf"[A-Za-z0-9_-]{{8,{OPERATION_LENGTH}}}")
-#: What each action says a person did, in a stale save's refusal.
+#: What each action that moves a quote on says a person did, in the refusal of a change made on
+#: the version before.
 _DONE: dict[str, str] = {
-    "created": "made",
-    "saved": "saved",
-    "assigned": "assigned",
-    "noted": "gave a note to",
-    "archived": "archived",
-    "restored": "restored",
-    "finalised": "marked final",
-    "amended": "amended",
-    "bound": "bound",
-    "actioned": "actioned",
-    "undone": "undid",
-    "endorsed": "amended",
+    "created": "made it",
+    "saved": "saved it",
+    "assigned": "assigned it",
+    "archived": "archived it",
+    "restored": "restored it",
+    "finalised": "marked it final",
+    "amended": "amended it",
+    "bound": "bound it",
+    "actioned": "actioned it",
+    "undone": "undid it",
+    "endorsed": "amended it",
+    "declined": "declined it",
+    "not_taken_up": "marked it not taken up",
+}
+#: What each outcome says of a quote.
+_CLOSED: dict[Outcome, str] = {"declined": "declined", "not_taken_up": "not taken up"}
+#: What giving no reason for each outcome is refused with.
+_UNREASONED: dict[Outcome, str] = {
+    "declined": "Give a reason for declining it.",
+    "not_taken_up": "Give a reason for marking it not taken up.",
 }
 #: What each keyed write but a creation is called, once the quote has moved on since it landed.
 _WRITES: dict[str, str] = {
@@ -236,8 +250,8 @@ class PricedOutputs:
 @dataclass(frozen=True, slots=True)
 class AppQuote:
     """A quote as its ``quote_details`` row holds it, with what the versions of its reference's
-    policy say of it, and who marked it final, bound or actioned it or archived it and when, read
-    from its activity."""
+    policy say of it, and who marked it final, bound or actioned it, closed it or archived it and
+    when, read from its activity."""
 
     reference: str
     option: int
@@ -286,6 +300,10 @@ class AppQuote:
     #: Who bound or actioned it, and when.
     locked_by: str | None = None
     locked_at: datetime | None = None
+    #: Who marked it declined or not taken up, when and why.
+    closed_by: str | None = None
+    closed_at: datetime | None = None
+    closed_reason: str | None = None
     archived_by: str | None = None
     archived_at: datetime | None = None
 
@@ -851,7 +869,7 @@ class QuoteBook:
             raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, option)}.")
         quote = self._quote(row, self._policies(connection, [reference]))
         extras: dict[str, Any] = {}
-        if quote.stage in ("final", "bound"):
+        if quote.stage in ("final", "bound", "not_taken_up"):
             last = self._last(connection, reference, option, "finalised")
             if last is not None:
                 extras.update(final_by=last.actor, final_at=last.occurred_at)
@@ -859,6 +877,12 @@ class QuoteBook:
             last = self._last(connection, reference, option, quote.stage)
             if last is not None:
                 extras.update(locked_by=last.actor, locked_at=last.occurred_at)
+        if quote.stage in CLOSED_STAGES:
+            last = self._last(connection, reference, option, quote.stage)
+            if last is not None:
+                extras.update(
+                    closed_by=last.actor, closed_at=last.occurred_at, closed_reason=last.reason
+                )
         if quote.archived:
             last = self._last(connection, reference, option, "archived")
             if last is not None:
@@ -1422,7 +1446,7 @@ class QuoteBook:
         """The quote saved over *version* at *at*, with what it holds as written: its rows
         written whole from *values* as :meth:`written` keeps them and from *priced*'s document, or
         none of the output tables when unpriced. Refused with nothing written when the quote has
-        moved past *version*, is final, bound, actioned or archived, or is out of date, so what
+        moved past *version*, takes no saves at its stage or is archived, or is out of date, so what
         an MTA was priced from is what the version it changes holds as it is saved; repeated with
         *operation*'s key, it answers what that key wrote and writes nothing more."""
         _check_operation(operation)
@@ -1510,7 +1534,7 @@ class QuoteBook:
 
     def _refuse_change(self, reference: str, option: int, version: int, what: str) -> None:
         """Raise why the quote took no *what* over *version*: it is gone, moved on, archived,
-        bound, actioned or final."""
+        bound, actioned, closed or final."""
         with self._engine.connect() as connection:
             quote = self._get(connection, reference, option)
             if quote.version != version:
@@ -1529,19 +1553,27 @@ class QuoteBook:
                     .order_by(self._activity.c.activity_id.desc())
                     .limit(1)
                 ).one_or_none()
+                # A later release than this one may have done what this one has no words for.
                 said = (
                     ""
                     if last is None
-                    else f": {last.actor} {_DONE.get(last.action, last.action)} it at "
+                    else f": {last.actor} {_DONE.get(last.action, 'changed it')} at "
                     f"{last.occurred_at:%H:%M} UTC on {last.occurred_at:%d %b %Y}"
                 )
                 raise StaleQuoteError(f"{quote.label} has changed since you opened it{said}.")
         if quote.archived:
             raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
-        if quote.stage in LOCKED_STAGES and what in ("save", "archived", "amended"):
+        if quote.stage in LOCKED_STAGES and what in (
+            "save",
+            "archived",
+            "amended",
+            *CLOSED_STAGES,
+        ):
             raise QuoteLockedError(
                 f"{quote.label} is {quote.stage}: undo that, giving a reason, to change it."
             )
+        if what in ("save", "finalised", "bound", *CLOSED_STAGES):
+            _refuse_closed(quote)
         if quote.stage == "final" and what == "save":
             raise QuoteLockedError(
                 f"{quote.label} is final: amend it, giving a reason, to change it."
@@ -1838,8 +1870,8 @@ class QuoteBook:
         )
 
     def archive(self, reference: str, option: int, *, version: int, actor: str) -> AppQuote:
-        """Take a draft or a final quote, or a change at quote, out of the lists in use; it opens
-        read only until restored."""
+        """Take a quote not bound, or a change at quote, out of the lists in use; it opens read
+        only until restored."""
         return self._change(
             reference,
             option,
@@ -1848,7 +1880,7 @@ class QuoteBook:
             "archived",
             {"archived": True},
             archived=False,
-            stages=("draft", "final", "quote"),
+            stages=("draft", "final", "quote", *CLOSED_STAGES),
         )
 
     def restore(self, reference: str, option: int, *, version: int, actor: str) -> AppQuote:
@@ -1886,11 +1918,11 @@ class QuoteBook:
     def amend(
         self, reference: str, option: int, *, version: int, actor: str, reason: str
     ) -> AppQuote:
-        """Take a final quote back to draft to amend it, giving *reason*; its next save
-        overwrites what was offered."""
+        """Take a final or a closed quote back to draft to amend it, giving *reason*; its next
+        save overwrites what was offered."""
         reason = reason.strip()
         if not reason:
-            raise QuoteStoreError("Give a reason for amending a final quote.")
+            raise QuoteStoreError("Give a reason for amending it.")
         return self._change(
             reference,
             option,
@@ -1899,7 +1931,35 @@ class QuoteBook:
             "amended",
             {"stage": "draft"},
             archived=False,
-            stages=("final",),
+            stages=("final", *CLOSED_STAGES),
+            carried={"reason": reason},
+        )
+
+    def record_outcome(
+        self,
+        reference: str,
+        option: int,
+        *,
+        outcome: Outcome,
+        version: int,
+        actor: str,
+        reason: str,
+    ) -> AppQuote:
+        """Close a quote that will not be bound, giving *reason*: ``declined``, a draft or a final
+        one, or ``not_taken_up``, a final one, as a draft was never offered. It holds what it held,
+        nothing priced or checked, until it is amended."""
+        reason = reason.strip()
+        if not reason:
+            raise QuoteStoreError(_UNREASONED[outcome])
+        return self._change(
+            reference,
+            option,
+            version,
+            actor,
+            outcome,
+            {"stage": outcome},
+            archived=False,
+            stages=("draft", "final") if outcome == "declined" else ("final",),
             carried={"reason": reason},
         )
 
@@ -2154,6 +2214,7 @@ class QuoteBook:
         actioned, or a final option of a term with none bound."""
         if quote.archived:
             raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
+        _refuse_closed(quote)
         if quote.stage not in ENDORSED_STAGES:
             raise QuoteLockedError(f"{quote.label} still takes changes: save it instead.")
         self._refuse_not_current(quote, f"amend it rather than {quote.label}")
@@ -2354,10 +2415,13 @@ class QuoteBook:
         return opened
 
     def _refuse_export(self, connection: Connection, quote: AppQuote, release: str) -> None:
-        """Refuse to export a draft, and an MTA or a cancellation at quote that could not be
-        actioned as it stands: it has no stage before that one to be sent out from."""
+        """Refuse to export a draft, a declined quote, which may never have been final, and an MTA
+        or a cancellation at quote that could not be actioned as it stands: it has no stage before
+        that one to be sent out from."""
         if quote.stage == "draft":
             raise QuoteNotReadyError(f"Mark {quote.label} final before exporting it.")
+        if quote.stage == "declined":
+            raise QuoteLockedError(f"{quote.label} is declined, so it is not exported.")
         if quote.stage == "quote":
             if quote.archived:
                 raise QuoteLockedError(f"{quote.label} is archived: restore it to export it.")
@@ -2491,6 +2555,12 @@ class QuoteBook:
             raise QuoteLockedError(f"{quote.label} is not archived.")
         if action == "amended":
             raise QuoteLockedError(f"{quote.label} is not final.")
+        if action in CLOSED_STAGES:
+            raise QuoteLockedError(
+                f"Mark {quote.label} final before marking it not taken up."
+                if quote.kind == "new"
+                else f"{quote.label} is {CHANGE_NAMES[quote.kind]}: archive it instead."
+            )
         if action in ("finalised", "bound") and quote.kind != "new":
             raise QuoteLockedError(
                 f"{quote.label} is {CHANGE_NAMES[quote.kind]}, which is actioned, never marked "
@@ -2546,6 +2616,15 @@ def _resting(quote: AppQuote, reference: str, option: int) -> QuoteLockedError:
     return QuoteLockedError(
         f"{quote.label} was renewed to {label}: archive {label} before undoing {quote.label}."
     )
+
+
+def _refuse_closed(quote: AppQuote) -> None:
+    """Refuse a change of *quote* once it is closed: it is amended first."""
+    for outcome, said in _CLOSED.items():
+        if quote.stage == outcome:
+            raise QuoteLockedError(
+                f"{quote.label} is {said}: amend it, giving a reason, to change it."
+            )
 
 
 def _refuse_out_of_date(quote: AppQuote) -> None:

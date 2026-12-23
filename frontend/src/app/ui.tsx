@@ -30,6 +30,8 @@ const STAGE_STYLE: Record<WorkbenchAppQuote["stage"] | "cancelled" | "archived",
   bound: { color: "var(--quote-bound-text)", background: "var(--quote-bound-bg)", border: "var(--quote-bound-border)" },
   quote: { color: "var(--text-secondary)", background: "transparent", border: "var(--border-bright)" },
   actioned: { color: "var(--quote-bound-text)", background: "var(--quote-bound-bg)", border: "var(--quote-bound-border)" },
+  declined: { color: "var(--text-secondary)", background: "var(--bg-hover)", border: "var(--border)" },
+  not_taken_up: { color: "var(--text-secondary)", background: "var(--bg-hover)", border: "var(--border)" },
   cancelled: { color: "var(--danger-text)", background: "transparent", border: "var(--danger-border-strong)" },
   archived: { color: "var(--warning)", background: "var(--warning-soft)", border: "var(--warning-border-strong)" },
 }

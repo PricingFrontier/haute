@@ -198,6 +198,28 @@ describe("QuoteView", () => {
     expect(screen.getByRole("button", { name: "Mark final" })).toBeInTheDocument()
   })
 
+  it.each([
+    ["declined", "Declined by jo@example.com"],
+    ["not_taken_up", "Marked not taken up by jo@example.com"],
+  ] as const)("opens a quote %s read only, saying who closed it and why, and amends it", async (stage, said) => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage, closed_by: "jo@example.com", closed_at: "2026-10-12T10:00:00+00:00", closed_reason: "Outside our appetite", final_by: "ana@example.com", final_at: "2026-10-12T09:30:00+00:00" }))
+    vi.mocked(changeAppQuote).mockResolvedValueOnce(changed({ version: 2 }))
+    await opened()
+
+    expect(screen.getByTestId(`notice-${stage}`)).toHaveTextContent(said)
+    expect(screen.getByTestId(`notice-${stage}`)).toHaveTextContent("Outside our appetite")
+    expect(screen.queryByTestId("notice-final")).toBeNull()
+    expect(screen.getByTestId("save-quote")).toBeDisabled()
+    for (const name of ["Mark final", "Bind"]) expect(screen.queryByRole("button", { name })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Amend" }))
+    fireEvent.change(screen.getByLabelText("Why it is being amended"), { target: { value: "They came back" } })
+    confirmQuestion("Amend")
+    await vi.waitFor(() => expect(changeAppQuote).toHaveBeenLastCalledWith("Q-000001", 1, "amend", 1, { reason: "They came back" }))
+    await vi.waitFor(() => expect(screen.queryByTestId(`notice-${stage}`)).toBeNull())
+    expect(screen.getByRole("button", { name: "Mark final" })).toBeInTheDocument()
+  })
+
   it("binds a final quote once asked, and undoes it giving a reason", async () => {
     const details = { ...appQuote().details, inception_date: "2026-11-01", expiry_date: "2027-10-31" }
     const final = { stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", details } as const

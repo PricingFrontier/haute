@@ -392,10 +392,25 @@ export function listValue(column: Pick<ListColumn, "column">, value: unknown): s
 }
 
 /** The stage as the app names it. */
-export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = { draft: "Draft", final: "Final", bound: "Bound", quote: "Quote", actioned: "Actioned" }
+export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = {
+  draft: "Draft",
+  final: "Final",
+  bound: "Bound",
+  quote: "Quote",
+  actioned: "Actioned",
+  declined: "Declined",
+  not_taken_up: "Not taken up",
+}
 
 /** A policy's status as the app names it. */
-export const STATUS_LABEL: Record<WorkbenchAppPolicyRow["status"], string> = { draft: "Draft", final: "Final", bound: "Bound", cancelled: "Cancelled" }
+export const STATUS_LABEL: Record<WorkbenchAppPolicyRow["status"], string> = {
+  draft: "Draft",
+  final: "Final",
+  bound: "Bound",
+  cancelled: "Cancelled",
+  declined: "Declined",
+  not_taken_up: "Not taken up",
+}
 
 // ── Time ─────────────────────────────────────────────────────────────────
 
@@ -631,6 +646,10 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<
       const from = entry.effective_date === null ? "amended it" : `amended it from ${dayText(entry.effective_date)}`
       return entry.reason ? `${from}: ${entry.reason}` : from
     }
+    case "declined":
+      return entry.reason ? `declined it: ${entry.reason}` : "declined it"
+    case "not_taken_up":
+      return entry.reason ? `marked it not taken up: ${entry.reason}` : "marked it not taken up"
     case "exported":
       return entry.version !== null && quote.content_version > entry.version ? "exported it, changed since" : "exported it"
   }

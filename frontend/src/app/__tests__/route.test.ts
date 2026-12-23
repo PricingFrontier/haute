@@ -26,7 +26,7 @@ describe("routeOf", () => {
       page: "quotes",
       query: { view: "mine", status: "final", search: "acme", assignee: "jo@example.com", sort: "insured" },
     })
-    for (const status of ["bound", "cancelled"]) expect(at(`/?status=${status}`)).toMatchObject({ page: "quotes", query: { status } })
+    for (const status of ["bound", "cancelled", "declined", "not_taken_up"]) expect(at(`/?status=${status}`)).toMatchObject({ page: "quotes", query: { status } })
     expect(at("/quotes/new")).toEqual({ page: "new", from: null })
     expect(at("/quotes/new?from=ABC+1&option=2&as=renewal")).toEqual({ page: "new", from: { reference: "ABC 1", option: 2, relation: "renewal" } })
     for (const relation of ["mta", "cancellation"]) expect(at(`/quotes/new?from=ABC-1&option=1&as=${relation}`)).toEqual({ page: "new", from: { reference: "ABC-1", option: 1, relation } })

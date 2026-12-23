@@ -132,6 +132,7 @@ from haute.schemas import (
     WorkbenchAppQuoteEndorsing,
     WorkbenchAppQuoteExport,
     WorkbenchAppQuoteNote,
+    WorkbenchAppQuoteOutcome,
     WorkbenchAppQuoteResponse,
     WorkbenchAppQuoteSaveRequest,
     WorkbenchAppQuotesResponse,
@@ -219,6 +220,9 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         final_at=_iso(quote.final_at),
         locked_by=quote.locked_by,
         locked_at=_iso(quote.locked_at),
+        closed_by=quote.closed_by,
+        closed_at=_iso(quote.closed_at),
+        closed_reason=quote.closed_reason,
         archived_by=quote.archived_by,
         archived_at=_iso(quote.archived_at),
         note=quote.note,
@@ -888,6 +892,20 @@ def quote_router(app: QuoteApp) -> APIRouter:
         "amend",
         WorkbenchAppQuoteAmend,
         lambda book, r, o, b, a: book.amend(r, o, version=b.version, actor=a, reason=b.reason),
+    )
+    change(
+        "declined",
+        WorkbenchAppQuoteOutcome,
+        lambda book, r, o, b, a: book.record_outcome(
+            r, o, outcome="declined", version=b.version, actor=a, reason=b.reason
+        ),
+    )
+    change(
+        "not_taken_up",
+        WorkbenchAppQuoteOutcome,
+        lambda book, r, o, b, a: book.record_outcome(
+            r, o, outcome="not_taken_up", version=b.version, actor=a, reason=b.reason
+        ),
     )
     change(
         "bind",

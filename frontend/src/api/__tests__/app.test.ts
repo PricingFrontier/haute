@@ -13,6 +13,7 @@ import {
   validateWorkbenchAppQuoteChange,
   validateWorkbenchAppQuoteCreateRequest,
   validateWorkbenchAppQuoteNote,
+  validateWorkbenchAppQuoteOutcome,
   validateWorkbenchAppQuoteSaveRequest,
   validateWorkbenchAppQuoteUndo,
 } from "../../generated/api-contracts.workbench-app-requests.validators.mjs"
@@ -107,6 +108,8 @@ describe("the app's quote routes on the wire", () => {
     ["restore", {}, validateWorkbenchAppQuoteChange, { version: 4 }],
     ["final", {}, validateWorkbenchAppQuoteChange, { version: 4 }],
     ["amend", { reason: "Broker asked" }, validateWorkbenchAppQuoteAmend, { version: 4, reason: "Broker asked" }],
+    ["declined", { reason: "Too big" }, validateWorkbenchAppQuoteOutcome, { version: 4, reason: "Too big" }],
+    ["not_taken_up", { reason: "Went elsewhere" }, validateWorkbenchAppQuoteOutcome, { version: 4, reason: "Went elsewhere" }],
     // A note moves no version, so it names none.
     ["note", { note: "Call the broker" }, validateWorkbenchAppQuoteNote, { note: "Call the broker" }],
   ] as const)("sends the %s change the body its route reads", async (change, fields, validate, expected) => {

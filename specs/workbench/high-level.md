@@ -2882,8 +2882,8 @@ Out of scope:
   policies (each reference with an entry not archived), which the page opens on, My work
   (each with an entry in progress that the signed-in underwriter has) and Archived (each
   with an archived entry, so a reference can be in it and in All policies), and the statuses
-  of the list showing, Draft, Final, Bound and Cancelled, each with its count, of
-  references; a status picked narrows the list and picked again widens it. Above the list
+  of the list showing, Draft, Final, Bound, Cancelled, Declined and Not taken up, each with its
+  count, of references; a status picked narrows the list and picked again widens it. Above the list
   are its name, a search box (`/` focuses it), which finds a reference by any one of its
   entries matching every word typed in the reference, quote name, insured or broker
   (`ABC-1/2` matching that option alone, a reference matched whatever the case of its
@@ -2906,14 +2906,15 @@ Out of scope:
 
   *The leading entry* is, once a term (the store, below) has a bound option, the version its
   policy stands at: of the newest term begun by today, by its bound option's inception, or
-  of the first where none has begun. While none is bound it is the option saved last. An
-  archived entry leads only where every entry is archived. So a policy renewed under its own
+  of the first where none has begun. While none is bound it is the option saved last, one
+  neither declined nor not taken up before any that is, so a closed quote never hides one still
+  open. An archived entry leads only where every entry is archived. So a policy renewed under its own
   reference is listed by the term it is in until a bound renewal begins, and a renewal not
   bound is work in progress under it, whatever its dates. Today is the store's day, in UTC,
   as its other dates are.
 
-  *Its status* is the leading entry's: Draft, Final or Bound, a policy an MTA has changed
-  being Bound; and, once a cancellation is actioned, "Cancelled from 1 Nov 2026" until that
+  *Its status* is the leading entry's: Draft, Final, Bound, Declined or Not taken up, a policy
+  an MTA has changed being Bound; and, once a cancellation is actioned, "Cancelled from 1 Nov 2026" until that
   day, counted as Bound, and Cancelled from it. "Renewed from 1 Jan 2027" stands beside it
   where the next term is bound.
 
@@ -2940,7 +2941,8 @@ Out of scope:
   own. It has no buttons: what is done to an entry is in its row's Actions (below).
 
   Beneath, for each term, newest first, are its number and dates, its current version's or,
-  while none is bound, those of the option saved last, one not archived before any that is, a
+  while none is bound, those of the option that would lead the reference, saved last of those
+  neither archived nor closed where there is one, a
   link to the policy it
   was renewed from or to under another reference, and a table of its entries in the order
   they were made: each one's type and number and how many endorsements it has had, its
@@ -2953,15 +2955,16 @@ Out of scope:
   row shows, a little apart, Copy link and Archive, or Restore once archived, each an icon,
   then Read, Edit, a filled button in the accent blue, and Actions, a button of that word
   opening a menu of what else is done to an entry, the same list for each: Mark final, Bind,
-  Action, Amend, MTA, Cancel policy, Renew, Create alternative, Undo bind and Undo
+  Mark not taken up, Mark declined, Action, Amend, MTA, Cancel policy, Renew, Create alternative, Undo bind and Undo
   action; Copy link and Read alone for one who may only read quotes. An action, Archive among
   them, the entry does not take
   as it stands (the store, below) is off, saying why: its stage or its type, as that a draft
   is marked final before it is bound; that an option of its term is bound, or that something
   on the page rests on an entry to undo, naming it; or, of MTA and Cancel policy, that the
-  release prices none. Mark final, Bind, Action, Amend of a final quote and both Undos ask on
+  release prices none. Mark final, Bind, Mark not taken up, Mark declined, Action, Amend of a
+  final or closed quote and both Undos ask on
   this page what the quote's own bar asks, and are made of the entry as it was last saved, the
-  page staying where it is: Mark final and Action say so while this browser keeps values typed
+  page staying where it is: Mark final, Mark declined and Action say so while this browser keeps values typed
   on it and never saved. Amend of a bound quote or an actioned MTA opens it to edit, as its new
   wording is typed on its sheets.
   What is made from an entry is the policy's page's alone: a quote open is for working on it. The
@@ -2986,7 +2989,8 @@ Out of scope:
   is lost when a lease lapses early: a save over a version the quote moved past is refused
   as ever. A quote read only says so beside its stage, its Save, Mark final, Amend, Bind,
   Undo bind, Action and Undo action saying to press Edit, and shows that it is final, bound,
-  actioned, archived or out of date however it was opened; the notice
+  actioned, declined, not taken up, archived or out of date however it was opened, a closed one
+  with who closed it, when and why; the notice
   naming who is editing it offers Try again, which takes the quote once it is free, and says
   what was typed is kept only when something was. The bar leads back to the policy's page, and
   Back to Quotes from there to the list as it was last shown, its list, status, search and
@@ -3001,7 +3005,8 @@ Out of scope:
   when archived, Archived
   (restored from the policy's page alone, as its notice says), who it is with (reassigned
   from the people quotes are with, or a name typed), Save with History under it, beside them
-  Validation with, under it, Mark final or, for a final quote, Amend, which asks why, or,
+  Validation with, under it, Mark final or, for a final, declined or not taken up quote, Amend,
+  which asks why, or,
   for a bound one, Undo bind, which asks why too, or, for an MTA or a cancellation, Action
   and, once it is actioned, Undo action, which asks why, beside them, for a final quote alone,
   Bind, and why the quote has no price. Bind asks first, and is off, saying why, while
@@ -3898,26 +3903,29 @@ Out of scope:
   range or allowed values, and a non-finite output all save. A quote's name (`quote_name`)
   is at most 200 characters, a longer one refused naming the limit.
 
-  A quote is `draft`, `final` or `bound`, and an MTA or a cancellation of one is `quote` or
+  A quote is `draft`, `final` or `bound`, or, once it will not be bound, `declined` or
+  `not_taken_up`, the two *closed* stages; and an MTA or a cancellation of one is `quote` or
   `actioned`. What is done to an entry, and made from it, goes by its stage, the current
   version being the bound or actioned entry the policy now stands at (below):
 
-  | Action | Draft | Final | Bound | Quote | Actioned |
-  |---|---|---|---|---|---|
-  | Save | Yes | No | No | Yes | No |
-  | Mark final | Yes | No | No | No | No |
-  | Amend | No | Yes | No | No | No |
-  | Bind | No | Yes | No | No | No |
-  | Action | No | No | No | Yes | No |
-  | Undo | No | No | Current | No | Current |
-  | Endorse | No | Unless another is bound | Current | No | Current MTA |
-  | MTA, Cancel policy | No | No | Current | No | Current MTA |
-  | Create alternative | Yes | Yes | No | MTA only | No |
-  | Duplicate | Yes | Yes | Yes | MTA only | MTA only |
-  | Renew | Yes | Yes | Current | No | Current |
-  | Export | No | Yes | Yes | Once it could be actioned | Yes |
-  | Archive | Yes | Yes | No | Yes | No |
-  | Assign, handover note | Yes | Yes | Yes | Yes | Yes |
+  | Action | Draft | Final | Bound | Declined | Not taken up | Quote | Actioned |
+  |---|---|---|---|---|---|---|---|
+  | Save | Yes | No | No | No | No | Yes | No |
+  | Mark final | Yes | No | No | No | No | No | No |
+  | Mark declined | Yes | Yes | No | No | No | No | No |
+  | Mark not taken up | No | Yes | No | No | No | No | No |
+  | Amend | No | Yes | No | Yes | Yes | No | No |
+  | Bind | No | Yes | No | No | No | No | No |
+  | Action | No | No | No | No | No | Yes | No |
+  | Undo | No | No | Current | No | No | No | Current |
+  | Endorse | No | Unless another is bound | Current | No | No | No | Current MTA |
+  | MTA, Cancel policy | No | No | Current | No | No | No | Current MTA |
+  | Create alternative | Yes | Yes | No | Yes | Yes | MTA only | No |
+  | Duplicate | Yes | Yes | Yes | Yes | Yes | MTA only | MTA only |
+  | Renew | Yes | Yes | Current | Yes | Yes | No | Current |
+  | Export | No | Yes | Yes | No | Yes | Once it could be actioned | Yes |
+  | Archive | Yes | Yes | No | Yes | Yes | Yes | No |
+  | Assign, handover note | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 
   Mark final makes a draft final once it is priced on the
   running release and passes every check of its form (`quote_checks`), and is refused
@@ -3951,7 +3959,7 @@ Out of scope:
   saved since it, as a save writes the quote whole on the dates it then has. A
   final quote takes no save; Amend takes it back to draft, giving a reason, and its next
   save overwrites what was offered. Assigning works in every stage, and archiving in draft,
-  final and quote, and each changes the quote's details alone, its values and
+  final, the closed stages and quote, and each changes the quote's details alone, its values and
   prices kept; an archived quote takes no change but being restored. Each change is one
   compare-and-swap on the quote's row over
   the version it names, refused with nothing written when the quote has moved on, its
@@ -3968,6 +3976,26 @@ Out of scope:
   bound, no other option of the term is bound, endorsed or renewed, and no alternative is made
   of any of them, each refused naming the one bound. A draft beside it still saves and is
   marked final, and any option can be duplicated.
+
+  *Closed.* A quote that will not be bound says how it ended, each option on its own and with a
+  reason: declined, the insurer will not offer the risk, from draft or final; or not taken up,
+  the client did not take what was offered, from final alone, as a draft was never offered. It
+  keeps its values, its prices, the release that priced it and what `validation_passed` said, and
+  closing it prices nothing and makes no check, so a draft is declined with fields empty,
+  unpriced or priced on an earlier release. It holds until Amend takes it back to draft, giving a
+  reason, to be marked final again by Mark final's own rules before it is bound: as it stands
+  while its price is of the running release and passes its checks, else saved first. It can be
+  closed beside a bound option, and what that option rules out for the rest of its term it rules
+  out for a closed one. It is work in progress for nobody, and rests on what it was renewed from
+  as any other entry does until it is archived; archived, it keeps its stage and is restored to
+  it. One not taken up is exported, as it holds what was offered, and still says who marked it
+  final; one declined may never have been final, and is not. The reason is kept in the history,
+  and the quote says who closed it, when and why (`closed_by`, `closed_at`, `closed_reason`).
+  Refused, with nothing written, are: no reason; a draft marked not taken up ("Mark ABC-1/2 final
+  before marking it not taken up."); a bound quote and an actioned change, saying to undo that
+  first; a change at quote ("ABC-1/2 is an MTA: archive it instead."); and one closed already,
+  saying, as a save, a Mark final, a Bind and an Endorse of a closed quote do, to amend it
+  ("ABC-1/2 is declined: amend it, giving a reason, to change it.").
 
   *Terms.* A policy renewed can keep its reference, so what is under a reference is in
   terms, its periods in order, each with options, one of them bound, and a current version
@@ -4140,13 +4168,14 @@ Out of scope:
   reading of `quote_details` a statement, joined to nothing, for the same reason.
 
   A release on a Haute from before Bind knows neither these stages nor what is recorded of
-  them: its Quotes page fails while it would list a quote at bound, quote or actioned, and so
-  does the History of any quote ever bound or actioned, undone since or not. So once a quote
-  has been bound, a release is undone
+  them, nor a closed quote: its Quotes page fails while it would list a quote at bound, declined,
+  not taken up, quote or actioned, and so
+  does the History of any quote ever at one of them, taken back since or not. So once a quote
+  has been bound or closed, a release is undone
   on the Haute it runs, putting back the pipeline and not the Haute. A rollout that fails
   its checks puts the whole release before it back, Haute included, so while the first
   release with Bind is rolling out, the few minutes until its run ends, nothing is to be
-  bound; one bound then is lost to nobody, and shows again once a release with Bind runs.
+  bound or closed; one that is then is lost to nobody, and shows again once a release with Bind runs.
 
   Each creation, save, endorsement, bind, action and undo carries an operation key, bound to who sent it, the quote
   and what
@@ -4942,6 +4971,12 @@ Out of scope:
   list of their own, so it lists each reference once and opens on everyone's. What an
   underwriter still has to do is said on the row and is what My work is, since who a bound
   entry is with asks nothing of them.
+- **How a quote ended is a stage of it.** Decided with the owner on 23 December 2026, who wanted
+  Declined and Not taken up, the same in every project. A column of its own for the outcome was
+  set aside: it and the stage could disagree, and every rule that goes by stage would have to
+  read both. So was an Undo back to final, as Amend is there already and the menu is long. A list
+  of reasons to pick from, closing every option of a quote at once and closing one by itself some
+  days on each wait until they are asked for.
 - **A renewal's term is a number under its reference.** The owner wanted a renewal to keep
   the policy's reference or take a new one, asked each time. Kept, two bound options stand
   under one reference, so which period each entry is of is held in a column: `is_renewal`

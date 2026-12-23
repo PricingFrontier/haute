@@ -86,7 +86,7 @@ import useToastStore from "../stores/useToastStore"
  * endorsement's typing alone, its stage, or, an MTA or a cancellation at quote, something done
  * since that it would undo.
  */
-export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "endorsing" | "final" | "bound" | "actioned" | "out_of_date" | null
+export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "endorsing" | "final" | "bound" | "actioned" | "declined" | "not_taken_up" | "out_of_date" | null
 
 interface OpenQuoteState {
   status: "idle" | "loading" | "ready" | "error"
@@ -1108,13 +1108,13 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
 })
 
 /**
- * What runs an Export of `quote` on the sheets, at the version open: a final, bound or
- * actioned quote's, and an MTA's or a cancellation's at quote that could be actioned as it
+ * What runs an Export of `quote` on the sheets, at the version open: that of a quote final, bound,
+ * actioned or not taken up, and an MTA's or a cancellation's at quote that could be actioned as it
  * stands, priced on this release with every check passed, in date, and with nothing typed
  * since it was saved (`edited`); null for any other, and while the quote is being endorsed.
  */
 export function quoteExporter(quote: WorkbenchAppQuote | null, edited: boolean): CellsExporter | null {
-  if (quote === null || quote.stage === "draft") return null
+  if (quote === null || quote.stage === "draft" || quote.stage === "declined") return null
   if (quote.stage === "quote") {
     const ready = !edited && !quote.archived && quote.out_of_date === null && quote.details[QUOTE_DETAILS.validation_passed] === true
     if (!ready || quote.priced_release !== useAppStore.getState().release?.id) return null

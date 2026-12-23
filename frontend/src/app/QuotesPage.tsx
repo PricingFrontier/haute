@@ -7,7 +7,7 @@
  * stands and what is in progress under it, and Open, which opens its policy's page. The
  * list showing is in the page's address.
  */
-import { Archive, Ban, BadgeCheck, CircleDashed, FileText, Lock, Plus, RotateCw, Search, UserRound, Users, type LucideIcon } from "lucide-react"
+import { Archive, Ban, BadgeCheck, CircleDashed, CircleX, FileText, Lock, Plus, RotateCw, Search, UserRound, UserX, Users, type LucideIcon } from "lucide-react"
 import { useEffect, useRef, useState, type MouseEvent } from "react"
 import type { PoliciesQuery } from "../api/app"
 import type { FormSpec } from "../api/types"
@@ -32,6 +32,8 @@ const STATUSES: ReadonlyArray<{ status: NonNullable<PoliciesQuery["status"]>; ic
   { status: "final", icon: BadgeCheck },
   { status: "bound", icon: Lock },
   { status: "cancelled", icon: Ban },
+  { status: "declined", icon: CircleX },
+  { status: "not_taken_up", icon: UserX },
 ]
 /** The orders: by when saved, by the quote's reference, or by the insured. */
 const SORTS: ReadonlyArray<PoliciesQuery["sort"]> = ["saved", "reference", "insured"]

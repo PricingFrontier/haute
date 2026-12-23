@@ -15,8 +15,7 @@ database, in step with the form, and the server databases it runs on; how underw
 manage their quotes in the app, and endorse, adjust and cancel those bound;
 exports from the app; and test quotes analysts keep and price again.
 
-`WB-13`'s two outcomes, Declined and Not taken up, were chosen by the product owner on
-23 December 2026. They go first, then `WB-83`.
+`WB-83`'s rules were settled by the product owner on 23 December 2026, and it goes first.
 
 `WB-25` is the app's sign-in, which waits on the Azure work.
 
@@ -54,7 +53,7 @@ app, and its rules were settled that day.
 
 ## Priorities
 
-**Start with:** `WB-13`
+**Start with:** `WB-83`
 
 | Package | State | Priority | Outcome |
 |---|---|---:|---|
@@ -62,7 +61,7 @@ app, and its rules were settled that day.
 | WB-08 | Planned | P3 | An export template's change starts a workbench project's release, and CI drives the packaged app's sheets in a browser. |
 | WB-11 | Planned | P3 | An Export fills the analyst's own workbook template, writes a cell for each row of a table, and names its cells as a template names them. |
 | WB-12 | Planned | P3 | An analyst saves the quote typed in Preview as a test quote in `tests/quotes`, prices every test quote again from Preview as the pipeline changes and accepts what moved, and CI reports the test quotes whose outputs moved. |
-| WB-13 | Planned | P2 | An underwriter marks a quote Declined or Not taken up, giving a reason, and archives or reassigns many quotes at once. |
+| WB-13 | Planned | P2 | An underwriter archives or reassigns many quotes at once. |
 | WB-25 | Planned | P3 | The underwriter app refuses to trust sign-in headers it was not put behind. |
 | WB-38 | Decision | P3 | Allowed values typed into an older form are either refused by the form schema or canonical; the Allowed field stops calling a shape the server accepts "older". |
 | WB-50 | Planned | P3 | A save the store is bound to refuse is refused before the quote is priced. |
@@ -297,41 +296,25 @@ quote `haute init` writes today).
 ### WB-13 — Managing quotes in the underwriter app
 **Why:** The underwriter app opens on its quotes ([workbench](../workbench/high-level.md)):
 the Quotes page lists them by who they are with, by stage and by archive, searched and
-ordered, from their quote details, Haute's `quote_details` table, whose row each revision
-keeps; a quote has a reference, numbered revisions each saved priced or unpriced and
-priced again on the server, a handover note, an assignee, a
-final revision reopened with a reason, an archive, and the duplicates, renewals and
+ordered, from their quote details, Haute's `quote_details` table; a quote has a reference and
+options, a handover note, an assignee, how it ended, an archive, and the duplicates, renewals and
 alternatives made from it, with a history of who did what; a reader sees every quote and
-changes none. What underwriters still keep elsewhere is the rest of a quote's commercial
-life: a quote can be bound, but nothing records whether a final one was declined or not taken up,
-so the lists cannot tell open work from closed; and archiving or reassigning many quotes is done
-one at a time. The store keeps no revisions, so comparing two of them is not part of this
-package.
+changes none. Archiving or reassigning many quotes is done one at a time. The store keeps no
+revisions, so comparing two of them is not part of this package.
 
-**Plan:** Two slices, each usable on `haute app serve`: the outcomes, then archiving and
-reassigning a selection of quotes at once, each checked against its version, a quote moved on
-since named without undoing the rest. Exports stay WB-11's.
-
-The outcomes are specified in [Declined and Not taken up](workbench-quote-outcomes.md), and go
-first. An underwriter marks a quote either, with a reason, as a stage of the quote beside draft,
-final and bound: Declined from draft or final, Not taken up from final. **Amend** takes either back
-to draft. A closed quote leaves My work and is listed under its own status.
+**Plan:** Archive and reassign a selection of quotes at once, each checked against its version, a
+quote moved on since named without undoing the rest. Exports stay WB-11's.
 
 A quote's validity left with `quote_details.valid_until`, taken out on 2026-10-24 as no
 project used it; a project that needs it keeps a date of its own.
 
-**Acceptance:** The tests of [the outcomes' specification](workbench-quote-outcomes.md#tests) pass,
-on SQLite, SQL Server and PostgreSQL. A selection of quotes is archived or reassigned at once, a
-quote moved on since refused by name and the rest changed.
+**Acceptance:** A selection of quotes is archived or reassigned at once, a quote moved on since
+refused by name and the rest changed, on SQLite, SQL Server and PostgreSQL.
 
-**Dependencies:** None. The stage is held as text, so the quote store's tables do not change.
+**Dependencies:** None.
 
-**Evidence:** `src/haute/_quote_store/_schema.py` (`Stage`, without the outcomes);
-`src/haute/_quote_store/_book.py::QuoteBook` (the quotes and their changes);
-`src/haute/_quote_store/_policy_list.py` (what is in progress, and the status a reference is
-listed by); `frontend/src/app/quoteActions.ts` (`stageBlock`, why an action is off);
-`docs/workbench-deployment/database/reading-quotes.md` (the stages a query meets);
-`frontend/src/app/QuotesPage.tsx::QuotesPage` (one quote changed at a time).
+**Evidence:** `src/haute/_quote_store/_book.py::QuoteBook` (the quotes and their changes);
+`frontend/src/app/PolicyPage.tsx::PolicyPage` (one quote changed at a time).
 
 ### WB-25 — The app's sign-in
 **Why:** The app trusts the Easy Auth headers because `release.json` names the host, so a

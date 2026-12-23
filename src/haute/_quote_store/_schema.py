@@ -21,7 +21,7 @@ import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from sqlalchemy import (
     BigInteger,
@@ -60,10 +60,16 @@ from haute._workbench_form import (
 #: Haute's own table: what was done to each quote.
 ACTIVITY_TABLE = "haute_activity"
 
-#: A quote's stage: draft, final or bound; or, an MTA's or a cancellation's, quote or actioned.
-Stage = Literal["draft", "final", "bound", "quote", "actioned"]
+#: How a quote that is never bound ends: the insurer will not offer the risk, or the client did
+#: not take what was offered.
+Outcome = Literal["declined", "not_taken_up"]
+#: A quote's stage: draft, final, bound or closed, at its outcome; or, an MTA's or a
+#: cancellation's, quote or actioned.
+Stage = Literal["draft", "final", "bound", "quote", "actioned", "declined", "not_taken_up"]
 #: The stages of the versions of a policy, no price of a quote changing at either.
 LOCKED_STAGES: tuple[Stage, ...] = ("bound", "actioned")
+#: The stages of a quote that will not be bound, which holds what it held.
+CLOSED_STAGES: tuple[Outcome, ...] = get_args(Outcome)
 
 #: The longest reference a quote keys, its option's place, a principal, a release, a stage,
 #: a relation and an operation key.

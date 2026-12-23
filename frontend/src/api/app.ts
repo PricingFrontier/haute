@@ -37,6 +37,7 @@ import type {
   WorkbenchAppQuoteEndorseResponse,
   WorkbenchAppQuoteEndorsing,
   WorkbenchAppQuoteNote,
+  WorkbenchAppQuoteOutcome,
   WorkbenchAppQuoteResponse,
   WorkbenchAppQuoteSaveRequest,
   WorkbenchAppQuoteSource,
@@ -125,6 +126,8 @@ interface QuoteChangeBodies {
   restore: WorkbenchAppQuoteChange
   final: WorkbenchAppQuoteChange
   amend: WorkbenchAppQuoteAmend
+  declined: WorkbenchAppQuoteOutcome
+  not_taken_up: WorkbenchAppQuoteOutcome
   note: WorkbenchAppQuoteNote
   bind: WorkbenchAppQuoteBind
   action: WorkbenchAppQuoteBind

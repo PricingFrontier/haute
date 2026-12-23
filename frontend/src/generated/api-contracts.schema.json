@@ -29318,7 +29318,9 @@
             "final",
             "bound",
             "quote",
-            "actioned"
+            "actioned",
+            "declined",
+            "not_taken_up"
           ],
           "title": "Stage",
           "type": "string"
@@ -29386,6 +29388,42 @@
           ],
           "default": null,
           "title": "Bound Option"
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed At"
+        },
+        "closed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed By"
+        },
+        "closed_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed Reason"
         },
         "content_version": {
           "title": "Content Version",
@@ -29678,7 +29716,9 @@
             "final",
             "bound",
             "quote",
-            "actioned"
+            "actioned",
+            "declined",
+            "not_taken_up"
           ],
           "title": "Stage",
           "type": "string"
@@ -29724,6 +29764,9 @@
         "final_at",
         "locked_by",
         "locked_at",
+        "closed_by",
+        "closed_at",
+        "closed_reason",
         "archived_by",
         "archived_at",
         "note",
@@ -29881,7 +29924,9 @@
             "draft",
             "final",
             "bound",
-            "cancelled"
+            "cancelled",
+            "declined",
+            "not_taken_up"
           ],
           "title": "Status",
           "type": "string"
@@ -30004,7 +30049,9 @@
             "draft",
             "final",
             "bound",
-            "cancelled"
+            "cancelled",
+            "declined",
+            "not_taken_up"
           ],
           "title": "Status",
           "type": "string"
@@ -30166,7 +30213,7 @@
       "type": "object"
     },
     "WorkbenchAppQuote": {
-      "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,\nwith who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,\nin UTC.",
+      "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,\nwith who marked it final, bound or actioned it, closed it or archived it and when. Times are\nISO 8601, in UTC.",
       "properties": {
         "archived": {
           "default": false,
@@ -30212,6 +30259,42 @@
           ],
           "default": null,
           "title": "Bound Option"
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed At"
+        },
+        "closed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed By"
+        },
+        "closed_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed Reason"
         },
         "content_version": {
           "title": "Content Version",
@@ -30491,7 +30574,9 @@
             "final",
             "bound",
             "quote",
-            "actioned"
+            "actioned",
+            "declined",
+            "not_taken_up"
           ],
           "title": "Stage",
           "type": "string"
@@ -30537,6 +30622,9 @@
         "final_at",
         "locked_by",
         "locked_at",
+        "closed_by",
+        "closed_at",
+        "closed_reason",
         "archived_by",
         "archived_at",
         "note",
@@ -30566,6 +30654,8 @@
             "actioned",
             "undone",
             "endorsed",
+            "declined",
+            "not_taken_up",
             "noted",
             "exported"
           ],
@@ -30721,7 +30811,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteAmend": {
-      "description": "Why a final quote is taken back to draft to amend it.",
+      "description": "Why a final or a closed quote is taken back to draft to amend it.",
       "properties": {
         "reason": {
           "maxLength": 1000,
@@ -31262,6 +31352,28 @@
         "note"
       ],
       "title": "WorkbenchAppQuoteNote",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteOutcome": {
+      "description": "Why a quote is declined, or was not taken up.",
+      "properties": {
+        "reason": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "reason"
+      ],
+      "title": "WorkbenchAppQuoteOutcome",
       "type": "object"
     },
     "WorkbenchAppQuoteResponse": {
@@ -33818,6 +33930,9 @@
     "WorkbenchAppQuoteNote": {
       "$ref": "#/$defs/WorkbenchAppQuoteNote"
     },
+    "WorkbenchAppQuoteOutcome": {
+      "$ref": "#/$defs/WorkbenchAppQuoteOutcome"
+    },
     "WorkbenchAppQuoteResponse": {
       "$ref": "#/$defs/WorkbenchAppQuoteResponse"
     },
@@ -33913,6 +34028,7 @@
     "WorkbenchAppQuoteChange",
     "WorkbenchAppQuoteAssign",
     "WorkbenchAppQuoteAmend",
+    "WorkbenchAppQuoteOutcome",
     "WorkbenchAppQuoteBind",
     "WorkbenchAppQuoteUndo",
     "WorkbenchAppQuoteEndorseRequest",
@@ -34175,6 +34291,7 @@
       "WorkbenchAppQuoteChange",
       "WorkbenchAppQuoteAssign",
       "WorkbenchAppQuoteAmend",
+      "WorkbenchAppQuoteOutcome",
       "WorkbenchAppQuoteBind",
       "WorkbenchAppQuoteUndo",
       "WorkbenchAppQuoteEndorseRequest",

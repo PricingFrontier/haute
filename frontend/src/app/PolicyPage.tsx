@@ -5,7 +5,7 @@
  * change quotes, Archive, Edit and Actions, a menu of what is done to the entry, each off saying
  * why while the entry does not take it (`quoteActions`).
  */
-import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, Check, CheckCheck, ChevronDown, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, X, type LucideIcon } from "lucide-react"
+import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, Check, CheckCheck, ChevronDown, CircleX, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, UserX, X, type LucideIcon } from "lucide-react"
 import { useEffect } from "react"
 import type { QuoteChange, QuoteChangeFields } from "../api/app"
 import { apiErrorStatus } from "../api/errors"
@@ -18,7 +18,7 @@ import type { PolicyChange } from "../utils/policyChange"
 import { relativeTime } from "../utils/relativeTime"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
-import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
+import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
@@ -35,10 +35,13 @@ const startOf = (entry: WorkbenchAppPolicyQuote): unknown => entry.details[quote
 
 const day = (value: unknown): string => (typeof value === "string" && value !== "" ? dayText(value) : "—")
 
-/** What the term `entries` are of stands at: its current version, or, none bound, the entry saved last, one not archived before any that is. */
+/** How far `entry` is from standing for its term while none is bound: one not archived before any that is, and of those one still open before any closed. */
+const putBy = (entry: WorkbenchAppPolicyQuote): number => (entry.archived ? 2 : 0) + (isClosed(entry.stage) ? 1 : 0)
+
+/** What the term `entries` are of stands at: its current version, or, none bound, the entry saved last of those least put by. */
 const standing = (entries: readonly WorkbenchAppPolicyQuote[]): WorkbenchAppPolicyQuote =>
   entries.find((entry) => entry.option === entry.current_option) ??
-  entries.reduce((last, entry) => ((entry.archived === last.archived ? entry.saved_at >= last.saved_at : last.archived) ? entry : last))
+  entries.reduce((last, entry) => ((putBy(entry) === putBy(last) ? entry.saved_at >= last.saved_at : putBy(entry) < putBy(last)) ? entry : last))
 
 /** The policy dates `entry` holds. */
 function datesOf(entry: WorkbenchAppPolicyQuote): string {
@@ -238,7 +241,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
   /** Ask whether to make `change` of the entry, here, and make it. */
   const ask = async (change: AskedChange) => {
     const { question, done, failed } = changeAsked(change, entry)
-    const kept = change === "final" || change === "action" ? openDraftKey({ quote: entry }) : null
+    const kept = change === "final" || change === "action" || change === "declined" ? openDraftKey({ quote: entry }) : null
     // What was typed on its page and never saved is no part of it.
     const unsaved = kept !== null && readDraft(kept) !== null
     const fields = await askChange(unsaved ? { ...question, text: `${question.text} Your unsaved changes to it are left out.` } : question)
@@ -267,6 +270,8 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
   const items: MenuItem[] = [
     { label: "Mark final", icon: BadgeCheck, ...step("final", () => void ask("final"), savedBlock(entry, release), "Pin the quote as the final quotation") },
     { label: "Bind", icon: Lock, ...step("bind", () => void ask("bind"), bindBlock(form, entry), "Make this the bound quote of its term") },
+    { label: "Mark not taken up", icon: UserX, ...step("not_taken_up", () => void ask("not_taken_up"), null, "The client did not take what was offered") },
+    { label: "Mark declined", icon: CircleX, ...step("declined", () => void ask("declined"), null, "The insurer will not offer this risk") },
     { label: "Action", icon: CheckCheck, ...step("action", () => void ask("action"), stale ?? savedBlock(entry, release), "Make this what the policy holds") },
     {
       label: "Amend",

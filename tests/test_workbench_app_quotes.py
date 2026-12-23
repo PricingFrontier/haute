@@ -896,6 +896,7 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
     assert everyones["counts"] == {
         **{"all": 2, "mine": 1, "archived": 0},
         **{"draft": 2, "final": 0, "bound": 0, "cancelled": 0},
+        **{"declined": 0, "not_taken_up": 0},
     }
     assert [row["reference"] for row in own["policies"]] == [mine["reference"]]
     assert own["policies"][0] == {
@@ -1040,6 +1041,7 @@ def test_an_alternative_is_the_next_option_of_its_sources_reference(page: Page) 
             # A list's own is of the whole list, and a status's of what the search finds.
             **{"all": 1, "mine": 1, "archived": 0},
             **{"draft": 0, "final": 0, "bound": 0, "cancelled": 0},
+            **{"declined": 0, "not_taken_up": 0},
         },
     }
 
@@ -1128,6 +1130,43 @@ def _final(page: Page, **fields: Any) -> dict[str, Any]:
     assert final.status_code == 200, final.text
     quote: dict[str, Any] = final.json()["quote"]
     return quote
+
+
+@pytest.mark.parametrize("outcome", ["declined", "not_taken_up"])
+def test_a_quote_is_closed_and_listed_by_its_outcome_through_the_routes(
+    page: Page, outcome: str
+) -> None:
+    final = _final(page)
+    unreasoned = page.change(final, outcome, reason="")
+
+    answered = page.change(final, outcome, headers=JO, reason="Went elsewhere")
+    opened = page.client.get(address(final), headers=ANA).json()["quote"]
+    listed = page.client.get(f"/api/app/policies?status={outcome}", headers=ANA).json()
+    mine = page.client.get("/api/app/policies?view=mine", headers=ANA).json()
+    entry = page.activity(final)["entries"][-1]
+
+    assert unreasoned.status_code == 422
+    assert answered.status_code == 200, answered.text
+    quote = answered.json()["quote"]
+    assert quote == opened
+    assert (quote["stage"], quote["closed_by"]) == (outcome, "jo@example.com")
+    assert (quote["closed_reason"], quote["closed_at"] is None) == ("Went elsewhere", False)
+    assert (entry["action"], entry["reason"]) == (outcome, "Went elsewhere")
+    assert [(row["reference"], row["status"]) for row in listed["policies"]] == [
+        (final["reference"], outcome)
+    ]
+    assert (listed["counts"][outcome], mine["policies"]) == (1, [])
+    # What the impact report asks for leaves it out.
+    assert page.listed("?stage=bound&stage=final&stage=actioned") == []
+    refused = page.save(quote)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_code"] == "quote_locked"
+    held = page.client.post(f"{address(final)}/edit", json={"session": "jo-session-1"}, headers=JO)
+    assert held.status_code == 200
+    assert page.change(quote, "amend", reason="Back again").json()["detail"]["error_code"] == (
+        "quote_being_edited"
+    )
+    assert page.change(quote, "amend", headers=JO, reason="Back again").status_code == 200
 
 
 def test_bind_and_undo_through_the_routes_each_write_once(page: Page) -> None:

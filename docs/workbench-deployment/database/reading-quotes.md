@@ -50,7 +50,7 @@ A bound quote is a policy. Each [MTA and cancellation](../../building-the-workbe
 | Column of `quote_details` | Holds |
 |---|---|
 | **transaction_type** | `new`, `mta` or `cancellation`. It can be empty on a quote saved before Haute had the column, which is a `new` one |
-| **stage** | `draft`, `final` or `bound` for a quote, and `quote` or `actioned` for an MTA or a cancellation |
+| **stage** | `draft`, `final`, `bound`, `declined` or `not_taken_up` for a quote, and `quote` or `actioned` for an MTA or a cancellation |
 | **effective_date** | The day the change takes effect. Empty on a quote |
 | **term** | Which of the reference's terms it is in, from 1. A [renewal](../../building-the-workbench/underwriter-app.md#renewing-a-policy) that keeps the policy's reference is in the next. It can be empty on a quote saved before Haute had the column, which is in term 1 |
 
@@ -88,6 +88,38 @@ WHERE d.stage IN ('bound', 'actioned')
 GROUP BY d.quote_reference, COALESCE(d.term, 1);
 ```
 
+## How quotes ended
+
+How many quotes each broker's clients took up, and how many were declined or [not taken up](../../building-the-workbench/underwriter-app.md#a-quote-that-wont-be-bound), counting each option:
+
+```sql
+SELECT d.broker, d.stage, COUNT(*) AS quotes
+FROM quote_details AS d
+WHERE d.stage IN ('bound', 'declined', 'not_taken_up')
+GROUP BY d.broker, d.stage
+ORDER BY d.broker, d.stage;
+```
+
+The reason given for each one is in `haute_activity`, in the newest row for the quote's stage:
+
+```sql
+SELECT d.broker, d.quote_reference, d.quote_option, d.stage, a.reason, a.actor, a.occurred_at
+FROM quote_details AS d
+JOIN haute_activity AS a ON a.quote_reference = d.quote_reference
+                        AND a.quote_option = d.quote_option
+                        AND a.action = d.stage
+WHERE d.stage IN ('declined', 'not_taken_up')
+  AND NOT EXISTS (
+    SELECT 1
+    FROM haute_activity AS later
+    WHERE later.quote_reference = a.quote_reference
+      AND later.quote_option = a.quote_option
+      AND later.action = a.action
+      AND later.activity_id > a.activity_id
+  )
+ORDER BY d.broker, d.quote_reference, d.quote_option;
+```
+
 ## What the tables hold
 
 A table holds each quote as it was last saved:
@@ -112,7 +144,7 @@ Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 
 | Column | Holds |
 |---|---|
-| **action** | What was done, such as `saved`, `finalised`, `bound`, `actioned`, `undone` or `endorsed` |
+| **action** | What was done, such as `saved`, `finalised`, `bound`, `declined`, `not_taken_up`, `actioned`, `undone` or `endorsed` |
 | **occurred_at**, **actor** | When, and by whom |
 | **quote_version** | The quote's **quote_version** after it, or the one exported |
 | **reason** | Why, where the app asked |

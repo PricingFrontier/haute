@@ -337,6 +337,8 @@ describe("activityText", () => {
     [entry("amended", { reason: "Broker asked" }), "amended it: Broker asked"],
     [entry("bound"), "bound it"],
     [entry("undone", { reason: "A slip" }), "undid the bind: A slip"],
+    [entry("declined", { reason: "Outside our appetite" }), "declined it: Outside our appetite"],
+    [entry("not_taken_up", { reason: "Went elsewhere" }), "marked it not taken up: Went elsewhere"],
     [entry("exported"), "exported it"],
   ])("says what was done", (happened, said) => {
     expect(activityText(happened, appQuote())).toBe(said)

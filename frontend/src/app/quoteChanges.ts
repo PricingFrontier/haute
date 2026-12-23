@@ -9,11 +9,11 @@ import type { WorkbenchAppQuote, WorkbenchAppQuoteChangeResponse } from "../api/
 import useQuestionStore, { type QuestionAsked } from "../stores/useQuestionStore"
 import { dayText } from "../utils/isoDate"
 import { QUOTE_DETAILS } from "../utils/quoteIdentity"
-import { quoteKind } from "./quoteActions"
+import { isClosed, quoteKind, type QuoteOutcome } from "./quoteActions"
 import { operationKey } from "./quoteValues"
 
 /** A change asked about before it is made. */
-export type AskedChange = "final" | "amend" | "bind" | "action" | "undo"
+export type AskedChange = "final" | "amend" | QuoteOutcome | "bind" | "action" | "undo"
 
 interface Asked {
   question: QuestionAsked
@@ -22,6 +22,8 @@ interface Asked {
   /** That it could not be, before why. */
   failed: string
 }
+
+const UNTIL_AMENDED = "It takes no save or bind until someone amends it, giving a reason."
 
 /** What is asked before `change` is made of `quote`, and what is said after. */
 export function changeAsked(change: AskedChange, quote: WorkbenchAppQuote): Asked {
@@ -35,9 +37,26 @@ export function changeAsked(change: AskedChange, quote: WorkbenchAppQuote): Aske
       }
     case "amend":
       return {
-        question: { title: `Amend ${label}?`, text: "It goes back to draft, and its next save replaces the final quotation.", confirm: "Amend", reason: { label: "Why it is being amended" } },
+        question: {
+          title: `Amend ${label}?`,
+          text: isClosed(quote.stage) ? "It goes back to draft, to be changed or marked final." : "It goes back to draft, and its next save replaces the final quotation.",
+          confirm: "Amend",
+          reason: { label: "Why it is being amended" },
+        },
         done: `${label} is a draft again`,
         failed: `Could not amend ${label}`,
+      }
+    case "declined":
+      return {
+        question: { title: `Decline ${label}?`, text: UNTIL_AMENDED, confirm: "Mark declined", reason: { label: "Why it is declined" } },
+        done: `${label} is declined`,
+        failed: `Could not decline ${label}`,
+      }
+    case "not_taken_up":
+      return {
+        question: { title: `Mark ${label} not taken up?`, text: UNTIL_AMENDED, confirm: "Mark not taken up", reason: { label: "Why it was not taken up" } },
+        done: `${label} is marked not taken up`,
+        failed: `Could not mark ${label} not taken up`,
       }
     case "bind":
       return {

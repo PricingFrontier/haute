@@ -31,7 +31,7 @@ const ALL: PoliciesQuery = quotesQueryOf("")
 const page = (policies: WorkbenchAppPolicyRow[], next: string | null = null): WorkbenchAppPoliciesResponse => ({
   policies,
   next_cursor: next,
-  counts: { all: 5, mine: policies.length, archived: 1, draft: 2, final: 3, bound: 4, cancelled: 6 },
+  counts: { all: 5, mine: policies.length, archived: 1, draft: 2, final: 3, bound: 4, cancelled: 6, declined: 7, not_taken_up: 8 },
 })
 
 function show(query: PoliciesQuery = ALL) {
@@ -79,7 +79,7 @@ describe("QuotesPage", () => {
     for (const header of ["Quote reference", "Quote name", "Insured", "Placing broker", "Inception date", "Status", "In progress", "Saved"]) {
       expect(screen.getByRole("columnheader", { name: header })).toBeInTheDocument()
     }
-    const counts = { "list-all": "5", "list-mine": "2", "list-archived": "1", "status-filter-draft": "2", "status-filter-final": "3", "status-filter-bound": "4", "status-filter-cancelled": "6" }
+    const counts = { "list-all": "5", "list-mine": "2", "list-archived": "1", "status-filter-draft": "2", "status-filter-final": "3", "status-filter-bound": "4", "status-filter-cancelled": "6", "status-filter-declined": "7", "status-filter-not_taken_up": "8" }
     for (const [item, count] of Object.entries(counts)) expect(screen.getByTestId(item)).toHaveTextContent(count)
     expect(fetchAppPolicies).toHaveBeenCalledWith(ALL)
     // The search says what it finds as the release's form names it.

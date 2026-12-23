@@ -243,6 +243,7 @@ export type {
   WorkbenchAppQuoteEndorseResponse,
   WorkbenchAppQuoteEndorsing,
   WorkbenchAppQuoteNote,
+  WorkbenchAppQuoteOutcome,
   WorkbenchAppQuoteResponse,
   WorkbenchAppQuoteSaveRequest,
   WorkbenchAppQuoteSource,

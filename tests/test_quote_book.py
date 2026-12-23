@@ -1339,10 +1339,15 @@ def test_every_write_of_a_quote_holds_its_reference_before_anything_else(
     change(lambda held: bind(book, held))
     book.record_export("A-1", 2, version=quote.version, actor=ANA, release=RELEASE)
     change(lambda held: undo(book, held))
+    change(
+        lambda held: book.record_outcome(
+            "A-1", 2, outcome="declined", version=held.version, actor=ANA, reason="Too big"
+        )
+    )
     change(lambda held: book.amend("A-1", 2, version=held.version, actor=ANA, reason="More"))
     make(book, "B-1", source=Source("A-1", first.option, "renewal"))
     mine = {statement for statements in ran for statement in statements[:1]}
-    assert len(ran) == 11
+    assert len(ran) == 12
 
     def holds(statement: str, reference: str) -> bool:
         return statement.startswith("UPDATE quote_details SET quote_version") and (

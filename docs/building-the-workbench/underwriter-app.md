@@ -15,7 +15,7 @@ The app opens on the Quotes page. It lists each reference once, however many opt
 - **All policies**: every reference, bound or not.
 - **My work**: the references with something in progress that is with you.
 - **Archived**: the references with anything archived.
-- The statuses of the list on screen, **Draft**, **Final**, **Bound** and **Cancelled**, each with its count. Press one to narrow the list to it, and again to widen it.
+- The statuses of the list on screen, **Draft**, **Final**, **Bound**, **Cancelled**, **Declined** and **Not taken up**, each with its count. Press one to narrow the list to it, and again to widen it.
 
 Each row shows:
 
@@ -25,7 +25,7 @@ Each row shows:
 - its status. A cancellation to come shows as **Cancelled from 1 Nov 2026**, and a [renewal](#renewing-a-policy) bound for the next term as **Renewed from 1 Jan 2027**;
 - under **In progress**, each quote, MTA and cancellation still to be finished, and who it is with (**MTA 1 · You**). One in another term than the row's says which (**Term 2, Option 1 · You**).
 
-A bound policy's row reads from the policy as it now stands. Before anything is bound, it reads from the option saved last.
+A bound policy's row reads from the policy as it now stands. Before anything is bound, it reads from the option saved last, passing over any [declined or not taken up](#a-quote-that-wont-be-bound) while another is still open.
 
 To find a policy:
 
@@ -55,14 +55,16 @@ Each has these buttons and an **Actions** menu:
 - **Read** opens the quote to look at it, changing nothing.
 - **Edit** opens it to work on it. One person edits a quote at a time: **Edit** on a quote someone else is editing says who, and **Read** still opens it. A quote is free again as its editor leaves it, or a few minutes after their page closes.
 
-The **Actions** menu holds the rest of what you do to a quote. It is the same list for every quote: one the quote can't take as it stands is greyed out, and says why when you point at it. **Mark final**, **Bind**, **Action**, **Amend** and the two **Undo** actions ask you to confirm on the page you are on. They act on the quote as it was last saved. Only **Amend** on a bound quote or an actioned MTA opens the quote, for you to type its new wording.
+The **Actions** menu holds the rest of what you do to a quote. It is the same list for every quote: one the quote can't take as it stands is greyed out, and says why when you point at it. **Mark final**, **Bind**, **Mark not taken up**, **Mark declined**, **Action**, **Amend** and the two **Undo** actions ask you to confirm on the page you are on. They act on the quote as it was last saved. Only **Amend** on a bound quote or an actioned MTA opens the quote, for you to type its new wording.
 
 | Action | What it does |
 |---|---|
 | **Mark final** | On a draft: makes it the final quotation |
 | **Bind** | On a final quote: makes it the policy as sold ([Binding a quote](#binding-a-quote)) |
+| **Mark not taken up** | On a final quote: records that the client didn't take it ([A quote that won't be bound](#a-quote-that-wont-be-bound)) |
+| **Mark declined** | On a draft or a final quote: records that you won't offer the risk ([A quote that won't be bound](#a-quote-that-wont-be-bound)) |
 | **Action** | On an MTA or a cancellation at **Quote**: makes the change to the policy ([MTAs and cancellations](#mtas-and-cancellations)) |
-| **Amend** | On a final quote: takes it back to draft. On a bound quote or an actioned MTA: changes its wording at the agreed price ([Amending a bound quote](#amending-a-bound-quote)) |
+| **Amend** | On a final, declined or not taken up quote: takes it back to draft. On a bound quote or an actioned MTA: changes its wording at the agreed price ([Amending a bound quote](#amending-a-bound-quote)) |
 | **Undo bind**, **Undo action** | Takes a bound quote back to **Final**, or an actioned change back to **Quote** |
 | **Renew** | Opens the window to [renew](#renewing-a-policy) the quote, with **is_renewal** ticked. Once an option of the term is [bound](#binding-a-quote), only the policy as it now stands can be renewed |
 | **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it. Greyed out while an option of the term is bound. An alternative of an MTA is another MTA of the same policy |
@@ -97,10 +99,10 @@ The bar holds the quote's reference and option (`ABC-1/2`), its name (its `quote
 | **Save** | Saves the quote with its price ([Saving a quote](#saving-a-quote)) |
 | **Mark final** | Makes the quote the final quotation, once it is saved with a price of the running release and passes every check the analyst set: required columns, ranges, allowed values and validations ([Validation](preview.md#validation)). Until then it is greyed out, and **Validation** lists what fails |
 | **Bind** | On a final quote: makes it the bound quote of its reference ([Binding a quote](#binding-a-quote)) |
-| **Amend** | On a final quote: takes it back to draft, giving a reason, so it can be changed and priced again. On a bound quote or an actioned MTA: changes its wording at the agreed price ([Amending a bound quote](#amending-a-bound-quote)) |
+| **Amend** | On a final, declined or not taken up quote: takes it back to draft, giving a reason, so it can be changed and priced again. On a bound quote or an actioned MTA: changes its wording at the agreed price ([Amending a bound quote](#amending-a-bound-quote)) |
 | **Action** | On an MTA or a cancellation, in **Mark final**'s place: makes the change to the policy ([MTAs and cancellations](#mtas-and-cancellations)). It is greyed out for the same reasons as **Mark final** |
 | **Validation** | Outlined green while the quote on the sheets passes every check, and red, with the number failing, while it fails any. Press it to list what fails. It reads what is on the sheets now, saved or not |
-| **History** | The handover note, the quotes it came from or that were made from it, and what was done to the quote, by whom and when, with the reasons given for amending it or undoing it, and what each amendment of a bound quote changed. The handover note is what a colleague picking the quote up should know: type it under **Note** and press **Save note** |
+| **History** | The handover note, the quotes it came from or that were made from it, and what was done to the quote, by whom and when, with the reasons given for amending it, undoing it or closing it, and what each amendment of a bound quote changed. The handover note is what a colleague picking the quote up should know: type it under **Note** and press **Save note** |
 
 A final quote can't be saved until someone amends it. On a final quote, **Amend** takes the place of **Mark final**. It asks for a reason and takes the quote back to **Draft**. The quote's next save replaces the final quotation.
 
@@ -132,6 +134,22 @@ When the insured takes a final quote up, press **Bind**. The quote becomes **Bou
 - A bound quote can't be saved or archived. You can still assign it, write its note, run its Exports, [amend its wording](#amending-a-bound-quote), renew it and make an MTA or a cancellation of it.
 
 If a quote was bound by mistake, **Undo bind** takes it back to **Final** and asks for a reason. It is refused while the quote has a renewal, an MTA or a cancellation that isn't archived, naming it.
+
+### A quote that won't be bound
+
+Record how a quote ended from **Actions** on its policy's page:
+
+| | When | On |
+|---|---|---|
+| **Mark declined** | You won't offer the risk | A draft or a final quote |
+| **Mark not taken up** | The client didn't take what you offered | A final quote |
+
+Each asks for a reason, which the quote and its **History** show. The quote leaves **My work** and keeps its values and price.
+
+- **To reopen it,** use **Amend**, giving a reason. It goes back to **Draft**, and can be marked final and bound again.
+- **Until then** it can't be saved, marked final or bound. You can still make an alternative or a renewal of it, archive it, assign it and write its note. The Exports of a quote not taken up still run.
+- **Each option is marked on its own,** whether or not another option of the quote is bound.
+- **An MTA or a cancellation** the client doesn't go ahead with is archived instead. A bound policy is [cancelled](#mtas-and-cancellations).
 
 ### Renewing a policy
 

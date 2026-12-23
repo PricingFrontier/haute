@@ -32,7 +32,7 @@ from sqlalchemy import (
     true,
 )
 
-from haute._quote_store._schema import LOCKED_STAGES, Stage
+from haute._quote_store._schema import CLOSED_STAGES, LOCKED_STAGES, Stage
 from haute._quote_store._store import QuoteStoreError
 from haute._workbench_form import TransactionType
 
@@ -41,7 +41,7 @@ from haute._workbench_form import TransactionType
 PolicyList = Literal["all", "mine", "archived"]
 POLICY_LISTS: tuple[PolicyList, ...] = get_args(PolicyList)
 #: What a reference stands at, by its leading entry on the day asked about.
-PolicyStatus = Literal["draft", "final", "bound", "cancelled"]
+PolicyStatus = Literal["draft", "final", "bound", "cancelled", "declined", "not_taken_up"]
 POLICY_STATUSES: tuple[PolicyStatus, ...] = get_args(PolicyStatus)
 #: The orders the list is read in, each by one value for the reference.
 PolicySort = Literal["saved", "reference", "insured"]
@@ -161,11 +161,13 @@ def _entries(details: Table, reference: str, today: date, *of: ColumnElement[boo
             partition_by=one.reference,
             order_by=(
                 # The current version of the newest term begun, else of the first; while none is
-                # bound, the option saved last, one not archived before any that is.
+                # bound, the option saved last, one not archived before any that is, and of those
+                # one still open before any declined or not taken up.
                 case((begun, 0), (current, 1), else_=2),
                 case((begun, -one.term), (current, one.term), else_=0),
                 case((one.kind == "new", 0), else_=1),
                 case((one.archived == true(), 1), else_=0),
+                case((one.stage.in_(CLOSED_STAGES), 1), else_=0),
                 one.saved_at.desc(),
                 one.option.desc(),
             ),
@@ -192,7 +194,9 @@ def _entries(details: Table, reference: str, today: date, *of: ColumnElement[boo
         *two,
         case((acted_on, 1), else_=0).label("open"),
         case(
-            (two.stage.in_(("draft", "final")), two.stage), (cancelled, "cancelled"), else_="bound"
+            (two.stage.in_(("draft", "final", *CLOSED_STAGES)), two.stage),
+            (cancelled, "cancelled"),
+            else_="bound",
         ).label("status"),
     ).subquery("each_rule")
 

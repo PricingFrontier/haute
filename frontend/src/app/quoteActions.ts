@@ -8,7 +8,10 @@ import type { FormSpec, WorkbenchAppPolicyEntry, WorkbenchAppPolicyResponse, Wor
 import { earliestChange, entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
 import { dayText } from "../utils/isoDate"
 import type { PolicyChange } from "../utils/policyChange"
-import { detailLabel } from "./quoteValues"
+import { detailLabel, STAGE_LABEL } from "./quoteValues"
+
+/** How a quote that is never bound ends, by the stage it is then at. */
+export type QuoteOutcome = Extract<WorkbenchAppQuote["stage"], "declined" | "not_taken_up">
 
 /** How a quote is made from another. */
 export type Relation = QuoteSource["relation"]
@@ -64,21 +67,37 @@ export const archiveBlock = (quote: WorkbenchAppQuote): string | null => (quote.
 /** The earliest day the MTA or cancellation `quote` could itself be dated: actioned, its `earliest` is the next change's, which an endorsement since moves past its own date. */
 export const ownEarliest = (quote: Pick<WorkbenchAppQuote, "stage" | "earliest" | "details">): string | null => (quote.stage === "actioned" ? earliestChange(quote.details) : quote.earliest)
 
+/** Whether `stage` is that of a quote that will not be bound: declined, or not taken up. */
+export const isClosed = (stage: WorkbenchAppQuote["stage"]): stage is QuoteOutcome => stage === "declined" || stage === "not_taken_up"
+
+/** That `quote` is closed, naming how; null while it is not. */
+const closedAs = (quote: Pick<WorkbenchAppQuote, "label" | "stage">): string | null => (isClosed(quote.stage) ? `${quote.label} is ${STAGE_LABEL[quote.stage].toLowerCase()}` : null)
+
 /** What is done to an entry on its own page, as the menu of its row lists it. */
-export type EntryStep = "final" | "bind" | "action" | "amend" | "undo bind" | "undo action"
+export type EntryStep = "final" | "bind" | "action" | "amend" | QuoteOutcome | "undo bind" | "undo action"
 
 /** Why `quote` is not at the stage `step` is done at, or is of a kind it is never done to; null where it is, and the step's own rule then answers. */
 export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | null {
   const kind = quoteKind(quote)
   const { label, stage } = quote
+  const closed = closedAs(quote)
   switch (step) {
     case "final":
       if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not marked final`
+      if (closed !== null) return `${closed}: amend it first`
       return stage === "draft" ? null : `${label} is ${stage} already`
     case "bind":
       if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not bound`
       // With an option of its term bound, that is why (`bindBlock`), whatever its stage.
-      return stage === "draft" && quote.bound_option === null ? "Mark it final first" : null
+      if (quote.bound_option !== null) return null
+      if (closed !== null) return `${closed}: amend it first`
+      return stage === "draft" ? "Mark it final first" : null
+    case "declined":
+    case "not_taken_up":
+      if (kind !== "new") return step === "declined" ? "Only a quote is declined" : "Only a quote is marked not taken up"
+      if (stage === "bound") return `${label} is bound`
+      if (closed !== null) return stage === step ? `${closed} already` : `${closed}: amend it first`
+      return step === "not_taken_up" && stage === "draft" ? "Mark it final first" : null
     case "undo bind":
       if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not bound`
       return stage === "bound" ? null : `${label} is not bound`

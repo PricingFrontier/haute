@@ -816,16 +816,20 @@ class WorkbenchAppPriceResponse(BaseModel):
     request: dict[str, Any]
 
 
-WorkbenchAppQuoteStage = Literal["draft", "final", "bound", "quote", "actioned"]
+WorkbenchAppQuoteStage = Literal[
+    "draft", "final", "bound", "quote", "actioned", "declined", "not_taken_up"
+]
 WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
 WorkbenchAppTransactionType = Literal["new", "mta", "cancellation"]
-WorkbenchAppPolicyStatus = Literal["draft", "final", "bound", "cancelled"]
+WorkbenchAppPolicyStatus = Literal[
+    "draft", "final", "bound", "cancelled", "declined", "not_taken_up"
+]
 
 
 class WorkbenchAppQuote(BaseModel):
     """An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
-    with who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,
-    in UTC."""
+    with who marked it final, bound or actioned it, closed it or archived it and when. Times are
+    ISO 8601, in UTC."""
 
     reference: str
     #: Which of the quotes offered under its reference it is, from 1.
@@ -876,6 +880,10 @@ class WorkbenchAppQuote(BaseModel):
     #: Who bound or actioned it, and when.
     locked_by: str | None = None
     locked_at: str | None = None
+    #: Who marked it declined or not taken up, when and why.
+    closed_by: str | None = None
+    closed_at: str | None = None
+    closed_reason: str | None = None
     archived_by: str | None = None
     archived_at: str | None = None
     note: str = ""
@@ -1049,7 +1057,13 @@ class WorkbenchAppQuoteAssign(WorkbenchAppQuoteChange):
 
 
 class WorkbenchAppQuoteAmend(WorkbenchAppQuoteChange):
-    """Why a final quote is taken back to draft to amend it."""
+    """Why a final or a closed quote is taken back to draft to amend it."""
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class WorkbenchAppQuoteOutcome(WorkbenchAppQuoteChange):
+    """Why a quote is declined, or was not taken up."""
 
     reason: str = Field(min_length=1, max_length=1000)
 
@@ -1184,6 +1198,8 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
         "actioned",
         "undone",
         "endorsed",
+        "declined",
+        "not_taken_up",
         "noted",
         "exported",
     ]

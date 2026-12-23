@@ -6830,7 +6830,7 @@ export interface WorkbenchAppPolicyRow {
   reference: string;
   renews_on: string | null;
   saved_at: string;
-  status: 'draft' | 'final' | 'bound' | 'cancelled';
+  status: 'draft' | 'final' | 'bound' | 'cancelled' | 'declined' | 'not_taken_up';
   term: number;
   title: string;
 }
@@ -6842,7 +6842,7 @@ export interface WorkbenchAppPolicyEntry {
   kind: 'new' | 'mta' | 'cancellation';
   number: number;
   option: number;
-  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned';
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
   term: number;
 }
 /**
@@ -6864,7 +6864,7 @@ export interface WorkbenchAppPolicyResponse {
   renewed_to: WorkbenchAppPolicyRenewal[];
   renews_on: string | null;
   saved_at: string;
-  status: 'draft' | 'final' | 'bound' | 'cancelled';
+  status: 'draft' | 'final' | 'bound' | 'cancelled' | 'declined' | 'not_taken_up';
   term: number;
   title: string;
 }
@@ -6877,6 +6877,9 @@ export interface WorkbenchAppPolicyQuote {
   archived_by: string | null;
   assignee: string;
   bound_option: number | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  closed_reason: string | null;
   content_version: number;
   current_option: number | null;
   details: {
@@ -6908,7 +6911,7 @@ export interface WorkbenchAppPolicyQuote {
   source_label: string | null;
   source_option: number | null;
   source_reference: string | null;
-  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned';
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
   term: number;
   title: string;
   version: number;
@@ -6948,8 +6951,8 @@ export interface WorkbenchAppQuoteResponse {
 }
 /**
  * An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
- * with who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,
- * in UTC.
+ * with who marked it final, bound or actioned it, closed it or archived it and when. Times are
+ * ISO 8601, in UTC.
  */
 export interface WorkbenchAppQuote {
   archived: boolean;
@@ -6957,6 +6960,9 @@ export interface WorkbenchAppQuote {
   archived_by: string | null;
   assignee: string;
   bound_option: number | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  closed_reason: string | null;
   content_version: number;
   current_option: number | null;
   details: {
@@ -6986,7 +6992,7 @@ export interface WorkbenchAppQuote {
   source_label: string | null;
   source_option: number | null;
   source_reference: string | null;
-  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned';
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
   term: number;
   title: string;
   version: number;
@@ -7093,6 +7099,8 @@ export interface WorkbenchAppQuoteActivityEntry {
     | 'actioned'
     | 'undone'
     | 'endorsed'
+    | 'declined'
+    | 'not_taken_up'
     | 'noted'
     | 'exported';
   actor: string;
@@ -7426,9 +7434,16 @@ export interface WorkbenchAppQuoteAssign {
   version: number;
 }
 /**
- * Why a final quote is taken back to draft to amend it.
+ * Why a final or a closed quote is taken back to draft to amend it.
  */
 export interface WorkbenchAppQuoteAmend {
+  reason: string;
+  version: number;
+}
+/**
+ * Why a quote is declined, or was not taken up.
+ */
+export interface WorkbenchAppQuoteOutcome {
   reason: string;
   version: number;
 }

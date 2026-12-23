@@ -30,7 +30,7 @@ import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
 import { applyBlock, endorsedPeriod, warningTexts, type ConfirmedEndorsement, type EndorsementDraft } from "./endorsing"
 import HistoryPanel from "./HistoryPanel"
-import { bindBlock, CHANGE_LABEL, endorseBlock, madeBlock, ownEarliest, takesEndorsement, undoBlock } from "./quoteActions"
+import { bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, ownEarliest, takesEndorsement, undoBlock } from "./quoteActions"
 import { askChange, changeAsked, type AskedChange } from "./quoteChanges"
 import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
 import { editPath, followLink, listPath, navigate, policyPath, quotePath, setLeaveGuard, type AppRoute } from "./route"
@@ -432,8 +432,8 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
           <ToolbarButton icon={X} onClick={() => void stopEndorsing()} disabled={working || unanswered !== null} title={unanswered === null ? "Leave the quote as it is" : "The amendment has no answer yet: apply it again"}>
             Cancel
           </ToolbarButton>
-        ) : quote?.stage === "final" ? (
-          <ToolbarButton icon={LockOpen} onClick={() => void make("amend")} disabled={working || reason !== "final"} title={reason === "final" ? "Take the quote back to draft to amend it, giving a reason" : closedWhy}>
+        ) : quote !== null && (quote.stage === "final" || isClosed(quote.stage)) ? (
+          <ToolbarButton icon={LockOpen} onClick={() => void make("amend")} disabled={working || reason !== quote.stage} title={reason === quote.stage ? "Take the quote back to draft to amend it, giving a reason" : closedWhy}>
             Amend
           </ToolbarButton>
         ) : quote?.stage === "bound" ? (
@@ -775,6 +775,11 @@ function QuoteNotices({ unkept, dirty }: { unkept: boolean; dirty: boolean }) {
       {quote !== null && endorsing === null && (quote.stage === "bound" || quote.stage === "actioned") && quote.locked_at !== null && (
         <Notice tone="info" testId={`notice-${quote.stage}`}>
           {quote.stage === "bound" ? "Bound" : "Actioned"} by {quote.locked_by} {relativeTime(new Date(quote.locked_at))}.
+        </Notice>
+      )}
+      {quote !== null && isClosed(quote.stage) && quote.closed_at !== null && (
+        <Notice tone="info" testId={`notice-${quote.stage}`}>
+          {quote.stage === "declined" ? "Declined" : "Marked not taken up"} by {quote.closed_by} {relativeTime(new Date(quote.closed_at))}: {quote.closed_reason}
         </Notice>
       )}
       {quote !== null && !quote.archived && quote.out_of_date !== null && (
