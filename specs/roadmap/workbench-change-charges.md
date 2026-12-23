@@ -75,7 +75,8 @@ For a field `levy`, beside it:
 | `levy_override` | What is typed over what Haute worked out, signed as a charge | The underwriter, on an MTA or a cancellation |
 | `levy_charged` | What this entry charges | Haute |
 
-Every field has both. Then, once in the table:
+Every field has both, and an override is held to none of the field's own rules. Then, once in the
+table:
 
 | Column | Holds | Set by |
 |---|---|---|
