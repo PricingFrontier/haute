@@ -240,7 +240,7 @@ export function Menu({ label, icon: Icon, text, items, testId }: { label: string
             ref={panel}
             role="menu"
             aria-label={label}
-            className="fixed z-50 flex min-w-[190px] flex-col rounded-md py-1 shadow-xl"
+            className="fixed z-50 flex max-h-[calc(100vh-8px)] min-w-[190px] flex-col overflow-y-auto rounded-md py-1 shadow-xl"
             style={{ top: 0, left: 0, background: "var(--bg-elevated)", border: "1px solid var(--border-bright)" }}
           >
             {items.map((item) => (
@@ -254,7 +254,7 @@ export function Menu({ label, icon: Icon, text, items, testId }: { label: string
                   setOpen(false)
                   item.run()
                 }}
-                className="flex h-7 items-center gap-2 px-2.5 text-left text-xs hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none disabled:opacity-40"
+                className="flex h-7 shrink-0 items-center gap-2 px-2.5 text-left text-xs hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none disabled:opacity-40"
                 style={{ color: "var(--text-primary)" }}
               >
                 <item.icon size={13} aria-hidden="true" style={{ color: "var(--text-secondary)" }} />

@@ -53,7 +53,7 @@ Each has **Read**, **Edit** and an **Actions** menu.
 - **Read** opens the quote to look at it, changing nothing.
 - **Edit** opens it to work on it. One person edits a quote at a time: **Edit** on a quote someone else is editing says who, and **Read** still opens it. A quote is free again as its editor leaves it, or a few minutes after their page closes.
 
-The **Actions** menu holds everything you do to the quote. It shows what fits the quote's stage, and one that doesn't apply yet is greyed out and says why when you point at it. **Mark final**, **Bind**, **Action**, **Amend** and the two **Undo** actions open the quote first, so you can see what you are changing.
+The **Actions** menu holds everything you do to the quote. It is the same list for every quote: one the quote can't take as it stands is greyed out, and says why when you point at it. **Mark final**, **Bind**, **Action**, **Amend** and the two **Undo** actions open the quote first, so you can see what you are changing.
 
 | Action | What it does |
 |---|---|
@@ -65,7 +65,7 @@ The **Actions** menu holds everything you do to the quote. It shows what fits th
 | **Duplicate** | Opens the [New quote](#new-quote) window over the page, filled from the quote as it is saved, its name included, with the reference blank. Key the new reference and **Create** |
 | **Renew** | Opens the window to [renew](#renewing-a-policy) the quote, with **is_renewal** ticked. Once an option of the term is [bound](#binding-a-quote), only the policy as it now stands can be renewed |
 | **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it. Greyed out while an option of the term is bound. An alternative of an MTA is another MTA of the same policy |
-| **MTA**, **Cancel policy** | Make a [mid-term adjustment or a cancellation](#mtas-and-cancellations) of a bound policy. In an app that prices them |
+| **MTA**, **Cancel policy** | Make a [mid-term adjustment or a cancellation](#mtas-and-cancellations) of a bound policy. Greyed out in an app that doesn't price them |
 | **Archive** | Puts the quote away; it opens read only until restored. You can undo it from the message it shows, or with **Restore** in this menu. A bound quote and an actioned change can't be archived |
 | **Copy link** | Copies the quote's address |
 

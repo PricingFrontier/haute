@@ -22,6 +22,7 @@ export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): Transactio
 
 /** An MTA and a cancellation as the app names each. */
 export const CHANGE_LABEL: Readonly<Record<PolicyChange, string>> = { mta: "MTA", cancellation: "Cancellation" }
+const A_CHANGE: Readonly<Record<PolicyChange, string>> = { mta: "An MTA", cancellation: "A cancellation" }
 
 /** An entry by its type and its number among those of its type in its term: `Option 2`, `MTA 1`. */
 export const entryName = (entry: Pick<WorkbenchAppPolicyEntry, "kind" | "number">): string => `${entry.kind === "new" ? "Option" : CHANGE_LABEL[entry.kind]} ${entry.number}`
@@ -62,6 +63,37 @@ export const archiveBlock = (quote: WorkbenchAppQuote): string | null => (quote.
 
 /** The earliest day the MTA or cancellation `quote` could itself be dated: actioned, its `earliest` is the next change's, which an endorsement since moves past its own date. */
 export const ownEarliest = (quote: Pick<WorkbenchAppQuote, "stage" | "earliest" | "details">): string | null => (quote.stage === "actioned" ? earliestChange(quote.details) : quote.earliest)
+
+/** What is done to an entry on its own page, as the menu of its row lists it. */
+export type EntryStep = "final" | "bind" | "action" | "amend" | "undo bind" | "undo action"
+
+/** Why `quote` is not at the stage `step` is done at, or is of a kind it is never done to; null where it is, and the step's own rule then answers. */
+export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | null {
+  const kind = quoteKind(quote)
+  const { label, stage } = quote
+  switch (step) {
+    case "final":
+      if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not marked final`
+      return stage === "draft" ? null : `${label} is ${stage} already`
+    case "bind":
+      if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not bound`
+      // With an option of its term bound, that is why (`bindBlock`), whatever its stage.
+      return stage === "draft" && quote.bound_option === null ? "Mark it final first" : null
+    case "undo bind":
+      if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not bound`
+      return stage === "bound" ? null : `${label} is not bound`
+    case "action":
+      if (kind === "new") return "Only an MTA or a cancellation is actioned"
+      return stage === "actioned" ? `${label} is actioned already` : null
+    case "undo action":
+      if (kind === "new") return "Only an MTA or a cancellation is actioned"
+      return stage === "actioned" ? null : `${label} is not actioned`
+    case "amend":
+      if (stage === "draft") return "Still a draft: edit it instead"
+      if (stage === "quote") return outOfDate(quote) ?? "Still at quote: edit it instead"
+      return kind === "cancellation" ? "The policy is cancelled" : null
+  }
+}
 
 /** Whether amending `quote` endorses it, its price kept: bound, or an actioned MTA. A final one amended is a draft again. */
 export const takesEndorsement = (quote: WorkbenchAppQuote): boolean => (quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"

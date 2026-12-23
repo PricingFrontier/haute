@@ -13,10 +13,11 @@ import { useRequestKind } from "../hooks/useRequestKind"
 import useToastStore from "../stores/useToastStore"
 import { answer, under } from "../utils/answers"
 import { dayText } from "../utils/isoDate"
+import type { PolicyChange } from "../utils/policyChange"
 import { relativeTime } from "../utils/relativeTime"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
-import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, takesEndorsement, undoBlock, type Relation } from "./quoteActions"
+import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
 import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
@@ -234,35 +235,37 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
   }
   const archiveWhy = archiveBlock(entry)
   const stale = outOfDate(entry)
-  const { stage } = entry
   const release = useAppStore((s) => s.release?.id)
-  /** What the entry's own page does to it, opened to edit there and started at once. */
-  const onPage = (start: QuoteStart, why: string | null, title: string) => {
-    const off = entry.archived ? "Restore it first" : why
-    return { run: () => void editQuote(entry, start), disabled: off !== null, title: off ?? title }
+  /** `step`, done on the entry's own page, opened to edit there and started at once: off for its stage, as archived, or for the step's own `rule`. */
+  const onPage = (step: EntryStep, start: QuoteStart, rule: string | null, title: string) => {
+    const why = stageBlock(entry, step) ?? (entry.archived ? "Restore it first" : rule)
+    return { run: () => void editQuote(entry, start), disabled: why !== null, title: why ?? title }
   }
-  // For one who may only read quotes, Copy link alone.
+  /** A change of the policy made from the entry, off where the release prices none. */
+  const ofPolicy = (relation: PolicyChange, title: string, unpriced: string) => ({ ...derive(relation, title), ...(changesPolicies ? {} : { disabled: true, title: unpriced }) })
+  const undoWhy = undoBlock(entry) ?? restingBlock(entry, policy)
+  // The same list for every entry, what it does not take off and saying why; for one who may only read quotes, Copy link alone.
   const items: MenuItem[] = [
     ...(!editor
       ? []
       : [
-          ...(stage === "draft" ? [{ label: "Mark final", icon: BadgeCheck, ...onPage("final", savedBlock(entry, release), "Pin the quote as the final quotation") }] : []),
-          ...(stage === "final" ? [{ label: "Bind", icon: Lock, ...onPage("bind", bindBlock(form, entry), "Make this the bound quote of its term") }] : []),
-          ...(stage === "quote" ? [{ label: "Action", icon: CheckCheck, ...onPage("action", stale ?? savedBlock(entry, release), "Make this what the policy holds") }] : []),
-          ...(stage === "final" ? [{ label: "Amend", icon: PenLine, ...onPage("amend", null, "Take it back to draft, giving a reason") }] : []),
-          ...(takesEndorsement(entry) ? [{ label: "Amend", icon: PenLine, ...onPage("endorse", endorseBlock(entry), "Change its wording at its agreed price") }] : []),
-          ...(changesPolicies
-            ? [
-                { label: "MTA", icon: FilePenLine, ...derive("mta", "A mid-term adjustment of this policy") },
-                { label: "Cancel policy", icon: CalendarX2, ...derive("cancellation", "A cancellation of this policy") },
-              ]
-            : []),
+          { label: "Mark final", icon: BadgeCheck, ...onPage("final", "final", savedBlock(entry, release), "Pin the quote as the final quotation") },
+          { label: "Bind", icon: Lock, ...onPage("bind", "bind", bindBlock(form, entry), "Make this the bound quote of its term") },
+          { label: "Action", icon: CheckCheck, ...onPage("action", "action", stale ?? savedBlock(entry, release), "Make this what the policy holds") },
+          {
+            label: "Amend",
+            icon: PenLine,
+            ...(takesEndorsement(entry)
+              ? onPage("amend", "endorse", endorseBlock(entry), "Change its wording at its agreed price")
+              : onPage("amend", "amend", null, "Take it back to draft, giving a reason")),
+          },
+          { label: "MTA", icon: FilePenLine, ...ofPolicy("mta", "A mid-term adjustment of this policy", "This app does not price MTAs") },
+          { label: "Cancel policy", icon: CalendarX2, ...ofPolicy("cancellation", "A cancellation of this policy", "This app does not price cancellations") },
           { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
           { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
           { label: "Duplicate", icon: Copy, ...derive("duplicate", "A new quote with this quote's values") },
-          ...(stage === "bound" || stage === "actioned"
-            ? [{ label: stage === "bound" ? "Undo bind" : "Undo action", icon: Undo2, ...onPage("undo", undoBlock(entry) ?? restingBlock(entry, policy), stage === "bound" ? "Take it back to final, giving a reason" : "Take it back to quote, giving a reason") }]
-            : []),
+          { label: "Undo bind", icon: Undo2, ...onPage("undo bind", "undo", undoWhy, "Take it back to final, giving a reason") },
+          { label: "Undo action", icon: Undo2, ...onPage("undo action", "undo", undoWhy, "Take it back to quote, giving a reason") },
           entry.archived
             ? { label: "Restore", icon: ArchiveRestore, run: () => void restore() }
             : { label: "Archive", icon: Archive, run: () => void archive(), disabled: archiveWhy !== null, title: archiveWhy ?? undefined },

@@ -2952,15 +2952,14 @@ Out of scope:
   false (neither for one whose row holds none), who it is with, and when it was saved. Each
   row shows, a little apart, Read, Edit for one who may change quotes, a filled button in
   the accent blue, and Actions, a button of that word opening a menu of all that is done to
-  the entry: what its stage takes, Mark final on a draft, Bind and Amend on a final one,
-  Action on a change at quote, Amend and Undo bind on a bound one, and Amend and Undo action
-  on an actioned one (no Amend on a cancellation), each opening the entry to edit and asking
-  there what its own bar asks, so what is changed is on the sheets as it is asked; then MTA,
-  Cancel policy, Renew, Create alternative, Duplicate, Archive or
-  Restore, and Copy link, Copy link alone for one who may only read quotes, MTA and Cancel
-  policy in a release that prices them alone. Undo is off while anything on the page rests on
-  the entry (the store, below), naming it. An action the entry does not take as it stands
-  (the store, below) is off, saying why, as that an option of its term is bound, naming it.
+  an entry, the same list for each: Mark final, Bind, Action, Amend, MTA, Cancel policy,
+  Renew, Create alternative, Duplicate, Undo bind, Undo action, Archive or Restore, and Copy
+  link; Copy link alone for one who may only read quotes. An action the entry does not take
+  as it stands (the store, below) is off, saying why: its stage or its type, as that a draft
+  is marked final before it is bound; that an option of its term is bound, or that something
+  on the page rests on an entry to undo, naming it; or, of MTA and Cancel policy, that the
+  release prices none. Mark final, Bind, Action, Amend and both Undos open the entry to edit
+  and ask there what its own bar asks, so what is changed is on the sheets as it is asked.
   What is made from an entry is the policy's page's alone: a quote open is for working on it. The
   page is read again, once answered, after an Archive or a Restore, if it still shows that
   policy. Back to Quotes returns to the list as it was last shown. Loading shows placeholder

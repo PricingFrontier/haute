@@ -68,8 +68,6 @@ const menu = (label: string): [string | null, string | null][] => {
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
   return said
 }
-/** What it holds that is off, and why. */
-const off = (label: string) => menu(label).filter(([, why]) => why !== null)
 const whyOff = (label: string, item: string) => menu(label).find(([name]) => name === item)?.[1]
 
 describe("PolicyPage", () => {
@@ -180,22 +178,28 @@ describe("PolicyPage", () => {
     expect(window.location.pathname).toBe("/policies/ABC-1")
   })
 
-  it("holds in an entry's menu what is done at its stage, and all that is made from it", async () => {
-    const made = ["Renew", "Create alternative", "Duplicate"]
-    const changes = ["MTA", "Cancel policy"]
-    const last = ["Archive", "Copy link"]
+  it("lists the same actions for every entry, what its stage does not take off and saying why", async () => {
     const at = async (entry: Parameters<typeof policyOf>[0][number]) => {
       const view = await show(policyOf([entry]))
-      const items = menu(entry.label).map(([name]) => name)
+      const items = menu(entry.label)
       view.unmount()
-      return items
+      expect(items.map(([name]) => name)).toEqual(["Mark final", "Bind", "Action", "Amend", "MTA", "Cancel policy", "Renew", "Create alternative", "Duplicate", "Undo bind", "Undo action", entry.archived ? "Restore" : "Archive", "Copy link"])
+      const why = Object.fromEntries(items)
+      return ["Mark final", "Bind", "Action", "Amend", "Undo bind", "Undo action"].map((item) => why[item])
     }
-    expect(await at(option())).toEqual(["Mark final", ...changes, ...made, ...last])
-    expect(await at(option({ stage: "final" }))).toEqual(["Bind", "Amend", ...changes, ...made, ...last])
-    expect(await at(BOUND)).toEqual(["Amend", ...changes, ...made, "Undo bind", ...last])
-    expect(await at(changeQuote({}, "mta"))).toEqual(["Action", ...changes, ...made, ...last])
-    expect(await at(changeQuote({ stage: "actioned", current_option: 2 }, "mta"))).toEqual(["Amend", ...changes, ...made, "Undo action", ...last])
-    expect(await at(changeQuote({ stage: "actioned", current_option: 2 }, "cancellation"))).toEqual([...changes, ...made, "Undo action", ...last])
+    const never = "Only an MTA or a cancellation is actioned"
+    expect(await at(option())).toEqual([null, "Mark it final first", never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
+    expect(await at(option({ bound_option: 2, current_option: 2 }))).toEqual([null, "ABC-1/2 is bound already", never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
+    expect(await at(option({ archived: true }))).toEqual(["Restore it first", "Mark it final first", never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
+    expect(await at(option({ stage: "final" }))).toEqual(["ABC-1/1 is final already", null, never, null, "ABC-1/1 is not bound", never])
+    expect(await at(BOUND)).toEqual(["ABC-1/1 is bound already", "ABC-1/1 is bound already", never, null, null, never])
+    const [unmarked, unbound] = ["An MTA is actioned, not marked final", "An MTA is actioned, not bound"]
+    const mta = (over: Partial<WorkbenchAppQuote>) => changeQuote({ reference: "ABC-1", label: "ABC-1/2", ...over }, "mta")
+    expect(await at(mta({}))).toEqual([unmarked, unbound, null, "Still at quote: edit it instead", unbound, "ABC-1/2 is not actioned"])
+    expect(await at(mta({ out_of_date: "ABC-1/3 was actioned since" }))).toEqual([unmarked, unbound, "Out of date: ABC-1/3 was actioned since", "Out of date: ABC-1/3 was actioned since", unbound, "ABC-1/2 is not actioned"])
+    expect(await at(mta({ stage: "actioned", current_option: 2 }))).toEqual([unmarked, unbound, "ABC-1/2 is actioned already", null, unbound, null])
+    const cancelled = changeQuote({ reference: "ABC-1", label: "ABC-1/2", stage: "actioned", current_option: 2 }, "cancellation")
+    expect(await at(cancelled)).toEqual(["A cancellation is actioned, not marked final", "A cancellation is actioned, not bound", "ABC-1/2 is actioned already", "The policy is cancelled", "A cancellation is actioned, not bound", null])
     // What the entry says of where it stands is all in its row: the head does nothing.
     await show(policyOf([BOUND]))
     expect(within(screen.getByTestId("policy-head")).queryAllByRole("button")).toEqual([])
@@ -262,17 +266,23 @@ describe("PolicyPage", () => {
   it("turns off in a row's menu what an option bound in its term rules out, saying which", async () => {
     await show(policyOf([option({ bound_option: 2, current_option: 2 }), option({ option: 2, stage: "bound" }), option({ option: 3, term: 2, stage: "final", previous_ends: "2026-01-01" })], { leads: 2 }))
 
+    const made = ["MTA", "Cancel policy", "Renew", "Create alternative", "Duplicate", "Archive"]
+    const off = (label: string) => menu(label).filter(([item, why]) => why !== null && made.includes(item ?? ""))
     expect(off("ABC-1/1")).toEqual(["MTA", "Cancel policy", "Renew", "Create alternative"].map((item) => [item, "ABC-1/2 is bound"]))
-    expect(off("ABC-1/2")).toEqual([["Create alternative", "ABC-1/2 is bound"], ["Undo bind", "Archive ABC-1/3 first"], ["Archive", "ABC-1/2 is bound"]])
+    expect(off("ABC-1/2")).toEqual([["Create alternative", "ABC-1/2 is bound"], ["Archive", "ABC-1/2 is bound"]])
+    expect(whyOff("ABC-1/2", "Undo bind")).toBe("Archive ABC-1/3 first")
     // An option of the next term is none of the first term's.
     expect(off("ABC-1/3")).toEqual([["MTA", "Bind it first"], ["Cancel policy", "Bind it first"]])
   })
 
-  it("offers no change of a policy where the release prices none", async () => {
+  it("turns the changes of a policy off where the release prices none", async () => {
     useAppStore.setState({ release: { ...release, previous_version: false } })
     await show(policyOf([BOUND]))
 
-    expect(menu("ABC-1/1").map(([name]) => name)).toEqual(["Amend", "Renew", "Create alternative", "Duplicate", "Undo bind", "Archive", "Copy link"])
+    expect(menu("ABC-1/1").filter(([item]) => item === "MTA" || item === "Cancel policy")).toEqual([
+      ["MTA", "This app does not price MTAs"],
+      ["Cancel policy", "This app does not price cancellations"],
+    ])
   })
 
   it("names the reference as the release's form names it where an alternative is offered", async () => {
