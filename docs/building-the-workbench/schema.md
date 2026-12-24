@@ -92,6 +92,7 @@ How you give it depends on the column:
 What a default does:
 
 - Build shows a new quote with its defaults, and the underwriter app's **New quote** window starts with them. The sample you type in Preview, and a quote made from another quote, keep their own values.
+- A field of **transaction_details** starts with its default on each kind of entry it's typed on. **fee** has one default for MTAs and one for cancellations ([What it charges](#what-it-charges)).
 - A quote holding nothing but its defaults isn't priced, marked final or saved until something is typed. A value typed equal to its default counts as the default.
 
 ### Allowed values
