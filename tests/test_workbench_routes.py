@@ -93,11 +93,11 @@ DETAILS = {
     "index_values": [],
     "reference": "quote_reference",
 }
-#: What a request holds of ``transaction_amounts``: what is typed there, on no port.
+#: What a request holds of ``transaction_details``: what is typed there, on no port.
 AMOUNTS = {
     **DETAILS,
-    "name": "transaction_amounts",
-    "port": "transaction_amounts_input",
+    "name": "transaction_details",
+    "port": "transaction_details_input",
     "columns": [
         table_column("quote_reference", "str"),
         table_column("quote_option", "int"),
@@ -239,7 +239,7 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
         },
     ]
     assert body["sample"] == {"policy_details": {"state": "NY", "exposure": 1000.0}}
-    filled = ["transaction_amounts", "pricing_output"]
+    filled = ["transaction_details", "pricing_output"]
     assert [t["name"] for t in body["response_tables"]] == filled
     # Nothing of the quote store's own columns, which no view of the editor lists.
     assert set(body) == {"tables", "sample", "response_tables"}
@@ -250,7 +250,7 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
         path.unlink()
     write_form(project, form({**POLICY, "name": "policy"}, PRICING))
     tables = client().get("/api/workbench/tables").json()["tables"]
-    assert [t["name"] for t in tables] == ["quote_details", "transaction_amounts", "policy"]
+    assert [t["name"] for t in tables] == ["quote_details", "transaction_details", "policy"]
 
 
 def test_a_form_key_in_haute_toml_is_refused_naming_what_replaced_it(project: Path) -> None:
@@ -322,7 +322,7 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
     body = served()
     # Every field is served, defaults included; Haute's own tables first.
     details, amounts, policy, pricing = body["form"]["schema"]["tables"]
-    assert (details["name"], amounts["name"]) == ("quote_details", "transaction_amounts")
+    assert (details["name"], amounts["name"]) == ("quote_details", "transaction_details")
     # A table and a column are known by their names: neither holds an id (READ-23).
     assert "id" not in policy
     assert policy["inputs"][3] == {
@@ -366,7 +366,7 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
     assert served() == {"form": renamed, "revision": saved.json()["revision"], "repairs": []}
     assert [t["name"] for t in client().get("/api/workbench/tables").json()["tables"]] == [
         "quote_details",
-        "transaction_amounts",
+        "transaction_details",
         "policy",
     ]
 
@@ -375,7 +375,7 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
     again = save(without, saved.json()["revision"])
     assert again.status_code == 200, again.text
     held = [table["name"] for table in again.json()["form"]["schema"]["tables"]]
-    assert held == ["quote_details", "transaction_amounts", "policy", "pricing_output"]
+    assert held == ["quote_details", "transaction_details", "policy", "pricing_output"]
 
 
 @pytest.mark.parametrize("change", ["edit", "add", "delete", "params"])
@@ -1073,7 +1073,7 @@ def test_the_tables_of_an_unsaved_form_are_served_without_writing_it(project: Pa
 
     assert posted.status_code == 200, posted.text
     body = posted.json()
-    own = ["quote_details", "transaction_amounts"]
+    own = ["quote_details", "transaction_details"]
     assert [t["name"] for t in body["tables"]] == [*own, "policy"]
     assert body["sample"] == {"policy": {"state": "CA"}}
     assert [t["name"] for t in body["response_tables"]] == [own[1], "pricing_output"]
@@ -1440,7 +1440,7 @@ def test_the_catalogue_is_read_through_the_environment_s_connection_changing_not
     tables = {each["name"]: each for each in body["tables"]}
     assert set(tables) == {
         "quote_details",
-        "transaction_amounts",
+        "transaction_details",
         "policy_details",
         "haute_activity",
     }
@@ -2055,7 +2055,7 @@ def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(proj
         "policy_details",
         "pricing_output",
         "quote_details",
-        "transaction_amounts",
+        "transaction_details",
     )
 
     read = _catalogue()
@@ -2069,7 +2069,7 @@ def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(proj
     assert not answer["matches"]
     assert {(each["table"], each["column"], each["kind"]) for each in answer["differences"]} == {
         ("quote_details", "policy_number", "renamed"),
-        ("transaction_amounts", "policy_number", "renamed"),
+        ("transaction_details", "policy_number", "renamed"),
         ("policy_details", "policy_number", "renamed"),
         ("pricing_output", "policy_number", "renamed"),
         (None, None, "renamed"),
@@ -2162,7 +2162,7 @@ def test_the_schema_pane_renames_the_reference_in_a_reshaped_table_and_its_expor
         (name, "sql")
         for name in (
             "quote_details",
-            "transaction_amounts",
+            "transaction_details",
             "policy_details",
             "cover",
             "haute_activity",

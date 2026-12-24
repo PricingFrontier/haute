@@ -3,7 +3,7 @@
  * Preview alike, above the sheets and part of none: when the change takes effect, an MTA's rates
  * with what each charges in all, a line for each amount, the total, why anything is typed over,
  * what an MTA changed, and what the underwriter is told of it. Its boxes are the cells of
- * quote_details and `transaction_amounts`, which a sheet may hold too, and take typing when the
+ * quote_details and `transaction_details`, which a sheet may hold too, and take typing when the
  * sheets do; what is worked out is dimmed while it is for other values, as a price is.
  */
 import { useState, type ReactNode } from "react"

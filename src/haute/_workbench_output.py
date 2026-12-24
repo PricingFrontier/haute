@@ -5,7 +5,7 @@ given to it wherever it runs (``haute._workbench_nodes``, specs/workbench), as
 :mod:`haute._workbench_tables` holds them. Each
 table with a column is a port: the frame connected to it fills it, each column from the
 frame's column of exactly its name, given its declared type, an amount of
-``transaction_amounts`` rounded to that table's decimal places. A column the frame lacks or
+``transaction_details`` rounded to that table's decimal places. A column the frame lacks or
 holds with a type that does not fit, and a table nothing is connected to, fill with nulls,
 so the pipeline runs while it is being built. A one-row table holds the quote's one row and
 a many-row table any number. The node's result is its tables, by port; where the pipeline

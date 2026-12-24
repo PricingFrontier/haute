@@ -1124,7 +1124,7 @@ class TestStarterFiles:
         assert sorted(files) == [
             "form.json",
             "schema/quote_details.json",
-            "schema/transaction_amounts.json",
+            "schema/transaction_details.json",
             "sheets/sheet_1.json",
         ]
         config = WorkbenchConfig(enabled=True, project_root=tmp_path, form="rating/workbench")

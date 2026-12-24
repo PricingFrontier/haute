@@ -1,5 +1,5 @@
 /**
- * Which lines the charge panel shows of `transaction_amounts`, and which boxes each has
+ * Which lines the charge panel shows of `transaction_details`, and which boxes each has
  * (specs/workbench). Every amount Haute cannot work out needs a box to type it in: the entry
  * cannot be actioned until each of them holds one.
  */

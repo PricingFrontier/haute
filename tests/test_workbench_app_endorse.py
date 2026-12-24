@@ -184,7 +184,7 @@ def test_an_output_that_differs_is_warned_of_and_kept_as_agreed_once_confirmed(
         (one["table"], one["column"], one["rows"][0]["stored"], one["rows"][0]["endorsed"])
         for one in warned["check"]["warnings"]
     ] == [
-        ("transaction_amounts", "premium", 500.0, 600.0),
+        ("transaction_details", "premium", 500.0, 600.0),
         ("pricing_output", "premium", 500.0, 600.0),
         ("pricing_output", "note", None, " referred"),
     ]
@@ -285,7 +285,7 @@ def test_an_mta_is_endorsed_on_its_own_details_at_what_it_was_charged(page: Page
     check = _ok(_endorse(page, actioned, values))["check"]
 
     amount, premium = check["warnings"]
-    assert (amount["table"], premium["table"]) == ("transaction_amounts", "pricing_output")
+    assert (amount["table"], premium["table"]) == ("transaction_details", "pricing_output")
     for warned in (amount, premium):
         assert warned["rows"] == [{"row": None, "stored": 800.0, "endorsed": 850.0}]
     done = _endorse(page, actioned, values, confirmed=check["confirm"], reason="Agreed")

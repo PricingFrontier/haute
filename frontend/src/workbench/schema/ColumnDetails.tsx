@@ -24,7 +24,7 @@ const DECIMAL_PLACES = Array.from({ length: PIVOT_DECIMAL_PLACES_MAX + 1 }, (_, 
  * default: a typed one among the inputs takes what an empty cell shows, an index of values
  * the allowed values that give its rows, and an Integer one other than numbered its format.
  * A quote_details column shows the rules it takes alone (`takesRule`), and so does an amount of
- * `transaction_amounts`, with how it is charged; the decimal places are the table's, chosen on
+ * `transaction_details`, with how it is charged; the decimal places are the table's, chosen on
  * `premium`.
  * The boxes hold no hint text: the docs say what each is.
  */

@@ -6,7 +6,7 @@ own fees whole. A cancellation refunds of each of the term's charges the share o
 that is still unused, and the fees where they are refunded. What is typed over any of them is
 what it charges. A charge is signed: a refund is a negative one.
 
-Every amount here is already rounded, as it entered ``transaction_amounts``
+Every amount here is already rounded, as it entered ``transaction_details``
 (:func:`rounded_amount`); a sum is made on exact fractions of the numbers as they are written,
 never on binary floats, and rounded once, half away from zero. Nothing here prices anything or
 reads a store: whoever prices a change gives it the amounts, and this module is the only one
@@ -21,7 +21,13 @@ from dataclasses import dataclass, field
 from datetime import date
 from fractions import Fraction
 
-from haute._workbench_amounts import AMOUNT_DECIMALS, AMOUNTS_NAME, PREMIUM, Charge, TransactionType
+from haute._workbench_amounts import (
+    AMOUNT_DECIMALS,
+    PREMIUM,
+    TRANSACTION_NAME,
+    Charge,
+    TransactionType,
+)
 from haute._workbench_form import FormSpec
 
 #: An amount by its field's name; None, or no name, for one left empty.
@@ -48,7 +54,7 @@ def _rounded(value: Fraction, places: int) -> float:
 
 @dataclass(frozen=True, slots=True)
 class AmountField:
-    """A field of ``transaction_amounts`` as a sum needs it."""
+    """A field of ``transaction_details`` as a sum needs it."""
 
     name: str
     charge: Charge
@@ -58,9 +64,9 @@ class AmountField:
 
 
 def amount_fields(form: FormSpec) -> tuple[list[AmountField], int]:
-    """The fields of *form*'s ``transaction_amounts`` in its order, and the decimal places of
+    """The fields of *form*'s ``transaction_details`` in its order, and the decimal places of
     every amount in it."""
-    table = next(table for table in form.data_schema.tables if table.name == AMOUNTS_NAME)
+    table = next(table for table in form.data_schema.tables if table.name == TRANSACTION_NAME)
     fields = [
         AmountField(name, column.charge, table.is_output(name))
         for name, column in table.amounts.items()

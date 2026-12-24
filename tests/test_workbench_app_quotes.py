@@ -65,7 +65,7 @@ JO = {EASY_AUTH_NAME: "jo@example.com"}
 DETAILS = {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-11-01"}
 VALUES = {"policy_details": [{"state": "NY", "exposure": "1000"}], "quote_details": [DETAILS]}
 #: The pipeline's answer for VALUES, as the page shows it.
-PRICED = {"transaction_amounts": [AMOUNTS], "pricing_output": [{"premium": 500.0}]}
+PRICED = {"transaction_details": [AMOUNTS], "pricing_output": [{"premium": 500.0}]}
 FORM = with_own_tables(FormSpec.model_validate(form(POLICY, PRICING))).model_dump(
     mode="json", by_alias=True
 )
@@ -75,7 +75,7 @@ def _kept(reference: str = "Q-000001", option: int = 1) -> dict[str, Any]:
     """The pricing as the store keeps it for VALUES: the quote's identity on each row."""
     identity = {"quote_reference": reference, "quote_option": option}
     return {
-        "transaction_amounts": [{**identity, **AMOUNTS}],
+        "transaction_details": [{**identity, **AMOUNTS}],
         "pricing_output": [{**identity, "premium": 500.0}],
     }
 
@@ -1158,7 +1158,7 @@ def test_a_policy_cancelled_from_inception_is_listed_so_and_its_refund_is_in_the
                 "cancellation_reason": "Not wanted",
             }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
             {
                 "premium_override": "-450",
                 "refund_fees": True,

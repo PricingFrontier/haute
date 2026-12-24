@@ -10,7 +10,7 @@ the form. In a quote, and in a priced
 quote, a one-row table is an object under its table's name and a many-row table a list of
 objects, ``{"policy_details": {...}, "equipment": [{...}, ...]}``: a request holds the
 inputs and a response the outputs. A block with no column of its own is not a port: there
-is nothing to read into or to fill. Nor are the inputs of Haute's ``transaction_amounts``,
+is nothing to read into or to fill. Nor are the inputs of Haute's ``transaction_details``,
 what is typed of a charge, which a request holds and no node reads
 (:attr:`WorkbenchTable.has_port`). Every table but ``quote_details`` leads with the quote's
 identity, its ``reference`` and ``option``: a request gives them in ``quote_details`` alone
@@ -33,7 +33,7 @@ from haute._graph_utils import is_frame_label
 from haute._json_safe import carried_whole, non_finite_float_token, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_charge import rounded_amount
 from haute._workbench_form import (
     PREVIOUS_KEY,
@@ -138,7 +138,7 @@ class WorkbenchColumn(_Strict):
 
     name: str
     type: ColumnType
-    #: The decimal places an amount of ``transaction_amounts`` is rounded to as it enters the
+    #: The decimal places an amount of ``transaction_details`` is rounded to as it enters the
     #: table; None for every other column, whose values are as they are given.
     decimal_places: int | None = None
 
@@ -231,9 +231,9 @@ class WorkbenchTable(_Strict):
     @property
     def has_port(self) -> bool:
         """Whether a node has a port for it: it holds a column, and is not the inputs of Haute's
-        ``transaction_amounts``, which Haute reads and no pipeline does (``isPort`` in the
+        ``transaction_details``, which Haute reads and no pipeline does (``isPort`` in the
         view)."""
-        return bool(self.columns) and not (self.name == AMOUNTS_NAME and self.side == "input")
+        return bool(self.columns) and not (self.name == TRANSACTION_NAME and self.side == "input")
 
     @property
     def frame_schema(self) -> pl.Schema:
@@ -383,7 +383,7 @@ class WorkbenchTables:
 def workbench_tables(spec: FormSpec) -> WorkbenchTables:
     tables, response_tables = input_tables(spec), output_tables(spec)
     # What is typed of its charges is Haute's to read, as the version it changes is.
-    sample = {name: part for name, part in sample_quote(spec).items() if name != AMOUNTS_NAME}
+    sample = {name: part for name, part in sample_quote(spec).items() if name != TRANSACTION_NAME}
     return WorkbenchTables(tables, sample, response_tables)
 
 
@@ -411,8 +411,10 @@ def _column(table: SchemaTable, column: SchemaColumn) -> WorkbenchColumn:
 
 def _amount_places(table: SchemaTable, column: SchemaColumn) -> int | None:
     """The decimal places *column* of *table* is rounded to as it enters it: those of an amount
-    of ``transaction_amounts``, None for any other column."""
-    return column.decimal_places if table.name == AMOUNTS_NAME and column.type == "float" else None
+    of ``transaction_details``, None for any other column."""
+    return (
+        column.decimal_places if table.name == TRANSACTION_NAME and column.type == "float" else None
+    )
 
 
 def _input_side(table: SchemaTable) -> WorkbenchTable:
@@ -1148,7 +1150,7 @@ def _record(
 ) -> dict[str, Any]:
     """Row *number*'s values in *columns* of *table* by column name, or nothing when nothing was
     typed in them: a numbered index holds the row's number, a typed one left blank nothing, and
-    an amount of ``transaction_amounts`` is rounded to the table's decimal places. In a
+    an amount of ``transaction_details`` is rounded to the table's decimal places. In a
     row *held* as a cancellation's is, its cells say which boxes are unticked, and one left out
     holds nothing."""
     typing = [row.get(column.name) for column in columns if column.index != "numbered"]

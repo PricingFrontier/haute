@@ -164,9 +164,9 @@ test.describe("workbench", () => {
     await expect(page.getByRole("toolbar", { name: "Workbench toolbar" })).toBeVisible()
     await page.getByRole("button", { name: "Schema" }).click()
     await expect(page.getByTestId("schema-pane")).toBeVisible()
-    // Haute's quote_details and transaction_amounts first, as every form holds them, then the project's.
+    // Haute's quote_details and transaction_details first, as every form holds them, then the project's.
     await expect(page.getByLabel("Table name").nth(0)).toHaveValue("quote_details")
-    await expect(page.getByLabel("Table name").nth(1)).toHaveValue("transaction_amounts")
+    await expect(page.getByLabel("Table name").nth(1)).toHaveValue("transaction_details")
     await expect(page.getByLabel("Table name").nth(2)).toHaveValue("policy")
     await expect(page.getByLabel("Table name").nth(3)).toHaveValue("pricing")
     await page.getByRole("button", { name: "Schema" }).click()
@@ -221,7 +221,7 @@ test.describe("workbench", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(page.getByTestId("toast-notification").filter({ hasText: "Saved → rating/workbench" })).toBeVisible()
     await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible()
-    expect(readFormFile("form.json").schema).toEqual(["quote_details", "transaction_amounts", "policy", "pricing"])
+    expect(readFormFile("form.json").schema).toEqual(["quote_details", "transaction_details", "policy", "pricing"])
     // The quote's reference and option lead the table without being written in its file.
     expect(readFormFile("schema/policy.json").inputs.map((column: { name: string }) => column.name)).toEqual(["limit", "region", "excess"])
     // The column is in the form folder alone: neither workbench node's config file holds a copy.
@@ -269,7 +269,7 @@ test.describe("workbench", () => {
     await expect(total).toHaveText("40.00", { timeout: 60_000 })
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible()
-    expect(readFormFile("sample/transaction_amounts.json")).toEqual([{ premium_override: "40" }])
+    expect(readFormFile("sample/transaction_details.json")).toEqual([{ premium_override: "40" }])
 
     await preview()
     await expect(total).toHaveText("40.00", { timeout: 60_000 })

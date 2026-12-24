@@ -26,7 +26,7 @@ from typing import Any
 from urllib.parse import quote as url_quoted
 from urllib.parse import urlsplit
 
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
@@ -467,7 +467,7 @@ def _table(spec: FormSpec, widget: ImportWidget, label: str) -> SchemaTable:
         raise ImportRefusedError(
             f'Import "{label}" fills {widget.table}, which is no longer in the schema.'
         )
-    if table.name == AMOUNTS_NAME:
+    if table.name == TRANSACTION_NAME:
         raise ImportRefusedError(
             f'Import "{label}" fills {table.name}, which no Import does: what a quote charges is '
             "typed, or worked out from its price."

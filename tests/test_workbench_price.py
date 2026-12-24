@@ -164,7 +164,7 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
     assert answer["tables"]["fleet"] == [{**stand_in, "factor": str(2**53 + 1)}]
     # A row the pipeline gave nothing for is left out, as a deployed pipeline's answer is.
     assert answer["tables"]["voyages"] == [{**stand_in, "row_number": 1, "voyage_premium": 20.0}]
-    assert answer["tables"]["transaction_amounts"] == [
+    assert answer["tables"]["transaction_details"] == [
         {**stand_in, "premium": 1200.0, "policy_fee": 25.0}
     ]
     assert (answer["charge"]["kind"], answer["charge"]["total"]) == ("new", 1225.0)
@@ -172,7 +172,7 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
 
 @pytest.mark.usefixtures("project")
 def test_an_mta_is_charged_for_what_it_changes_and_compared_on_the_other_rates() -> None:
-    answer = _priced(_changed(transaction_amounts=[{"mta_fee": "10"}]))
+    answer = _priced(_changed(transaction_details=[{"mta_fee": "10"}]))
 
     # 146 of 365 days left: 2,400 less 1,200 on both days' rates, and a tenth more on its own.
     premium = _line(answer, "premium")
@@ -185,7 +185,7 @@ def test_an_mta_is_charged_for_what_it_changes_and_compared_on_the_other_rates()
     }
     assert [each["column"] for each in answer["charge"]["changed"]] == ["worth"]
     # The tables are the MTA's own, for the full term.
-    assert answer["tables"]["transaction_amounts"][0]["premium"] == 2400.0
+    assert answer["tables"]["transaction_details"][0]["premium"] == 2400.0
 
 
 @pytest.mark.usefixtures("project")
@@ -202,7 +202,7 @@ def test_the_two_prices_are_rounded_before_they_are_compared() -> None:
 
     premium = _line(answer, "premium")
     assert (premium["before"], premium["after"], premium["charged"]) == (100.0, 100.01, 0.01)
-    assert answer["tables"]["transaction_amounts"][0]["premium"] == 100.01
+    assert answer["tables"]["transaction_details"][0]["premium"] == 100.01
 
 
 @pytest.mark.usefixtures("project")
@@ -229,7 +229,7 @@ def test_old_details_and_other_rates_that_cannot_be_priced_say_why_beside_the_pr
     small = "pl.when(pl.col('worth') == 1000).then(pl.lit('small')).otherwise(pl.lit('1.2'))"
     unpriced = AMOUNTS.replace("* 1.2", f"* {small}.cast(pl.Float64)")
     answer = _priced(_changed(), pipeline(amounts=unpriced))
-    assert answer["tables"]["transaction_amounts"][0]["premium"] == 2400.0
+    assert answer["tables"]["transaction_details"][0]["premium"] == 2400.0
     premium = _line(answer, "premium")
     assert premium["charged"] is None and "small" in premium["why"]
     assert answer["charge"]["total"] is None

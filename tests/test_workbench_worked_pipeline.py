@@ -74,7 +74,7 @@ TUG = {"vessel": "Guillemot", "vessel_type": "Tug", "hull_value": 150000.0}
 
 TABLES = [
     form_table(
-        "transaction_amounts",
+        "transaction_details",
         outputs=[{"name": "levy", "type": "float", "charge": {"charged": "term"}}],
     ),
     form_table(
@@ -132,7 +132,7 @@ def vessel_rate(vessels_to_rate): ...
 def workbench_output(amounts): ...
 
 
-{wires}pipeline.connect("amounts", "workbench_output", target_port="transaction_amounts_output")
+{wires}pipeline.connect("amounts", "workbench_output", target_port="transaction_details_output")
 """
 
 
@@ -211,7 +211,7 @@ def _charge(
         "vessels": vessels,
     }
     if previous is not None:
-        request |= {"haute_previous": previous, "transaction_amounts": typed or {}}
+        request |= {"haute_previous": previous, "transaction_details": typed or {}}
     charge: dict[str, Any] = test_quotes.price_request(release, request)[test_quotes.CHARGE_KEY]
     return charge
 

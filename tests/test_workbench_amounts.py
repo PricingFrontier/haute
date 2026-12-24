@@ -1,4 +1,4 @@
-"""``transaction_amounts``, Haute's own table of what each quote charges (specs/workbench): what
+"""``transaction_details``, Haute's own table of what each quote charges (specs/workbench): what
 the form holds of it, the names and charges it refuses, who types which column, and its file,
 held to the examples the view's copy of the rules is held to."""
 
@@ -12,7 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from haute._workbench_amounts import (
-    AMOUNTS_NAME,
+    TRANSACTION_NAME,
     Charge,
     amount_kind,
     charge_problem,
@@ -56,18 +56,18 @@ LEVY = {"name": "levy", "charge": {"charged": "term"}}
 
 
 def form_with(given: dict[str, Any] | None, *others: dict[str, Any]) -> FormSpec:
-    """A form as one is read whose ``transaction_amounts`` holds *given*, none of it when None,
+    """A form as one is read whose ``transaction_details`` holds *given*, none of it when None,
     before *others*, the project's own tables."""
     data = blank_form("Marine").model_dump(mode="json", by_alias=True)
     details = data["schema"]["tables"][0]
-    amounts = [] if given is None else [{"name": AMOUNTS_NAME, **given}]
+    amounts = [] if given is None else [{"name": TRANSACTION_NAME, **given}]
     data["schema"]["tables"] = [details, *amounts, *others]
     return FormSpec.model_validate(data)
 
 
 def amounts_of(form: FormSpec) -> SchemaTable:
     second = form.data_schema.tables[1]
-    assert second.name == AMOUNTS_NAME
+    assert second.name == TRANSACTION_NAME
     return second
 
 
@@ -96,7 +96,7 @@ def test_a_form_from_before_the_table_takes_it_after_quote_details() -> None:
     own = {"name": "policy", "rows": "one", "inputs": [{"name": "age", "type": "int"}]}
     form = form_with(None, own)
     names = [table.name for table in form.data_schema.tables]
-    assert names == [QUOTE_DETAILS_NAME, AMOUNTS_NAME, "policy"]
+    assert names == [QUOTE_DETAILS_NAME, TRANSACTION_NAME, "policy"]
     assert amounts_of(form) == amounts_of(blank_form("Marine"))
     assert {column.decimal_places for column in amounts_of(form).outputs} == {2}
 
@@ -126,7 +126,10 @@ def test_a_form_without_quote_details_is_given_both_tables() -> None:
     bare = FormSpec.model_validate(data)
     assert bare.data_schema.tables == []
     given = with_own_tables(bare)
-    assert [table.name for table in given.data_schema.tables] == [QUOTE_DETAILS_NAME, AMOUNTS_NAME]
+    assert [table.name for table in given.data_schema.tables] == [
+        QUOTE_DETAILS_NAME,
+        TRANSACTION_NAME,
+    ]
     assert with_own_tables(given) is given
 
 
@@ -153,11 +156,11 @@ def refusal(given: dict[str, Any], *others: dict[str, Any]) -> str:
         ),
         (
             {"outputs": [{"name": "total", "charge": {"charged": "term"}}]},
-            "transaction_amounts.total cannot be named so: Haute makes total_charged",
+            "transaction_details.total cannot be named so: Haute makes total_charged",
         ),
         (
             {"outputs": [LEVY, {"name": "levy_charged", "charge": {"charged": "term"}}]},
-            "transaction_amounts already has a column named levy_charged",
+            "transaction_details already has a column named levy_charged",
         ),
         ({"outputs": [LEVY | {"type": "int"}]}, "levy is an amount, so it is a Decimal"),
         ({"inputs": [LEVY]}, "levy is typed, so it is charged once"),
@@ -236,14 +239,14 @@ def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
         locked = {
             name
             for table, name in locked_inputs(EXAMPLE.data_schema, kind)
-            if table == AMOUNTS_NAME
+            if table == TRANSACTION_NAME
         }
         asked = {n for n, on in TABLE["typed_on"].items() if on is not None and kind not in on}
         assert locked & TABLE["typed_on"].keys() - set(IDENTITY) == asked - set(TABLE["outputs"])
         empty = {
             name
             for table, name in untyped_inputs(EXAMPLE.data_schema, kind)
-            if table == AMOUNTS_NAME
+            if table == TRANSACTION_NAME
         }
         # What Haute works out is of every entry, though nobody types it.
         assert empty & {"premium_charged", "total_charged"} == set()
@@ -257,10 +260,10 @@ def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
 
 def test_the_pipeline_fills_the_outputs_and_reads_nothing_of_the_table() -> None:
     [_, inputs] = input_tables(EXAMPLE)
-    assert (inputs.name, inputs.has_port) == (AMOUNTS_NAME, False)
+    assert (inputs.name, inputs.has_port) == (TRANSACTION_NAME, False)
     assert [table.port for table in port_tables(input_tables(EXAMPLE))] == ["quote_details_input"]
     [outputs] = port_tables(output_tables(EXAMPLE))
-    assert outputs.port == "transaction_amounts_output"
+    assert outputs.port == "transaction_details_output"
     assert [column.name for column in outputs.columns] == [*IDENTITY, *TABLE["outputs"]]
 
 
@@ -268,12 +271,12 @@ def test_a_request_holds_what_is_typed_and_none_of_what_haute_works_out() -> Non
     typed = {"mta_fee": "25", "premium_override": "160", "override_reason": "Agreed"}
     values = {
         QUOTE_DETAILS_NAME: [{"transaction_type": "mta", "effective_date": "2027-03-01"}],
-        AMOUNTS_NAME: [{**typed, "premium_charged": "9999", "total_charged": "9999"}],
+        TRANSACTION_NAME: [{**typed, "premium_charged": "9999", "total_charged": "9999"}],
     }
     asked = {"mta_fee": 25, "premium_override": 160, "override_reason": "Agreed"}
-    assert quote_request(EXAMPLE, values)[AMOUNTS_NAME] == asked
+    assert quote_request(EXAMPLE, values)[TRANSACTION_NAME] == asked
     # An Export writes them all, as the quote's own.
-    held = stored_quote(EXAMPLE, values)[AMOUNTS_NAME]
+    held = stored_quote(EXAMPLE, values)[TRANSACTION_NAME]
     assert held == {**asked, "premium_charged": 9999, "total_charged": 9999}
 
 
@@ -285,12 +288,12 @@ def test_an_amount_is_rounded_by_the_number_it_is_written_as(case: dict[str, Any
 def test_a_typed_amount_is_rounded_as_it_is_read_and_no_other_number() -> None:
     details = {"transaction_type": "mta"}
     typed = {"mta_fee": "£1,000.005", "premium_override": "-0.005", "override_reason": "0.005"}
-    values = {"quote_details": [details], "transaction_amounts": [typed]}
+    values = {"quote_details": [details], "transaction_details": [typed]}
 
     request = quote_request(tables_form([]), values)
 
     # Under one place each way as binary floats, and text is what was typed.
-    assert request["transaction_amounts"] == {
+    assert request["transaction_details"] == {
         "mta_fee": 1000.01,
         "premium_override": -0.01,
         "override_reason": "0.005",
@@ -301,12 +304,12 @@ def test_a_request_holds_nothing_typed_on_another_entry() -> None:
     """Its cells are empty there, a box among them: only on a cancellation is Refund fees one
     left unticked, which is not to refund them."""
     typed = {name: "10" for name in TABLE["typed_on"] if name.endswith(("_fee", "_override"))}
-    sent = {AMOUNTS_NAME: [{**typed, "override_reason": "Agreed", "refund_fees": False}]}
+    sent = {TRANSACTION_NAME: [{**typed, "override_reason": "Agreed", "refund_fees": False}]}
     for kind in ("new", "mta", "cancellation"):
         details = {"transaction_type": kind, "cancellation_reason": "Sold", "insured": "Acme"}
         request = quote_request(EXAMPLE, {QUOTE_DETAILS_NAME: [details], **sent})
         on = {n for n, entries in TABLE["typed_on"].items() if entries and kind in entries}
-        assert request[AMOUNTS_NAME].keys() == on
+        assert request[TRANSACTION_NAME].keys() == on
         reason = {"cancellation_reason"} if kind == "cancellation" else set()
         assert request[QUOTE_DETAILS_NAME].keys() & {"cancellation_reason", "insured"} == {
             "insured",
@@ -335,8 +338,8 @@ def config(tmp_path: Path) -> WorkbenchConfig:
 
 def test_the_file_holds_what_the_project_sets_and_its_own_fields_alone(tmp_path: Path) -> None:
     files = folder_files(EXAMPLE, tmp_path)
-    assert json.loads(files["form.json"])["schema"] == [QUOTE_DETAILS_NAME, AMOUNTS_NAME]
-    assert json.loads(files["schema/transaction_amounts.json"]) == {
+    assert json.loads(files["form.json"])["schema"] == [QUOTE_DETAILS_NAME, TRANSACTION_NAME]
+    assert json.loads(files["schema/transaction_details.json"]) == {
         "inputs": [
             {"name": "mta_fee", "default_value": "25"},
             {"name": "inspection_fee", "charge": {"charged": "once", "on": ["new", "mta"]}},
@@ -356,9 +359,9 @@ def test_the_file_holds_what_the_project_sets_and_its_own_fields_alone(tmp_path:
 def test_a_project_from_before_the_table_takes_it_and_is_written_with_it(tmp_path: Path) -> None:
     own = {"name": "policy", "rows": "one", "inputs": [{"name": "age", "type": "int"}]}
     now = folder_files(form_with(None, own), tmp_path)
-    before = {path: data for path, data in now.items() if "transaction_amounts" not in path}
+    before = {path: data for path, data in now.items() if "transaction_details" not in path}
     index = json.loads(before["form.json"])
-    index["schema"].remove(AMOUNTS_NAME)
+    index["schema"].remove(TRANSACTION_NAME)
     before["form.json"] = json.dumps(index).encode()
     read, _ = form_from_files(config(tmp_path), before)
     assert folder_files(read, tmp_path) == now
@@ -386,10 +389,10 @@ def test_a_file_holding_what_a_field_does_not_take_is_refused(
     tmp_path: Path, held: dict[str, Any], said: str
 ) -> None:
     files = folder_files(EXAMPLE, tmp_path)
-    files["schema/transaction_amounts.json"] = json.dumps(held).encode()
+    files["schema/transaction_details.json"] = json.dumps(held).encode()
     with pytest.raises(WorkbenchFormError) as refused:
         form_from_files(config(tmp_path), files)
-    assert "schema/transaction_amounts.json" in refused.value.message
+    assert "schema/transaction_details.json" in refused.value.message
     assert said in refused.value.message
 
 
@@ -397,7 +400,7 @@ def test_the_index_lists_the_table_straight_after_quote_details(tmp_path: Path) 
     own = {"name": "policy", "rows": "one", "inputs": [{"name": "age", "type": "int"}]}
     files = folder_files(form_with(None, own), tmp_path)
     index = json.loads(files["form.json"])
-    index["schema"] = [QUOTE_DETAILS_NAME, "policy", AMOUNTS_NAME]
+    index["schema"] = [QUOTE_DETAILS_NAME, "policy", TRANSACTION_NAME]
     files["form.json"] = json.dumps(index).encode()
     with pytest.raises(WorkbenchFormError, match="straight after quote_details"):
         form_from_files(config(tmp_path), files)

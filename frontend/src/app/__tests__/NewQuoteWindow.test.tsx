@@ -170,8 +170,8 @@ describe("NewQuoteWindow", () => {
   describe("changing a policy", () => {
     const DATES = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
     const HELD = { quote_reference: "ABC-1", quote_option: "1", quote_name: "Fleet", insured: "Acme", ...DATES }
-    const labels = () => within(windowShown()).getAllByTestId(/^label-(?:quote_details|transaction_amounts):/).map((label) => label.dataset.testid?.split(":")[1])
-    /** `held` with Haute's transaction_amounts, whose cancellation fee is 35 until another is typed. */
+    const labels = () => within(windowShown()).getAllByTestId(/^label-(?:quote_details|transaction_details):/).map((label) => label.dataset.testid?.split(":")[1])
+    /** `held` with Haute's transaction_details, whose cancellation fee is 35 until another is typed. */
     const charging = (held: FormSpec): FormSpec => {
       const amounts = amountsTable()
       amounts.inputs = amounts.inputs.map((column) => (column.name === "cancellation_fee" ? { ...column, default_value: "35" } : column))
@@ -238,7 +238,7 @@ describe("NewQuoteWindow", () => {
       const [body, source] = vi.mocked(createAppQuote).mock.calls[0]
       expect(source).toMatchObject({ relation: "cancellation", content_version: 3 })
       expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES, effective_date: "2026-08-08", cancellation_reason: "Sold" }])
-      expect(body.values.transaction_amounts).toEqual([{ cancellation_fee: "35" }])
+      expect(body.values.transaction_details).toEqual([{ cancellation_fee: "35" }])
     })
 
     it("cancels from inception with no date to type, the fees going back and its own at none, until they are changed", async () => {
@@ -266,7 +266,7 @@ describe("NewQuoteWindow", () => {
       await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
       const { values } = vi.mocked(createAppQuote).mock.calls[0][0]
       expect(values.quote_details[0]).toMatchObject({ cancelled_from_inception: true, effective_date: DATES.inception_date })
-      expect(values.transaction_amounts).toEqual([{ cancellation_fee: "", refund_fees: true }])
+      expect(values.transaction_details).toEqual([{ cancellation_fee: "", refund_fees: true }])
     })
 
     it("dates an MTA of an MTA afresh, no earlier than the one before it, and keeps an alternative's date", async () => {

@@ -65,10 +65,10 @@ const CANCELLATION_CHARGE = charge("cancellation", {
 
 const initial = { form: useWorkbenchFormStore.getState(), preview: useWorkbenchPreviewStore.getState(), pricing: useWorkbenchPricingStore.getState(), view: useWorkbenchViewStore.getState() }
 const quote = () => useWorkbenchPreviewStore.getState().quote
-const amounts = () => quote().transaction_amounts?.[0] ?? {}
+const amounts = () => quote().transaction_details?.[0] ?? {}
 /** The underwriter app with a change open, priced as it stands unless `charged` is null. */
 function opened(details: SampleRow, charged: EntryCharge | null, typed: SampleRow = {}, readOnly = false) {
-  const values = { quote_details: [details], transaction_amounts: [typed] }
+  const values = { quote_details: [details], transaction_details: [typed] }
   const price = charged === null ? null : ({ basis: basisOf(form, values), sample: {}, tables: {}, charge: charged } as unknown as SamplePrice)
   useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: true })
   useWorkbenchPreviewStore.getState().open(values, price, readOnly)
@@ -219,7 +219,7 @@ describe("ChargePanel", () => {
   })
 
   it("is the sample's in Preview, each edit one undo step", () => {
-    const sample = { quote_details: [CANCELLATION], transaction_amounts: [{ cancellation_fee: "35" }] }
+    const sample = { quote_details: [CANCELLATION], transaction_details: [{ cancellation_fee: "35" }] }
     const spec = { ...form, sample }
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: false })
     useWorkbenchFormStore.setState({ form: spec })
@@ -231,7 +231,7 @@ describe("ChargePanel", () => {
     const typed = useWorkbenchFormStore.getState()
     expect(typed.form?.sample).toEqual({
       quote_details: [{ ...CANCELLATION, cancelled_from_inception: true, effective_date: "2026-01-01" }],
-      transaction_amounts: [{ cancellation_fee: "", refund_fees: true }],
+      transaction_details: [{ cancellation_fee: "", refund_fees: true }],
     })
     expect(typed.undoStack).toEqual([spec])
   })

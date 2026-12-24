@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
-import { AMOUNTS_NAME, blankColumn, DEFAULT_REFERENCE, identityColumns } from "../quoteIdentity"
+import { TRANSACTION_NAME, blankColumn, DEFAULT_REFERENCE, identityColumns } from "../quoteIdentity"
 import {
   amountFields,
   amountKind,
@@ -34,7 +34,7 @@ const amount = (name: string, charge: Partial<Charge>, overrides: Partial<Schema
 /** A form's table as the server gives it, its own fields first and `inputs` and `outputs` the project's. */
 const amounts = (inputs: SchemaColumn[] = [], outputs: SchemaColumn[] = [], premium: Partial<SchemaColumn> = {}): SchemaTable =>
   withMadeColumns({
-    name: AMOUNTS_NAME,
+    name: TRANSACTION_NAME,
     rows: "one",
     inputs: [...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => blankColumn(name, type)), amount("mta_fee", { on: ["mta"] }), amount("cancellation_fee", { on: ["cancellation"] }), ...inputs],
     outputs: [amount("premium", { charged: "term" }, premium), amount("policy_fee", { on: ["new"] }), ...outputs],
@@ -48,7 +48,7 @@ const given = amounts(
 const names = (columns: readonly SchemaColumn[]) => columns.map((column) => column.name)
 const held = (table: SchemaTable, name: string) => [...table.inputs, ...table.outputs].find((column) => column.name === name)
 
-describe("the columns of transaction_amounts", () => {
+describe("the columns of transaction_details", () => {
   it("are the fields, the project's after Haute's, then the columns Haute makes for them", () => {
     expect(names(given.inputs)).toEqual(["quote_reference", "quote_option", ...examples.table.inputs])
     expect(names(given.outputs)).toEqual(examples.table.outputs)
@@ -102,7 +102,7 @@ describe("a field's name", () => {
   })
 
   it("is refused under the form's own name for the quote's reference", () => {
-    expect(fieldNameProblem(amounts(), "policy_number", "policy_number")).toBe("transaction_amounts already has a column named policy_number")
+    expect(fieldNameProblem(amounts(), "policy_number", "policy_number")).toBe("transaction_details already has a column named policy_number")
     expect(fieldNameProblem(amounts(), "policy_number", DEFAULT_REFERENCE)).toBeNull()
   })
 

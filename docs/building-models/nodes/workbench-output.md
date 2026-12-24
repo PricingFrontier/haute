@@ -12,7 +12,7 @@ When your quotes are keyed in through the project's [workbench](../../building-t
 A Workbench Output has no outputs: nothing connects out of it. Its inputs come from the workbench's schema.
 
 - Each table of the schema that has outputs is a separate input, named by the table's name with `_output` (`ce_equipment_output`). Drag a connection from the node whose frame fills the table onto that input.
-- **transaction_amounts_output** is there in every workbench. It takes the premium and the fees, in Haute's own table ([Transaction amounts](../../building-the-workbench/schema.md#transaction-amounts)). Until it is connected no quote can be marked final.
+- **transaction_details_output** is there in every workbench. It takes the premium and the fees, in Haute's own table ([Transaction details](../../building-the-workbench/schema.md#transaction-details)). Until it is connected no quote can be marked final.
 - A table takes one connection, and a node fills one table. To fill two tables from the same data, give each its own node.
 - A pipeline has only one Quote Response or Workbench Output. Once it has either, the palette entry is greyed out with "Only one Quote Response or Workbench Output allowed per pipeline".
 - Enabling or disabling the workbench changes only what the palette offers. To swap a Quote Response for a Workbench Output, delete the Quote Response and drag in the Workbench Output.
@@ -51,7 +51,7 @@ Each table is filled from the frame connected to it.
 
 ### Columns
 
-Each of the table's columns is filled from the frame's column of exactly the same name, capitals included; the frame's other columns are left out. Each column takes the type the workbench declares: an integer column can fill a Decimal one, and a categorical column a Text one. An amount in `transaction_amounts` is rounded to the table's decimal places as it is filled.
+Each of the table's columns is filled from the frame's column of exactly the same name, capitals included; the frame's other columns are left out. Each column takes the type the workbench declares: an integer column can fill a Decimal one, and a categorical column a Text one. An amount in `transaction_details` is rounded to the table's decimal places as it is filled.
 
 ### What is left empty
 
@@ -117,7 +117,7 @@ For example:
 ```json
 [
   {
-    "transaction_amounts": { "quote_reference": "Q-000123", "quote_option": 2, "premium": 1300.0, "policy_fee": 25.0 },
+    "transaction_details": { "quote_reference": "Q-000123", "quote_option": 2, "premium": 1300.0, "policy_fee": 25.0 },
     "layers": [
       { "quote_reference": "Q-000123", "quote_option": 2, "layer": 1, "premium": 800.0 },
       { "quote_reference": "Q-000123", "quote_option": 2, "layer": 2, "premium": 500.0 }

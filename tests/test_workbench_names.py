@@ -23,7 +23,7 @@ from pydantic import ValidationError
 from haute._quote_store import PricedOutputs, offline_plan, open_book
 from haute._quote_store._rows import KEPT_KEY
 from haute._quote_store._schema import STORE_COLUMN_NAMES, _named, store_schema, structure
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_folder import FormFolderNameError, read_form_document
 from haute._workbench_folder_files import TableFile
 from haute._workbench_form import (
@@ -225,7 +225,7 @@ def test_the_store_plans_and_keeps_its_columns_by_name() -> None:
     form = _form()
     tables = {table["key"]: table for table in structure(form)["tables"]}
 
-    assert set(tables) == {QUOTE_DETAILS_NAME, AMOUNTS_NAME, "policy", "premium"}
+    assert set(tables) == {QUOTE_DETAILS_NAME, TRANSACTION_NAME, "policy", "premium"}
     assert [column["key"] for column in tables["policy"]["columns"]] == [
         "quote_reference",
         "quote_option",

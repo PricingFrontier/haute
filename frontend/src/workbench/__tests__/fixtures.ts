@@ -24,7 +24,7 @@ import {
   type FieldsWidget,
   type Widget,
 } from "../../utils/workbenchForm"
-import { AMOUNTS_NAME, identityColumns, QUOTE_DETAILS, RATES_BASES } from "../../utils/quoteIdentity"
+import { TRANSACTION_NAME, identityColumns, QUOTE_DETAILS, RATES_BASES } from "../../utils/quoteIdentity"
 import { type Charge, withMadeColumns } from "../../utils/transactionAmounts"
 
 const ALWAYS: ShowWhen = { match: "all", conditions: [] }
@@ -109,14 +109,14 @@ export const detailsTable = (labels: Record<string, string> = {}, reference: str
     inputs: detailsColumns(reference).map(([name, type]) => column(name, { type, label: labels[name] ?? "", options: name === QUOTE_DETAILS.rates_basis ? [...RATES_BASES] : [] })),
   })
 
-/** An amount of `transaction_amounts`, charged once on nothing in particular unless `charge` says otherwise. */
+/** An amount of `transaction_details`, charged once on nothing in particular unless `charge` says otherwise. */
 export const amountColumn = (name: string, charge: Partial<Charge>, overrides: Partial<SchemaColumn> = {}): SchemaColumn =>
   column(name, { type: "float", charge: { charged: "once", on: [], in_total: true, ...charge }, ...overrides })
 
-/** Haute's transaction_amounts table, as every form holds it, the project's own amounts after Haute's in each block. */
+/** Haute's transaction_details table, as every form holds it, the project's own amounts after Haute's in each block. */
 export const amountsTable = ({ inputs = [], outputs = [] }: Partial<Pick<SchemaTable, "inputs" | "outputs">> = {}): SchemaTable =>
   withMadeColumns(
-    table(AMOUNTS_NAME, {
+    table(TRANSACTION_NAME, {
       inputs: [
         ...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => column(name, { type })),
         amountColumn("mta_fee", { on: ["mta"] }),

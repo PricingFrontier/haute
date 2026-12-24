@@ -11,13 +11,13 @@ gives one to a column of another type, text is read as the number it is, as the 
 a typed cell, and a value that is no number is within no range. The rules of an input the
 sheets hide for the quote's values are not checked: nobody could put it right. An output's
 are always checked, as the pipeline fills it whatever the sheets show. An output of
-``transaction_amounts`` is Required on the entries it is charged on and no other, so an amount
+``transaction_details`` is Required on the entries it is charged on and no other, so an amount
 the pipeline failed to work out is never taken for none.
 
 An MTA and a cancellation have checks of their own, made whatever the sheets hide: Required on
 the effective date, an MTA's rates and a cancellation's reason; the period, that the effective
 date is no earlier than the earliest day a change can take effect on and no later than the
-policy's expiry; charged, that Haute worked out what each field of ``transaction_amounts`` the
+policy's expiry; charged, that Haute worked out what each field of ``transaction_details`` the
 entry can charge or refund comes to, or the underwriter typed it; and Required on the reason once
 anything is typed over. The
 rules of an input such an entry takes from the version it changes (``locked_inputs``) are not
@@ -39,9 +39,9 @@ from typing import Any, Literal
 
 from haute._typed_numbers import read_typed_number, read_typed_whole
 from haute._workbench_amounts import (
-    AMOUNTS_NAME,
     CHARGED,
     OVERRIDE_REASON,
+    TRANSACTION_NAME,
     charged_of,
     override_of,
 )
@@ -182,7 +182,7 @@ def quote_checks(
         # A many-row table's rows are named by its index; a one-row table has none.
         index = table.index
         own = CHANGE_CHECKS[entry] if table.name == QUOTE_DETAILS_NAME else {}
-        if table.name == AMOUNTS_NAME and entry != "new":
+        if table.name == TRANSACTION_NAME and entry != "new":
             own = _amount_checks(table, tested[0], entry)
         for column in table.columns:
             is_input = not table.is_output(column.name)
@@ -218,7 +218,7 @@ def quote_checks(
 def _amount_checks(
     table: SchemaTable, row: Mapping[str, Any], entry: TransactionType
 ) -> dict[str, tuple[CheckKind, ...]]:
-    """The checks a change, an *entry*, has of *table*, its ``transaction_amounts``, by column:
+    """The checks a change, an *entry*, has of *table*, its ``transaction_details``, by column:
     that each field it can charge has what it charges, and, once its *row* has anything typed
     over, the reason. A cancellation can refund any field, and an MTA charges those over the
     term and those charged on one."""

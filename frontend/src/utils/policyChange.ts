@@ -8,7 +8,7 @@
 import type { EntryCharge, FormSpec, SchemaTable } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
 import {
-  AMOUNTS_NAME,
+  TRANSACTION_NAME,
   earliestChange,
   entryType,
   hasInputs,
@@ -74,16 +74,16 @@ export const sampleEarliest = (form: Pick<FormSpec, "previous">): string | null 
 
 /**
  * The priced sample as the version of the policy a change is made from: what it held, what its
- * outputs of `transaction_amounts` came to when it is an MTA, and what each entry of its term
+ * outputs of `transaction_details` came to when it is an MTA, and what each entry of its term
  * was charged, its own last, as the quote store reads them (`QuoteBook._version_held`).
  */
 function pricedVersion(form: FormSpec, { sample, tables, charge }: PricedQuote, change: PolicyChange): PreviousVersion {
   const [details = {}] = requestRows(sample[QUOTE_DETAILS_NAME])
   const amounts = form.schema.tables.find(isAmounts)
-  const [answered = {}] = tables[AMOUNTS_NAME] ?? []
+  const [answered = {}] = tables[TRANSACTION_NAME] ?? []
   const outputs = change === "mta" && amounts !== undefined ? pricedOutputs(amounts) : null
   return {
-    inputs: Object.fromEntries(Object.entries(sample).filter(([name]) => name !== AMOUNTS_NAME && name !== PREVIOUS_KEY)),
+    inputs: Object.fromEntries(Object.entries(sample).filter(([name]) => name !== TRANSACTION_NAME && name !== PREVIOUS_KEY)),
     earliest: earliestChange(details),
     priced: outputs && Object.fromEntries(outputs.map(({ name }) => [name, holdsOutput(answered[name]) ? (answered[name] as number) : null])),
     charges: charge === null ? null : [...charge.term, ownEntry(charge, details)],
@@ -124,12 +124,12 @@ export function withPolicyChange(form: FormSpec, price: PricedQuote, change: Pol
 function withStarting(form: FormSpec, sample: FormSpec["sample"], type: TransactionType): FormSpec["sample"] {
   const table = form.schema.tables.find(isAmounts)
   if (table === undefined) return sample
-  const [row = {}] = sample[AMOUNTS_NAME] ?? []
+  const [row = {}] = sample[TRANSACTION_NAME] ?? []
   const starting = Object.fromEntries(table.inputs.flatMap((column) => {
     const value = startingValue(table, column, type)
     return value === null ? [] : [[column.name, value]]
   }))
-  return Object.keys(starting).length === 0 ? sample : { ...sample, [AMOUNTS_NAME]: [{ ...row, ...starting }] }
+  return Object.keys(starting).length === 0 ? sample : { ...sample, [TRANSACTION_NAME]: [{ ...row, ...starting }] }
 }
 
 /** `form`'s sample without the cells of its schema's tables `gone` names, a table left holding nothing there with none. */

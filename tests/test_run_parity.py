@@ -1621,7 +1621,7 @@ def test_an_mta_is_priced_for_the_full_term_on_its_rating_date_every_way(
     assert [json.loads(row)["pricing"] for row in document.rows] == [expected]
     assert [json.loads(row)["pricing"] for row in scored.rows] == [expected]
     assert test_quote["pricing"] == sample_priced["tables"]["pricing"] == [expected]
-    # Its pipeline fills no transaction_amounts, so neither knows what it charges.
+    # Its pipeline fills no transaction_details, so neither knows what it charges.
     assert test_quote["haute_charge"]["total_charged"] is None
     assert sample_priced["charge"]["total"] is None
 

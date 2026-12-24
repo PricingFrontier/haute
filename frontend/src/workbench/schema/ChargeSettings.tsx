@@ -1,4 +1,4 @@
-/** How a field of `transaction_amounts` is charged, among its details: over the term or once, on what, and whether the total counts it, with the columns Haute makes for it (specs/workbench). */
+/** How a field of `transaction_details` is charged, among its details: over the term or once, on what, and whether the total counts it, with the columns Haute makes for it (specs/workbench). */
 import type { SchemaColumn } from "../../api/types"
 import { COMPACT_FIELD_CLASS, ConfigCheckbox, INPUT_STYLE } from "../../components/form"
 import type { Block } from "../../utils/quoteIdentity"

@@ -358,7 +358,7 @@ FORM_FILES = [
     "schema/policy.json",
     "schema/pricing.json",
     "schema/quote_details.json",
-    "schema/transaction_amounts.json",
+    "schema/transaction_details.json",
     "sheets/br_coverages.json",
     "sheets/quote_summary.json",
 ]
@@ -452,7 +452,7 @@ MINIMAL_FILES = {
         '  "name": "m",',
         '  "schema": [',
         '    "quote_details",',
-        '    "transaction_amounts",',
+        '    "transaction_details",',
         '    "a",',
         '    "b"',
         "  ],",
@@ -462,7 +462,7 @@ MINIMAL_FILES = {
         "}",
     ),
     "schema/quote_details.json": lines("{", '  "columns": []', "}"),
-    "schema/transaction_amounts.json": "{}\n",
+    "schema/transaction_details.json": "{}\n",
     "schema/a.json": lines(
         "{",
         '  "rows": "one",',
@@ -750,7 +750,7 @@ def test_the_blank_form_round_trips_through_its_folder(project: Path) -> None:
     assert sorted(files) == [
         "form.json",
         "schema/quote_details.json",
-        "schema/transaction_amounts.json",
+        "schema/transaction_details.json",
         "sheets/sheet_1.json",
     ]
     read = read_form_document(config(project)).spec
@@ -778,7 +778,7 @@ def test_the_folder_holds_an_index_and_a_file_per_table_sheet_component_and_samp
         "theme": {"sheet_color": "#1E293B"},
         "schema": [
             "quote_details",
-            "transaction_amounts",
+            "transaction_details",
             "policy",
             "layers",
             "BR_Perils",
@@ -1510,7 +1510,7 @@ def test_a_table_renamed_moves_its_schema_and_sample_files(project: Path) -> Non
     assert after["sample/cover_layers.json"] == before["sample/layers.json"]
     assert json.loads(after["form.json"])["schema"] == [
         "quote_details",
-        "transaction_amounts",
+        "transaction_details",
         "policy",
         "cover_layers",
         "BR_Perils",
@@ -3234,7 +3234,7 @@ _LONG_NAME = "Heading_Named_At_Some_Length"
 @pytest.mark.parametrize(
     ("component", "longest"),
     [
-        pytest.param(None, "schema/transaction_amounts.json", id="a schema file"),
+        pytest.param(None, "schema/transaction_details.json", id="a schema file"),
         # Named in capitals, its file is its name in lower case, as long.
         pytest.param(_LONG_NAME, f"components/{_LONG_NAME.lower()}.json", id="a component's file"),
     ],
@@ -3263,7 +3263,7 @@ def test_a_file_whose_full_path_would_pass_240_characters_is_refused(
         {
             "form.json",
             "schema/quote_details.json",
-            "schema/transaction_amounts.json",
+            "schema/transaction_details.json",
             "sheets/sheet_1.json",
             longest,
         }

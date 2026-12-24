@@ -62,7 +62,7 @@ function quoteRows() {
     details: { ...quote, sql: `SELECT quote_reference, quote_option, stage, saved_by, priced_release FROM quote_details ${where}` },
     policy: { ...quote, sql: `SELECT quote_reference, quote_option, "limit", region FROM policy ${where}` },
     pricing: { ...quote, sql: `SELECT quote_reference, quote_option, premium FROM pricing ${where}` },
-    amounts: { ...quote, sql: `SELECT premium_charged, policy_fee_charged, total_charged FROM transaction_amounts ${where}` },
+    amounts: { ...quote, sql: `SELECT premium_charged, policy_fee_charged, total_charged FROM transaction_details ${where}` },
     activity: { ...quote, sql: `SELECT action, reason FROM haute_activity ${where} ORDER BY activity_id` },
   })
 }
@@ -301,7 +301,7 @@ test.describe("the underwriter app's quotes", () => {
       await expect(total).toHaveText("290.00", { timeout: 60_000 })
       await saveAndAction()
 
-      const { charged } = readStore({ charged: { sql: "SELECT quote_option, premium_override, premium_charged, total_charged FROM transaction_amounts WHERE quote_reference = ? AND quote_option <> 2 ORDER BY quote_option", params: [REFERENCE] } })
+      const { charged } = readStore({ charged: { sql: "SELECT quote_option, premium_override, premium_charged, total_charged FROM transaction_details WHERE quote_reference = ? AND quote_option <> 2 ORDER BY quote_option", params: [REFERENCE] } })
       expect(charged).toEqual([
         { quote_option: 1, premium_override: null, premium_charged: 250, total_charged: 250 },
         { quote_option: 3, premium_override: 40, premium_charged: 40, total_charged: 40 },

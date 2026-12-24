@@ -6406,7 +6406,7 @@ export interface ExportCell {
  * :data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its
  * inputs, each table's under its name, an object for a one-row table and a list for a many-row
  * one; the first day a change of it can take effect on; what the pipeline priced it at, of the
- * outputs of ``transaction_amounts``; and what each bound and actioned entry of its term
+ * outputs of ``transaction_details``; and what each bound and actioned entry of its term
  * charged, in the order they were made. The editor carries it, so a whole number past 2^53,
  * which a browser would round, is its text, and
  * :func:`haute._workbench_tables.version_in_request` reads it back.
@@ -6475,7 +6475,7 @@ export interface SchemaColumn {
   validation_message: string;
 }
 /**
- * How a field of ``transaction_amounts`` is charged.
+ * How a field of ``transaction_details`` is charged.
  */
 export interface Charge {
   charged: 'term' | 'once';
@@ -6568,7 +6568,7 @@ export interface ChangedInput {
   table: string;
 }
 /**
- * What an entry charges for one field of ``transaction_amounts``.
+ * What an entry charges for one field of ``transaction_details``.
  */
 export interface ChargeLine {
   after: number | null;

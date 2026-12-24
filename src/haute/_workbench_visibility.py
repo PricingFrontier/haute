@@ -38,7 +38,7 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 from haute._typed_numbers import trim_typed
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     TRANSACTION_TYPE,
@@ -457,8 +457,8 @@ def _untested(table: SchemaTable, column: SchemaColumn) -> bool:
     """Whether no condition tests *column* of *table* or tests against it: quote_details'
     ``validation_passed``, which the checks work out from the rules of what shows, so were it to
     decide what shows, the quote's saved answer would change what the next check of the same
-    values reads; and what Haute makes in ``transaction_amounts`` beside its fields."""
-    made = table.name == AMOUNTS_NAME and column.charge is None
+    values reads; and what Haute makes in ``transaction_details`` beside its fields."""
+    made = table.name == TRANSACTION_NAME and column.charge is None
     return made or worked_out(table, column.name)
 
 

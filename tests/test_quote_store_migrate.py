@@ -201,7 +201,7 @@ def test_the_sql_from_none_makes_every_table_and_the_activity(url: str) -> None:
 
     written = script(None, release)
 
-    made = {"quote_details", "transaction_amounts", "policy", "vehicles", "haute_activity"}
+    made = {"quote_details", "transaction_details", "policy", "vehicles", "haute_activity"}
     for name in made:
         assert f"CREATE TABLE {name}" in written
     # Run, its tables fit the release's form: keys and references are as the app's check reads.
@@ -541,7 +541,7 @@ VEHICLES = table("vehicles", INDEX, column("reg", "int"), rows="many")
 #: Every table a database made from ``_before()`` holds the reference in, by its name there.
 HOLDING = (
     "quote_details",
-    "transaction_amounts",
+    "transaction_details",
     "policy",
     "cover",
     "vehicles",

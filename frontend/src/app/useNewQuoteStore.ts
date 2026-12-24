@@ -28,7 +28,7 @@ import { cellKey, cellProblem, newQuoteValues, startingValue } from "../utils/sh
 import { columnKey } from "../utils/sheetVisibility"
 import { CHANGE_CHECKS, changePeriod, inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { detailTypedOn, isLockedInput } from "../utils/entryTyping"
-import { AMOUNTS_NAME, fromInception, RATES_BASES, type TransactionType } from "../utils/quoteIdentity"
+import { TRANSACTION_NAME, fromInception, RATES_BASES, type TransactionType } from "../utils/quoteIdentity"
 import { isAmounts, REFUND_FEES } from "../utils/transactionAmounts"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, withTyped, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
@@ -79,7 +79,7 @@ export interface NewQuoteWindow {
   earliest: string | null
   /** The window's quote_details cells, by column name: the columns the underwriter types. */
   details: SampleRow
-  /** Its `transaction_amounts` cells, by column name: what a cancellation is charged and refunds; none on any other. */
+  /** Its `transaction_details` cells, by column name: what a cancellation is charged and refunds; none on any other. */
   amounts: SampleRow
   /** The values the creation is made over: a new quote's defaults, its source's values or the sheets'. */
   base: Values
@@ -370,7 +370,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         kind: kept.kind,
         earliest: kept.earliest,
         details: typedDetails(kept.values, kept.kind),
-        amounts: kept.kind === "cancellation" ? (kept.values[AMOUNTS_NAME]?.[0] ?? {}) : {},
+        amounts: kept.kind === "cancellation" ? (kept.values[TRANSACTION_NAME]?.[0] ?? {}) : {},
         kept,
       },
     })
@@ -460,8 +460,8 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
       const { shown } = get()
       const { form } = useAppStore.getState()
       if (shown?.status !== "editing" || form === null) return
-      const typed = withTyped(form.schema, { [QUOTE_DETAILS_NAME]: [shown.details], [AMOUNTS_NAME]: [shown.amounts] }, tableId, 0, columnId, value)
-      update({ details: typed[QUOTE_DETAILS_NAME]?.[0] ?? shown.details, amounts: typed[AMOUNTS_NAME]?.[0] ?? shown.amounts })
+      const typed = withTyped(form.schema, { [QUOTE_DETAILS_NAME]: [shown.details], [TRANSACTION_NAME]: [shown.amounts] }, tableId, 0, columnId, value)
+      update({ details: typed[QUOTE_DETAILS_NAME]?.[0] ?? shown.details, amounts: typed[TRANSACTION_NAME]?.[0] ?? shown.amounts })
     },
 
     create: async () => {
@@ -482,7 +482,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         reference: shown.reference.trim(),
         // The window's details are its base's own, as typed over; what a cancellation is charged
         // is none of its policy's.
-        values: { ...shown.base, [QUOTE_DETAILS_NAME]: [shown.details], ...(shown.kind === "cancellation" ? { [AMOUNTS_NAME]: [shown.amounts] } : {}) },
+        values: { ...shown.base, [QUOTE_DETAILS_NAME]: [shown.details], ...(shown.kind === "cancellation" ? { [TRANSACTION_NAME]: [shown.amounts] } : {}) },
         source: shown.source,
         kind: shown.kind,
         earliest: shown.earliest,

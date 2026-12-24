@@ -8,7 +8,7 @@ Your pipeline prices the policy for its **full term**, the same way for a new qu
 
 ## What your pipeline gives
 
-Every workbench has Haute's table [`transaction_amounts`](schema.md#transaction-amounts). Connect a node to **transaction_amounts_output** on the [Workbench Output](../building-models/nodes/workbench-output.md), with these columns:
+Every workbench has Haute's table [`transaction_details`](schema.md#transaction-details). Connect a node to **transaction_details_output** on the [Workbench Output](../building-models/nodes/workbench-output.md), with these columns:
 
 | Column | What to give |
 |---|---|
@@ -42,7 +42,7 @@ A policy covers a list of vessels. It carries a policy fee of 100 and a levy of 
 | Table | Rows | Inputs | Outputs |
 |---|---|---|---|
 | `vessels` | Many | `vessel`: Text, the table's **Typed** index<br>`vessel_type`: Text<br>`hull_value`: Decimal | |
-| `transaction_amounts` | One | | `levy`: Decimal, added to Haute's own fields and charged **Over the term** |
+| `transaction_details` | One | | `levy`: Decimal, added to Haute's own fields and charged **Over the term** |
 
 ### The nodes
 
@@ -54,7 +54,7 @@ A policy covers a list of vessels. It carries a policy fee of 100 and a levy of 
 | `total_premium` | Transform | `vessel_rate` | Adds up the vessels' premiums |
 | `amounts` | Transform | `quote_details_input`, `total_premium` | Gives the premium, the levy and the policy fee |
 
-`amounts` connects to the **transaction_amounts_output** input of the Workbench Output.
+`amounts` connects to the **transaction_details_output** input of the Workbench Output.
 
 On each Transform, choose the input named under **Start from**, then add a **Free code** step holding the code.
 
@@ -158,7 +158,7 @@ The choice reaches your pipeline as **rating_date** in `quote_details`. It is th
 
 ## Amounts of your own
 
-Add any other amount as a field of `transaction_amounts` ([Transaction amounts](schema.md#transaction-amounts)). Three common ones:
+Add any other amount as a field of `transaction_details` ([Transaction details](schema.md#transaction-details)). Three common ones:
 
 | Amount | Add it under | Charged | In the total |
 |---|---|---|---|
@@ -191,4 +191,4 @@ None of these stops the change:
 
 ## What a deployed endpoint does
 
-An endpoint from [`haute deploy`](../deployment/index.md) prices new quotes only. It answers `transaction_amounts` as your pipeline filled it. A request for an MTA or a cancellation is refused.
+An endpoint from [`haute deploy`](../deployment/index.md) prices new quotes only. It answers `transaction_details` as your pipeline filled it. A request for an MTA or a cancellation is refused.

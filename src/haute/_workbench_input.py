@@ -13,7 +13,7 @@ there is no sample, every table is one row of nulls. A deployed pipeline reads t
 through :func:`workbench_request_frames`, from the records as they were sent.
 
 A quote is priced for the full term whatever it changes: what is typed of its charges and the
-version of the policy it changes (``transaction_amounts`` and ``haute_previous``) are read by
+version of the policy it changes (``transaction_details`` and ``haute_previous``) are read by
 ``haute._workbench_change``, which sends neither, so a request holding either is a caller's own
 and is refused, as is an MTA or a cancellation from anyone but Haute (:func:`_refuse_change`).
 """
@@ -27,7 +27,7 @@ import polars as pl
 
 from haute._json_values import JsonValueError, json_value
 from haute._polars_utils import execution_collect
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_form import (
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
@@ -392,7 +392,7 @@ def _refuse_change(quote: Mapping[str, Any]) -> None:
         f"{QUOTE_DETAILS_NAME}.{TRANSACTION_TYPE} is {kind!r}"
         if entry_type(kind) in ("mta", "cancellation")
         else next(
-            (f"{name} is given" for name in (PREVIOUS_KEY, AMOUNTS_NAME) if name in quote), None
+            (f"{name} is given" for name in (PREVIOUS_KEY, TRANSACTION_NAME) if name in quote), None
         )
     )
     if asked is not None:

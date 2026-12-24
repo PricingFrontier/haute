@@ -23,9 +23,9 @@ export const QUOTE_DETAILS_NAME = "quote_details"
 
 /**
  * The name of Haute's own table of what each entry of the quotes charges, second in every form
- * (`AMOUNTS_NAME` in `haute._workbench_amounts`); its columns are `transactionAmounts`'.
+ * (`TRANSACTION_NAME` in `haute._workbench_amounts`); its columns are `transactionAmounts`'.
  */
-export const AMOUNTS_NAME = "transaction_amounts"
+export const TRANSACTION_NAME = "transaction_details"
 
 /** The longest table or column name the quote store keeps whole (`STORE_NAME_LENGTH`). */
 export const STORE_NAME_LENGTH = 63

@@ -205,8 +205,8 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
 
     details, amounts, equipment, perils, policy, pricing = input_tables(spec)
 
-    # What a request holds of Haute's transaction_amounts is on no port.
-    assert (amounts.name, amounts.has_port) == ("transaction_amounts", False)
+    # What a request holds of Haute's transaction_details is on no port.
+    assert (amounts.name, amounts.has_port) == ("transaction_details", False)
     # quote_details' only side is its input side, quote_details_input.
     assert (details.name, details.side, details.port) == (
         "quote_details",
@@ -282,7 +282,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
     # inputs alone has no side. Haute's own fills on one, its fields the project's outputs.
     amounts, *filled = output_tables(spec)
     assert (amounts.port, [item.name for item in amounts.columns]) == (
-        "transaction_amounts_output",
+        "transaction_details_output",
         ["quote_reference", "quote_option", "premium", "policy_fee"],
     )
     assert dumped(filled) == [

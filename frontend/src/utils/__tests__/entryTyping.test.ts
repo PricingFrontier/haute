@@ -6,14 +6,14 @@
 import { describe, expect, it } from "vitest"
 import type { SchemaTable } from "../../api/types"
 import { isLockedInput, isUntested, isUntyped, isWorkedOut, requestInputs, takesRule, typedOn } from "../entryTyping"
-import { AMOUNTS_NAME, blankColumn, DEFAULT_REFERENCE, detailsColumns, identityColumns, QUOTE_DETAILS_NAME, type TransactionType } from "../quoteIdentity"
+import { TRANSACTION_NAME, blankColumn, DEFAULT_REFERENCE, detailsColumns, identityColumns, QUOTE_DETAILS_NAME, type TransactionType } from "../quoteIdentity"
 import { withMadeColumns } from "../transactionAmounts"
 import examples from "./fixtures/transactionAmounts.json"
 
 const DETAILS: SchemaTable = { name: QUOTE_DETAILS_NAME, rows: "one", inputs: detailsColumns().map(([name, type]) => blankColumn(name, type)), outputs: [] }
 const POLICY: SchemaTable = { name: "policy", rows: "one", inputs: ["state", "expiry_date", "effective_date"].map((name) => blankColumn(name, "str")), outputs: [] }
 const AMOUNTS: SchemaTable = withMadeColumns({
-  name: AMOUNTS_NAME,
+  name: TRANSACTION_NAME,
   rows: "one",
   inputs: [
     ...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => blankColumn(name, type)),

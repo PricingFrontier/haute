@@ -77,7 +77,7 @@ describe("ValidationButton", () => {
 
     // A charge Haute could not work out is typed.
     rerender(<ValidationButton form={changeForm} values={values} price={priced(tables, { ...charge!, lines: [{ ...charge!.lines[0], charged: null }, ...charge!.lines.slice(1)] })} earliest={earliest} />)
-    expect(failing()).toEqual(["transaction_amounts · Premium charged Could not be worked out: type what it charges"])
+    expect(failing()).toEqual(["transaction_details · Premium charged Could not be worked out: type what it charges"])
   })
 
   it("closes its box on Escape, the focus back on the button, and on a press outside", () => {

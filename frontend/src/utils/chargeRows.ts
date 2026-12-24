@@ -1,5 +1,5 @@
 /**
- * What the charge panel of an MTA or a cancellation shows of `transaction_amounts` (specs/workbench):
+ * What the charge panel of an MTA or a cancellation shows of `transaction_details` (specs/workbench):
  * which of its fields have a line, in what order, which boxes each has, and how a cancellation says
  * an amount. What an entry charges is stored as a charge, so what a cancellation gives back is below
  * 0: its panel shows it as a refund, and turns the sign of a refund typed over to store it.
@@ -40,7 +40,7 @@ const typedText = (row: SampleRow, name: string): boolean => {
 }
 
 /**
- * The lines of a `change` whose `transaction_amounts` `table` holds `typed`, charged as `charge`
+ * The lines of a `change` whose `transaction_details` `table` holds `typed`, charged as `charge`
  * says (null before it is worked out): every field over the term, every one charged on the entry,
  * any with an amount typed over it, those `added` to an MTA, and on a cancellation any the term
  * was charged or whose refund is not known.

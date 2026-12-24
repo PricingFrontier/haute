@@ -169,10 +169,10 @@ The created and modified dates are in UTC, so near midnight they can differ by a
     **A project saved by an earlier Haute** takes today's columns when opened:
 
     - **valid_until** and **currency** are taken out.
-    - The newer columns are added, and the table [`transaction_amounts`](#transaction-amounts).
+    - The newer columns are added, and the table [`transaction_details`](#transaction-details).
     - The labels and rules you gave the other columns are kept.
 
-    Before underwriters can mark a quote final, connect a node to **transaction_amounts_output** in the pipeline. Before the app opens on a database, run the SQL that **Export SQL** writes for it ([Changing an environment's tables](../workbench-deployment/database/changes.md#changing-an-environments-tables)). A quote marked final before then has to be amended, saved and marked final again to be bound.
+    Before underwriters can mark a quote final, connect a node to **transaction_details_output** in the pipeline. Before the app opens on a database, run the SQL that **Export SQL** writes for it ([Changing an environment's tables](../workbench-deployment/database/changes.md#changing-an-environments-tables)). A quote marked final before then has to be amended, saved and marked final again to be bound.
 
     A field on a column taken out shows **Missing column** while you build, for you to remove or move to a column of your own. It isn't shown in Preview or the app.
 
@@ -204,9 +204,9 @@ After a rename:
 - A test quote saved before the rename fails to price, naming the new reference, until you open it and replace it.
 - A database that already holds quotes needs its columns renamed. In the schema pane, choose the environment in **Database**. The comparison marks the reference renamed in every table, and **Export SQL** writes the rename, which keeps every quote. See [Renaming the quote's reference](../workbench-deployment/database/changes.md#renaming-the-quotes-reference).
 
-## Transaction amounts
+## Transaction details
 
-`transaction_amounts` is Haute's second table, straight after `quote_details` in every workbench. It holds what each quote, MTA and cancellation charges, in one row. It is one place for the premium and the fees, so the app, your reports and Haute's own sums all read the same figures. You can't use the name for a table of your own.
+`transaction_details` is Haute's second table, straight after `quote_details` in every workbench. It holds what each quote, MTA and cancellation charges, in one row. It is one place for the premium and the fees, so the app, your reports and Haute's own sums all read the same figures. You can't use the name for a table of your own.
 
 It starts with four fields, each a Decimal:
 

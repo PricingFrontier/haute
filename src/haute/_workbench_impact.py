@@ -440,7 +440,7 @@ def _tables(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
 
 
 def _charge(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
-    """What a pricing says the quote charges, by the ``transaction_amounts`` column each amount
+    """What a pricing says the quote charges, by the ``transaction_details`` column each amount
     is kept in; nothing from an app of an earlier Haute, which charges nothing."""
     charge = _body(answer).get("charge")
     if charge is None:

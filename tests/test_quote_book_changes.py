@@ -191,7 +191,7 @@ def test_a_cancellation_holds_what_its_version_does_but_its_date_and_reason(
     assert (ticked["policy"], ticked["vehicles"]) == (held["policy"], held["vehicles"])
 
 
-#: Something typed under every column of ``transaction_amounts``, and what no page works out.
+#: Something typed under every column of ``transaction_details``, and what no page works out.
 AMOUNTS = {
     "mta_fee": "25",
     "cancellation_fee": "40",
@@ -208,7 +208,7 @@ AMOUNTS = {
 
 def _amounts(store: Target, option: int) -> dict[str, Any]:
     """What the store holds of what an entry charges, but its empty cells."""
-    query = f"SELECT {', '.join(AMOUNTS)} FROM transaction_amounts WHERE quote_option = {option}"
+    query = f"SELECT {', '.join(AMOUNTS)} FROM transaction_details WHERE quote_option = {option}"
     [row] = sql(store, query)
     return {name: cell for name, cell in zip(AMOUNTS, row, strict=True) if cell is not None}
 
@@ -216,7 +216,7 @@ def _amounts(store: Target, option: int) -> dict[str, Any]:
 def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
     book: QuoteBook, store: Target
 ) -> None:
-    sent = {"transaction_amounts": [AMOUNTS]}
+    sent = {"transaction_details": [AMOUNTS]}
     typed = {**policy_values(), **sent}
     quote = save(book, make(book, values=typed), values=typed)
     release = {"version": quote.version, "actor": ANA, "release": RELEASE}
@@ -713,7 +713,7 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
     assert PreviousVersion.model_validate(section).charges is not None
 
     # A change of a change is priced on that change, and follows what both charged.
-    dearer = {"transaction_amounts": {"premium": 700.0, "policy_fee": None}}
+    dearer = {"transaction_details": {"premium": 700.0, "policy_fee": None}}
     done = action(book, save_change(book, made, document={**document(), **dearer}))
     change(book, done, effective_date="2027-04-01")
     later = book.previous("A-1", 3)

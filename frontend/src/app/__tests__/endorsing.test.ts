@@ -53,7 +53,7 @@ describe("endorsingSheets", () => {
     const form = endorsedForm()
     form.schema.tables.push(amountsTable({ inputs: [amountColumn("survey_fee", { on: ["new"] })] }))
     const { locked } = endorsingSheets(form, OPENED)
-    for (const name of ["mta_fee", "survey_fee", "premium_override", "premium_charged", "refund_fees", "total_charged"]) expect(locked.has(columnKey("transaction_amounts", name)), name).toBe(true)
+    for (const name of ["mta_fee", "survey_fee", "premium_override", "premium_charged", "refund_fees", "total_charged"]) expect(locked.has(columnKey("transaction_details", name)), name).toBe(true)
   })
 
   it("takes any rows of a table without outputs, and a priced one's own rows alone", () => {

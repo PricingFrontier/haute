@@ -1,5 +1,5 @@
 {
-  "about": "What transaction_amounts holds and who types what, which haute._workbench_amounts and the view's transactionAmounts.ts both answer (tests/test_workbench_amounts.py, transactionAmounts.test.ts).",
+  "about": "What transaction_details holds and who types what, which haute._workbench_amounts and the view's transactionAmounts.ts both answer (tests/test_workbench_amounts.py, transactionAmounts.test.ts).",
   "table": {
     "given": {
       "inputs": [
@@ -205,51 +205,51 @@
     {
       "name": "premium",
       "beside": [],
-      "taken": "transaction_amounts already has a column named premium"
+      "taken": "transaction_details already has a column named premium"
     },
     {
       "name": "Premium",
       "beside": [],
-      "taken": "transaction_amounts already has a column named premium"
+      "taken": "transaction_details already has a column named premium"
     },
     {
       "name": "premium_charged",
       "beside": [],
-      "taken": "transaction_amounts already has a column named premium_charged"
+      "taken": "transaction_details already has a column named premium_charged"
     },
     {
       "name": "refund_fees",
       "beside": [],
-      "taken": "transaction_amounts already has a column named refund_fees"
+      "taken": "transaction_details already has a column named refund_fees"
     },
     {
       "name": "quote_option",
       "beside": [],
-      "taken": "transaction_amounts already has a column named quote_option"
+      "taken": "transaction_details already has a column named quote_option"
     },
     {
       "name": "quote_reference",
       "beside": [],
-      "taken": "transaction_amounts already has a column named quote_reference"
+      "taken": "transaction_details already has a column named quote_reference"
     },
     {
       "name": "total",
       "beside": [],
-      "taken": "Haute makes total_charged for a field named total, and transaction_amounts already has total_charged"
+      "taken": "Haute makes total_charged for a field named total, and transaction_details already has total_charged"
     },
     {
       "name": "levy",
       "beside": [
         "levy_override"
       ],
-      "taken": "Haute makes levy_override for a field named levy, and transaction_amounts already has levy_override"
+      "taken": "Haute makes levy_override for a field named levy, and transaction_details already has levy_override"
     },
     {
       "name": "levy_charged",
       "beside": [
         "levy"
       ],
-      "taken": "transaction_amounts already has a column named levy_charged"
+      "taken": "transaction_details already has a column named levy_charged"
     },
     {
       "name": "levy_charged",

@@ -26,7 +26,7 @@ import useWorkbenchPricingStore, { previewBasis, usePricingContext, type SampleP
 import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewStore"
 import { watch, type Part } from "../utils/answers"
 import { checkedPrice, quoteChecks } from "../utils/quoteChecks"
-import { AMOUNTS_NAME, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, transactionType } from "../utils/quoteIdentity"
+import { TRANSACTION_NAME, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, transactionType } from "../utils/quoteIdentity"
 import { sampleEarliest } from "../utils/policyChange"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
@@ -156,7 +156,7 @@ function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, p
   if (table === undefined || (charge === null && readOnly)) return settled
   const amounts = chargedAmounts(charge)
   const charged = table.inputs.filter(({ name }) => amountKind(table, name) === "worked_out").map(({ name }) => [name, String(amounts[name] ?? "")])
-  return { ...settled, [AMOUNTS_NAME]: [{ ...rows[AMOUNTS_NAME]?.[0], ...Object.fromEntries(charged) }] }
+  return { ...settled, [TRANSACTION_NAME]: [{ ...rows[TRANSACTION_NAME]?.[0], ...Object.fromEntries(charged) }] }
 }
 
 /** The schema as a quote with `visibility` reads it, made again only when either changes. */

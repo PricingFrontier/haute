@@ -113,7 +113,7 @@ from haute._quote_store._store import (
     store_mismatch,
     writing,
 )
-from haute._workbench_amounts import AMOUNTS_NAME, OVERRIDE_REASON, charged_of, override_of
+from haute._workbench_amounts import OVERRIDE_REASON, TRANSACTION_NAME, charged_of, override_of
 from haute._workbench_change import EntryCharge, Old, Priced, Worked, entry_of, work_out
 from haute._workbench_charge import amount_fields
 from haute._workbench_checks import (
@@ -589,11 +589,11 @@ def as_written(values: Values, managed: Mapping[str, Any], form: FormSpec) -> Va
 
 
 def _with_own_amounts(values: Values, kind: TransactionType, form: FormSpec) -> Values:
-    """*values* with the ``transaction_amounts`` cells an underwriter types on an entry of *kind*
+    """*values* with the ``transaction_details`` cells an underwriter types on an entry of *kind*
     (:func:`haute._workbench_form.typed_on`), and no other of *form*'s: an amount another entry
     is charged, and one Haute works out, are never read from what a page sends."""
-    table = next((each for each in form.data_schema.tables if each.name == AMOUNTS_NAME), None)
-    rows = values.get(AMOUNTS_NAME)
+    table = next((each for each in form.data_schema.tables if each.name == TRANSACTION_NAME), None)
+    rows = values.get(TRANSACTION_NAME)
     if table is None or rows is None:
         return values
     own = [
@@ -604,7 +604,7 @@ def _with_own_amounts(values: Values, kind: TransactionType, form: FormSpec) -> 
         }
         for row in rows
     ]
-    return {**values, AMOUNTS_NAME: own}
+    return {**values, TRANSACTION_NAME: own}
 
 
 def as_cancelled(values: Values, held: Values, reference: str) -> Values:
@@ -614,8 +614,8 @@ def as_cancelled(values: Values, held: Values, reference: str) -> Values:
     own = {name: typed.get(name) for name in CHANGE_DETAILS}
     cancelled = with_details(held, {**details_of(held, reference), **own}, reference)
     return {
-        **{table: rows for table, rows in cancelled.items() if table != AMOUNTS_NAME},
-        **({AMOUNTS_NAME: values[AMOUNTS_NAME]} if AMOUNTS_NAME in values else {}),
+        **{table: rows for table, rows in cancelled.items() if table != TRANSACTION_NAME},
+        **({TRANSACTION_NAME: values[TRANSACTION_NAME]} if TRANSACTION_NAME in values else {}),
     }
 
 
@@ -629,7 +629,7 @@ def _starting(values: Values, made: _Made, relation: Relation | None, form: Form
         details = {**details_of(values, form.reference), "rates_basis": INCEPTION_RATES}
         values = with_details(values, details, form.reference)
     table = _amounts_table(form)
-    sent = next(iter(values.get(AMOUNTS_NAME) or ()), {})
+    sent = next(iter(values.get(TRANSACTION_NAME) or ()), {})
     over = {KEPT_KEY, OVERRIDE_REASON, *(override_of(name) for name in table.amounts)}
     own = {name: cell for name, cell in sent.items() if name not in over}
     if relation in ("mta", "cancellation"):
@@ -641,11 +641,11 @@ def _starting(values: Values, made: _Made, relation: Relation | None, form: Form
             },
             **(own if made.kind == "cancellation" else {}),
         }
-    return {**values, AMOUNTS_NAME: [own]}
+    return {**values, TRANSACTION_NAME: [own]}
 
 
 def _amounts_table(form: FormSpec) -> SchemaTable:
-    return next(table for table in form.data_schema.tables if table.name == AMOUNTS_NAME)
+    return next(table for table in form.data_schema.tables if table.name == TRANSACTION_NAME)
 
 
 def _out_of_date(source: Source, versions: Sequence[_Version]) -> str | None:
@@ -922,7 +922,7 @@ class QuoteBook:
         counts = any(each["option"] == source.option and "amounts" in each for each in entries)
         if kind == "mta" and counts:
             fields, _ = amount_fields(self._form)
-            amounts = next(iter(rows[AMOUNTS_NAME]), {})
+            amounts = next(iter(rows[TRANSACTION_NAME]), {})
             held["priced"] = {each.name: amounts.get(each.name) for each in fields if each.output}
         return held
 
@@ -932,7 +932,7 @@ class QuoteBook:
         """What each bound and actioned entry of *term* of *reference* charged, in order, as a
         request holds them (:class:`haute._workbench_form.TermEntry`): one whose amounts do not
         count its option and day alone."""
-        details, amounts = self._details, self._schema.by_name(AMOUNTS_NAME).table
+        details, amounts = self._details, self._schema.by_name(TRANSACTION_NAME).table
         columns = {each.name: charged_of(each.name) for each in amount_fields(self._form)[0]}
         entries = connection.execute(
             select(
@@ -2064,7 +2064,7 @@ class QuoteBook:
             for check in self._failed(rows, earliest)
             if (check.table == QUOTE_DETAILS_NAME and check.column in CHANGE_DETAILS)
             or (
-                check.table == AMOUNTS_NAME
+                check.table == TRANSACTION_NAME
                 and kind == "cancellation"
                 and kind in (typed_on(amounts, check.column) or ())
             )

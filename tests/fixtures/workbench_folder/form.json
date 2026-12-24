@@ -6,7 +6,7 @@
   },
   "schema": [
     "quote_details",
-    "transaction_amounts",
+    "transaction_details",
     "policy",
     "layers",
     "BR_Perils",

@@ -1,5 +1,5 @@
 """A workbench's pipeline deployed as a pricing endpoint (specs/workbench): it prices new
-quotes, answering the outputs of ``transaction_amounts`` and working nothing out from them, and
+quotes, answering the outputs of ``transaction_details`` and working nothing out from them, and
 refuses an MTA, a cancellation and what is typed of a charge; and the commands that send it test
 quotes leave the MTAs and cancellations out, saying so, and send the rest without what they
 charge (``endpoint_cases``)."""
@@ -44,9 +44,9 @@ QUOTE: dict[str, Any] = {
     "voyages": [{"row_number": 1, "days": 10}],
 }
 NEW = {
-    "input": {**QUOTE, "transaction_amounts": {"placing_fee": 40.0}},
+    "input": {**QUOTE, "transaction_details": {"placing_fee": 40.0}},
     "expected": {
-        "transaction_amounts": {"premium": 1200.01, "policy_fee": 25.0},
+        "transaction_details": {"premium": 1200.01, "policy_fee": 25.0},
         "haute_charge": {"premium_charged": 1200.01, "total_charged": 1265.01},
     },
 }
@@ -97,10 +97,10 @@ def _answer(resolved: ResolvedDeploy, quote: dict[str, Any]) -> dict[str, Any]:
     return document
 
 
-def test_an_endpoint_answers_the_outputs_of_transaction_amounts_rounded_as_money(
+def test_an_endpoint_answers_the_outputs_of_transaction_details_rounded_as_money(
     resolved: ResolvedDeploy,
 ) -> None:
-    amounts = _answer(resolved, QUOTE)["transaction_amounts"]
+    amounts = _answer(resolved, QUOTE)["transaction_details"]
 
     own = {"quote_reference": "Q-1", "quote_option": 1}
     assert amounts == {**own, "premium": 1200.01, "policy_fee": 25.0}
@@ -112,7 +112,7 @@ def test_an_endpoint_answers_the_outputs_of_transaction_amounts_rounded_as_money
         ({"transaction_type": "mta"}, "quote_details.transaction_type is 'mta'"),
         ({"transaction_type": "cancellation"}, "quote_details.transaction_type is 'cancellation'"),
         ("haute_previous", "haute_previous is given"),
-        ("transaction_amounts", "transaction_amounts is given"),
+        ("transaction_details", "transaction_details is given"),
         ({"rating_date": "2026-08-08"}, "quote_details.rating_date is 2026-08-08, and Haute works"),
     ],
 )
@@ -150,14 +150,14 @@ def _quotes(folder: Path, **files: list[dict[str, Any]]) -> Path:
 
 def test_a_file_is_read_as_an_endpoint_is_sent_it(tmp_path: Path) -> None:
     # A Quote Input's own test quote is as it was written, whatever its fields are named.
-    other = {"input": {"transaction_amounts": [1]}, "expected": {"haute_charge": 2}}
+    other = {"input": {"transaction_details": [1]}, "expected": {"haute_charge": 2}}
     folder = _quotes(tmp_path, mixed=[NEW, MTA], other=[other])
 
     mixed, left_out = endpoint_cases(folder / "mixed.json")
 
     [case] = mixed
     assert (left_out, case.input) == (1, QUOTE)
-    assert case.expected == {"transaction_amounts": {"premium": 1200.01, "policy_fee": 25.0}}
+    assert case.expected == {"transaction_details": {"premium": 1200.01, "policy_fee": 25.0}}
     assert validators.test_quote_requests(folder) == ([QUOTE, other["input"]], 1)
 
 
@@ -189,7 +189,7 @@ def test_a_smoke_sends_the_new_quotes_alone(
     ws = MagicMock()
     ws.serving_endpoints.get.return_value = _ready_endpoint_mock()
     ws.serving_endpoints.query.return_value = MagicMock(
-        predictions=[{"transaction_amounts": {"premium": 1200.01, "policy_fee": 25.0}}]
+        predictions=[{"transaction_details": {"premium": 1200.01, "policy_fee": 25.0}}]
     )
 
     with patch("databricks.sdk.WorkspaceClient", return_value=ws), patch("time.sleep"):

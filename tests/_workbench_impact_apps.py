@@ -90,7 +90,7 @@ STAGING_CODE = "df = policy_details_input.select(premium=pl.col('exposure') / 4,
 
 
 def amounts_code(premium: str, policy_fee: str = "0.0") -> str:
-    """What fills ``transaction_amounts`` with a *premium* of a column of the policy's, for a
+    """What fills ``transaction_details`` with a *premium* of a column of the policy's, for a
     pipeline that also reads the day whose rates price it."""
     return (
         "df = policy_details_input.join(quote_details_input, "

@@ -57,7 +57,7 @@
           "outputs": []
         },
         {
-          "name": "transaction_amounts",
+          "name": "transaction_details",
           "rows": "one",
           "inputs": [
             {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
@@ -245,7 +245,7 @@
       "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
     },
     "tables": {
-      "transaction_amounts": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 1200.0, "policy_fee": 25.0}],
+      "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 1200.0, "policy_fee": 25.0}],
       "policy": [
         {
           "quote_reference": "PREVIEW",
@@ -313,12 +313,12 @@
     ],
     "policy": [{"state": "NY", "limit": "2,000"}],
     "items": [{"value": "10"}, {}, {"value": "30"}],
-    "transaction_amounts": [{"mta_fee": "10"}]
+    "transaction_details": [{"mta_fee": "10"}]
   },
   "typed_price": {
     "sample": {
       "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"},
-      "transaction_amounts": {"mta_fee": 10.0},
+      "transaction_details": {"mta_fee": 10.0},
       "policy": {"state": "NY", "limit": 2000.0},
       "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}],
       "haute_previous": {
@@ -340,7 +340,7 @@
       }
     },
     "tables": {
-      "transaction_amounts": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 2400.0, "policy_fee": 25.0}],
+      "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 2400.0, "policy_fee": 25.0}],
       "policy": [
         {
           "quote_reference": "PREVIEW",

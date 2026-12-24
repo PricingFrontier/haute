@@ -1,5 +1,5 @@
 {
-  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, each with the earliest day a change of its version can take effect on (null when it is not known), and hold transaction_amounts, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day.",
+  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, each with the earliest day a change of its version can take effect on (null when it is not known), and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day.",
   "form": {
     "version": 1,
     "name": "checks",
@@ -4248,7 +4248,7 @@
           "outputs": []
         },
         {
-          "name": "transaction_amounts",
+          "name": "transaction_details",
           "rows": "one",
           "inputs": [
             {
@@ -4900,7 +4900,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -4949,28 +4949,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -5042,7 +5042,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -5091,28 +5091,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -5185,7 +5185,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -5234,28 +5234,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -5328,7 +5328,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -5377,28 +5377,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -5471,7 +5471,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -5520,28 +5520,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -5614,7 +5614,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -5663,28 +5663,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -5754,7 +5754,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -5803,28 +5803,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -5934,28 +5934,28 @@
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "cancellation_fee_charged",
           "passed": true,
           "rows": []
@@ -6030,28 +6030,28 @@
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "cancellation_fee_charged",
           "passed": true,
           "rows": []
@@ -6116,28 +6116,28 @@
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "cancellation_fee_charged",
           "passed": true,
           "rows": []
@@ -6213,28 +6213,28 @@
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "cancellation_fee_charged",
           "passed": true,
           "rows": []
@@ -6308,28 +6308,28 @@
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "cancellation_fee_charged",
           "passed": true,
           "rows": []
@@ -6365,7 +6365,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": 20.0
@@ -6391,14 +6391,14 @@
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee",
           "passed": true,
           "rows": []
@@ -6469,7 +6469,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 0.0,
             "policy_fee": null
@@ -6495,14 +6495,14 @@
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee",
           "passed": false,
           "rows": []
@@ -6566,7 +6566,7 @@
             "age": "40"
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "mta_fee": "900"
           }
@@ -6598,14 +6598,14 @@
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": false,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee",
           "passed": false,
           "rows": []
@@ -6678,7 +6678,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": null,
             "policy_fee": 20.0
@@ -6727,28 +6727,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": false,
           "rows": []
@@ -6814,7 +6814,7 @@
             "age": "40"
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "mta_fee": "25.004"
           }
@@ -6826,7 +6826,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -6875,28 +6875,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -6962,7 +6962,7 @@
             "age": "40"
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "mta_fee": "0.004"
           }
@@ -6974,7 +6974,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -7023,28 +7023,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": false,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -7116,7 +7116,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -7165,28 +7165,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -7259,7 +7259,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -7308,28 +7308,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": false,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -7434,28 +7434,28 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": false,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": false,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": false,
           "rows": []
@@ -7521,7 +7521,7 @@
             "age": "40"
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium_override": "10"
           }
@@ -7533,7 +7533,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -7582,35 +7582,35 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "override_reason",
           "passed": false,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -7676,7 +7676,7 @@
             "age": "40"
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium_override": "0",
             "override_reason": "  "
@@ -7689,7 +7689,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -7738,35 +7738,35 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "override_reason",
           "passed": false,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -7832,7 +7832,7 @@
             "age": "40"
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium_override": "10",
             "override_reason": "Agreed"
@@ -7845,7 +7845,7 @@
             "premium": 100.0
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "premium": 120.0,
             "policy_fee": null
@@ -7894,35 +7894,35 @@
         },
         {
           "kind": "range",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "override_reason",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium",
           "passed": true,
           "rows": []
@@ -8032,28 +8032,28 @@
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": false,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee_charged",
           "passed": false,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "cancellation_fee_charged",
           "passed": true,
           "rows": []
@@ -8084,7 +8084,7 @@
             "age": "12"
           }
         ],
-        "transaction_amounts": [
+        "transaction_details": [
           {
             "cancellation_fee": "50",
             "premium_override": "-30",
@@ -8135,35 +8135,35 @@
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "policy_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "charged",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "cancellation_fee_charged",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "transaction_amounts",
+          "table": "transaction_details",
           "column": "override_reason",
           "passed": true,
           "rows": []

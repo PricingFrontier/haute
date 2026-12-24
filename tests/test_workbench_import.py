@@ -737,7 +737,7 @@ def test_no_import_fills_what_a_quote_charges_or_what_says_what_a_change_is() ->
     data["pages"][0]["sections"] = [
         section(
             "s",
-            _import(source, table="transaction_amounts", column_names=[]),
+            _import(source, table="transaction_details", column_names=[]),
             _import(
                 source, id="w_details", name="w_details", table="quote_details", column_names=[]
             ),
@@ -746,7 +746,7 @@ def test_no_import_fills_what_a_quote_charges_or_what_says_what_a_change_is() ->
     spec = FormSpec.model_validate(data)
     given = b"mta_fee,insured,effective_date,cancellation_reason\n25,Acme,2027-03-01,Sold\n"
 
-    with pytest.raises(ImportRefusedError, match="fills transaction_amounts, which no Import"):
+    with pytest.raises(ImportRefusedError, match="fills transaction_details, which no Import"):
         run_import(spec, "w_in", {}, source=_no_source, upload=given)
     filled = run_import(spec, "w_details", {}, source=_no_source, upload=given)
     assert filled.rows == [{"insured": "Acme"}]

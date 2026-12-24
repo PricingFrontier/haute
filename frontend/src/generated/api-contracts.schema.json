@@ -2142,7 +2142,7 @@
     },
     "Charge": {
       "additionalProperties": false,
-      "description": "How a field of ``transaction_amounts`` is charged.",
+      "description": "How a field of ``transaction_details`` is charged.",
       "properties": {
         "charged": {
           "enum": [
@@ -2180,7 +2180,7 @@
     },
     "ChargeLine": {
       "additionalProperties": false,
-      "description": "What an entry charges for one field of ``transaction_amounts``.",
+      "description": "What an entry charges for one field of ``transaction_details``.",
       "properties": {
         "after": {
           "anyOf": [
@@ -23326,7 +23326,7 @@
     },
     "PreviousVersion": {
       "additionalProperties": false,
-      "description": "The version of the policy an MTA or a cancellation changes, as a request's\n:data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its\ninputs, each table's under its name, an object for a one-row table and a list for a many-row\none; the first day a change of it can take effect on; what the pipeline priced it at, of the\noutputs of ``transaction_amounts``; and what each bound and actioned entry of its term\ncharged, in the order they were made. The editor carries it, so a whole number past 2^53,\nwhich a browser would round, is its text, and\n:func:`haute._workbench_tables.version_in_request` reads it back.\n\nOne an earlier Haute kept, with the version's outputs and no charges, is read as holding\nneither (``charges`` None), so that the project opens: nothing prices a change of it.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request's\n:data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its\ninputs, each table's under its name, an object for a one-row table and a list for a many-row\none; the first day a change of it can take effect on; what the pipeline priced it at, of the\noutputs of ``transaction_details``; and what each bound and actioned entry of its term\ncharged, in the order they were made. The editor carries it, so a whole number past 2^53,\nwhich a browser would round, is its text, and\n:func:`haute._workbench_tables.version_in_request` reads it back.\n\nOne an earlier Haute kept, with the version's outputs and no charges, is read as holding\nneither (``charges`` None), so that the project opens: nothing prices a change of it.",
       "properties": {
         "charges": {
           "anyOf": [

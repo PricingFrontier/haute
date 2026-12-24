@@ -77,13 +77,13 @@ def _charged(form: FormSpec, tables: Mapping[str, Any]) -> tuple[dict[str, Any],
 
     def price(request: Mapping[str, Any]) -> dict[str, Any]:
         amounts = {"premium": request["policy"]["limit"] * 1.2, "policy_fee": 25.0}
-        return {"transaction_amounts": amounts}
+        return {"transaction_details": amounts}
 
     entry = entry_of(form, with_stand_in(input_tables(form), sample))
     priced = price_entry(entry, price, str)
     if tables:
-        [amounts] = tables["transaction_amounts"]
-        own = priced.document["transaction_amounts"]
+        [amounts] = tables["transaction_details"]
+        own = priced.document["transaction_details"]
         assert {name: amounts[name] for name in own} == own
     return to_json_safe(sample), work_out(entry, priced).answer.model_dump(mode="json")
 

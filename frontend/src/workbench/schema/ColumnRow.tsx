@@ -94,7 +94,7 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
   // The quote's reference and option are Haute's: they take no label or rule, and stay.
   const identity = isQuoteKey(table, column)
   const keyColumn = identity || column.index !== null
-  // An amount of transaction_amounts, which is a Decimal, and one of Haute's own, which stays.
+  // An amount of transaction_details, which is a Decimal, and one of Haute's own, which stays.
   const amount = column.charge !== null
   const standard = isStandardField(table, column.name)
   // Its type stays, and it stays: in quote_details, the quote's identity, an amount of Haute's, and in Preview.

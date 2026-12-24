@@ -53,10 +53,10 @@ from haute._json_files import ANY, JsonPath, at, render_json_bytes
 from haute._temp_folder import haute_temp_root
 from haute._workbench_amounts import (
     AMOUNT_DECIMALS,
-    AMOUNTS_NAME,
     FIELD_ANY,
     FIELD_TYPED,
     PREMIUM,
+    TRANSACTION_NAME,
     standard_field,
 )
 from haute._workbench_config import WorkbenchConfig
@@ -533,7 +533,7 @@ def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
 
 
 def _amounts_file(table: SchemaTable) -> AmountsFile:
-    """*table*'s, ``transaction_amounts``', file: of each field what the project gives it, and a
+    """*table*'s, ``transaction_details``', file: of each field what the project gives it, and a
     field of Haute's given nothing left out. The columns Haute makes are not written."""
     blocks: dict[str, list[dict[str, Any]]] = {"inputs": [], "outputs": []}
     for name, column in table.amounts.items():
@@ -599,7 +599,7 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
             _quote_details_file(table)
             if table.name == QUOTE_DETAILS_NAME
             else _amounts_file(table)
-            if table.name == AMOUNTS_NAME
+            if table.name == TRANSACTION_NAME
             else _table_file_model(table, problems)
         )
         files[_table_file(table.name)] = render_folder_file(model)
@@ -989,7 +989,7 @@ def _refuse_missing(
 
 def _check_listed(config: WorkbenchConfig, files: Mapping[str, bytes], index: IndexFile) -> None:
     """Refuse a name the index gives twice, a schema that does not start with quote_details,
-    one with Haute's transaction_amounts anywhere but next, and a schema or sheet file the
+    one with Haute's transaction_details anywhere but next, and a schema or sheet file the
     index names that the folder does not hold as named, before any of them is read."""
     for things, listed in (
         ("table", [name.casefold() for name in index.tables]),
@@ -1007,9 +1007,9 @@ def _check_listed(config: WorkbenchConfig, files: Mapping[str, bytes], index: In
             f"{config.form}/{INDEX_FILE}'s schema must start with {QUOTE_DETAILS_NAME}, "
             "Haute's own table"
         )
-    if AMOUNTS_NAME in index.tables[2:]:
+    if TRANSACTION_NAME in index.tables[2:]:
         raise WorkbenchFormError(
-            f"{config.form}/{INDEX_FILE}'s schema must have {AMOUNTS_NAME}, Haute's own table, "
+            f"{config.form}/{INDEX_FILE}'s schema must have {TRANSACTION_NAME}, Haute's own table, "
             f"straight after {QUOTE_DETAILS_NAME}"
         )
     for path in [
@@ -1142,17 +1142,17 @@ def form_from_files(
     # A project from before Haute's table of what each quote charges takes it as it is read, and
     # is written with it at its next save.
     amounts: AmountsFile = (
-        _parse(config, files, _table_file(AMOUNTS_NAME), AmountsFile)
-        if AMOUNTS_NAME in index.tables
+        _parse(config, files, _table_file(TRANSACTION_NAME), AmountsFile)
+        if TRANSACTION_NAME in index.tables
         else AmountsFile()
     )
     tables: list[dict[str, Any]] = [
         quote_details,
-        {"name": AMOUNTS_NAME, **amounts.model_dump(mode="json", exclude_unset=True)},
+        {"name": TRANSACTION_NAME, **amounts.model_dump(mode="json", exclude_unset=True)},
     ]
     parsed_tables: list[tuple[str, TableFile]] = []
     for name in index.tables[1:]:
-        if name == AMOUNTS_NAME:
+        if name == TRANSACTION_NAME:
             continue
         table: TableFile = _parse(config, files, _table_file(name), TableFile)
         parsed_tables.append((name, table))
@@ -1177,7 +1177,7 @@ def form_from_files(
         path = _sample_file(name)
         if path not in files:
             continue
-        if name in (QUOTE_DETAILS_NAME, AMOUNTS_NAME) or name in typed:
+        if name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME) or name in typed:
             sample[name] = [dict(row) for row in _parse(config, files, path, SAMPLE)]
         else:
             raise WorkbenchFormError(

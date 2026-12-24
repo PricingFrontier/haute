@@ -1434,7 +1434,7 @@ class TestInitWorkbench:
         ) == [
             "form.json",
             "schema/quote_details.json",
-            "schema/transaction_amounts.json",
+            "schema/transaction_details.json",
             "sheets/sheet_1.json",
         ]
         # Written as the folder's own saves write them: LF, so a first save rewrites nothing.

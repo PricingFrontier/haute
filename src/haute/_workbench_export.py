@@ -20,7 +20,7 @@ from urllib.parse import quote as url_quoted
 
 from haute._json_safe import MAX_SAFE_INTEGER, to_json_safe
 from haute._json_values import JsonValueError, json_value
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_change import EntryCharge, charged_amounts
 from haute._workbench_checks import quote_checks
 from haute._workbench_config import WorkbenchError
@@ -710,10 +710,10 @@ def preview_export(
 
 def _charging(quote: Mapping[str, Any], charge: EntryCharge) -> dict[str, Any]:
     """*quote*, as a request holds it, with the amounts *charge* gives in its
-    ``transaction_amounts``, as a save keeps them."""
-    held = quote.get(AMOUNTS_NAME)
+    ``transaction_details``, as a save keeps them."""
+    held = quote.get(TRANSACTION_NAME)
     typed = held if isinstance(held, Mapping) else {}
-    return {**quote, AMOUNTS_NAME: {**typed, **charged_amounts(charge)}}
+    return {**quote, TRANSACTION_NAME: {**typed, **charged_amounts(charge)}}
 
 
 def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: EntryCharge) -> bool:

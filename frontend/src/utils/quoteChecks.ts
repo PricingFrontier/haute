@@ -10,7 +10,7 @@
  * it, or every row of a many-row table does, a table without rows passing; a failing check
  * of a many-row table names its rows by their index. An empty value passes a range and
  * allowed values. The rules of an input the sheets hide for the values are not checked;
- * an output's always are, and one of `transaction_amounts` is Required on the entries it is
+ * an output's always are, and one of `transaction_details` is Required on the entries it is
  * charged on and no other. An MTA and a cancellation have checks of their own, made whatever
  * the sheets hide: that its effective date, an MTA's rates and a cancellation's reason hold a
  * value, that the date is in the period a change can take effect in, that what it charges for
@@ -79,7 +79,7 @@ const typedSame = (column: SchemaColumn, text: string): string => {
   return read === null ? `text:${text}` : `number:${String(read)}`
 }
 
-/** Whether a typed cell passes a rule of its input `column` of `table`, as the server reads the value stored for it, an amount of `transaction_amounts` rounded as it is stored. */
+/** Whether a typed cell passes a rule of its input `column` of `table`, as the server reads the value stored for it, an amount of `transaction_details` rounded as it is stored. */
 function typedPasses(kind: CheckKind, table: SchemaTable, column: SchemaColumn, value: SampleValue | undefined, rowHeld: boolean): boolean {
   // A tick box in a row holding anything is stored ticked or not, and false is a value; a
   // one-row table's row with nothing typed in it holds null.
@@ -113,7 +113,7 @@ function rowName(index: SchemaColumn, row: SampleRow, place: number): string {
 }
 
 /**
- * The checks a change, an entry of `type`, has of `table`, its `transaction_amounts`, by column:
+ * The checks a change, an entry of `type`, has of `table`, its `transaction_details`, by column:
  * that each field it can charge has what it charges, and, once its `row` has anything typed
  * over, the reason (`_amount_checks`). A cancellation can refund any field, and an MTA charges
  * those over the term and those charged on one.

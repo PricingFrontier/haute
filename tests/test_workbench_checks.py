@@ -17,7 +17,7 @@ from openpyxl import load_workbook
 
 from haute._json_safe import to_json_safe
 from haute._quote_store._rows import input_rows, output_rows, with_outputs
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
@@ -68,8 +68,8 @@ def stored(
         {**input_rows(form, values, IDENTITY), **output_rows(form, document, IDENTITY)},
         document,
     )
-    [amounts] = rows[AMOUNTS_NAME]
-    return {**rows, AMOUNTS_NAME: [{**amounts, **(charged or {})}]}
+    [amounts] = rows[TRANSACTION_NAME]
+    return {**rows, TRANSACTION_NAME: [{**amounts, **(charged or {})}]}
 
 
 def said(check: Check) -> dict[str, Any]:
@@ -139,8 +139,8 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
         }
     form = FormSpec.model_validate(document)
     priced = to_json_safe(previewed_quote(with_own_tables(form)))
-    # A form without Haute's transaction_amounts is given it, and so its pipeline's answer.
-    own = {} if on is CHANGE_FORM else {AMOUNTS_NAME: [AMOUNTS]}
+    # A form without Haute's transaction_details is given it, and so its pipeline's answer.
+    own = {} if on is CHANGE_FORM else {TRANSACTION_NAME: [AMOUNTS]}
 
     _, data = preview_export(
         form,
@@ -192,7 +192,7 @@ def test_a_period_is_said_by_its_days(period: Any, text: str) -> None:
 
 
 def test_what_could_not_be_worked_out_says_what_to_type() -> None:
-    check = Check("charged", AMOUNTS_NAME, "policy_fee_charged", False)
+    check = Check("charged", TRANSACTION_NAME, "policy_fee_charged", False)
 
     assert check_text(CHANGE_FORM, check) == (
         "its policy fee could not be worked out: type what it charges"

@@ -57,7 +57,7 @@
           "outputs": []
         },
         {
-          "name": "transaction_amounts",
+          "name": "transaction_details",
           "rows": "one",
           "inputs": [
             {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
@@ -371,7 +371,7 @@
       "items": [{"row_number": 1, "value": 10.0, "alarmed": false}, {"row_number": 3, "value": 30.0, "alarmed": true}]
     },
     "tables": {
-      "transaction_amounts": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "policy_fee": 0.0}],
+      "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "policy_fee": 0.0}],
       "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100}]
     },
     "charge": {

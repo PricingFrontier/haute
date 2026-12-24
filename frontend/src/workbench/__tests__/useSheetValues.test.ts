@@ -169,7 +169,7 @@ describe("what Haute works out for the sheets", () => {
   const amounts = policyChange.form as unknown as FormSpec
   const priced = policyChange.typed_price as unknown as SamplePrice
   /** The sample as an MTA, its cells of what it charges holding what an earlier pricing left. */
-  const sample = { ...policyChange.typed, transaction_amounts: [{ ...(policyChange.typed as Record<string, Record<string, string>[]>).transaction_amounts?.[0], premium_charged: "1", total_charged: "2" }] } as unknown as FormSpec["sample"]
+  const sample = { ...policyChange.typed, transaction_details: [{ ...(policyChange.typed as Record<string, Record<string, string>[]>).transaction_details?.[0], premium_charged: "1", total_charged: "2" }] } as unknown as FormSpec["sample"]
   const expected = Object.fromEntries(Object.entries(chargedAmounts(priced.charge)).map(([name, amount]) => [name, String(amount ?? "")]))
 
   it("shows what the entry charges and the day it was rated on in Preview, whatever the sample's cells hold, and empty until it is priced", () => {
@@ -179,13 +179,13 @@ describe("what Haute works out for the sheets", () => {
     const { result, rerender } = renderHook(() => useSampleValues())
 
     expect(Object.keys(expected)).toContain("total_charged")
-    expect(result.current.rows.transaction_amounts[0]).toMatchObject(expected)
+    expect(result.current.rows.transaction_details[0]).toMatchObject(expected)
     expect(result.current.rows.quote_details[0].rating_date).toBe("2026-01-01")
-    expect(result.current.locked.has(columnKey("transaction_amounts", "total_charged"))).toBe(true)
+    expect(result.current.locked.has(columnKey("transaction_details", "total_charged"))).toBe(true)
 
     act(() => useWorkbenchPricingStore.setState({ price: null }))
     rerender()
-    expect(result.current.rows.transaction_amounts[0]).toMatchObject(Object.fromEntries(Object.keys(expected).map((name) => [name, ""])))
+    expect(result.current.rows.transaction_details[0]).toMatchObject(Object.fromEntries(Object.keys(expected).map((name) => [name, ""])))
     // The cells stay out of the sample: nothing typed them.
     expect(useWorkbenchFormStore.getState().form?.sample).toEqual(sample)
   })
@@ -194,21 +194,21 @@ describe("what Haute works out for the sheets", () => {
     useWorkbenchFormStore.setState({ form: amounts, status: "ready" })
     useWorkbenchPreviewStore.setState({ quote: sample, price: null, readOnly: true })
     const { result, rerender } = renderHook(() => useQuoteValues())
-    expect(result.current.rows.transaction_amounts[0]).toMatchObject({ premium_charged: "1", total_charged: "2" })
+    expect(result.current.rows.transaction_details[0]).toMatchObject({ premium_charged: "1", total_charged: "2" })
 
     act(() => useWorkbenchPreviewStore.setState({ readOnly: false }))
     rerender()
-    expect(result.current.rows.transaction_amounts[0]).toMatchObject({ premium_charged: "", total_charged: "" })
+    expect(result.current.rows.transaction_details[0]).toMatchObject({ premium_charged: "", total_charged: "" })
 
     act(() => useWorkbenchPreviewStore.setState({ readOnly: true, price: { ...priced, basis: "" } }))
     rerender()
-    expect(result.current.rows.transaction_amounts[0]).toMatchObject(expected)
+    expect(result.current.rows.transaction_details[0]).toMatchObject(expected)
   })
 
   it("gives a form with no table of amounts none", () => {
     useWorkbenchFormStore.setState({ form, status: "ready" })
     useWorkbenchPreviewStore.setState({ quote: values("40", true), price: price(true) })
     const { result } = renderHook(() => useQuoteValues())
-    expect(result.current.rows).not.toHaveProperty("transaction_amounts")
+    expect(result.current.rows).not.toHaveProperty("transaction_details")
   })
 })

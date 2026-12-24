@@ -1,14 +1,14 @@
 /**
  * Who fills each column of Haute's own tables, and on which entries of the quotes
  * (specs/workbench): the columns of quote_details that say what a change is and those of
- * `transaction_amounts` are typed on some entries and empty on the others (`typedOn`), some
+ * `transaction_details` are typed on some entries and empty on the others (`typedOn`), some
  * Haute works out (`isWorkedOut`), and an MTA or a cancellation takes the rest from the version
  * of the policy it changes (`isLockedInput`). The server's rules are `typed_on`, `worked_out`,
  * `request_inputs` and `locked_inputs` in `src/haute/_workbench_form.py`, held to one set of
  * examples with these. It imports neither `workbenchForm` nor `sheetVisibility`, which import it.
  */
 import type { SchemaColumn, SchemaTable } from "../api/types"
-import { AMOUNTS_NAME, isManagedDetail, QUOTE_DETAILS, QUOTE_DETAILS_NAME, type QuoteDetailName, type TransactionType } from "./quoteIdentity"
+import { TRANSACTION_NAME, isManagedDetail, QUOTE_DETAILS, QUOTE_DETAILS_NAME, type QuoteDetailName, type TransactionType } from "./quoteIdentity"
 import { amountKind, amountTypedOn, isMadeColumn } from "./transactionAmounts"
 
 type Table = Pick<SchemaTable, "name" | "inputs" | "outputs">
@@ -55,7 +55,7 @@ export const detailTypedOn = (name: string): readonly TransactionType[] | null =
  * with none is filled by the pipeline or by Haute. Null for every other column (`typed_on`).
  */
 export const typedOn = (table: Table, name: string): readonly TransactionType[] | null =>
-  table.name === QUOTE_DETAILS_NAME ? detailTypedOn(name) : table.name === AMOUNTS_NAME ? amountTypedOn(table, name) : null
+  table.name === QUOTE_DETAILS_NAME ? detailTypedOn(name) : table.name === TRANSACTION_NAME ? amountTypedOn(table, name) : null
 
 /** Whether the column `name` of `table` is typed on some entry and not on one of `type`, where it is empty (`untyped_inputs`). */
 export function isUntyped(table: Table, name: string, type: TransactionType): boolean {
@@ -66,20 +66,20 @@ export function isUntyped(table: Table, name: string, type: TransactionType): bo
 /**
  * Whether `column` of `table` is one Haute works out from the rest, among its inputs though
  * nobody types it and no request holds it: quote_details' `validation_passed`, and what each
- * field of `transaction_amounts` charges and their total (`worked_out`).
+ * field of `transaction_details` charges and their total (`worked_out`).
  */
 export const isWorkedOut = (table: Table, column: Named): boolean =>
-  table.name === QUOTE_DETAILS_NAME ? column.name === QUOTE_DETAILS.validation_passed : table.name === AMOUNTS_NAME && amountKind(table, column.name) === "worked_out"
+  table.name === QUOTE_DETAILS_NAME ? column.name === QUOTE_DETAILS.validation_passed : table.name === TRANSACTION_NAME && amountKind(table, column.name) === "worked_out"
 
 /**
  * Whether no condition tests `column` of `table` or tests against it: one Haute works out,
  * which would change what the next check of the same values reads were it to decide what shows,
- * or one it makes in `transaction_amounts` beside its fields (`_untested`).
+ * or one it makes in `transaction_details` beside its fields (`_untested`).
  */
 export const isUntested = (table: Table, column: Named): boolean => isWorkedOut(table, column) || isMadeColumn(table, column)
 
 /** Whether the table `name` is one of Haute's, which a quote holds whole whatever its sheets hide (`kept_whole`). */
-export const keptWhole = (name: string): boolean => name === QUOTE_DETAILS_NAME || name === AMOUNTS_NAME
+export const keptWhole = (name: string): boolean => name === QUOTE_DETAILS_NAME || name === TRANSACTION_NAME
 
 /** The inputs of `table` a request holds: every one but those of quote_details the quote store keeps alone and those Haute works out (`request_inputs`). */
 export const requestInputs = (table: Table): SchemaColumn[] =>
@@ -103,11 +103,11 @@ export function isLockedInput(table: Table, column: Named, type: TransactionType
 /**
  * Whether `column` of `table` takes `rule`: of quote_details' columns, none the app sets does,
  * and those saying what a change is take their own (`details_rules`); a field of
- * `transaction_amounts` takes no allowed values, an amount typed as it is, and one the pipeline
+ * `transaction_details` takes no allowed values, an amount typed as it is, and one the pipeline
  * fills, whose value is asked for on the entries it is charged on, none (`FIELD_TYPED`).
  */
 export function takesRule(table: Table, column: Pick<SchemaColumn, "name">, rule: DetailRule): boolean {
-  if (table.name === AMOUNTS_NAME) return amountKind(table, column.name) === "typed" && rule !== "options" && rule !== "options_source"
+  if (table.name === TRANSACTION_NAME) return amountKind(table, column.name) === "typed" && rule !== "options" && rule !== "options_source"
   if (table.name !== QUOTE_DETAILS_NAME) return true
   if (isManagedDetail(table, column)) return false
   return CHANGE_DETAILS[column.name as QuoteDetailName]?.rules.includes(rule) ?? true

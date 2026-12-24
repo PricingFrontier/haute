@@ -506,7 +506,7 @@
           "outputs": []
         },
         {
-          "name": "transaction_amounts",
+          "name": "transaction_details",
           "rows": "one",
           "inputs": [
             {
@@ -2311,7 +2311,7 @@
       "quotes": 0
     },
     {
-      "name": "transaction_amounts",
+      "name": "transaction_details",
       "columns": [
         {
           "name": "quote_reference",
@@ -2697,7 +2697,7 @@
       "policy_details": "quote_reference",
       "pricing_output": "quote_reference",
       "quote_details": "quote_reference",
-      "transaction_amounts": "quote_reference"
+      "transaction_details": "quote_reference"
     },
     "matches": false,
     "sql": "-- Run with sqlite3 -bail, which stops at a failing statement before the COMMIT.\nBEGIN;\n\nALTER TABLE policy_details ADD COLUMN territory TEXT;\n\nALTER TABLE locations ADD COLUMN new_location TEXT;\n\nCOMMIT;\n",

@@ -477,7 +477,7 @@ def test_the_form_is_served_without_its_sample(release: Any) -> None:
     assert answered["form"]["sample"] == {}
     assert [table["name"] for table in answered["form"]["schema"]["tables"]] == [
         "quote_details",
-        "transaction_amounts",
+        "transaction_details",
         "policy_details",
         "pricing_output",
     ]
@@ -494,7 +494,7 @@ def test_a_quote_is_priced_through_the_releases_pipeline(release: Any) -> None:
         "policy_details": {"state": "NY", "exposure": 1000.0},
         "quote_details": {"quote_reference": "A-1", "quote_option": 1, "is_renewal": False},
     }
-    # Its pipeline fills no transaction_amounts, so what it charges is not known.
+    # Its pipeline fills no transaction_details, so what it charges is not known.
     assert (answered["charge"]["kind"], answered["charge"]["total"]) == ("new", None)
     [premium] = [line for line in answered["charge"]["lines"] if line["field"] == "premium"]
     assert premium["why"]
@@ -872,7 +872,7 @@ def test_a_project_builds_a_release_that_prices_as_its_pipeline(project: Path) -
     # Priced under the quote's own identity, which every output row holds.
     identity = {"quote_reference": "A-1", "quote_option": 1}
     assert priced.json()["tables"] == {
-        "transaction_amounts": [identity],
+        "transaction_details": [identity],
         "pricing": [{**identity, "premium": 100.0, "limit": 1000.0, "referral": "none"}],
         "item_prices": [
             {**identity, "row_number": 1, "item_id": "A", "premium": 20.0},

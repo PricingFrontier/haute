@@ -14,7 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from haute._explore_pivots import PIVOT_DECIMAL_PLACES_MAX
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_config import WorkbenchConfig
 from haute._workbench_folder import read_form_document
 from haute._workbench_form import (
@@ -548,7 +548,7 @@ def test_a_form_round_trips_as_one_document_with_its_revision() -> None:
     assert document == with_own_tables(spec)
     assert [table.name for table in document.data_schema.tables[:2]] == [
         QUOTE_DETAILS_NAME,
-        AMOUNTS_NAME,
+        TRANSACTION_NAME,
     ]
     assert [widget.id for section in document.pages[0].sections for widget in section.widgets] == [
         "sheet_1/Cover/policy",
@@ -1359,7 +1359,7 @@ def test_every_table_but_quote_details_takes_the_quote_identity_at_its_head() ->
     ]
     details, *others = spec.data_schema.tables
     assert [table.columns[:2] for table in others] == [identity] * len(others)
-    assert others[0].name == AMOUNTS_NAME
+    assert others[0].name == TRANSACTION_NAME
     assert [c.name for c in others[1].columns[2:]] == ["state", "exposure"]
     # quote_details holds its own reference and option among its columns, and takes no
     # identity at its head besides.

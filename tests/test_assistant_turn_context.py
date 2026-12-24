@@ -544,7 +544,8 @@ class TestBriefBoundaries:
         )
         _tools._cached_brief_nodes(graph, "revision")
 
-        assert briefed == [["quote_details", "policy"], ["quote_details", "policy", "items"]]
+        own = ["quote_details", "transaction_details"]
+        assert briefed == [[*own, "policy"], [*own, "policy", "items"]]
 
 
 def test_a_service_refusal_reaches_the_analyst_as_its_message() -> None:

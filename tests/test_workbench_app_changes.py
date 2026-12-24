@@ -50,7 +50,7 @@ VALUES = {"quote_details": [{**DETAILS, **YEAR}], "policy_details": [POLICY]}
 
 def shown(premium: float) -> dict[str, Any]:
     amounts = {"premium": premium, "policy_fee": 20.0}
-    return {"pricing_output": [{"premium": premium}], "transaction_amounts": [amounts]}
+    return {"pricing_output": [{"premium": premium}], "transaction_details": [amounts]}
 
 
 def _charged(answer: dict[str, Any]) -> dict[str, float | None]:
@@ -150,7 +150,7 @@ def test_an_mta_is_made_priced_saved_and_actioned_on_the_version_it_changes(page
     }
     [changed_exposure] = priced["charge"]["changed"]
     assert (changed_exposure["column"], changed_exposure["before"]) == ("exposure", 1000.0)
-    assert not {"haute_previous", "transaction_amounts"} & priced["request"].keys()
+    assert not {"haute_previous", "transaction_details"} & priced["request"].keys()
     assert priced["request"]["quote_details"]["rating_date"] == YEAR["inception_date"]
 
     sent = {"shown": priced["tables"], "shown_charge": as_shown(priced)}
@@ -172,7 +172,7 @@ def test_an_mta_is_made_priced_saved_and_actioned_on_the_version_it_changes(page
 def test_an_mta_at_its_own_days_rates_with_a_fee_and_an_amount_typed_over(page: Page) -> None:
     made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
     typed = {"mta_fee": "25", "policy_fee_override": "-5", "override_reason": "Agreed"}
-    values = {**changed(rates_basis="Effective date"), "transaction_amounts": [typed]}
+    values = {**changed(rates_basis="Effective date"), "transaction_details": [typed]}
 
     priced = _ok(_price(page, values, entry=_entry(made)))
     saved = _ok(page.save(made, values=values, shown=priced["tables"]))
@@ -206,7 +206,7 @@ def test_a_cancellation_refunds_what_is_unused_with_no_pipeline_and_no_price(
         raise AssertionError("nothing prices a cancellation")
 
     monkeypatch.setattr(workbench_app, "score_graph", fails)
-    typed = {**changed(cancellation_reason="Sold"), "transaction_amounts": [{}]}
+    typed = {**changed(cancellation_reason="Sold"), "transaction_details": [{}]}
     opened = _ok(_change(page, bound, typed, "cancellation"))
     made, refund = opened["quote"], charging(premium=-round(500 * LEFT, 2))
     assert _charged(opened) == refund
@@ -214,7 +214,7 @@ def test_a_cancellation_refunds_what_is_unused_with_no_pipeline_and_no_price(
     # Whatever its sheets send, but for its date, its reason and what it charges.
     details = {"effective_date": "2027-04-01", "cancellation_reason": "Sold"}
     amounts = {"cancellation_fee": "25", "refund_fees": True}
-    sent = {"quote_details": [details], "transaction_amounts": [amounts]}
+    sent = {"quote_details": [details], "transaction_details": [amounts]}
     priced = _ok(_price(page, sent, entry=_entry(made)))
     saved = _ok(page.save(made, values=sent, shown=None))
 
@@ -237,9 +237,9 @@ def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
     form = copy.deepcopy(FORM)
     written = [
         ("quote_details", "cancellation_reason"),
-        ("transaction_amounts", "premium"),
-        ("transaction_amounts", "premium_charged"),
-        ("transaction_amounts", "total_charged"),
+        ("transaction_details", "premium"),
+        ("transaction_details", "premium_charged"),
+        ("transaction_details", "total_charged"),
     ]
     cells = [
         {
@@ -263,7 +263,7 @@ def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
             raise AssertionError("nothing prices a cancellation")
 
         monkeypatch.setattr(workbench_app, "score_graph", fails)
-        typed = {**changed(cancellation_reason="Sold"), "transaction_amounts": [{}]}
+        typed = {**changed(cancellation_reason="Sold"), "transaction_details": [{}]}
         made = _ok(_change(page, bound, typed, "cancellation"))["quote"]
         done = _ok(page.change(made, "action", operation=page.key()))["quote"]
         asked = {"component": _slip_id(client), "version": done["version"]}
@@ -312,7 +312,7 @@ def test_old_details_that_cannot_be_priced_say_why_and_the_mta_is_saved(
     assert "no rate" not in premium["why"] and "incident" in premium["why"].lower()
     assert priced["charge"]["other"]["total"] is None
     typed = {"premium_override": "10", "override_reason": "Agreed"}
-    values = {**changed(), "transaction_amounts": [typed]}
+    values = {**changed(), "transaction_details": [typed]}
     saved = _ok(page.save(made, values=values, shown=priced["tables"]))
     done = page.change(saved["quote"], "action", operation=page.key())
     assert _ok(done)["quote"]["stage"] == "actioned"

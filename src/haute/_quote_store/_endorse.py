@@ -34,7 +34,7 @@ from haute._quote_store._rows import (
 )
 from haute._quote_store._store import QuoteNotReadyError, QuoteStoreError
 from haute._typed_numbers import trim_typed
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_checks import Check, CheckKind, broken_rules, check_text
 from haute._workbench_form import (
     CHANGE_DETAILS,
@@ -90,7 +90,7 @@ def endorsed(
     sent = {
         **values,
         QUOTE_DETAILS_NAME: [_details(form, label, opened, values)],
-        AMOUNTS_NAME: _amounts(form, label, opened, values),
+        TRANSACTION_NAME: _amounts(form, label, opened, values),
     }
     comparison = _Comparison(
         form=form,
@@ -138,12 +138,12 @@ def _details(form: FormSpec, label: str, opened: Values, values: Values) -> dict
 
 
 def _amounts(form: FormSpec, label: str, opened: Values, values: Values) -> list[dict[str, Any]]:
-    """The ``transaction_amounts`` rows an endorsement sends, as they were opened; refused when
+    """The ``transaction_details`` rows an endorsement sends, as they were opened; refused when
     any of what is typed there is sent otherwise."""
-    held = [dict(row) for row in opened.get(AMOUNTS_NAME) or []]
-    was, sent = (next(iter(rows), {}) for rows in (held, values.get(AMOUNTS_NAME) or []))
+    held = [dict(row) for row in opened.get(TRANSACTION_NAME) or []]
+    was, sent = (next(iter(rows), {}) for rows in (held, values.get(TRANSACTION_NAME) or []))
     for table in form.data_schema.tables:
-        if table.name == AMOUNTS_NAME and any(
+        if table.name == TRANSACTION_NAME and any(
             _amount(column, sent.get(column.name)) != _amount(column, was.get(column.name))
             for column in table.inputs
             if typed_on(table, column.name)

@@ -1,4 +1,4 @@
-"""What each entry of the quotes charges, as every form's ``transaction_amounts`` holds it
+"""What each entry of the quotes charges, as every form's ``transaction_details`` holds it
 (specs/workbench).
 
 Haute's own one-row table, second in every form after ``quote_details``: a *field* for each
@@ -28,7 +28,7 @@ TransactionType = Literal["new", "mta", "cancellation"]
 TRANSACTION_TYPES: tuple[TransactionType, ...] = get_args(TransactionType)
 
 #: Haute's table of what each entry charges, by its name, which identifies it.
-AMOUNTS_NAME = "transaction_amounts"
+TRANSACTION_NAME = "transaction_details"
 
 #: What ends the name of the column typed over what a field charges, and of what it charges.
 OVERRIDE = "_override"
@@ -46,7 +46,7 @@ AmountKind = Literal["typed", "priced", "worked_out"]
 
 
 class Charge(BaseModel):
-    """How a field of ``transaction_amounts`` is charged."""
+    """How a field of ``transaction_details`` is charged."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -194,11 +194,11 @@ def field_name_problem(
         for column in (*identity, *held, *(made.name for made in made_columns(held)))
     }
     if name.casefold() in taken:
-        return f"{AMOUNTS_NAME} already has a column named {taken[name.casefold()]}"
+        return f"{TRANSACTION_NAME} already has a column named {taken[name.casefold()]}"
     for own in (override_of(name), charged_of(name)):
         if own.casefold() in taken:
             return (
-                f"Haute makes {own} for a field named {name}, and {AMOUNTS_NAME} already has "
+                f"Haute makes {own} for a field named {name}, and {TRANSACTION_NAME} already has "
                 f"{taken[own.casefold()]}"
             )
     if len(override_of(name)) > longest:
@@ -227,7 +227,7 @@ def charge_problem(charge: Charge, *, output: bool) -> str | None:
 
 
 def raw_amounts(table: Mapping[str, Any] | None, reference: str) -> dict[str, Any] | None:
-    """The form's ``transaction_amounts`` as data, made from *table*, what a form or a project's
+    """The form's ``transaction_details`` as data, made from *table*, what a form or a project's
     file holds of it, None for one from before the table: Haute's fields first in each block,
     then the project's own in their order, and after the inputs the columns Haute makes. Every
     amount has the decimal places of ``premium``. A column that is no field and that Haute does
@@ -275,7 +275,7 @@ def raw_amounts(table: Mapping[str, Any] | None, reference: str) -> dict[str, An
         for name, block in blocks.items()
     }
     return {
-        "name": AMOUNTS_NAME,
+        "name": TRANSACTION_NAME,
         "rows": "one" if table is None else table.get("rows", "one"),
         "inputs": [*inputs, *made, *strays["inputs"]],
         "outputs": [*outputs, *strays["outputs"]],

@@ -37,7 +37,7 @@ from haute._quote_store import (
     open_book,
 )
 from haute._quote_store._store import writing
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_change import Old
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
@@ -208,7 +208,7 @@ def save(
         actor=by,
         # What the pipeline answers of its amounts, unless the document says.
         priced=PricedOutputs(
-            RELEASE, {AMOUNTS_NAME: AMOUNTS, **kwargs.pop("document", document())}, old
+            RELEASE, {TRANSACTION_NAME: AMOUNTS, **kwargs.pop("document", document())}, old
         )
         if priced
         else None,
@@ -1521,7 +1521,7 @@ def test_a_quotes_outputs_open_as_the_pricing_rendered_them(book: QuoteBook) -> 
     identity = {"quote_reference": "A-1", "quote_option": 1}
     answered = finite_document(
         {
-            "transaction_amounts": {**identity, **AMOUNTS},
+            "transaction_details": {**identity, **AMOUNTS},
             "premium": {**identity, **priced["premium"]},
             "vehicle_premium": [{**identity, **row} for row in priced["vehicle_premium"]],
         }
@@ -1872,7 +1872,7 @@ def test_a_reopened_quote_answers_the_outputs_and_the_cells_it_was_saved_with(
     identity = {"quote_reference": "E-1", "quote_option": 1}
     answered = finite_document(
         {
-            "transaction_amounts": identity,
+            "transaction_details": identity,
             "equipment": [
                 {**identity, "item_number": 1, "premium": 10.0, "loading": None},
                 {**identity, "item_number": 3, "premium": 30.0, "loading": 1.5},

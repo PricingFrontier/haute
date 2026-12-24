@@ -202,7 +202,7 @@ FORM: dict[str, Any] = {
 PRICED: dict[str, list[dict[str, Any]]] = {
     "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 1234.5, "rate": 0.055}]
 }
-#: What a pricing answers of a quote whose pipeline fills no transaction_amounts.
+#: What a pricing answers of a quote whose pipeline fills no transaction_details.
 CHARGED = charge_of({})
 
 
@@ -979,12 +979,12 @@ def test_a_priced_mta_is_exported_with_what_it_charges_and_refused_once_its_vers
     MTA charges is in the columns a saved quote holds it in."""
     form = with_cells(
         cell("policy.limit", "Slip", "B2"),
-        cell("transaction_amounts.premium_charged", "Slip", "B3"),
-        cell("transaction_amounts.total_charged", "Slip", "B4"),
-        cell("transaction_amounts.premium_override", "Slip", "B5"),
+        cell("transaction_details.premium_charged", "Slip", "B3"),
+        cell("transaction_details.total_charged", "Slip", "B4"),
+        cell("transaction_details.premium_override", "Slip", "B5"),
     )
     form["sample"]["quote_details"][0].update(transaction_type="mta", effective_date="2026-08-08")
-    form["sample"]["transaction_amounts"] = [{"premium_override": "-12.5"}]
+    form["sample"]["transaction_details"] = [{"premium_override": "-12.5"}]
     form["previous"] = {"inputs": {"policy": {"state": "TX"}}, "charges": []}
     priced = to_json_safe(previewed_quote(with_own_tables(spec_of(form))))
     charged = charge_of({"premium_charged": -12.5, "total_charged": None})
@@ -1614,7 +1614,7 @@ def checked_price(
     """What pricing :func:`checked_form`'s sample gives, the second item's row first."""
     second, first = ITEMS_PRICED["items"]
     return {
-        "transaction_amounts": [AMOUNTS],
+        "transaction_details": [AMOUNTS],
         "pricing": [{**PRICED["pricing"][0], "premium_ok": premium_ok}],
         "items": [{**second, "item_ok": second_item_ok}, {**first, "item_ok": True}],
     }
@@ -1695,7 +1695,7 @@ def test_preview_checks_a_default_as_its_sheets_hold_it_though_it_is_no_typing()
     form["sample"] = {"policy": [{"vehicles": "3"}]}
     assert priced_sample(form) == {}
 
-    _, data = export(form, {**PRICED, "transaction_amounts": [AMOUNTS]})
+    _, data = export(form, {**PRICED, "transaction_details": [AMOUNTS]})
 
     assert load_workbook(io.BytesIO(data))["Slip"]["B1"].value is True
 

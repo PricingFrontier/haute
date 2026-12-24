@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
 from haute._workbench_tables import input_tables, key_text, request_columns
 
@@ -50,7 +50,7 @@ def changed_inputs(
     leaving: Collection[str] = frozenset(),
 ) -> list[ChangedInput]:
     """Every input of *form* that differs from *before* to *after*, in the form's order: but
-    those of ``transaction_amounts``, and the columns of ``quote_details`` in *leaving*. A part
+    those of ``transaction_details``, and the columns of ``quote_details`` in *leaving*. A part
     that is not of its table's shape is left for the Workbench Input to refuse."""
     numbered = {
         table.name
@@ -59,7 +59,7 @@ def changed_inputs(
     }
     changed: list[ChangedInput] = []
     for table in input_tables(form):
-        if table.name == AMOUNTS_NAME:
+        if table.name == TRANSACTION_NAME:
             continue
         names = [
             column.name

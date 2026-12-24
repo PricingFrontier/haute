@@ -24,7 +24,7 @@ from haute._json_values import JsonValueError, json_value
 from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
-from haute._workbench_amounts import AMOUNTS_NAME, TOTAL_CHARGED, charged_of
+from haute._workbench_amounts import TOTAL_CHARGED, TRANSACTION_NAME, charged_of
 from haute._workbench_charge import Charges
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
@@ -384,32 +384,32 @@ def with_outputs(
 
 
 def without_charges(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Rows]:
-    """*rows*, a quote's as the store holds them, without what its ``transaction_amounts`` row
+    """*rows*, a quote's as the store holds them, without what its ``transaction_details`` row
     says it charges: those of a quote whose amounts do not count, saved since by a Haute that
     left them as they were."""
-    table = next(table for table in form.data_schema.tables if table.name == AMOUNTS_NAME)
+    table = next(table for table in form.data_schema.tables if table.name == TRANSACTION_NAME)
     held = [
         {name: None if worked_out(table, name) else value for name, value in row.items()}
-        for row in rows.get(AMOUNTS_NAME, [])
+        for row in rows.get(TRANSACTION_NAME, [])
     ]
-    return {**rows, AMOUNTS_NAME: held}
+    return {**rows, TRANSACTION_NAME: held}
 
 
 def with_charges(rows: Mapping[str, Rows], charges: Charges | None) -> dict[str, Rows]:
-    """*rows*, the quote's, its ``transaction_amounts`` row given what Haute works out: what each
+    """*rows*, the quote's, its ``transaction_details`` row given what Haute works out: what each
     field charges and their total, each null where it cannot be, and all of them for a quote
     without *charges*, as one unpriced."""
     worked = {} if charges is None else {line.name: line.charged for line in charges.lines}
     total = None if charges is None else charges.total
     return {
         **rows,
-        AMOUNTS_NAME: [
+        TRANSACTION_NAME: [
             {
                 **row,
                 **{charged_of(name): amount for name, amount in worked.items()},
                 TOTAL_CHARGED: total,
             }
-            for row in rows[AMOUNTS_NAME]
+            for row in rows[TRANSACTION_NAME]
         ],
     }
 
@@ -447,14 +447,14 @@ def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
 
 def version_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
     """The inputs of the version of a policy *rows* hold, by table name, as a request holds the
-    version a change is made from (``PREVIOUS_KEY``): each table's but ``transaction_amounts``,
+    version a change is made from (``PREVIOUS_KEY``): each table's but ``transaction_details``,
     of the columns a request gives it, so none of the quote's identity and none the app changes
     over an entry's life. Every row is there as it was stored, one the form no longer allows
     among them, with no default filled in and nothing hidden left out; a date is its ISO text and
     a whole number itself, however large."""
     inputs: dict[str, Any] = {}
     for table in input_tables(form):
-        if table.name == AMOUNTS_NAME:
+        if table.name == TRANSACTION_NAME:
             continue
         names = [column.name for column in request_columns(table)]
         held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]

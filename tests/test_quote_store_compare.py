@@ -217,7 +217,7 @@ def test_review_includes_every_table_for_an_empty_database() -> None:
     changes = review_plan(comparison.plan, RELEASED, PROVIDERS["sqlite"])
     assert {each.table for each in changes} == {
         "quote_details",
-        "transaction_amounts",
+        "transaction_details",
         "policy",
         "haute_activity",
     }
@@ -1213,7 +1213,7 @@ def test_a_renamed_reference_is_the_only_difference_and_its_sql_keeps_every_quot
     # foreign key compared under the form's name, so nothing else differs.
     assert kinds(comparison) == {
         ("quote_details", "policy_number", "renamed"),
-        ("transaction_amounts", "policy_number", "renamed"),
+        ("transaction_details", "policy_number", "renamed"),
         ("policy", "policy_number", "renamed"),
         ("vehicles", "policy_number", "renamed"),
         (None, None, "renamed"),
@@ -1225,7 +1225,7 @@ def test_a_renamed_reference_is_the_only_difference_and_its_sql_keeps_every_quot
         ("rename reference", "haute_activity", "quote_reference"),
         ("rename reference", "policy", "quote_reference"),
         ("rename reference", "quote_details", "quote_reference"),
-        ("rename reference", "transaction_amounts", "quote_reference"),
+        ("rename reference", "transaction_details", "quote_reference"),
         ("rename reference", "vehicles", "quote_reference"),
     ]
     target.script(sql(target, renamed, comparison))
@@ -1443,7 +1443,7 @@ def test_a_reshaped_table_has_the_reference_renamed_in_place_with_every_other(
     assert comparison.plan.reference_refusals == ()
     assert sorted(
         step.table for step in comparison.plan.steps if step.kind == "rename reference"
-    ) == ["cover", "haute_activity", "policy", "quote_details", "transaction_amounts"]
+    ) == ["cover", "haute_activity", "policy", "quote_details", "transaction_details"]
     written = sql(target, after, comparison)
     # The reshape is still the analyst's, a note; the reference is renamed under it.
     assert "changes from a table of one row per quote to a table of many rows" in written

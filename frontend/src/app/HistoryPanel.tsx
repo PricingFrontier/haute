@@ -10,7 +10,7 @@ import { halfWindowWidth, SidePanel } from "../haute-ui"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
 import { columnLabel, columnOf, valueText } from "../utils/changeWords"
 import { turned } from "../utils/chargeRows"
-import { AMOUNTS_NAME } from "../utils/quoteIdentity"
+import { TRANSACTION_NAME } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
 import { madeFor, TOTAL_CHARGED } from "../utils/transactionAmounts"
 import { changeText, warningTexts } from "./endorsing"
@@ -65,14 +65,14 @@ function Charged({ entry, quote }: { entry: WorkbenchAppQuoteActivityEntry; quot
   if (form === null || entry.charge === null) return null
   const { total, overrides, reason } = entry.charge
   const refunds = quoteKind(quote) === "cancellation"
-  const said = (name: string, amount: number | null) => valueText(columnOf(form, AMOUNTS_NAME, name), refunds ? turned(amount) : amount)
+  const said = (name: string, amount: number | null) => valueText(columnOf(form, TRANSACTION_NAME, name), refunds ? turned(amount) : amount)
   if (total === null && overrides.length === 0) return null
   return (
     <ul className="flex flex-col pl-2 text-[11px] break-words" style={{ color: "var(--text-secondary)" }} data-testid="saved-charge">
-      {total !== null && <li>{refunds && total <= 0 ? `Refunds ${said(TOTAL_CHARGED, total)}` : `Charges ${valueText(columnOf(form, AMOUNTS_NAME, TOTAL_CHARGED), total)}`}</li>}
+      {total !== null && <li>{refunds && total <= 0 ? `Refunds ${said(TOTAL_CHARGED, total)}` : `Charges ${valueText(columnOf(form, TRANSACTION_NAME, TOTAL_CHARGED), total)}`}</li>}
       {overrides.map(({ field, charged }) => (
         <li key={field}>
-          {columnLabel(form, AMOUNTS_NAME, field)} typed over: {said(madeFor(field)[0], charged)}
+          {columnLabel(form, TRANSACTION_NAME, field)} typed over: {said(madeFor(field)[0], charged)}
         </li>
       ))}
       {overrides.length > 0 && reason !== null && <li>{reason}</li>}

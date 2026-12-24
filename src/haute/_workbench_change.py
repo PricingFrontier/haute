@@ -3,7 +3,7 @@ requests and the sums (specs/workbench).
 
 Everything that prices an entry goes through here, given a way to price one request: the
 underwriter app, Preview, the test quotes and the quote store. So all of them charge alike. A
-request holds what is typed of its charges under ``transaction_amounts`` and the version of the
+request holds what is typed of its charges under ``transaction_details`` and the version of the
 policy an MTA or a cancellation changes under ``haute_previous``; both are read here and neither
 is sent to the pipeline, which prices one quote's details for the full term.
 
@@ -26,12 +26,12 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from haute._execution_admission import ExecutionAdmissionError
 from haute._workbench_amounts import (
-    AMOUNTS_NAME,
     OVERRIDE,
     OVERRIDE_REASON,
     PREMIUM,
     REFUND_FEES,
     TOTAL_CHARGED,
+    TRANSACTION_NAME,
     TransactionType,
     charged_of,
 )
@@ -154,7 +154,9 @@ class Entry:
         own = _own_details(self.form)
         held = self.version.inputs.get(QUOTE_DETAILS_NAME) or {}
         return {
-            **{name: part for name, part in self.version.inputs.items() if name != AMOUNTS_NAME},
+            **{
+                name: part for name, part in self.version.inputs.items() if name != TRANSACTION_NAME
+            },
             QUOTE_DETAILS_NAME: {
                 **{name: value for name, value in held.items() if name not in own},
                 **{name: value for name, value in self.details.items() if name in own},
@@ -251,15 +253,15 @@ def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> PreviousVe
 def _typed_amounts(
     form: FormSpec, kind: TransactionType, request: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """What *request* holds under ``transaction_amounts``, each value typed as its column, of the
+    """What *request* holds under ``transaction_details``, each value typed as its column, of the
     columns typed on an entry of *kind*: what it holds under any other is not read."""
-    table = next((each for each in form.data_schema.tables if each.name == AMOUNTS_NAME), None)
-    side = next((each for each in input_tables(form) if each.name == AMOUNTS_NAME), None)
+    table = next((each for each in form.data_schema.tables if each.name == TRANSACTION_NAME), None)
+    side = next((each for each in input_tables(form) if each.name == TRANSACTION_NAME), None)
     if table is None or side is None:
         return {}
     return {
         name: value
-        for name, value in read_values(side, request.get(AMOUNTS_NAME)).items()
+        for name, value in read_values(side, request.get(TRANSACTION_NAME)).items()
         if kind in (typed_on(table, name) or ())
     }
 
@@ -305,7 +307,7 @@ def details_alone(request: Mapping[str, Any]) -> dict[str, Any]:
     """*request*, a quote's, as the pipeline prices its details and no change of them: what an
     amendment is warned by, as it changes the wording of an entry and nothing it charges."""
     return {
-        name: part for name, part in request.items() if name not in (AMOUNTS_NAME, PREVIOUS_KEY)
+        name: part for name, part in request.items() if name not in (TRANSACTION_NAME, PREVIOUS_KEY)
     }
 
 
@@ -381,9 +383,9 @@ def _why(worked: Charges) -> str | None:
 
 
 def _outputs(document: Mapping[str, Any]) -> Amounts:
-    """What a priced quote's *document* holds of ``transaction_amounts``: a number that is not
+    """What a priced quote's *document* holds of ``transaction_details``: a number that is not
     finite is none, as the quote store keeps it."""
-    held = document.get(AMOUNTS_NAME)
+    held = document.get(TRANSACTION_NAME)
     if not isinstance(held, Mapping):
         return {}
     return {name: value if holds_output(value) else None for name, value in held.items()}
@@ -393,7 +395,7 @@ def _outputs(document: Mapping[str, Any]) -> Amounts:
 
 
 class ChargeLine(BaseModel):
-    """What an entry charges for one field of ``transaction_amounts``."""
+    """What an entry charges for one field of ``transaction_details``."""
 
     model_config = ConfigDict(extra="forbid")
 

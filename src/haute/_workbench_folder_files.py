@@ -23,9 +23,9 @@ from pydantic import (
 )
 
 from haute._workbench_amounts import (
-    AMOUNTS_NAME,
     FIELD_TYPED,
     PREMIUM,
+    TRANSACTION_NAME,
     standard_field,
 )
 from haute._workbench_form import (
@@ -412,7 +412,7 @@ else:
         drop=frozenset({"id", "type", "index", "charge"}),
         replace={"name": (Name, ...)},
     )
-    #: A field of ``transaction_amounts``, always a Decimal.
+    #: A field of ``transaction_details``, always a Decimal.
     AmountFile = _derived(
         "AmountFile",
         SchemaColumn,
@@ -548,7 +548,7 @@ class QuoteDetailsFile(_File):
 
 
 class AmountsFile(_File):
-    """What the project sets on Haute's ``transaction_amounts``: each of Haute's fields it gives
+    """What the project sets on Haute's ``transaction_details``: each of Haute's fields it gives
     something, with what it gives it, and its own fields, each saying how it is charged. The
     columns Haute makes for them are written nowhere, and how a field is named and charged is
     held to by the form (``haute._workbench_form._check_amounts``)."""
@@ -573,7 +573,7 @@ class AmountsFile(_File):
                 if standard is None and column.charge is None:
                     raise ValueError(
                         f"{column.name} does not say how it is charged, which every field of "
-                        f"{AMOUNTS_NAME} the project adds does"
+                        f"{TRANSACTION_NAME} the project adds does"
                     )
                 if column.name != PREMIUM and "decimal_places" in given:
                     raise ValueError(

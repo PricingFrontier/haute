@@ -31,7 +31,7 @@ def _with_levy(tables: list[dict[str, Any]]) -> FormSpec:
     """A form of *tables* whose quotes also charge a levy over the term."""
     spec = tables_form(tables).model_dump(mode="json", by_alias=True)
     amounts = next(
-        table for table in spec["schema"]["tables"] if table["name"] == "transaction_amounts"
+        table for table in spec["schema"]["tables"] if table["name"] == "transaction_details"
     )
     amounts["outputs"].append({"name": "levy", "type": "float", "charge": {"charged": "term"}})
     return with_own_tables(FormSpec.model_validate(spec))
@@ -87,7 +87,7 @@ def rated(request: Mapping[str, Any]) -> dict[str, Any]:
     worth = sum(vessel["worth"] for vessel in request.get("vessels", []))
     premium = round(worth * (1.1 if later else 1.0), 2)
     return {
-        "transaction_amounts": {
+        "transaction_details": {
             "premium": premium,
             "policy_fee": 100.0,
             "levy": round(premium * 0.05, 2),
@@ -144,7 +144,7 @@ def mta(
             "rates_basis": basis,
             **({} if on is None else {"effective_date": on}),
         },
-        "transaction_amounts": {"mta_fee": 25, **(amounts or {})},
+        "transaction_details": {"mta_fee": 25, **(amounts or {})},
         "vessels": [dict(vessel) for vessel in vessels],
         **parts,
         "haute_previous": version(FERRY, TUG) if previous is None else previous,
@@ -163,7 +163,7 @@ def cancellation(
             "transaction_type": "cancellation",
             "effective_date": on,
         },
-        "transaction_amounts": {"cancellation_fee": 50, **(amounts or {})},
+        "transaction_details": {"cancellation_fee": 50, **(amounts or {})},
         "haute_previous": given,
     }
 
@@ -212,7 +212,7 @@ class TestWhatIsAsked:
         ]
         for request in asked:
             # Haute's own to read: no node sees either.
-            assert request.keys().isdisjoint({"transaction_amounts", "haute_previous"})
+            assert request.keys().isdisjoint({"transaction_details", "haute_previous"})
             assert request["quote_details"].items() >= YEAR.items()
             assert request["quote_details"]["transaction_type"] == "mta"
             assert request["quote_details"]["quote_option"] == 2
@@ -343,7 +343,7 @@ class TestTheExamples:
 
         assert entry_of(FORM, made).details["effective_date"] == "2026-01-01"
         assert refunded() == pytest.approx(-charged + 100 + 25)
-        made["transaction_amounts"]["refund_fees"] = True
+        made["transaction_details"]["refund_fees"] = True
         assert refunded() == pytest.approx(-charged)
         assert worked(made).answer.days_left == 365
 
@@ -401,7 +401,7 @@ class TestWhatCannotBeWorkedOut:
         def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
             answered = rated(request)
             if len(request["vessels"]) == 3:
-                del answered["transaction_amounts"]["levy"]
+                del answered["transaction_details"]["levy"]
             return answered
 
         answer = worked(mta(FERRY, TUG, SECOND_TUG), price).answer
@@ -446,8 +446,8 @@ class TestWhatIsRefused:
                 {"haute_previous": {"inputs": {}, "charges": [{"option": 1, "from": 5}]}},
                 r"haute_previous.charges\[0\].from: ",
             ),
-            ({"transaction_amounts": {"mta_fee": "x"}}, "transaction_amounts.mta_fee is 'x', not"),
-            ({"transaction_amounts": []}, "transaction_amounts is a list, not an object"),
+            ({"transaction_details": {"mta_fee": "x"}}, "transaction_details.mta_fee is 'x', not"),
+            ({"transaction_details": []}, "transaction_details is a list, not an object"),
         ],
     )
     def test_a_request_that_does_not_fit_names_the_spot(
@@ -527,8 +527,8 @@ class TestWhatChanged:
 class TestNotices:
     def test_old_details_that_now_price_otherwise_on_the_same_day_are_said(self) -> None:
         def dearer(request: Mapping[str, Any]) -> Mapping[str, Any]:
-            answered = rated(request)["transaction_amounts"]
-            return {"transaction_amounts": {**answered, "premium": answered["premium"] + 150.5}}
+            answered = rated(request)["transaction_details"]
+            return {"transaction_details": {**answered, "premium": answered["premium"] + 150.5}}
 
         said_of_old = (
             "The old details now price at 12,150.50, and were priced at 12,000. The charge may "

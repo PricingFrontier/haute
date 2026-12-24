@@ -32,7 +32,7 @@ const SHOWN_MANAGED: ReadonlySet<string> = new Set([QUOTE_DETAILS.transaction_ty
 /**
  * Schema rows users need to build the form, the quote's reference and option among them; the
  * rest of the managed quote metadata stays in storage, and the columns Haute makes for a field
- * of `transaction_amounts` are named in its details.
+ * of `transaction_details` are named in its details.
  */
 export const schemaColumns = (table: SchemaTable): SchemaColumn[] => tableColumns(table).filter((column) =>
   (!isManagedDetail(table, column) || isQuoteKey(table, column) || SHOWN_MANAGED.has(column.name)) && !isMadeColumn(table, column),
@@ -48,7 +48,7 @@ export const DETAILS_TITLE =
   "Haute's table of a quote's details: the underwriter app keeps it with each quote and lists it on the Quotes page. " +
   "Its columns are fixed; place them on the sheets, and give them labels, help and rules."
 
-/** What Haute's transaction_amounts table is, on its lock. */
+/** What Haute's transaction_details table is, on its lock. */
 export const AMOUNTS_TITLE =
   "Haute's table of what each quote, MTA and cancellation charges: one amount a column. " +
   "Its own amounts stay; add others, and place them on the sheets."
@@ -107,7 +107,7 @@ function rulesParts(table: SchemaTable, column: SchemaColumn): string[] {
 export const chargedOn = (on: readonly TransactionType[]): string =>
   ({ new: "New quotes and renewals", mta: "MTAs", "new,mta": "New quotes, renewals and MTAs", cancellation: "Cancellations" })[on.join()] ?? on.join(", ")
 
-/** How a field of `transaction_amounts` is charged, in a few words. */
+/** How a field of `transaction_details` is charged, in a few words. */
 const chargeParts = (charge: Charge): string[] => [
   charge.charged === "term" ? "over the term" : `once, on ${chargedOn(charge.on).replace(/^N/, "n").replace(/^C/, "c")}`,
   ...(charge.in_total ? [] : ["outside the total"]),

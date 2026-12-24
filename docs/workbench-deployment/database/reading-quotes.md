@@ -88,7 +88,7 @@ SELECT d.quote_reference, COALESCE(d.term, 1) AS term,
                                        THEN a.total_charged END)
             THEN SUM(a.total_charged) END AS total
 FROM quote_details AS d
-LEFT JOIN transaction_amounts AS a
+LEFT JOIN transaction_details AS a
   ON a.quote_reference = d.quote_reference AND a.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
 GROUP BY d.quote_reference, COALESCE(d.term, 1);
@@ -98,7 +98,7 @@ Both are empty for a term with an entry whose amounts are missing or are of an e
 
 ## What each entry charged
 
-[`transaction_amounts`](../../building-the-workbench/schema.md#transaction-amounts) has two figures for each amount:
+[`transaction_details`](../../building-the-workbench/schema.md#transaction-details) has two figures for each amount:
 
 - **premium** is for the full term of the policy as the quote or MTA leaves it. Adding these up counts the same cover more than once.
 - **premium_charged** is what that quote, MTA or cancellation charged, negative for a refund. Add these up for what the customer paid. **total_charged** is the same with the fees.
@@ -119,7 +119,7 @@ Everything charged or refunded from a day in 2026:
 SELECT COALESCE(d.effective_date, d.inception_date) AS from_day,
        d.broker, a.premium_charged, a.total_charged
 FROM quote_details AS d
-JOIN transaction_amounts AS a ON a.quote_reference = d.quote_reference
+JOIN transaction_details AS a ON a.quote_reference = d.quote_reference
                              AND a.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
   AND d.charge_version = d.content_version

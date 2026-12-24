@@ -6,7 +6,7 @@ A test quote is one JSON file in the project's test-quote folder, ``tests/quotes
 sample's request, under the stand-in identity, with what is typed of its charges and the
 version an MTA or a cancellation changes), ``expected`` the Workbench Output's answer as the
 underwriter app's price route gives it and, under ``haute_charge``, what the quote charges by
-the ``transaction_amounts`` columns that hold it, accepted by the analyst. A test quote is
+the ``transaction_details`` columns that hold it, accepted by the analyst. A test quote is
 priced on the project as saved, as ``haute app build`` prices it in CI, and always from its
 stored request, so Preview and CI price the same request and agree on what moved.
 """
@@ -26,7 +26,7 @@ from pydantic import ValidationError
 from haute._input_files import without_bom
 from haute._json_files import render_json_bytes
 from haute._output_assembler import render_output_document
-from haute._workbench_amounts import AMOUNTS_NAME, TOTAL_CHARGED, charged_of
+from haute._workbench_amounts import TOTAL_CHARGED, TRANSACTION_NAME, charged_of
 from haute._workbench_change import (
     charged_amounts,
     entry_of,
@@ -434,10 +434,10 @@ def _removed(
 
 def _uncharged(form: FormSpec, charge: Mapping[str, Any]) -> tuple[str, ...]:
     """The columns of *charge*, what a test quote expects to be charged, that *form*'s
-    ``transaction_amounts`` no longer has."""
+    ``transaction_details`` no longer has."""
     fields, _ = amount_fields(form)
     held = {TOTAL_CHARGED, *(charged_of(each.name) for each in fields)}
-    return tuple(f"{AMOUNTS_NAME}.{name}" for name in charge if name not in held)
+    return tuple(f"{TRANSACTION_NAME}.{name}" for name in charge if name not in held)
 
 
 def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:

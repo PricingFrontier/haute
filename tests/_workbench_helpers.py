@@ -11,7 +11,7 @@ from typing import Any
 
 from haute._config_validation import FORM_GIVEN_KEYS
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_change import ChargeLine, EntryCharge
 from haute._workbench_folder import folder_files
 from haute._workbench_form import FormSpec, with_own_tables
@@ -90,7 +90,7 @@ def without_form_tables(graph: PipelineGraph) -> PipelineGraph:
     return graph.model_copy(update={"nodes": nodes, "submodels": submodels})
 
 
-#: What a pipeline answers of Haute's ``transaction_amounts`` where what a quote charges is not
+#: What a pipeline answers of Haute's ``transaction_details`` where what a quote charges is not
 #: what a test is about: no quote is marked final without it.
 AMOUNTS: dict[str, float] = {"premium": 500.0, "policy_fee": 0.0}
 
@@ -101,10 +101,12 @@ def with_amounts(
     """*graph* with a node filling :data:`AMOUNTS`, read from the one row of *frame* of its
     Workbench Input *source*, and its Workbench Output holding their table; or filling what
     *code* selects, from that frame and *others*."""
-    table = next(table for table in output_tables(tables_form([])) if table.name == AMOUNTS_NAME)
+    table = next(
+        table for table in output_tables(tables_form([])) if table.name == TRANSACTION_NAME
+    )
     [output] = [n for n in graph.nodes if n.data.nodeType is NodeType.WORKBENCH_OUTPUT]
     config = output.data.config
-    if not any(held["name"] == AMOUNTS_NAME for held in config["tables"]):
+    if not any(held["name"] == TRANSACTION_NAME for held in config["tables"]):
         config["tables"] = [table.model_dump(mode="json"), *config["tables"]]
     filled = ", ".join(f"{name}=pl.lit({json.dumps(value)})" for name, value in AMOUNTS.items())
     node = GraphNode(

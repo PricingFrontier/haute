@@ -86,7 +86,7 @@ def test_a_database_opens_from_its_catalogue_alone_in_any_environment(url: str) 
     # tables serves another as it stands, dev's as any other's.
     assert tables(url) == {
         "quote_details",
-        "transaction_amounts",
+        "transaction_details",
         "policy",
         "vehicles",
         "haute_activity",

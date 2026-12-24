@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_form import identity_names, raw_reference
 
 #: A number has moved when it differs from the value before by more than this part of it: a
@@ -285,11 +285,11 @@ def _key_label(index: str, value: Any) -> str:
 def compare_charges(
     before: Mapping[str, Any], after: Mapping[str, Any], tolerance: float | None = None
 ) -> tuple[Move, ...]:
-    """What a quote charges in two answers, the amounts by the ``transaction_amounts`` column
+    """What a quote charges in two answers, the amounts by the ``transaction_details`` column
     each is kept in, compared on the columns both hold, as :func:`compare_quote` compares a
     value."""
     return tuple(
-        Move(AMOUNTS_NAME, None, column, was, after[column])
+        Move(TRANSACTION_NAME, None, column, was, after[column])
         for column, was in before.items()
         if column in after and moved(was, after[column], tolerance)
     )

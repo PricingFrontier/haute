@@ -634,7 +634,7 @@ Out of scope:
   `modified_by`, `haute_version` and `validation_passed`, in that order, `inception_date`, `expiry_date`,
   `effective_date`, `rating_date`, `created_date` and `modified_date` Dates, `is_renewal`,
   `cancelled_from_inception`, `archived` and `validation_passed` True/false, `quote_option` an Integer and
-  the rest Text. Second is Haute's table of what each entry charges, `transaction_amounts`
+  the rest Text. Second is Haute's table of what each entry charges, `transaction_details`
   (What each entry charges, below). A form
   read or saved without it takes it on, and one holding it as an earlier Haute made it is
   brought to today's: one Haute makes no more is dropped (`valid_until`,
@@ -978,7 +978,7 @@ Out of scope:
   folder's path from the project root (`rating/workbench`). The editor reads it once when it starts. While the workbench is not
   enabled nothing in the editor changes on its account.
 - **The tables.** `GET /api/workbench/tables` answers each input table's inputs as `tables`,
-  `transaction_amounts`' aside, as no node reads what is typed there, the
+  `transaction_details`' aside, as no node reads what is typed there, the
   sample quote as `sample`, each output table's outputs as `response_tables`, as the
   pipeline holds them (The tables as the pipeline holds them, below) and as the form defines
   them now. It answers nothing of the columns the quote store keeps beside the form's, which
@@ -1492,7 +1492,7 @@ Out of scope:
   hidden in Build, Preview and schema search. Existing forms, field settings, sheets,
   runtime behavior and SQL definitions are preserved; this is schema-pane visibility
   only. A user column with the same name in another table remains visible and editable.
-  `transaction_amounts`, second, keeps its name, rows and place likewise, and takes fields of the
+  `transaction_details`, second, keeps its name, rows and place likewise, and takes fields of the
   project's own: its schema view lists the fields alone, each with how it is charged, Haute's four with
   those settings fixed, and a field's settings name the columns Haute makes for it.
   Renaming the reference there is one undo step that renames `quote_details`' column, the
@@ -2199,7 +2199,7 @@ Out of scope:
   makes the sample an MTA or a cancellation from that date, starting with the defaults of what is typed
   of its charges, all in one undo step; the analyst types the change on the sheets, and what it
   charges in the charge panel (below). The version is what was priced: its inputs, its outputs of
-  `transaction_amounts`, the earliest day it can be changed from, and the term's charges, which are
+  `transaction_details`, the earliest day it can be changed from, and the term's charges, which are
   those the version was given, if it is an MTA itself, and then its own. So a cancellation of an MTA
   refunds both entries.
 
@@ -3431,7 +3431,7 @@ Out of scope:
   form's input tables and its sample the form's sample quote (The tables as the pipeline
   holds them), read from the form folder wherever the pipeline runs (below).
   - **Read as dataframes.** A Workbench Input has one port per input table but
-    `transaction_amounts`, `<table>_input`, and reads a quote
+    `transaction_details`, `<table>_input`, and reads a quote
     into them with no JSON path, each table under its own name in the quote: a one-row table
     is its one row (of nulls when the quote does not hold it) and a many-row table the rows
     the quote holds.
@@ -3884,7 +3884,7 @@ Out of scope:
   running release and passes every check of its form (`quote_checks`), and is refused
   naming each it fails. The checks are one for each rule a column holds, in the schema's
   order: Required, on an input or an output, that it holds a value, as every amount the
-  pipeline fills in Transaction amounts is on the entries it is charged on; a range, that a value
+  pipeline fills in Transaction details is on the entries it is charged on; a range, that a value
   held is within it; allowed values, that a value held is one of them, compared as the
   column's type reads them; and a validation, that it holds true, false and null both
   failing, so a validation the pipeline leaves unfilled stops the quote. A check holds
@@ -4428,7 +4428,7 @@ cancellation. The pipeline prices the **full term** of the policy an entry holds
 and never sees the version before, the days left or the refund. Settled with the owner on 23 December
 2026.
 
-- `transaction_amounts`, a table of every schema, holds two amounts for each field: what it is for the
+- `transaction_details`, a table of every schema, holds two amounts for each field: what it is for the
   full term, which the pipeline prices, and what this entry **charges**, which Haute works out.
 - On an MTA the underwriter chooses the effective date and the rates, inception or the effective
   date's. Haute prices the old and the new details on those rates and charges the difference for the
@@ -4439,7 +4439,7 @@ and never sees the version before, the days left or the refund. Settled with the
 
 #### The table
 
-`transaction_amounts` holds one row for each entry. It is Haute's own table, second in every schema
+`transaction_details` holds one row for each entry. It is Haute's own table, second in every schema
 after `quote_details`, and a project's own table cannot take its name.
 
 | Field | Filled by | Charged | On |
@@ -4495,12 +4495,12 @@ table:
   files. The schema pane lists the fields alone, and each field's settings name the columns it has.
   They are placed on sheets and exports as any column.
 - `premium` is headed **Full-term premium**, and any other by its name, until the project labels it.
-- `schema/transaction_amounts.json` holds what the project sets on Haute's fields, and its own.
+- `schema/transaction_details.json` holds what the project sets on Haute's fields, and its own.
 
-*Filling it.* The table has outputs, so the Workbench Output has `transaction_amounts_output`. The
+*Filling it.* The table has outputs, so the Workbench Output has `transaction_details_output`. The
 frame connected to it holds `premium`, `policy_fee` and each output the project adds, by name. What is
 typed in the table is never sent to the pipeline: the Workbench Input has no
-`transaction_amounts_input`, and a request holds the typed columns under `transaction_amounts`, which
+`transaction_details_input`, and a request holds the typed columns under `transaction_details`, which
 Haute reads and no node does.
 
 *How it is held.* Each column is of one of three kinds, said by one function in Python and one in the
@@ -4511,7 +4511,7 @@ view, and everything that reads or writes the table goes by it:
 | Columns | The input fields, `_override`, `refund_fees`, `override_reason` | The output fields | `_charged`, `total_charged` |
 | Block of the schema | Inputs | Outputs | Inputs, as `validation_passed` is |
 | In a request | Yes | No | No |
-| Port | None | `transaction_amounts_output` | None |
+| Port | None | `transaction_details_output` | None |
 | A save writes | What the page sent | What was priced | The server's sums, whatever the page sent |
 | Amend | Leaves it | Leaves it | Leaves it |
 | On the sheets, in an export and in a quote opened again | As an input | As an output, none while the quote holds no price | As an input, so a cancellation shows them with no price |
@@ -4641,7 +4641,7 @@ reads and no node does:
 {
   "quote_details": {"quote_reference": "ABC-1", "quote_option": 3, "transaction_type": "mta",
                     "effective_date": "2026-08-08", "rates_basis": "Effective date"},
-  "transaction_amounts": {"mta_fee": 25},
+  "transaction_details": {"mta_fee": 25},
   "policy": {"sum_insured": 500000},
   "haute_previous": {
     "inputs": {"quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31",
@@ -4655,11 +4655,11 @@ reads and no node does:
 }
 ```
 
-- `inputs` is each input table as the version holds it, without `transaction_amounts`.
+- `inputs` is each input table as the version holds it, without `transaction_details`.
 - `earliest` is the first day a change of the version can take effect on: its inception, or the later
   effective date of an MTA or an amendment already made. A change made in Preview or a test quote is so
   refused the same days as one in the app.
-- `priced` is the version's own outputs of `transaction_amounts`, for the first notice below.
+- `priced` is the version's own outputs of `transaction_details`, for the first notice below.
 - `charges` is the term's charges, an entry each in the order they were made: its option; the day it
   took effect, which is the inception date on a new quote or a renewal; the names its total was made
   of; and in `amounts` each field's `_charged` by the field's name. One whose amounts do not count
@@ -4754,7 +4754,7 @@ sheet, stands what it charges. An analyst places nothing for it.
 - Its boxes are the cells of the two tables, so one an analyst also put on a sheet holds the same
   value. They take typing exactly when the sheets do.
 - **What changed** lists every input that differs between the two versions but those of
-  `transaction_amounts`: the table, the row, the column and both values, a row added or taken off
+  `transaction_details`: the table, the row, the column and both values, a row added or taken off
   whole. A field added to the form since the policy was bound is empty on the old version, and is
   here. Rows match by their index; in a Numbered table two rows holding the same match first, so
   deleting the first row does not list all those after it.
@@ -4775,7 +4775,7 @@ was priced.
 
 #### What the store keeps
 
-`transaction_amounts` is a table of the database as every table of the schema is, keyed by the reference
+`transaction_details` is a table of the database as every table of the schema is, keyed by the reference
 and the option.
 
 *A save* writes its whole row, in the save's one transaction: the typed fields the page sent, the outputs
@@ -4839,7 +4839,7 @@ it, the other choice's total left out until the next pricing.
 written with it at its next save. `quote_details.cancellation_fee`, where the fee was, is retired, and a
 field placed on a sheet for it shows **Missing column**, as one for any column taken out does. A pipeline
 fills nothing until a frame is connected, so its quotes save as drafts and are not marked final:
-"transaction_amounts.Full-term premium needs a value". A hosted database gains the table and the columns
+"transaction_details.Full-term premium needs a value". A hosted database gains the table and the columns
 through the SQL the schema pane exports, and until it is run the app opens no quote, naming them. Policies
 already bound hold no amounts: they take an MTA, and a cancellation of one asks for each refund to be
 typed.
@@ -4856,16 +4856,16 @@ change goes through it, so all of them charge alike:
 | Preview | `POST /api/workbench/price` runs each pricing on the pipeline open in the editor and answers the tables and `charge`. Preview prices every sample through it |
 | A test quote | Its `input` holds `haute_previous`, and its `expected` a `haute_charge` of any of the `_charged` columns and `total_charged`, each compared as any number is, within its tolerance. A cancellation's `expected` holds that alone |
 | `haute app test`, and the test-quote run of a workbench project's CI | Price a change as above |
-| `haute deploy`, `haute smoke` and `haute impact`, which send test quotes to an endpoint | Leave out an MTA or a cancellation, saying how many: "2 test quotes are MTAs or cancellations, which the endpoint does not price: left out". A new quote is sent without its `transaction_amounts`, and its expected outputs are compared without `haute_charge`. A folder holding nothing else is refused as an empty one is |
+| `haute deploy`, `haute smoke` and `haute impact`, which send test quotes to an endpoint | Leave out an MTA or a cancellation, saying how many: "2 test quotes are MTAs or cancellations, which the endpoint does not price: left out". A new quote is sent without its `transaction_details`, and its expected outputs are compared without `haute_charge`. A folder holding nothing else is refused as an empty one is |
 | The impact report on saved quotes | Compares the `_charged` amounts too. A change on an app from a Haute that kept no charges is not compared, saying so |
 
 *In the editor*, a Workbench Input on a sample that is a change gives the sample's own details with its
 `rating_date`, and nothing of the version before. A cancellation's sample previews at the full term, as a
 new quote on its details would.
 
-*A deployed endpoint* answers `transaction_amounts` with the outputs the pipeline filled, and works
+*A deployed endpoint* answers `transaction_details` with the outputs the pipeline filled, and works
 nothing out. It refuses `transaction_type` `mta` and `cancellation`, `haute_previous`, and a
-`transaction_amounts` in a request: "this endpoint prices new quotes; an MTA or a cancellation is priced by
+`transaction_details` in a request: "this endpoint prices new quotes; an MTA or a cancellation is priced by
 the underwriter app". It never prices one as a new quote. Haute's own pricings say so to the reader, so a
 caller cannot. Its schema does not hold `haute_previous`.
 

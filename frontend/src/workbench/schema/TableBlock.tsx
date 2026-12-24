@@ -4,7 +4,7 @@
  * move within their block or into the other; keys keep
  * their canonical placement while shown once. Managed metadata is hidden, with its
  * database problems available in the table's details (specs/workbench). Haute's own tables
- * keep their names, rows and place, and `transaction_amounts` takes the project's own amounts.
+ * keep their names, rows and place, and `transaction_details` takes the project's own amounts.
  */
 import { ChevronDown, ChevronRight, Lock, Trash2 } from "lucide-react"
 import { useRef, useState, type DragEvent, type KeyboardEvent } from "react"
@@ -133,7 +133,7 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
   })
   const visible = new Set(schemaColumns(table).map((column) => column.name))
   const count = visible.size
-  // Haute's quote_details table keeps its columns, and its transaction_amounts takes more; each
+  // Haute's quote_details table keeps its columns, and its transaction_details takes more; each
   // keeps its name and its one row, and in Preview every table keeps its structure.
   const locked = isQuoteDetails(table)
   const hautes = keptWhole(table.name)
