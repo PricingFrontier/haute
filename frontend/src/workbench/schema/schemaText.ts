@@ -3,7 +3,7 @@ import { type FocusEvent } from "react"
 import type { FormSpec, SchemaColumn, SchemaTable } from "../../api/types"
 import { INPUT_STYLE } from "../../components/form"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
-import { isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, tableColumns, type TransactionType } from "../../utils/quoteIdentity"
+import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, tableColumns, type TransactionType } from "../../utils/quoteIdentity"
 import { formattedNumber } from "../../utils/sheetValues"
 import { type Charge, isMadeColumn, PREMIUM } from "../../utils/transactionAmounts"
 import { isNumeric } from "../columnTypes"
@@ -26,8 +26,8 @@ export const COLUMN_NAME_WIDTH = "w-96 min-w-0"
 /** A locked column's name box: a field's border, on a grey lighter than the pane's. */
 export const LOCKED_FIELD_STYLE = { ...INPUT_STYLE, background: "var(--bg-hover)" }
 
-/** The columns the app sets that the schema shows beside the identity: what change an entry is and what its checks came to, which a sheet may show. */
-const SHOWN_MANAGED: ReadonlySet<string> = new Set([QUOTE_DETAILS.transaction_type, QUOTE_DETAILS.validation_passed])
+/** The columns the app sets that the schema shows beside the identity, which a sheet may show: what change an entry is, the day whose rates price it and what its checks came to. */
+const SHOWN_MANAGED: ReadonlySet<string> = new Set([ENTRY_DETAILS.transaction_type, ENTRY_DETAILS.rating_date, QUOTE_DETAILS.validation_passed])
 
 /**
  * Schema rows users need to build the form, the quote's reference and option among them; the
@@ -50,8 +50,8 @@ export const DETAILS_TITLE =
 
 /** What Haute's transaction_details table is, on its lock. */
 export const AMOUNTS_TITLE =
-  "Haute's table of what each quote, MTA and cancellation charges: one amount a column. " +
-  "Its own amounts stay; add others, and place them on the sheets."
+  "Haute's table of what each quote, MTA and cancellation is, and what it charges: one amount a column. " +
+  "Its own columns stay; add other amounts, and place them on the sheets."
 
 /** The form as the store holds it now, for an edit that builds on it. */
 export function currentForm(): FormSpec {

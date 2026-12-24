@@ -1,8 +1,10 @@
-"""What each entry of the quotes charges, as every form's ``transaction_details`` holds it
-(specs/workbench).
+"""An entry of the quotes as every form's ``transaction_details`` holds it: what it is, and what
+it charges (specs/workbench).
 
-Haute's own one-row table, second in every form after ``quote_details``: a *field* for each
-amount, and the columns Haute makes beside them. Four fields are Haute's, the premium and the
+Haute's own one-row table, second in every form after ``quote_details``. The columns saying what
+the entry is lead it (:data:`ENTRY_COLUMNS`), each what Haute makes it but for what a project may
+set on ``quote_details``' too. Then a *field* for each amount, and the columns Haute makes beside
+them. Four fields are Haute's, the premium and the
 three fees, and a project adds its own, each saying how it is charged (:class:`Charge`): an
 output, which the pipeline prices, or an input, which the underwriter types. For each field
 Haute makes ``<field>_override``, typed over what it worked out, and ``<field>_charged``, what
@@ -27,8 +29,28 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 TransactionType = Literal["new", "mta", "cancellation"]
 TRANSACTION_TYPES: tuple[TransactionType, ...] = get_args(TransactionType)
 
-#: Haute's table of what each entry charges, by its name, which identifies it.
+#: Haute's table of what each entry is and what it charges, by its name, which identifies it.
 TRANSACTION_NAME = "transaction_details"
+
+#: Which day's rates an MTA is priced at, as ``rates_basis`` says it: its policy's inception's,
+#: or its own effective date's.
+RatesBasis = Literal["Inception", "Effective date"]
+RATES_BASES: tuple[RatesBasis, ...] = get_args(RatesBasis)
+INCEPTION_RATES, EFFECTIVE_RATES = RATES_BASES
+#: The columns of ``transaction_details`` that say what an entry is, which lead it: each one's
+#: name and type. They are inputs, and each reaches the pipeline.
+ENTRY_COLUMNS: tuple[tuple[str, Literal["str", "date", "bool"]], ...] = (
+    ("transaction_type", "str"),
+    ("effective_date", "date"),
+    ("rates_basis", "str"),
+    ("rating_date", "date"),
+    ("cancelled_from_inception", "bool"),
+    ("cancellation_reason", "str"),
+)
+ENTRY_NAMES: tuple[str, ...] = tuple(name for name, _ in ENTRY_COLUMNS)
+#: The allowed values Haute gives its own columns, which no project sets and none of its files
+#: holds.
+ENTRY_OPTIONS: Mapping[str, tuple[str, ...]] = {"rates_basis": RATES_BASES}
 
 #: What ends the name of the column typed over what a field charges, and of what it charges.
 OVERRIDE = "_override"
@@ -146,6 +168,12 @@ def made_columns(fields: Iterable[str]) -> list[MadeColumn]:
     ]
 
 
+#: Every column of Haute's own in the table, whatever a project adds to it.
+HAUTE_NAMES: frozenset[str] = frozenset(
+    {*ENTRY_NAMES, *_STANDARD, *(column.name for column in made_columns(_STANDARD))}
+)
+
+
 def amount_kind(name: str, fields: Mapping[str, bool]) -> AmountKind | None:
     """How the column *name* of a table of *fields*, each saying whether it is an output, is
     filled; None for the quote's identity, and any other column that is none of the table's."""
@@ -191,7 +219,12 @@ def field_name_problem(
     held = [*fields]
     taken = {
         column.casefold(): column
-        for column in (*identity, *held, *(made.name for made in made_columns(held)))
+        for column in (
+            *identity,
+            *ENTRY_NAMES,
+            *held,
+            *(made.name for made in made_columns(held)),
+        )
     }
     if name.casefold() in taken:
         return f"{TRANSACTION_NAME} already has a column named {taken[name.casefold()]}"
@@ -228,7 +261,8 @@ def charge_problem(charge: Charge, *, output: bool) -> str | None:
 
 def raw_amounts(table: Mapping[str, Any] | None, reference: str) -> dict[str, Any] | None:
     """The form's ``transaction_details`` as data, made from *table*, what a form or a project's
-    file holds of it, None for one from before the table: Haute's fields first in each block,
+    file holds of it, None for one from before the table: the columns saying what an entry is
+    first, as the project has them, then Haute's fields first in each block,
     then the project's own in their order, and after the inputs the columns Haute makes. Every
     amount has the decimal places of ``premium``. A column that is no field and that Haute does
     not make stays where it is, for the form's check to refuse; None when *table* is too
@@ -263,7 +297,21 @@ def raw_amounts(table: Mapping[str, Any] | None, reference: str) -> dict[str, An
             shown = by_name[column.field or PREMIUM]
             given |= {key: shown[key] for key in (*_SHOWN_AS, "decimal_places") if key in shown}
         made.append(given)
-    known = {column["name"] for column in made}
+    entry = {
+        column["name"]: column
+        for column in blocks["inputs"]
+        if column["name"] in ENTRY_NAMES and column.get("charge") is None
+    }
+    said: list[dict[str, Any]] = [
+        {
+            "type": kind,
+            **({"options": [*ENTRY_OPTIONS[name]]} if name in ENTRY_OPTIONS else {}),
+            **entry.get(name, {}),
+            "name": name,
+        }
+        for name, kind in ENTRY_COLUMNS
+    ]
+    known = {column["name"] for column in (*said, *made)}
     # A field in a block it is not one of's, or a column that says no charge, is no field.
     strays = {
         name: [
@@ -277,7 +325,7 @@ def raw_amounts(table: Mapping[str, Any] | None, reference: str) -> dict[str, An
     return {
         "name": TRANSACTION_NAME,
         "rows": "one" if table is None else table.get("rows", "one"),
-        "inputs": [*inputs, *made, *strays["inputs"]],
+        "inputs": [*said, *inputs, *made, *strays["inputs"]],
         "outputs": [*outputs, *strays["outputs"]],
     }
 

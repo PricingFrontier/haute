@@ -28,8 +28,8 @@ const form: FormSpec = {
   },
 }
 const DATES = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
-const MTA: SampleRow = { ...DATES, transaction_type: "mta", effective_date: "2026-07-01", rates_basis: "Inception" }
-const CANCELLATION: SampleRow = { ...DATES, transaction_type: "cancellation", effective_date: "2026-07-01", cancellation_reason: "Sold" }
+const MTA: SampleRow = { transaction_type: "mta", effective_date: "2026-07-01", rates_basis: "Inception" }
+const CANCELLATION: SampleRow = { transaction_type: "cancellation", effective_date: "2026-07-01", cancellation_reason: "Sold" }
 
 type Line = EntryCharge["lines"][number]
 const line = (field: string, given: Partial<Line> = {}): Line => ({ field, before: 0, after: null, worked_out: null, why: null, override: null, charged: 0, in_total: true, ...given })
@@ -65,10 +65,10 @@ const CANCELLATION_CHARGE = charge("cancellation", {
 
 const initial = { form: useWorkbenchFormStore.getState(), preview: useWorkbenchPreviewStore.getState(), pricing: useWorkbenchPricingStore.getState(), view: useWorkbenchViewStore.getState() }
 const quote = () => useWorkbenchPreviewStore.getState().quote
-const amounts = () => quote().transaction_details?.[0] ?? {}
-/** The underwriter app with a change open, priced as it stands unless `charged` is null. */
-function opened(details: SampleRow, charged: EntryCharge | null, typed: SampleRow = {}, readOnly = false) {
-  const values = { quote_details: [details], transaction_details: [typed] }
+const transaction = () => quote().transaction_details?.[0] ?? {}
+/** The underwriter app with `entry` open and `typed` of what it charges, priced as it stands unless `charged` is null. */
+function opened(entry: SampleRow, charged: EntryCharge | null, typed: SampleRow = {}, readOnly = false) {
+  const values = { quote_details: [DATES], transaction_details: [{ ...entry, ...typed }] }
   const price = charged === null ? null : ({ basis: basisOf(form, values), sample: {}, tables: {}, charge: charged } as unknown as SamplePrice)
   useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: true })
   useWorkbenchPreviewStore.getState().open(values, price, readOnly)
@@ -95,7 +95,7 @@ afterEach(() => {
 
 describe("ChargePanel", () => {
   it("shows none on a new quote, nor while building", () => {
-    const { container } = opened({ ...DATES, transaction_type: "new" }, null)
+    const { container } = opened({ transaction_type: "new" }, null)
     expect(container).toBeEmptyDOMElement()
     act(() => useWorkbenchPreviewStore.getState().open({ quote_details: [MTA] }, null, false))
     expect(screen.getByTestId("charge-panel")).toBeInTheDocument()
@@ -131,8 +131,7 @@ describe("ChargePanel", () => {
       key("Override reason", "Agreed with the broker")
       fireEvent.click(screen.getByRole("radio", { name: /^Effective date/ }))
 
-      expect(amounts()).toMatchObject({ mta_fee: "30", premium_override: "90", override_reason: "Agreed with the broker" })
-      expect(quote().quote_details[0]).toMatchObject({ rates_basis: "Effective date" })
+      expect(transaction()).toMatchObject({ mta_fee: "30", premium_override: "90", override_reason: "Agreed with the broker", rates_basis: "Effective date" })
       // What was worked out is for the values before.
       expect(screen.getByTestId("charged-premium")).toHaveStyle({ opacity: "0.5" })
     })
@@ -145,7 +144,7 @@ describe("ChargePanel", () => {
       fireEvent.change(add, { target: { value: "policy_fee" } })
       key("Policy fee override", "-40")
 
-      expect(amounts()).toMatchObject({ policy_fee_override: "-40" })
+      expect(transaction()).toMatchObject({ policy_fee_override: "-40" })
       expect(shownLines()).toEqual(["premium", "mta_fee", "policy_fee", "levy"])
     })
 
@@ -187,7 +186,7 @@ describe("ChargePanel", () => {
       key("Full-term premium override", "480")
       key("Cancellation fee", "35")
 
-      expect(amounts()).toMatchObject({ premium_override: "-480", cancellation_fee: "35" })
+      expect(transaction()).toMatchObject({ premium_override: "-480", cancellation_fee: "35" })
       expect(screen.getByLabelText("Full-term premium override")).toHaveValue("480.00")
     })
 
@@ -195,17 +194,15 @@ describe("ChargePanel", () => {
       opened(CANCELLATION, CANCELLATION_CHARGE, { cancellation_fee: "35" })
       fireEvent.click(screen.getByRole("checkbox", { name: "Cancelled from inception" }))
 
-      expect(quote().quote_details[0]).toMatchObject({ cancelled_from_inception: true, effective_date: "2026-01-01" })
-      expect(amounts()).toEqual({ cancellation_fee: "", refund_fees: true })
+      expect(transaction()).toEqual({ ...CANCELLATION, cancelled_from_inception: true, effective_date: "2026-01-01", cancellation_fee: "", refund_fees: true })
       expect(screen.getByLabelText("Effective date")).toBeDisabled()
       // Each is changeable after.
       fireEvent.click(screen.getByRole("checkbox", { name: "Refund fees" }))
       key("Cancellation fee", "10")
-      expect(amounts()).toEqual({ cancellation_fee: "10", refund_fees: false })
+      expect(transaction()).toMatchObject({ cancellation_fee: "10", refund_fees: false })
 
       fireEvent.click(screen.getByRole("checkbox", { name: "Cancelled from inception" }))
-      expect(quote().quote_details[0]).toMatchObject({ cancelled_from_inception: false, effective_date: "" })
-      expect(amounts()).toEqual({ cancellation_fee: "", refund_fees: false })
+      expect(transaction()).toEqual({ ...CANCELLATION, cancelled_from_inception: false, effective_date: "", cancellation_fee: "", refund_fees: false })
       expect(screen.getByLabelText("Effective date")).toBeEnabled()
     })
   })
@@ -219,7 +216,7 @@ describe("ChargePanel", () => {
   })
 
   it("is the sample's in Preview, each edit one undo step", () => {
-    const sample = { quote_details: [CANCELLATION], transaction_details: [{ cancellation_fee: "35" }] }
+    const sample = { quote_details: [DATES], transaction_details: [{ ...CANCELLATION, cancellation_fee: "35" }] }
     const spec = { ...form, sample }
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: false })
     useWorkbenchFormStore.setState({ form: spec })
@@ -230,8 +227,8 @@ describe("ChargePanel", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Cancelled from inception" }))
     const typed = useWorkbenchFormStore.getState()
     expect(typed.form?.sample).toEqual({
-      quote_details: [{ ...CANCELLATION, cancelled_from_inception: true, effective_date: "2026-01-01" }],
-      transaction_details: [{ cancellation_fee: "", refund_fees: true }],
+      quote_details: [DATES],
+      transaction_details: [{ ...CANCELLATION, cancelled_from_inception: true, effective_date: "2026-01-01", cancellation_fee: "", refund_fees: true }],
     })
     expect(typed.undoStack).toEqual([spec])
   })

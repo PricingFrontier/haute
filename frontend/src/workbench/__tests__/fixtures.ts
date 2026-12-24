@@ -24,7 +24,7 @@ import {
   type FieldsWidget,
   type Widget,
 } from "../../utils/workbenchForm"
-import { TRANSACTION_NAME, identityColumns, QUOTE_DETAILS, RATES_BASES } from "../../utils/quoteIdentity"
+import { TRANSACTION_NAME, identityColumns, ENTRY_COLUMNS, ENTRY_DETAILS, RATES_BASES } from "../../utils/quoteIdentity"
 import { type Charge, withMadeColumns } from "../../utils/transactionAmounts"
 
 const ALWAYS: ShowWhen = { match: "all", conditions: [] }
@@ -106,19 +106,20 @@ export const indexColumn = (name = "row_number", kind: SchemaColumn["index"] = "
 /** Haute's quote_details table, as every form holds it, its columns labelled by name in `labels`, the quote's reference under `reference`. */
 export const detailsTable = (labels: Record<string, string> = {}, reference: string = DEFAULT_REFERENCE): SchemaTable =>
   table(QUOTE_DETAILS_NAME, {
-    inputs: detailsColumns(reference).map(([name, type]) => column(name, { type, label: labels[name] ?? "", options: name === QUOTE_DETAILS.rates_basis ? [...RATES_BASES] : [] })),
+    inputs: detailsColumns(reference).map(([name, type]) => column(name, { type, label: labels[name] ?? "" })),
   })
 
 /** An amount of `transaction_details`, charged once on nothing in particular unless `charge` says otherwise. */
 export const amountColumn = (name: string, charge: Partial<Charge>, overrides: Partial<SchemaColumn> = {}): SchemaColumn =>
   column(name, { type: "float", charge: { charged: "once", on: [], in_total: true, ...charge }, ...overrides })
 
-/** Haute's transaction_details table, as every form holds it, the project's own amounts after Haute's in each block. */
+/** Haute's transaction_details table, as every form holds it: what an entry is, then the amounts, the project's own after Haute's in each block. */
 export const amountsTable = ({ inputs = [], outputs = [] }: Partial<Pick<SchemaTable, "inputs" | "outputs">> = {}): SchemaTable =>
   withMadeColumns(
     table(TRANSACTION_NAME, {
       inputs: [
         ...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => column(name, { type })),
+        ...ENTRY_COLUMNS.map(([name, type]) => column(name, { type, options: name === ENTRY_DETAILS.rates_basis ? [...RATES_BASES] : [] })),
         amountColumn("mta_fee", { on: ["mta"] }),
         amountColumn("cancellation_fee", { on: ["cancellation"] }),
         ...inputs,

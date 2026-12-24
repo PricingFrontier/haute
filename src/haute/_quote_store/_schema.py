@@ -201,6 +201,11 @@ STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
     # fields its total was made of, separated by commas.
     ("charge_version", BigInteger, True),
     ("charge_fields", _text, True),
+    # An MTA's or a cancellation's effective_date and cancelled_from_inception as its
+    # transaction_details holds them, null on any other entry: written with them by every write
+    # that does, so that what lists quotes reads quote_details alone.
+    ("change_date", _date, True),
+    ("change_from_inception", Boolean, True),
 )
 STORE_COLUMN_NAMES: frozenset[str] = frozenset(name for name, _, _ in STORE_COLUMNS)
 

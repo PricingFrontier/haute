@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest"
 import type { SchemaTable } from "../../api/types"
 import { isLockedInput, isUntested, isUntyped, isWorkedOut, requestInputs, takesRule, typedOn } from "../entryTyping"
-import { TRANSACTION_NAME, blankColumn, DEFAULT_REFERENCE, detailsColumns, identityColumns, QUOTE_DETAILS_NAME, type TransactionType } from "../quoteIdentity"
+import { ENTRY_COLUMNS, TRANSACTION_NAME, blankColumn, DEFAULT_REFERENCE, detailsColumns, identityColumns, QUOTE_DETAILS_NAME, type TransactionType } from "../quoteIdentity"
 import { withMadeColumns } from "../transactionAmounts"
 import examples from "./fixtures/transactionAmounts.json"
 
@@ -16,7 +16,7 @@ const AMOUNTS: SchemaTable = withMadeColumns({
   name: TRANSACTION_NAME,
   rows: "one",
   inputs: [
-    ...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => blankColumn(name, type)),
+    ...[...identityColumns(DEFAULT_REFERENCE), ...ENTRY_COLUMNS].map(([name, type]) => blankColumn(name, type)),
     { ...blankColumn("mta_fee", "float"), charge: { charged: "once", on: ["mta"], in_total: true } },
     { ...blankColumn("survey_fee", "float"), charge: { charged: "once", on: ["new"], in_total: true } },
   ],
@@ -26,7 +26,8 @@ const ENTRIES: readonly TransactionType[] = ["new", "mta", "cancellation"]
 const held = (table: SchemaTable, test: (name: string) => boolean) => table.inputs.map((column) => column.name).filter(test)
 
 describe("typedOn", () => {
-  it("says the entries a column of quote_details that says what a change is is typed on, and nothing of any other", () => {
+  it("says the entries a column of Haute's that says what an entry is or charges is typed on, and nothing of any other", () => {
+    for (const [name] of ENTRY_COLUMNS) expect([name, typedOn(AMOUNTS, name)]).toEqual([name, examples.table.typed_on[name]])
     for (const [name, entries] of Object.entries(examples.quote_details.typed_on)) expect([name, typedOn(DETAILS, name)]).toEqual([name, entries])
     expect(typedOn(POLICY, "effective_date")).toBeNull()
     expect(typedOn(AMOUNTS, "premium_override")).toEqual(["mta", "cancellation"])
@@ -34,33 +35,33 @@ describe("typedOn", () => {
 
   it("leaves a column empty on an entry it is not typed on, but none a pipeline or Haute fills", () => {
     const untyped = (type: TransactionType) => held(AMOUNTS, (name) => isUntyped(AMOUNTS, name, type))
-    expect(untyped("new")).toEqual(["mta_fee", "premium_override", "mta_fee_override", "survey_fee_override", "refund_fees", "override_reason"])
-    expect(untyped("mta")).toEqual(["survey_fee", "mta_fee_override", "refund_fees"])
-    expect(untyped("cancellation")).toEqual(["mta_fee", "survey_fee"])
+    expect(untyped("new")).toEqual(["effective_date", "rates_basis", "cancelled_from_inception", "cancellation_reason", "mta_fee", "premium_override", "mta_fee_override", "survey_fee_override", "refund_fees", "override_reason"])
+    expect(untyped("mta")).toEqual(["cancelled_from_inception", "cancellation_reason", "survey_fee", "mta_fee_override", "refund_fees"])
+    expect(untyped("cancellation")).toEqual(["rates_basis", "mta_fee", "survey_fee"])
     expect(ENTRIES.map((type) => isUntyped(AMOUNTS, "premium", type))).toEqual([false, false, false])
   })
 })
 
 describe("isLockedInput", () => {
-  const locked = (type: TransactionType, names: readonly string[]) => names.filter((name) => isLockedInput(DETAILS, { name }, type))
-  const details = ["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "effective_date", "rates_basis", "cancellation_reason", "cancelled_from_inception"]
+  const locked = (table: SchemaTable, type: TransactionType, names: readonly string[]) => names.filter((name) => isLockedInput(table, { name }, type))
+  const details = ["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"]
+  const entry = ["effective_date", "rates_basis", "cancellation_reason", "cancelled_from_inception"]
 
   it("locks a policy's name and dates on an MTA, and everything but what says it is one on a cancellation", () => {
     // What says what a change is is typed on one alone.
-    expect(locked("new", details)).toEqual(["effective_date", "rates_basis", "cancellation_reason", "cancelled_from_inception"])
-    expect(locked("mta", details)).toEqual(["quote_name", "inception_date", "expiry_date", "cancellation_reason", "cancelled_from_inception"])
-    expect(locked("cancellation", details)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "rates_basis"])
+    expect(ENTRIES.map((type) => locked(AMOUNTS, type, entry))).toEqual([entry, ["cancellation_reason", "cancelled_from_inception"], ["rates_basis"]])
+    expect(ENTRIES.map((type) => locked(DETAILS, type, details))).toEqual([[], ["quote_name", "inception_date", "expiry_date"], details])
   })
 
   it("locks a pricing table's inputs on a cancellation alone, whatever they are named", () => {
     expect(ENTRIES.map((type) => held(POLICY, (name) => isLockedInput(POLICY, { name }, type)))).toEqual([[], [], ["state", "expiry_date", "effective_date"]])
   })
 
-  it("leaves what an entry charges to be typed on that entry, and what Haute works out on none", () => {
+  it("leaves what an entry is and charges to be typed on that entry, and what Haute works out on none", () => {
     const typed = (type: TransactionType) => held(AMOUNTS, (name) => typedOn(AMOUNTS, name) !== null && !isLockedInput(AMOUNTS, { name }, type))
     expect(typed("new")).toEqual(["survey_fee"])
-    expect(typed("mta")).toEqual(["mta_fee", "premium_override", "survey_fee_override", "override_reason"])
-    expect(typed("cancellation")).toEqual(["premium_override", "mta_fee_override", "survey_fee_override", "refund_fees", "override_reason"])
+    expect(typed("mta")).toEqual(["effective_date", "rates_basis", "mta_fee", "premium_override", "survey_fee_override", "override_reason"])
+    expect(typed("cancellation")).toEqual(["effective_date", "cancelled_from_inception", "cancellation_reason", "premium_override", "mta_fee_override", "survey_fee_override", "refund_fees", "override_reason"])
   })
 })
 
@@ -71,6 +72,7 @@ describe("what Haute fills and makes", () => {
     expect(requestInputs(AMOUNTS).map((column) => column.name)).toEqual([
       "quote_reference",
       "quote_option",
+      ...ENTRY_COLUMNS.map(([name]) => name),
       "mta_fee",
       "survey_fee",
       "premium_override",
@@ -81,8 +83,8 @@ describe("what Haute fills and makes", () => {
     ])
     expect(requestInputs(DETAILS).map((column) => column.name)).not.toContain("validation_passed")
     expect(requestInputs(POLICY)).toBe(POLICY.inputs)
-    // Its own fields are tested; the columns it makes for them are not.
-    expect(held(AMOUNTS, (name) => !isUntested(AMOUNTS, { name }))).toEqual(["quote_reference", "quote_option", "mta_fee", "survey_fee"])
+    // What an entry is and its own fields are tested; the columns it makes for them are not.
+    expect(held(AMOUNTS, (name) => !isUntested(AMOUNTS, { name }))).toEqual(["quote_reference", "quote_option", ...ENTRY_COLUMNS.map(([name]) => name), "mta_fee", "survey_fee"])
   })
 })
 

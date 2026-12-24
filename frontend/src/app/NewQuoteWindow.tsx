@@ -13,8 +13,8 @@ import { ModalFormHeader } from "../components/ModalForm"
 import { NOTHING_LOCKED } from "../stores/useWorkbenchPreviewStore"
 import { cellKey } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
-import { TRANSACTION_NAME } from "../utils/quoteIdentity"
-import { COLLECTION_OPTIONS, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, type SampleValue } from "../utils/workbenchForm"
+import { ENTRY_DETAILS, TRANSACTION_NAME } from "../utils/quoteIdentity"
+import { COLLECTION_OPTIONS, QUOTE_DETAILS_NAME, referenceName, type SampleValue } from "../utils/workbenchForm"
 import { FieldBoxes } from "../workbench/sheet/FieldBoxes"
 import { NO_MARKS, fieldLabel } from "../workbench/sheet/fieldCells"
 import { sheetColours } from "../workbench/sheet/sheetColours"
@@ -66,7 +66,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   // cancellation from inception takes effect on that day.
   const locked = new Set([
     ...(underSource(shown.source) || unpicked ? [columnKey(QUOTE_DETAILS_NAME, referenceColumn)] : []),
-    ...(windowInception(shown) ? [columnKey(QUOTE_DETAILS_NAME, QUOTE_DETAILS.effective_date)] : []),
+    ...(windowInception(shown) ? [columnKey(TRANSACTION_NAME, ENTRY_DETAILS.effective_date)] : []),
   ])
   // A field being typed in holds what it has not committed yet: Create stays on while it is,
   // the press committing it first and then checking every field.
@@ -77,7 +77,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   // anything else that does not fit, at once.
   const marked = Object.fromEntries(Object.entries(problems).filter(([, problem]) => shown.checked || problem !== "Required"))
   const values: SheetValues = {
-    rows: { [QUOTE_DETAILS_NAME]: [{ ...shown.details, [referenceColumn]: shown.reference }], [TRANSACTION_NAME]: [shown.amounts] },
+    rows: { [QUOTE_DETAILS_NAME]: [{ ...shown.details, [referenceColumn]: shown.reference }], [TRANSACTION_NAME]: [shown.transaction] },
     setCell: (tableId: string, _row: number, columnId: string, value: SampleValue) =>
       tableId === QUOTE_DETAILS_NAME && columnId === referenceColumn ? setReference(typeof value === "string" ? value : "") : setField(tableId, columnId, value),
     setRows: KEEP_ROWS,

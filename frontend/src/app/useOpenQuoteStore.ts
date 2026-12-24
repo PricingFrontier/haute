@@ -795,7 +795,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
   const adoptChange = (changed: WorkbenchAppQuote): void => {
     const { form } = useAppStore.getState()
     if (form === null || get().base === null) return
-    const details = appDetails(form, changed.details)
+    // No change says otherwise what the entry is, which its `transaction_details` holds.
+    const details = { ...get().savedValues, ...appDetails(form, changed.details) }
     takeAppDetails(form, details)
     const savedValues = withAppDetails(get().savedValues, details, referenceName(form))
     set({ base: changed.version, savedValues, baseline: valuesKey(savedValues) })

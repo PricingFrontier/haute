@@ -9,7 +9,7 @@ import type { CollectionWidget, FormSchema, FormSpec, SchemaColumn, SchemaTable,
 import { valuesBasis } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
 import { BLANK_THEME, COLLECTION_OPTIONS, setIndexKind, type SampleRow } from "../../utils/workbenchForm"
-import { detailsTable, hiddenPerilsForm, section, sheet, sheetForm } from "../../workbench/__tests__/fixtures"
+import { amountsTable, detailsTable, hiddenPerilsForm, section, sheet, sheetForm } from "../../workbench/__tests__/fixtures"
 import useWorkbenchFormStore from "../useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../useWorkbenchPreviewStore"
 import type { PricedQuote } from "../../api/workbench"
@@ -228,21 +228,26 @@ describe("useWorkbenchPreviewStore", () => {
   })
 
   it("lets an MTA's own columns be typed and not its policy's, and of a cancellation what says it is one alone", () => {
-    useWorkbenchFormStore.setState({ form: { ...form, schema: { tables: [detailsTable(), ...covered.tables] } } })
+    useWorkbenchFormStore.setState({ form: { ...form, schema: { tables: [detailsTable(), amountsTable(), ...covered.tables] } } })
     const typing = (kind: string) => {
-      const details = { transaction_type: kind, inception_date: "2026-01-01", effective_date: "2026-08-08" }
-      store().open({ quote_details: [details], policy_details: [{ exposure: "5" }] }, null, false)
+      const entry = { transaction_type: kind, effective_date: "2026-08-08" }
+      store().open({ quote_details: [{ inception_date: "2026-01-01" }], transaction_details: [entry], policy_details: [{ exposure: "5" }] }, null, false)
       store().setCell("quote_details", 0, "inception_date", "2025-01-01")
-      store().setCell("quote_details", 0, "effective_date", "2026-09-01")
-      store().setCell("quote_details", 0, "rates_basis", "Effective date")
-      store().setCell("quote_details", 0, "cancellation_reason", "Sold")
+      store().setCell("transaction_details", 0, "effective_date", "2026-09-01")
+      store().setCell("transaction_details", 0, "rates_basis", "Effective date")
+      store().setCell("transaction_details", 0, "cancellation_reason", "Sold")
       store().setCell("policy_details", 0, "exposure", "6")
       return store().quote
     }
 
-    expect(typing("mta")).toEqual({ quote_details: [{ transaction_type: "mta", inception_date: "2026-01-01", effective_date: "2026-09-01", rates_basis: "Effective date" }], policy_details: [{ exposure: "6" }] })
+    expect(typing("mta")).toEqual({
+      quote_details: [{ inception_date: "2026-01-01" }],
+      transaction_details: [{ transaction_type: "mta", effective_date: "2026-09-01", rates_basis: "Effective date" }],
+      policy_details: [{ exposure: "6" }],
+    })
     expect(typing("cancellation")).toEqual({
-      quote_details: [{ transaction_type: "cancellation", inception_date: "2026-01-01", effective_date: "2026-09-01", cancellation_reason: "Sold" }],
+      quote_details: [{ inception_date: "2026-01-01" }],
+      transaction_details: [{ transaction_type: "cancellation", effective_date: "2026-09-01", cancellation_reason: "Sold" }],
       policy_details: [{ exposure: "5" }],
     })
   })

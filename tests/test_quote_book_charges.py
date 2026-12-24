@@ -15,6 +15,7 @@ from haute._quote_store import QuoteBook, QuoteNotReadyError, QuoteStoreError, S
 from haute._workbench_change import Old
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
+from tests._workbench_helpers import entry_rows
 from tests.test_quote_book import ANA, RELEASE, bind, make, op, save, sql, store, undo
 from tests.test_quote_book_changes import action
 from tests.test_quote_book_endorse import (
@@ -208,7 +209,7 @@ def test_an_amendment_that_would_change_a_typed_amount_is_refused(
     sheet["policy"][0]["address"] = "2 Low Rd"
     sheet["transaction_details"][0]["inspection"] = "9"
 
-    with pytest.raises(QuoteStoreError, match="changes nothing A-1/1 charges"):
+    with pytest.raises(QuoteStoreError, match="neither what A-1/1 is nor what it charges"):
         endorse(book, quote, sheet)
 
     assert (_charges(store), book.get("A-1", 1).amounts_held) == (CHARGED, True)
@@ -293,7 +294,7 @@ def _change(book: QuoteBook, version: Any, relation: Any = "mta", **amounts: Any
 def _sheets(amounts: Any, **details: Any) -> dict[str, Any]:
     """The sheets of a change with *amounts* typed, those of either kind."""
     held = {**AS_AN_MTA, "cancellation_reason": "Sold", **details}
-    return {**VALUES, "quote_details": [held], "transaction_details": [amounts]}
+    return {**VALUES, **entry_rows(held, **amounts)}
 
 
 def _price(book: QuoteBook, quote: Any, old: Any = PRICED, **priced: Any) -> Any:
@@ -478,13 +479,12 @@ def test_an_mta_starts_with_its_own_amounts_and_an_alternative_of_it_with_what_i
         # What its window sends of the policy's amounts is none of its own.
         over = {"inspection": "75.5", "premium_override": "1", "override_reason": "Agreed"}
         source = Source("A-1", 1, "mta", bound.content_version)
-        values = {**_sheets(over), "quote_details": [{"effective_date": "2027-03-01"}]}
+        values = {**VALUES, **entry_rows({"effective_date": "2027-03-01"}, **over)}
         first = make(book, None, source=source, values=values)  # type: ignore[arg-type]
+        rates = "SELECT rates_basis, rating_date FROM transaction_details WHERE quote_option ="
         assert sql(store, f"{held} WHERE quote_option = 2") == [(35.0, None, None)]
-        assert (first.details["rates_basis"], first.details["rating_date"]) == (
-            "Inception",
-            "2027-01-01",
-        )
+        [(basis, day)] = sql(store, f"{rates} 2")
+        assert (basis, str(day)) == ("Inception", "2027-01-01")
 
         typed = {"mta_fee": "20", "premium_override": "1", "override_reason": "Agreed"}
         later = {"rates_basis": "Effective date"}
@@ -496,10 +496,8 @@ def test_an_mta_starts_with_its_own_amounts_and_an_alternative_of_it_with_what_i
         assert sql(store, f"{held} WHERE quote_option = 3") == [(20.0, None, None)]
         reason = "SELECT override_reason FROM transaction_details WHERE quote_option = 3"
         assert sql(store, reason) == [(None,)]
-        assert (second.details["rates_basis"], second.details["rating_date"]) == (
-            "Effective date",
-            "2027-03-01",
-        )
+        [(basis, day)] = sql(store, f"{rates} {second.option}")
+        assert (basis, str(day)) == ("Effective date", "2027-03-01")
 
 
 def _typed_over(book: QuoteBook, cancellation: Any, **refunds: float) -> Any:

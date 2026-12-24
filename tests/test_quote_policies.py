@@ -581,8 +581,8 @@ def _reference(rng: random.Random, name: str) -> Iterator[dict[str, Any]]:
             "content_version": rng.choice([None, 1, 2]),
             "inception_date": start,
             "expiry_date": start + timedelta(days=364),
-            "effective_date": None,
-            "cancelled_from_inception": None,
+            "change_date": None,
+            "change_from_inception": None,
             "source_option": None,
             "source_relation": None,
             "source_version": None,
@@ -613,10 +613,10 @@ def _reference(rng: random.Random, name: str) -> Iterator[dict[str, Any]]:
                 source_option=stands["quote_option"],
                 source_relation=relation,
                 source_version=stands["content_version"] if in_date else 9,
-                effective_date=start + timedelta(days=rng.randrange(364)),
+                change_date=start + timedelta(days=rng.randrange(364)),
             )
             if relation == "cancellation" and rng.random() < 0.4:
-                changed.update(cancelled_from_inception=True, effective_date=start)
+                changed.update(change_from_inception=True, change_date=start)
             if stage == "actioned":
                 changed["archived"], stands = False, changed
             yield changed
@@ -662,16 +662,16 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
         live = [entry for entry in entries if not entry["archived"]] or entries
         live = [entry for entry in live if entry["stage"] not in closed] or live
         leads = max(live, key=lambda entry: (entry["saved_at"], entry["quote_option"]))
-    cancels = leads["effective_date"] if kind(leads) == "cancellation" else None
+    cancels = leads["change_date"] if kind(leads) == "cancellation" else None
 
     def void(held: list[dict[str, Any]]) -> bool:
-        return kind(held[-1]) == "cancellation" and bool(held[-1]["cancelled_from_inception"])
+        return kind(held[-1]) == "cancellation" and bool(held[-1]["change_from_inception"])
 
     stage = leads["stage"] if leads["stage"] in ("draft", "final", *closed) else "bound"
     following = [
         held for each, held in sorted(versions.items()) if each > term(leads) and not void(held)
     ]
-    ended = cancels is not None and (cancels <= TODAY or leads["cancelled_from_inception"])
+    ended = cancels is not None and (cancels <= TODAY or leads["change_from_inception"])
     named = [leads[column] for column in ("quote_name", "insured") if leads[column]]
     return PolicyRow(
         reference=name,
@@ -682,7 +682,7 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
         term=term(leads),
         status="cancelled" if ended else stage,
         cancelled_from=cancels,
-        cancelled_from_inception=cancels is not None and bool(leads["cancelled_from_inception"]),
+        cancelled_from_inception=cancels is not None and bool(leads["change_from_inception"]),
         renews_on=following[0][0]["inception_date"] if following else None,
         archived=leads["archived"],
         in_progress=[

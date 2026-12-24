@@ -19,7 +19,7 @@ import useWorkbenchViewStore, { type SchemaDetails } from "../../stores/useWorkb
 import { keptWhole } from "../../utils/entryTyping"
 import { type Block, isQuoteKey } from "../../utils/quoteIdentity"
 import { columnKey } from "../../utils/sheetVisibility"
-import { isAmounts, isStandardField } from "../../utils/transactionAmounts"
+import { isAmounts, isHauteColumn } from "../../utils/transactionAmounts"
 import { addSchemaColumn, buttonUses, createSchemaColumn, conditionUses, fieldUses, isQuoteDetails, keptUses, moveSchemaColumn, moveSchemaTable, nameTaken, removeSchemaTable, setSchemaTableRows, updateSchemaTable } from "../../utils/workbenchForm"
 import { DatabaseMark } from "../StoreCompare"
 import { TableDatabaseDetails } from "../ColumnDatabaseDetails"
@@ -173,7 +173,7 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
       locked={locked}
       readOnly={readOnly}
       filtering={filtering}
-      drag={columnsFixed || filtering || isKey || isStandardField(table, column.name) ? undefined : dragColumn(own, at)}
+      drag={columnsFixed || filtering || isKey || isHauteColumn(table, column.name) ? undefined : dragColumn(own, at)}
     />
   )
 

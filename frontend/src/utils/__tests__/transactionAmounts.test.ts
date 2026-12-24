@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
-import { TRANSACTION_NAME, blankColumn, DEFAULT_REFERENCE, identityColumns } from "../quoteIdentity"
+import { ENTRY_COLUMNS, TRANSACTION_NAME, blankColumn, DEFAULT_REFERENCE, identityColumns, isEntryDetail } from "../quoteIdentity"
 import {
   amountFields,
   amountKind,
@@ -36,7 +36,7 @@ const amounts = (inputs: SchemaColumn[] = [], outputs: SchemaColumn[] = [], prem
   withMadeColumns({
     name: TRANSACTION_NAME,
     rows: "one",
-    inputs: [...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => blankColumn(name, type)), amount("mta_fee", { on: ["mta"] }), amount("cancellation_fee", { on: ["cancellation"] }), ...inputs],
+    inputs: [...[...identityColumns(DEFAULT_REFERENCE), ...ENTRY_COLUMNS].map(([name, type]) => blankColumn(name, type)), amount("mta_fee", { on: ["mta"] }), amount("cancellation_fee", { on: ["cancellation"] }), ...inputs],
     outputs: [amount("premium", { charged: "term" }, premium), amount("policy_fee", { on: ["new"] }), ...outputs],
   })
 
@@ -49,10 +49,11 @@ const names = (columns: readonly SchemaColumn[]) => columns.map((column) => colu
 const held = (table: SchemaTable, name: string) => [...table.inputs, ...table.outputs].find((column) => column.name === name)
 
 describe("the columns of transaction_details", () => {
-  it("are the fields, the project's after Haute's, then the columns Haute makes for them", () => {
+  it("are what an entry is, the fields, the project's after Haute's, then the columns Haute makes for them", () => {
+    expect(examples.table.inputs.slice(0, 6)).toEqual(ENTRY_COLUMNS.map(([name]) => name))
     expect(names(given.inputs)).toEqual(["quote_reference", "quote_option", ...examples.table.inputs])
     expect(names(given.outputs)).toEqual(examples.table.outputs)
-    expect(names(amountFields(given))).toEqual([...examples.table.inputs.slice(0, 4), ...examples.table.outputs])
+    expect(names(amountFields(given))).toEqual([...examples.table.inputs.slice(6, 10), ...examples.table.outputs])
     expect(madeFor("levy")).toEqual(["levy_override", "levy_charged"])
   })
 
@@ -76,11 +77,12 @@ describe("the columns of transaction_details", () => {
 
   it("are filled by the underwriter, the pipeline or Haute, each typed on its own entries", () => {
     for (const [name, kind] of Object.entries(examples.table.kinds)) expect([name, amountKind(given, name)]).toEqual([name, kind])
-    for (const [name, entries] of Object.entries(examples.table.typed_on)) expect([name, amountTypedOn(given, name)]).toEqual([name, entries])
+    // What an entry is is no amount (`typedOn` says who types that).
+    for (const [name, entries] of Object.entries(examples.table.typed_on)) expect([name, amountTypedOn(given, name)]).toEqual([name, isEntryDetail(name) ? null : entries])
   })
 
   it("are Haute's where it makes them, and its own four fields", () => {
-    expect(names(given.inputs.filter((column) => isMadeColumn(given, column)))).toEqual(examples.table.inputs.slice(4))
+    expect(names(given.inputs.filter((column) => isMadeColumn(given, column)))).toEqual(examples.table.inputs.slice(10))
     expect([...given.inputs, ...given.outputs].filter((column) => isStandardField(given, column.name)).map((column) => column.name)).toEqual([
       "mta_fee",
       "cancellation_fee",

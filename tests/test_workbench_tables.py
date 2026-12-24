@@ -49,6 +49,7 @@ from haute._workbench_tables import (
     output_misfit,
     output_tables,
     parse_workbench_tables,
+    pipeline_tables,
     port_tables,
     preset_rows,
     quote_request,
@@ -205,8 +206,11 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
 
     details, amounts, equipment, perils, policy, pricing = input_tables(spec)
 
-    # What a request holds of Haute's transaction_details is on no port.
-    assert (amounts.name, amounts.has_port) == ("transaction_details", False)
+    # A request holds what is typed of its charges, which the pipeline does not read.
+    assert (amounts.name, amounts.port) == ("transaction_details", "transaction_details_input")
+    assert "mta_fee" in [each.name for each in amounts.columns]
+    read = next(each for each in pipeline_tables(spec) if each.name == "transaction_details")
+    assert "mta_fee" not in [each.name for each in read.columns]
     # quote_details' only side is its input side, quote_details_input.
     assert (details.name, details.side, details.port) == (
         "quote_details",
@@ -1492,7 +1496,7 @@ def test_a_one_row_table_may_name_a_column_quote_row() -> None:
 def test_quote_details_reaches_the_pipeline_without_the_details_the_app_changes() -> None:
     # The details the app changes over a quote's life are the store's alone: no request
     # holds them and no frame has a column for them.
-    [details, _] = input_tables(with_own_tables(form()))
+    [details, transaction] = pipeline_tables(with_own_tables(form()))
     assert [column.name for column in details.columns] == [
         "quote_reference",
         "quote_option",
@@ -1502,15 +1506,23 @@ def test_quote_details_reaches_the_pipeline_without_the_details_the_app_changes(
         "inception_date",
         "expiry_date",
         "is_renewal",
-        "transaction_type",
-        "effective_date",
-        "cancellation_reason",
-        "cancelled_from_inception",
-        "rates_basis",
-        "rating_date",
         "created_date",
         "created_by",
     ]
+    # What an entry is reaches the pipeline, and nothing typed of what it charges.
+    assert (transaction.port, [column.name for column in transaction.columns]) == (
+        "transaction_details_input",
+        [
+            "quote_reference",
+            "quote_option",
+            "transaction_type",
+            "effective_date",
+            "rates_basis",
+            "rating_date",
+            "cancelled_from_inception",
+            "cancellation_reason",
+        ],
+    )
 
 
 def test_quote_details_is_priced_whatever_the_sheets_hide_but_never_its_store_columns() -> None:
@@ -1716,28 +1728,37 @@ def test_a_request_without_the_quotes_identity_or_giving_it_twice_is_refused(
 
 
 @pytest.mark.parametrize(
-    ("given", "read"),
-    [({}, "new"), ({"transaction_type": None}, "new"), ({"transaction_type": "new"}, "new")],
-    ids=["left-out", "null", "new"],
+    "given",
+    [
+        {},
+        {"transaction_details": None},
+        {"transaction_details": {}},
+        {"transaction_details": {"transaction_type": None}},
+        {"transaction_details": {"transaction_type": "new"}},
+    ],
+    ids=["no-table", "null-table", "left-out", "null", "new"],
 )
-def test_a_quote_that_says_no_transaction_type_is_a_new_one(
-    given: dict[str, Any], read: str
-) -> None:
-    tables = input_tables(with_own_tables(form()))
-    details = {"quote_reference": "Q-1", "quote_option": 1, **given}
+def test_a_quote_that_says_no_transaction_type_is_a_new_one(given: dict[str, Any]) -> None:
+    tables = pipeline_tables(with_own_tables(form()))
+    details = {"quote_reference": "Q-1", "quote_option": 1, "inception_date": "2026-01-01"}
 
-    frame = read_quote(tables, {"quote_details": details})["quote_details_input"]
+    frame = read_quote(tables, {"quote_details": details, **given})["transaction_details_input"]
 
-    assert frame["transaction_type"].to_list() == [read]
+    assert frame.select("quote_reference", "transaction_type", "rating_date").rows() == [
+        ("Q-1", "new", date(2026, 1, 1))
+    ]
 
 
 @pytest.mark.parametrize("given", ["", "MTA", "endorsement", 3])
 def test_a_transaction_type_that_is_none_of_the_three_is_refused_naming_them(given: Any) -> None:
-    tables = input_tables(with_own_tables(form()))
-    details = {"quote_reference": "Q-1", "quote_option": 1, "transaction_type": given}
+    tables = pipeline_tables(with_own_tables(form()))
+    quote = {
+        "quote_details": {"quote_reference": "Q-1", "quote_option": 1},
+        "transaction_details": {"transaction_type": given},
+    }
 
     with pytest.raises(WorkbenchInputError, match="it is new, mta or cancellation$"):
-        read_quote(tables, {"quote_details": details})
+        read_quote(tables, quote)
 
 
 def test_the_quote_of_nulls_is_a_request_priced_under_the_stand_in_identity() -> None:

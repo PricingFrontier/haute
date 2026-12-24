@@ -66,6 +66,7 @@ from haute._workbench_config import StoreEnvironment
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._project import use_project
 from tests._store_servers import Target, backends, configured, database
+from tests._workbench_helpers import entry_rows
 from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, save, undo
 from tests.test_quote_book_changes import MIDYEAR, action, change
 from tests.test_quote_book_endorse import DOCUMENT, FORM, VALUES, endorse, final, sheets
@@ -1072,7 +1073,7 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
         quote = save(book, quote, values=VALUES, document=DOCUMENT)
         quote = book.finalise("A-1", 1, version=quote.version, actor=ANA, release=RELEASE)
         quote = bind(book, undo(book, bind(book, quote)))
-        typed = {**VALUES, "quote_details": [{"effective_date": MIDYEAR, "insured": "Acme"}]}
+        typed = {**VALUES, **entry_rows({"effective_date": MIDYEAR, "insured": "Acme"})}
         mta = save(book, change(book, quote), values=typed, document=DOCUMENT)
         mta = action(book, undo(book, action(book, mta)))
 

@@ -113,7 +113,14 @@ from haute._quote_store._store import (
     store_mismatch,
     writing,
 )
-from haute._workbench_amounts import OVERRIDE_REASON, TRANSACTION_NAME, charged_of, override_of
+from haute._workbench_amounts import (
+    ENTRY_NAMES,
+    INCEPTION_RATES,
+    OVERRIDE_REASON,
+    TRANSACTION_NAME,
+    charged_of,
+    override_of,
+)
 from haute._workbench_change import EntryCharge, Old, Priced, Worked, entry_of, work_out
 from haute._workbench_charge import amount_fields
 from haute._workbench_checks import (
@@ -127,7 +134,6 @@ from haute._workbench_checks import (
 from haute._workbench_form import (
     CHANGE_DETAILS,
     CHANGE_NAMES,
-    INCEPTION_RATES,
     POLICY_DATES,
     PREVIOUS_KEY,
     QUOTE_DETAILS_AFTER_REFERENCE,
@@ -143,7 +149,9 @@ from haute._workbench_form import (
     column_label,
     details_columns,
     earliest_change,
+    entry_details,
     entry_type,
+    kept_whole,
     managed_details,
     typed_on,
     untyped_inputs,
@@ -530,51 +538,59 @@ def check_reference(reference: str | None) -> str:
 
 
 def _detail_names(reference: str) -> frozenset[str]:
-    """``quote_details``' column names in a form naming the quote's reference *reference*."""
-    return QUOTE_DETAILS_FIXED_NAMES | {reference}
+    """The names of an entry's details (:func:`haute._workbench_form.entry_details`) in a form
+    naming the quote's reference *reference*."""
+    return QUOTE_DETAILS_FIXED_NAMES | {reference, *ENTRY_NAMES}
 
 
 def details_of(values: Values, reference: str) -> dict[str, Any]:
-    """The ``quote_details`` row of *values*, by column name, blanks left out: the option,
-    held as text as a cell is, read back as the whole number it is. *reference* is the
-    form's name for the quote's reference, as in each function here that takes it."""
+    """What *values* say of the entry (:func:`haute._workbench_form.entry_details`), by column
+    name, blanks left out: the option, held as text as a cell is, read back as the whole number it
+    is. *reference* is the form's name for the quote's reference, as in each function here that
+    takes it."""
     names = _detail_names(reference)
-    rows = values.get(QUOTE_DETAILS_NAME) or []
-    row = rows[0] if rows else {}
     return {
         name: int(value) if name in _WHOLE and isinstance(value, str) else value
-        for name, value in row.items()
+        for name, value in entry_details(values).items()
         if name in names and value is not None and value != ""
     }
 
 
 def with_details(values: Values, details: Mapping[str, Any], reference: str) -> Values:
-    """*values* with their ``quote_details`` row set to *details* (by column name), the blanks
-    left out and the row with them when none is left; every other table as it was."""
+    """*values* saying *details* (by column name) of the entry, each in the table that holds it,
+    the blanks left out and a row with them when none is left; what the entry charges and every
+    other table as they were."""
     names = _detail_names(reference)
-    row = {
+    said = {
         name: _detail_cell(value)
         for name, value in details.items()
         if name in names and value is not None and value != ""
     }
-    merged = {table: rows for table, rows in values.items() if table != QUOTE_DETAILS_NAME}
-    if row:
-        merged[QUOTE_DETAILS_NAME] = [row]
-    return merged
+    charged = next(iter(values.get(TRANSACTION_NAME) or ()), {})
+    rows = {
+        QUOTE_DETAILS_NAME: {n: cell for n, cell in said.items() if n not in ENTRY_NAMES},
+        TRANSACTION_NAME: {
+            **{n: said[n] for n in ENTRY_NAMES if n in said},
+            **{n: cell for n, cell in charged.items() if n not in ENTRY_NAMES},
+        },
+    }
+    return {
+        **{table: held for table, held in values.items() if table not in rows},
+        **{table: [row] for table, row in rows.items() if row},
+    }
 
 
 def without_app_details(values: Values, reference: str) -> Values:
-    """*values* without the ``quote_details`` cells the app sets (``managed_details``):
+    """*values* without the cells of the entry's details the app sets (``managed_details``):
     a reference, stage, assignee and the rest belong to the quote that has them, and are
     never read from what a page sends."""
-    rows = values.get(QUOTE_DETAILS_NAME)
-    if rows is None:
-        return values
     managed = managed_details(reference)
-    typed = [
-        {column: value for column, value in row.items() if column not in managed} for row in rows
-    ]
-    return {**values, QUOTE_DETAILS_NAME: typed}
+    return {
+        table: [{name: cell for name, cell in row.items() if name not in managed} for row in rows]
+        if kept_whole(table)
+        else rows
+        for table, rows in values.items()
+    }
 
 
 def as_written(values: Values, managed: Mapping[str, Any], form: FormSpec) -> Values:
@@ -609,14 +625,11 @@ def _with_own_amounts(values: Values, kind: TransactionType, form: FormSpec) -> 
 
 def as_cancelled(values: Values, held: Values, reference: str) -> Values:
     """What a cancellation holds of *values*: everything as *held*, the version it cancels, holds
-    it, but the columns of ``quote_details`` saying what the change is, and what it charges."""
+    it, but its ``transaction_details``: what the change is, and what it charges."""
     typed = details_of(values, reference)
     own = {name: typed.get(name) for name in CHANGE_DETAILS}
-    cancelled = with_details(held, {**details_of(held, reference), **own}, reference)
-    return {
-        **{table: rows for table, rows in cancelled.items() if table != TRANSACTION_NAME},
-        **({TRANSACTION_NAME: values[TRANSACTION_NAME]} if TRANSACTION_NAME in values else {}),
-    }
+    cancelled = {**held, TRANSACTION_NAME: values.get(TRANSACTION_NAME) or []}
+    return with_details(cancelled, {**details_of(held, reference), **own}, reference)
 
 
 def _starting(values: Values, made: _Made, relation: Relation | None, form: FormSpec) -> Values:
@@ -630,8 +643,9 @@ def _starting(values: Values, made: _Made, relation: Relation | None, form: Form
         values = with_details(values, details, form.reference)
     table = _amounts_table(form)
     sent = next(iter(values.get(TRANSACTION_NAME) or ()), {})
+    said = {name: cell for name, cell in sent.items() if name in ENTRY_NAMES}
     over = {KEPT_KEY, OVERRIDE_REASON, *(override_of(name) for name in table.amounts)}
-    own = {name: cell for name, cell in sent.items() if name not in over}
+    own = {name: cell for name, cell in sent.items() if name not in over and name not in said}
     if relation in ("mta", "cancellation"):
         own = {
             **{
@@ -641,7 +655,17 @@ def _starting(values: Values, made: _Made, relation: Relation | None, form: Form
             },
             **(own if made.kind == "cancellation" else {}),
         }
-    return {**values, TRANSACTION_NAME: [own]}
+    return {**values, TRANSACTION_NAME: [{**said, **own}]}
+
+
+def _change_columns(rows: Mapping[str, Rows]) -> dict[str, Any]:
+    """The store's own columns of ``quote_details`` that hold what the entry's *rows* say in
+    ``transaction_details`` of when it takes effect: what every write of the one writes too."""
+    held = rows[TRANSACTION_NAME][0]
+    return {
+        "change_date": held["effective_date"],
+        "change_from_inception": held["cancelled_from_inception"],
+    }
 
 
 def _amounts_table(form: FormSpec) -> SchemaTable:
@@ -828,7 +852,7 @@ class QuoteBook:
             **{
                 name: None
                 for table, name in untyped_inputs(self._form.data_schema, kind)
-                if table == QUOTE_DETAILS_NAME
+                if table == TRANSACTION_NAME and name in ENTRY_NAMES
             },
             "modified_date": _day(at),
             "modified_by": actor,
@@ -939,7 +963,7 @@ class QuoteBook:
                 details.c.quote_option,
                 details.c.source_relation,
                 details.c.inception_date,
-                details.c.effective_date,
+                details.c.change_date,
                 details.c.content_version,
                 details.c.charge_version,
                 details.c.charge_fields,
@@ -967,7 +991,7 @@ class QuoteBook:
         for entry in entries:
             option = int(entry.quote_option)
             changes = entry.source_relation in ("mta", "cancellation")
-            day = entry.effective_date if changes else entry.inception_date
+            day = entry.change_date if changes else entry.inception_date
             said: dict[str, Any] = {"option": option, "from": day.isoformat()}
             if entry.content_version and entry.charge_version == entry.content_version:
                 row = charged[option]
@@ -1129,7 +1153,8 @@ class QuoteBook:
                 details.c.content_version,
                 details.c.inception_date,
                 details.c.expiry_date,
-                details.c.effective_date,
+                # Under the name the rules of a version's days read it by.
+                details.c.change_date.label("effective_date"),
             )
             .where(reference.in_(sorted(references)), details.c.stage.in_(LOCKED_STAGES))
             .order_by(reference, details.c.quote_option)
@@ -1175,15 +1200,19 @@ class QuoteBook:
         )
         contents = int(mapping["content_version"] or 0)
         endorsed_from = policies.endorsed_from(reference, option, contents)
-        details: dict[str, Any] = {}
-        for name, _ in details_columns(self._reference):
-            value = mapping[name]
-            if name == TRANSACTION_TYPE:
-                # Saved before the column, a quote is a new one.
-                value = entry_type(value) or value
-            if value is None:
-                continue
-            details[name] = value.isoformat() if isinstance(value, date) else value
+        relation = mapping["source_relation"]
+        said = {
+            **{name: mapping[name] for name, _ in details_columns(self._reference)},
+            # What its transaction_details says of it, from what this row holds of that.
+            TRANSACTION_TYPE: relation if relation in CHANGE_NAMES else "new",
+            "effective_date": mapping["change_date"],
+            "cancelled_from_inception": mapping["change_from_inception"],
+        }
+        details = {
+            name: value.isoformat() if isinstance(value, date) else value
+            for name, value in said.items()
+            if value is not None
+        }
         source = None
         if mapping["source_reference"] is not None and mapping["source_option"] is not None:
             source = Source(
@@ -1633,6 +1662,7 @@ class QuoteBook:
                 source_relation=None if source is None else source.relation,
                 source_version=None if source is None else source.content_version,
                 term=made.term,
+                **_change_columns(rows),
                 **_counting(worked, 1),
             )
         )
@@ -1726,6 +1756,7 @@ class QuoteBook:
                         priced_release=None if priced is None else priced.release,
                         quote_version=self._details.c.quote_version + 1,
                         content_version=self._details.c.quote_version + 1,
+                        **_change_columns(rows),
                         **_counting(worked, self._details.c.quote_version + 1),
                     )
                 )
@@ -2062,12 +2093,9 @@ class QuoteBook:
         checks = [
             check
             for check in self._failed(rows, earliest)
-            if (check.table == QUOTE_DETAILS_NAME and check.column in CHANGE_DETAILS)
-            or (
-                check.table == TRANSACTION_NAME
-                and kind == "cancellation"
-                and kind in (typed_on(amounts, check.column) or ())
-            )
+            if check.table == TRANSACTION_NAME
+            and (kind == "cancellation" or check.column in CHANGE_DETAILS)
+            and kind in (typed_on(amounts, check.column) or ())
         ]
         failing = [check_text(self._form, check) for check in checks]
         if any(check.kind == "period" for check in checks):

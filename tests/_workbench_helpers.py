@@ -14,7 +14,12 @@ from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_change import ChargeLine, EntryCharge
 from haute._workbench_folder import folder_files
-from haute._workbench_form import FormSpec, with_own_tables
+from haute._workbench_form import (
+    QUOTE_DETAILS_NAME,
+    FormSpec,
+    details_home,
+    with_own_tables,
+)
 from haute._workbench_tables import WorkbenchTables, output_tables, parse_workbench_tables
 
 #: Where a test project's pipeline is, and so its form folder.
@@ -128,6 +133,22 @@ def with_amounts(
     return graph.model_copy(
         update={"nodes": [*nodes, node, output], "edges": [*graph.edges, *edges]}
     )
+
+
+def entry_rows(details: Mapping[str, Any], **charged: Any) -> dict[str, list[dict[str, Any]]]:
+    """The rows of Haute's two tables, as sheets hold them, of an entry holding *details*, each
+    in the table that holds it (:func:`haute._workbench_form.details_home`), and *charged* typed
+    of its charges; a table left with nothing has none."""
+    rows: dict[str, dict[str, Any]] = {QUOTE_DETAILS_NAME: {}, TRANSACTION_NAME: {}}
+    for name, value in details.items():
+        rows[details_home(name)][name] = value
+    rows[TRANSACTION_NAME].update(charged)
+    return {name: [row] for name, row in rows.items() if row}
+
+
+def entry_parts(details: Mapping[str, Any], **charged: Any) -> dict[str, dict[str, Any]]:
+    """The same as a request holds them, each table's one row an object."""
+    return {name: row for name, [row] in entry_rows(details, **charged).items()}
 
 
 def charge_of(charged: Mapping[str, float | None]) -> EntryCharge:

@@ -1113,10 +1113,10 @@ class TestStarterFiles:
         from haute._workbench_config import WorkbenchConfig
         from haute._workbench_folder import form_from_files
         from haute._workbench_form import (
-            amounts_table,
             blank_form,
             quote_details_table,
             render_form,
+            transaction_table,
         )
 
         folder = tmp_path / "rating" / "workbench"
@@ -1137,7 +1137,7 @@ class TestStarterFiles:
         assert render_form(spec) == render_form(blank_form("motor"))
         assert (spec.pages[0].id, spec.pages[0].sections[0].id) == ("sheet_1", "sheet_1/Section 1")
         # Haute's own tables alone, which every form holds.
-        assert spec.data_schema.tables == [quote_details_table(), amounts_table()]
+        assert spec.data_schema.tables == [quote_details_table(), transaction_table()]
         assert all(text.endswith("\n") for text in files.values())
 
 

@@ -3924,138 +3924,6 @@
               "charge": null
             },
             {
-              "name": "transaction_type",
-              "type": "str",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "effective_date",
-              "type": "date",
-              "label": "Effective from",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "cancellation_reason",
-              "type": "str",
-              "label": "Reason",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [
-                "Sold",
-                "Unpaid"
-              ],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "cancelled_from_inception",
-              "type": "bool",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "rates_basis",
-              "type": "str",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [
-                "Inception",
-                "Effective date"
-              ],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "rating_date",
-              "type": "date",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
               "name": "stage",
               "type": "str",
               "label": "",
@@ -4281,6 +4149,138 @@
               "min": null,
               "max": null,
               "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "transaction_type",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "effective_date",
+              "type": "date",
+              "label": "Effective from",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "rates_basis",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [
+                "Inception",
+                "Effective date"
+              ],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "rating_date",
+              "type": "date",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "cancelled_from_inception",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "cancellation_reason",
+              "type": "str",
+              "label": "Reason",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [
+                "Sold",
+                "Unpaid"
+              ],
               "options_source": null,
               "validation": false,
               "validation_message": "",
@@ -4876,7 +4876,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
             "rates_basis": "Inception"
@@ -4917,14 +4921,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -4935,14 +4939,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -5019,7 +5023,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "rates_basis": "Inception"
           }
@@ -5059,14 +5067,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": false,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -5077,14 +5085,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -5161,7 +5169,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-06-01",
             "rates_basis": "Inception"
@@ -5202,14 +5214,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -5220,14 +5232,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -5304,7 +5316,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-05-31",
             "rates_basis": "Inception"
@@ -5345,14 +5361,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": false,
           "rows": [],
@@ -5363,14 +5379,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -5447,7 +5463,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2027-01-01",
             "rates_basis": "Inception"
@@ -5488,14 +5508,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": false,
           "rows": [],
@@ -5506,14 +5526,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -5590,7 +5610,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2025-12-31",
             "rates_basis": "Inception"
@@ -5631,14 +5655,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": false,
           "rows": [],
@@ -5649,14 +5673,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -5729,7 +5753,7 @@
     {
       "name": "an MTA of a policy without dates is held to none, and is asked for none of them",
       "values": {
-        "quote_details": [
+        "transaction_details": [
           {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
@@ -5771,14 +5795,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -5789,14 +5813,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -5873,7 +5897,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "cancellation",
             "effective_date": "2026-08-08",
             "cancellation_reason": "Moved"
@@ -5902,14 +5930,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -5920,14 +5948,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": false,
           "rows": []
@@ -5969,7 +5997,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "cancellation",
             "effective_date": "2026-12-31",
             "cancellation_reason": "Sold"
@@ -5998,14 +6030,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -6016,14 +6048,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
@@ -6065,7 +6097,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "cancellation",
             "effective_date": "2026-01-01",
             "cancellation_reason": "Sold",
@@ -6095,21 +6131,21 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
@@ -6151,7 +6187,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "cancellation",
             "effective_date": "2026-01-01",
             "cancellation_reason": "Sold",
@@ -6181,14 +6221,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": false,
           "rows": [],
@@ -6199,14 +6239,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
@@ -6248,7 +6288,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "cancellation",
             "effective_date": "2026-12-31"
           }
@@ -6276,14 +6320,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -6294,14 +6338,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": false,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
@@ -6343,7 +6387,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "new"
           }
         ],
@@ -6447,7 +6495,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "new"
           }
         ],
@@ -6551,8 +6603,13 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
-            "transaction_type": "new"
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "new",
+            "mta_fee": "900"
           }
         ],
         "policy": [
@@ -6564,11 +6621,6 @@
         "drivers": [
           {
             "age": "40"
-          }
-        ],
-        "transaction_details": [
-          {
-            "mta_fee": "900"
           }
         ]
       },
@@ -6654,7 +6706,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
             "rates_basis": "Inception"
@@ -6695,14 +6751,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -6713,14 +6769,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -6797,10 +6853,15 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
-            "rates_basis": "Inception"
+            "rates_basis": "Inception",
+            "mta_fee": "25.004"
           }
         ],
         "policy": [
@@ -6812,11 +6873,6 @@
         "drivers": [
           {
             "age": "40"
-          }
-        ],
-        "transaction_details": [
-          {
-            "mta_fee": "25.004"
           }
         ]
       },
@@ -6843,14 +6899,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -6861,14 +6917,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -6945,10 +7001,15 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
-            "rates_basis": "Inception"
+            "rates_basis": "Inception",
+            "mta_fee": "0.004"
           }
         ],
         "policy": [
@@ -6960,11 +7021,6 @@
         "drivers": [
           {
             "age": "40"
-          }
-        ],
-        "transaction_details": [
-          {
-            "mta_fee": "0.004"
           }
         ]
       },
@@ -6991,14 +7047,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -7009,14 +7065,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -7093,7 +7149,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08"
           }
@@ -7133,14 +7193,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -7151,14 +7211,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": false,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -7235,7 +7295,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
             "rates_basis": "Inception"
@@ -7276,14 +7340,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -7294,14 +7358,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -7378,7 +7442,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
             "rates_basis": "Inception"
@@ -7402,14 +7470,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -7420,14 +7488,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -7504,10 +7572,15 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
-            "rates_basis": "Inception"
+            "rates_basis": "Inception",
+            "premium_override": "10"
           }
         ],
         "policy": [
@@ -7519,11 +7592,6 @@
         "drivers": [
           {
             "age": "40"
-          }
-        ],
-        "transaction_details": [
-          {
-            "premium_override": "10"
           }
         ]
       },
@@ -7550,14 +7618,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -7568,14 +7636,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -7659,10 +7727,16 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
-            "rates_basis": "Inception"
+            "rates_basis": "Inception",
+            "premium_override": "0",
+            "override_reason": "  "
           }
         ],
         "policy": [
@@ -7674,12 +7748,6 @@
         "drivers": [
           {
             "age": "40"
-          }
-        ],
-        "transaction_details": [
-          {
-            "premium_override": "0",
-            "override_reason": "  "
           }
         ]
       },
@@ -7706,14 +7774,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -7724,14 +7792,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -7815,10 +7883,16 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
-            "rates_basis": "Inception"
+            "rates_basis": "Inception",
+            "premium_override": "10",
+            "override_reason": "Agreed"
           }
         ],
         "policy": [
@@ -7830,12 +7904,6 @@
         "drivers": [
           {
             "age": "40"
-          }
-        ],
-        "transaction_details": [
-          {
-            "premium_override": "10",
-            "override_reason": "Agreed"
           }
         ]
       },
@@ -7862,14 +7930,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -7880,14 +7948,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "rates_basis",
           "passed": true,
           "rows": []
@@ -7971,7 +8039,11 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "cancellation",
             "effective_date": "2026-12-31",
             "cancellation_reason": "Sold"
@@ -8000,14 +8072,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -8018,14 +8090,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
@@ -8067,10 +8139,17 @@
           {
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
             "transaction_type": "cancellation",
             "effective_date": "2026-12-31",
-            "cancellation_reason": "Sold"
+            "cancellation_reason": "Sold",
+            "cancellation_fee": "50",
+            "premium_override": "-30",
+            "override_reason": "Agreed"
           }
         ],
         "policy": [
@@ -8082,13 +8161,6 @@
         "drivers": [
           {
             "age": "12"
-          }
-        ],
-        "transaction_details": [
-          {
-            "cancellation_fee": "50",
-            "premium_override": "-30",
-            "override_reason": "Agreed"
           }
         ]
       },
@@ -8103,14 +8175,14 @@
       "expected": [
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": []
         },
         {
           "kind": "period",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
           "rows": [],
@@ -8121,14 +8193,14 @@
         },
         {
           "kind": "required",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []
         },
         {
           "kind": "allowed",
-          "table": "quote_details",
+          "table": "transaction_details",
           "column": "cancellation_reason",
           "passed": true,
           "rows": []

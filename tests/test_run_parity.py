@@ -1513,10 +1513,9 @@ _REFERENCES = ["quote_reference", "policy_number"]
 #: version it changes, as a request does.
 #: An MTA priced at the rates of the day it takes effect.
 _MTA_SAMPLE = {
-    "quote_details": [
+    "quote_details": [{"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}],
+    "transaction_details": [
         {
-            "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31",
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
             "rates_basis": "Effective date",
@@ -1606,7 +1605,7 @@ def test_an_mta_is_priced_for_the_full_term_on_its_rating_date_every_way(
     finally:
         release.close()
     sample_priced = _sample_priced(project, release.form)
-    connected = {port: frames[port] for port in ("policy_input", "quote_details_input")}
+    connected = {port: frames[port] for port in ("policy_input", "transaction_details_input")}
     with _imported(project.pipeline) as namespace:
         scored = Answer.of_frame(namespace["pipeline"].score(connected))
 
@@ -1619,7 +1618,9 @@ def test_an_mta_is_priced_for_the_full_term_on_its_rating_date_every_way(
     for answer in (document, scored):
         assert answer.refusal is None, answer.show()
     assert [json.loads(row)["pricing"] for row in document.rows] == [expected]
-    assert [json.loads(row)["pricing"] for row in scored.rows] == [expected]
+    # No node reads quote_details, whose frame names the quote score() answers for.
+    unnamed = {"premium": 300.0, "state": "NY"}
+    assert [json.loads(row)["pricing"] for row in scored.rows] == [unnamed]
     assert test_quote["pricing"] == sample_priced["tables"]["pricing"] == [expected]
     # Its pipeline fills no transaction_details, so neither knows what it charges.
     assert test_quote["haute_charge"]["total_charged"] is None
@@ -1663,8 +1664,8 @@ def _workbench_project(
     priced = f"df = policy_input.with_columns(premium={premium})"
     if mta:
         priced = (
-            f"df = policy_input.join(quote_details_input, on=['{reference}', 'quote_option'], "
-            "how='left', validate='1:1', maintain_order='left')"
+            f"df = policy_input.join(transaction_details_input, on=['{reference}', "
+            "'quote_option'], how='left', validate='1:1', maintain_order='left')"
             f".with_columns(premium={premium} * pl.when(pl.col('rating_date') >= "
             "pl.date(2026, 7, 1)).then(2.0).otherwise(1.0))"
         )
@@ -1687,7 +1688,7 @@ def _workbench_project(
                         id="e3",
                         source="workbench_input",
                         target="priced",
-                        sourceHandle="quote_details_input",
+                        sourceHandle="transaction_details_input",
                     )
                 ]
                 if mta

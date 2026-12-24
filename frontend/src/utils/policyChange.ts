@@ -10,12 +10,14 @@ import type { PricedQuote } from "../api/workbench"
 import {
   TRANSACTION_NAME,
   earliestChange,
+  ENTRY_DETAILS,
+  entryDetails,
   entryType,
   hasInputs,
+  isEntryDetail,
   managedDetails,
   pricedOutputs,
   QUOTE_DETAILS,
-  QUOTE_DETAILS_NAME,
   referenceName,
   transactionType,
   type RatesBasis,
@@ -61,8 +63,8 @@ export interface AskedOfChange {
  * both of its policy's dates, and for a cancellation, which nothing changes.
  */
 export function changeDates(price: Pick<PricedQuote, "sample">): ChangeDates | null {
-  const [details = {}] = requestRows(price.sample[QUOTE_DETAILS_NAME])
-  if (transactionType({ [QUOTE_DETAILS_NAME]: [details] }) === "cancellation") return null
+  if (transactionType(price.sample) === "cancellation") return null
+  const details = entryDetails(price.sample)
   const min = earliestChange(details)
   const max = details[QUOTE_DETAILS.expiry_date]
   const inception = details[QUOTE_DETAILS.inception_date]
@@ -78,12 +80,14 @@ export const sampleEarliest = (form: Pick<FormSpec, "previous">): string | null 
  * was charged, its own last, as the quote store reads them (`QuoteBook._version_held`).
  */
 function pricedVersion(form: FormSpec, { sample, tables, charge }: PricedQuote, change: PolicyChange): PreviousVersion {
-  const [details = {}] = requestRows(sample[QUOTE_DETAILS_NAME])
+  const details = entryDetails(sample)
+  const { [PREVIOUS_KEY]: _changed, [TRANSACTION_NAME]: transaction, ...inputs } = sample
+  const [entry = {}] = requestRows(transaction)
   const amounts = form.schema.tables.find(isAmounts)
   const [answered = {}] = tables[TRANSACTION_NAME] ?? []
   const outputs = change === "mta" && amounts !== undefined ? pricedOutputs(amounts) : null
   return {
-    inputs: Object.fromEntries(Object.entries(sample).filter(([name]) => name !== TRANSACTION_NAME && name !== PREVIOUS_KEY)),
+    inputs: { ...inputs, [TRANSACTION_NAME]: Object.fromEntries(Object.entries(entry).filter(([name]) => isEntryDetail(name))) },
     earliest: earliestChange(details),
     priced: outputs && Object.fromEntries(outputs.map(({ name }) => [name, holdsOutput(answered[name]) ? (answered[name] as number) : null])),
     charges: charge === null ? null : [...charge.term, ownEntry(charge, details)],
@@ -93,7 +97,7 @@ function pricedVersion(form: FormSpec, { sample, tables, charge }: PricedQuote, 
 /** The priced sample as an entry of its term: its place in it, the day it took effect, and what it charged, unless a field's charge is not known. */
 function ownEntry({ lines, term }: EntryCharge, details: Row): EntryCharge["term"][number] {
   const known = lines.every((line) => line.charged !== null)
-  const day = details[entryType(details[QUOTE_DETAILS.transaction_type]) === "new" ? QUOTE_DETAILS.inception_date : QUOTE_DETAILS.effective_date]
+  const day = details[entryType(details[ENTRY_DETAILS.transaction_type]) === "new" ? QUOTE_DETAILS.inception_date : ENTRY_DETAILS.effective_date]
   return {
     option: term.length + 1,
     from: String(day),
@@ -111,13 +115,12 @@ function ownEntry({ lines, term }: EntryCharge, details: Row): EntryCharge["term
  */
 export function withPolicyChange(form: FormSpec, price: PricedQuote, change: PolicyChange, { effective, fromInception, rates }: AskedOfChange): FormSpec {
   const own = withStarting(form, withoutCells(form, (table, name) => typedOn(table, name) !== null), change)
-  const [details = {}, ...rest] = own[QUOTE_DETAILS_NAME] ?? []
-  const row: SampleRow = { ...details, [QUOTE_DETAILS.transaction_type]: change, [QUOTE_DETAILS.effective_date]: effective }
-  if (change === "mta") row[QUOTE_DETAILS.rates_basis] = rates
-  const sample = { ...own, [QUOTE_DETAILS_NAME]: [row, ...rest] }
+  const row: SampleRow = { ...own[TRANSACTION_NAME]?.[0], [ENTRY_DETAILS.transaction_type]: change, [ENTRY_DETAILS.effective_date]: effective }
+  if (change === "mta") row[ENTRY_DETAILS.rates_basis] = rates
+  const sample = { ...own, [TRANSACTION_NAME]: [row] }
   const changed = { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(form, price, change) }
   if (change !== "cancellation" || !fromInception) return changed
-  return { ...changed, sample: { ...changed.sample, ...withTyped(form.schema, changed.sample, QUOTE_DETAILS_NAME, 0, QUOTE_DETAILS.cancelled_from_inception, true) } }
+  return { ...changed, sample: { ...changed.sample, ...withTyped(form.schema, changed.sample, TRANSACTION_NAME, 0, ENTRY_DETAILS.cancelled_from_inception, true) } }
 }
 
 /** `sample` with the defaults of what is typed of an entry's charges on one of `type`, which it holds nothing of. */
@@ -155,7 +158,7 @@ export const withoutPolicyChange = (form: FormSpec): FormSpec => ({
   ...form,
   sample: withStarting(
     form,
-    withoutCells(form, (table, name, value) => value === false || isUntyped(table, name, "new") || (table.name === QUOTE_DETAILS_NAME && name === QUOTE_DETAILS.transaction_type)),
+    withoutCells(form, (table, name, value) => value === false || isUntyped(table, name, "new") || (isAmounts(table) && name === ENTRY_DETAILS.transaction_type)),
     "new",
   ),
   previous: null,

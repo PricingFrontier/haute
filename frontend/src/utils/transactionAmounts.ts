@@ -1,7 +1,7 @@
 /**
  * What each entry of the quotes charges, as every form's `transaction_details` holds it
- * (specs/workbench): Haute's own one-row table, a field for each amount and the columns Haute
- * makes beside them. Each field says how it is charged (`Charge`), an output priced by the
+ * (specs/workbench): Haute's own one-row table, after the columns saying what the entry is
+ * (`ENTRY_COLUMNS`) a field for each amount and the columns Haute makes beside them. Each field says how it is charged (`Charge`), an output priced by the
  * pipeline or an input typed by the underwriter; four are Haute's. For each, Haute makes
  * `<field>_override`, typed over what it worked out, and `<field>_charged`, what the entry
  * charges; and once in the table `refund_fees`, `override_reason` and `total_charged`. The
@@ -9,7 +9,7 @@
  * (`fixtures/transactionAmounts.json`). Who types which on which entry is `entryTyping`'s.
  */
 import type { EntryCharge, SchemaColumn, SchemaTable } from "../api/types"
-import { TRANSACTION_NAME, blankColumn, type Block, identityNames, isOutputColumn, ownInputs, STORE_NAME_LENGTH, tableColumns, type TransactionType } from "./quoteIdentity"
+import { TRANSACTION_NAME, blankColumn, type Block, ENTRY_COLUMNS, identityNames, isEntryDetail, isOutputColumn, ownInputs, STORE_NAME_LENGTH, tableColumns, type TransactionType } from "./quoteIdentity"
 
 /** How a field is charged: `term`, changed and refunded for the days left, or `once`, on the entries `on` names. */
 export type Charge = NonNullable<SchemaColumn["charge"]>
@@ -31,11 +31,14 @@ const PREMIUM_LABEL = "Full-term premium"
 /** The fields every form's table holds, whose settings are Haute's (`STANDARD_FIELDS`). */
 const STANDARD_FIELDS: ReadonlySet<string> = new Set([PREMIUM, "policy_fee", "mta_fee", "cancellation_fee"])
 
-/** Whether `table` is Haute's own table of what each entry charges. */
+/** Whether `table` is Haute's own table of what each entry is and charges. */
 export const isAmounts = (table: Pick<SchemaTable, "name">): boolean => table.name === TRANSACTION_NAME
 
 /** Whether the column `name` of `table` is a field Haute gives every form's `transaction_details`. */
 export const isStandardField = (table: Pick<SchemaTable, "name">, name: string): boolean => isAmounts(table) && STANDARD_FIELDS.has(name)
+
+/** Whether the column `name` of `table` is one every form's `transaction_details` leads a block with and keeps: one saying what an entry is, or a field Haute gives it. */
+export const isHauteColumn = (table: Pick<SchemaTable, "name">, name: string): boolean => isStandardField(table, name) || (isAmounts(table) && isEntryDetail(name))
 
 /** The fields of `table`, its inputs then its outputs, each saying how it is charged; none for any other table. */
 export const amountFields = (table: Table): SchemaColumn[] => tableColumns(table).filter((column) => column.charge !== null)
@@ -105,7 +108,7 @@ export function amountTypedOn(table: Table, name: string): readonly TransactionT
  */
 export function fieldNameProblem(table: Table, name: string, reference: string, own: string | null = null): string | null {
   const fields = amountFields(table).map((field) => field.name).filter((field) => field !== own)
-  const names = [...identityNames(reference), ...fields, ...madeColumns(fields).map((made) => made.name)]
+  const names = [...identityNames(reference), ...ENTRY_COLUMNS.map(([held]) => held), ...fields, ...madeColumns(fields).map((made) => made.name)]
   const held = (column: string): string | undefined => names.find((each) => each.toLowerCase() === column.toLowerCase())
   const taken = held(name)
   if (taken !== undefined) return `${TRANSACTION_NAME} already has a column named ${taken}`
@@ -147,8 +150,8 @@ export const takesCharge = (block: Block, charge: Charge): boolean =>
   charge.charged === "term" ? block === "outputs" && charge.on.length === 0 : onceOn(block).some((on) => on.join() === charge.on.join())
 
 /**
- * The `transaction_details` `table` with the columns Haute makes for its fields as they are now,
- * after them among its inputs, and every amount with the decimal places of `premium`, as the
+ * The `transaction_details` `table` with the columns saying what an entry is first, and those
+ * Haute makes for its fields as they are now after them among its inputs, and every amount with the decimal places of `premium`, as the
  * server makes them as a form loads (`raw_amounts`). A made column shows its numbers as its
  * field does, and the total as `premium` does.
  */
@@ -164,5 +167,6 @@ export function withMadeColumns(table: SchemaTable): SchemaTable {
     const blank = blankColumn(name, type)
     return shown === undefined ? blank : { ...blank, number_format: shown.number_format, use_grouping: shown.use_grouping, decimal_places: decimals }
   })
-  return { ...table, inputs: [...table.inputs.slice(0, table.inputs.length - own.length), ...inputs, ...made], outputs }
+  const entry = own.filter((column) => isEntryDetail(column.name) && column.charge === null)
+  return { ...table, inputs: [...table.inputs.slice(0, table.inputs.length - own.length), ...entry, ...inputs, ...made], outputs }
 }

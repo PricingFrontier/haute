@@ -865,9 +865,9 @@ def test_deploy_resolves_a_workbench_input_without_a_sample_file(project: Path) 
     workbench_project(project, [form_table("quote", ("state", "str"), ("limit", "int"))])
     resolved = resolve_config(DeployConfig(pipeline_file=main, model_name="m"))
 
-    # The form's tables: Haute's quote_details first, which a request names the quote in.
+    # The form's tables: Haute's two first, the first of which a request names the quote in.
     assert resolved.input_node_ids == ["workbench_input"]
-    assert list(resolved.input_schema) == ["quote_details", "quote"]
+    assert list(resolved.input_schema) == ["quote_details", "transaction_details", "quote"]
     assert resolved.input_schema["quote"] == str(pl.Struct({"state": pl.String, "limit": pl.Int64}))
     assert resolved.output_schema == {"state": "String", "limit": "Int64"}
 
@@ -1445,10 +1445,10 @@ def test_the_containers_quote_route_reads_the_request_as_sent(project: Path) -> 
             changes = [
                 client.post("/quote", json={"policy": {"state": "TX", "limit": 5}, **asked})
                 for asked in (
-                    {"quote_details": {"transaction_type": "mta"}},
-                    {"quote_details": {"transaction_type": "cancellation"}},
+                    {"transaction_details": {"transaction_type": "mta"}},
+                    {"transaction_details": {"transaction_type": "cancellation"}},
                     {"haute_previous": {}},
-                    {"transaction_details": {}},
+                    {"transaction_details": {"mta_fee": 25}},
                 )
             ]
             # Rows whose outputs could not be put back on them: one holding no key, and two
@@ -1500,10 +1500,10 @@ def test_the_containers_quote_route_reads_the_request_as_sent(project: Path) -> 
     for change, asked in zip(
         changes,
         (
-            "quote_details.transaction_type is 'mta'",
-            "quote_details.transaction_type is 'cancellation'",
+            "transaction_details.transaction_type is 'mta'",
+            "transaction_details.transaction_type is 'cancellation'",
             "haute_previous is given",
-            "transaction_details is given",
+            "transaction_details.mta_fee is given",
         ),
         strict=True,
     ):

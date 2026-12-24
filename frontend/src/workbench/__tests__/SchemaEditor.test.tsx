@@ -228,16 +228,18 @@ describe("SchemaEditor", () => {
   describe("Haute's transaction_details", () => {
     const LEVY = amountColumn("levy", { charged: "term" })
     const amounts = () => current().schema.tables.find((each) => each.name === "transaction_details")!
+    /** What an entry is, which leads the table's inputs. */
+    const ENTRY = ["transaction_type", "effective_date", "rates_basis", "rating_date", "cancelled_from_inception", "cancellation_reason"]
     const chargeOf = (name: string) => [...amounts().inputs, ...amounts().outputs].find((each) => each.name === name)?.charge
     const openRules = (name: string) => fireEvent.click(within(tableNamed("transaction_details")).getByRole("button", { name: `Label and rules of ${name}` }))
 
-    it("lists its amounts alone, Haute's own fixed, and the table in its place", () => {
+    it("lists what an entry is and its amounts, Haute's own fixed, and the table in its place", () => {
       load(form(detailsTable(), amountsTable({ outputs: [LEVY] }), POLICY))
       render(<SchemaEditor />)
       const shown = within(tableNamed("transaction_details"))
-      expect(blockNames("transaction_details", "Inputs")).toEqual(["mta_fee", "cancellation_fee"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee"])
       expect(blockNames("transaction_details", "Outputs")).toEqual(["premium", "policy_fee", "levy"])
-      expect(shown.getByText("7 cols")).toBeInTheDocument()
+      expect(shown.getByText("13 cols")).toBeInTheDocument()
 
       expect(tableNameField("transaction_details")).toHaveAttribute("readonly")
       expect(shown.getByRole("combobox", { name: "Rows of transaction_details" })).toBeDisabled()
@@ -274,10 +276,10 @@ describe("SchemaEditor", () => {
       fireEvent.keyDown(screen.getByDisplayValue("amount"), { key: "Enter" })
       fireEvent.click(inputs)
       expect(blockNames("transaction_details", "Outputs")).toEqual(["premium", "policy_fee", "amount", "amount_2"])
-      expect(blockNames("transaction_details", "Inputs")).toEqual(["mta_fee", "cancellation_fee", "amount_3"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee", "amount_3"])
       // The last typed amount adds the next on Enter, though Haute's columns follow it in the table.
       fireEvent.keyDown(screen.getByDisplayValue("amount_3"), { key: "Enter" })
-      expect(blockNames("transaction_details", "Inputs")).toEqual(["mta_fee", "cancellation_fee", "amount_3", "amount_4"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee", "amount_3", "amount_4"])
     })
 
     it("charges an output over the term or once, on what is chosen, in the total or outside it", () => {
@@ -350,13 +352,13 @@ describe("SchemaEditor", () => {
       load(spec)
       render(<SchemaEditor />)
       dragOnto(columnGrip("levy")!, headingOf("transaction_details", "Inputs"))
-      expect(blockNames("transaction_details", "Inputs")).toEqual(["mta_fee", "cancellation_fee", "levy"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee", "levy"])
       expect(chargeOf("levy")).toEqual({ charged: "once", on: ["new"], in_total: true })
       fireEvent.click(screen.getByRole("button", { name: "Remove column levy" }))
       expect(asked()?.title).toBe("Remove column levy?")
       await answerQuestion("confirm")
       expect(current().pages[0].sections[0].widgets.flatMap((widget) => ("fields" in widget ? widget.fields : []))).toEqual([])
-      expect(blockNames("transaction_details", "Inputs")).toEqual(["mta_fee", "cancellation_fee"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee"])
     })
   })
 
@@ -959,7 +961,7 @@ describe("SchemaEditor", () => {
   })
 
   it("offers the columns saying what a change is the rules each takes alone, and no default", () => {
-    load(form(detailsTable()))
+    load(form(detailsTable(), amountsTable()))
     render(<SchemaEditor />)
     const rulesOf = (name: string): string[] => {
       const row = within(screen.getByTestId(`schema-column-${name}`))
@@ -972,6 +974,7 @@ describe("SchemaEditor", () => {
     expect(rulesOf("cancellation_reason")).toEqual(["Placeholder", "Allowed"])
     expect(rulesOf("cancelled_from_inception")).toEqual([])
     expect(rulesOf("rates_basis")).toEqual(["Placeholder"])
+    expect(rulesOf("rating_date")).toEqual([])
     expect(rulesOf("insured")).toEqual(["Default", "Placeholder", "Required", "Allowed"])
   })
 
@@ -984,11 +987,10 @@ describe("SchemaEditor", () => {
     const shown = within(tableNamed("quote_details"))
     expect(nameFields(tableNamed("quote_details"))).toEqual([
       "quote_reference", "quote_option", "quote_name", "insured", "broker",
-      "inception_date", "expiry_date", "is_renewal", "transaction_type", "effective_date",
-      "cancellation_reason", "cancelled_from_inception", "rates_basis", "validation_passed",
+      "inception_date", "expiry_date", "is_renewal", "validation_passed",
     ])
-    expect(shown.getByText("14 cols")).toBeInTheDocument()
-    expect(shown.getAllByRole("button", { name: /^Label and rules of / })).toHaveLength(12)
+    expect(shown.getByText("9 cols")).toBeInTheDocument()
+    expect(shown.getAllByRole("button", { name: /^Label and rules of / })).toHaveLength(7)
     // A column the app sets that is shown: its name fixed, as every column's here is.
     expect(within(shown.getByTestId("schema-column-validation_passed")).getByRole("textbox", { name: "Column name" })).toHaveAttribute("readonly")
     for (const name of ["quote_reference", "quote_option"]) {
@@ -1012,7 +1014,7 @@ describe("SchemaEditor", () => {
     fireEvent.change(search, { target: { value: "insured" } })
     expect(nameFields(tableNamed("quote_details"))).toEqual(["insured"])
     expect(current()).toEqual(original)
-    expect(current().schema.tables[0].inputs).toHaveLength(23)
+    expect(current().schema.tables[0].inputs).toHaveLength(17)
     expect(useWorkbenchFormStore.getState().undoStack).toEqual([])
   })
 
@@ -1039,7 +1041,7 @@ describe("SchemaEditor", () => {
       const groups = within(tableNamed(each.name)).getAllByRole("group")
       expect(groups[0]).toBe(keys)
       // Every column has exactly one row, including keys shared by the two sides.
-      expect(within(tableNamed(each.name)).getAllByTestId(/^schema-column-[a-z_]+$/)).toHaveLength(each.name === "quote_details" ? 14 : each.inputs.length + each.outputs.length)
+      expect(within(tableNamed(each.name)).getAllByTestId(/^schema-column-[a-z_]+$/)).toHaveLength(each.name === "quote_details" ? 9 : each.inputs.length + each.outputs.length)
     }
     expect(everyName("items", "Inputs")).toEqual(["value"])
     expect(everyName("items", "Outputs")).toEqual(["premium"])
@@ -1047,7 +1049,7 @@ describe("SchemaEditor", () => {
     expect(everyName("policy_details", "Outputs")).toEqual(["rate"])
     expect(everyName("cover", "Inputs")).toEqual(["state"])
     expect(everyName("layers", "Outputs")).toEqual(["limit"])
-    expect(everyName("quote_details", "Inputs")).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "transaction_type", "effective_date", "cancellation_reason", "cancelled_from_inception", "rates_basis", "validation_passed"])
+    expect(everyName("quote_details", "Inputs")).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "validation_passed"])
     expect(screen.queryByTestId(/^schema-output-carried-/)).toBeNull()
 
     const search = screen.getByRole("textbox", { name: "Search fields" })
@@ -1778,7 +1780,7 @@ describe("SchemaEditor", () => {
       fireEvent.keyDown(field, { key: "Enter" })
 
       expect(heads()).toEqual([["Quote_Reference", "quote_option"], ["Quote_Reference", "quote_option"], ["Quote_Reference", "quote_option"]])
-      expect(current().schema.tables[0].inputs).toHaveLength(23)
+      expect(current().schema.tables[0].inputs).toHaveLength(17)
       expect(toasts()).toEqual([])
       expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
     })

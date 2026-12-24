@@ -20,7 +20,7 @@
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
-import { earliestChange, fromInception, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { earliestChange, ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
 import { amountFields, chargedAmounts, type ChargedAmounts, isAmounts, isChargedOn, madeFor, OVERRIDE_REASON, roundedAmount } from "./transactionAmounts"
 import { dayText } from "./isoDate"
@@ -36,11 +36,11 @@ export type CheckKind = "required" | "range" | "allowed" | "validation" | "perio
 /** The first and last day of a period, as ISO text, each null where there is none to hold a date to. */
 export type Period = readonly [first: string | null, last: string | null]
 
-/** The checks an entry has of its own by what it is, each column of quote_details with its checks, which come before those of the column's rules (`CHANGE_CHECKS`). */
+/** The checks an entry has of its own by what it is, each column of `transaction_details` with its checks, which come before those of the column's rules (`CHANGE_CHECKS`). */
 export const CHANGE_CHECKS: Readonly<Record<TransactionType, Readonly<Record<string, readonly CheckKind[]>>>> = {
   new: {},
-  mta: { [QUOTE_DETAILS.effective_date]: ["required", "period"], [QUOTE_DETAILS.rates_basis]: ["required"] },
-  cancellation: { [QUOTE_DETAILS.effective_date]: ["required", "period"], [QUOTE_DETAILS.cancellation_reason]: ["required"] },
+  mta: { [ENTRY_DETAILS.effective_date]: ["required", "period"], [ENTRY_DETAILS.rates_basis]: ["required"] },
+  cancellation: { [ENTRY_DETAILS.effective_date]: ["required", "period"], [ENTRY_DETAILS.cancellation_reason]: ["required"] },
 }
 
 /** One rule of one column, and whether the quote passes it. */
@@ -162,10 +162,9 @@ export const checkedPrice = (price: Pick<PricedQuote, "tables" | "charge"> | nul
 export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedPrice | null, earliest: string | null): QuoteCheck[] {
   const hidden = sheetVisibility(form, values).hidden
   const type = transactionType(values)
-  const [details = {}] = values[QUOTE_DETAILS_NAME] ?? []
-  const period = changePeriod(details, earliest)
+  const period = changePeriod(values[QUOTE_DETAILS_NAME]?.[0] ?? {}, earliest)
   // From inception, the date is the app's to set, and before any change made since.
-  const undated = fromInception(details)
+  const undated = fromInception(entryDetails(values))
   const rows = withPresetRows(form.schema, values)
   // The tables as a request holds them, the columns the sheets hide left out: a value typed
   // into a hidden column is stored nowhere, so it makes no row and fills none.
@@ -196,7 +195,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
       for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, priced: row })
     }
     const row = typed[0] ?? {}
-    const own = table.name === QUOTE_DETAILS_NAME ? CHANGE_CHECKS[type] : isAmounts(table) && type !== "new" ? amountChecks(table, row, type) : {}
+    const own: Readonly<Record<string, readonly CheckKind[]>> = isAmounts(table) && type !== "new" ? { ...CHANGE_CHECKS[type], ...amountChecks(table, row, type) } : {}
     for (const column of tableColumns(table)) {
       const output = isOutputColumn(table, column)
       if (output && type === "cancellation") continue

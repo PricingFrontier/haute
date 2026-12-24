@@ -855,9 +855,9 @@ WorkbenchAppPolicyStatus = Literal[
 
 
 class WorkbenchAppQuote(BaseModel):
-    """An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
-    with who marked it final, bound or actioned it, closed it or archived it and when. Times are
-    ISO 8601, in UTC."""
+    """An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row
+    and what kind of entry it is, with who marked it final, bound or actioned it, closed it or
+    archived it and when. Times are ISO 8601, in UTC."""
 
     reference: str
     #: Which of the quotes offered under its reference it is, from 1.
@@ -866,7 +866,9 @@ class WorkbenchAppQuote(BaseModel):
     label: str
     #: What the list shows as the quote: its name, else its insured, else its label.
     title: str
-    #: The ``quote_details`` row, by column name: dates as ISO text, blanks left out.
+    #: The ``quote_details`` row, by column name, with the ``transaction_type``,
+    #: ``effective_date`` and ``cancelled_from_inception`` its ``transaction_details`` says:
+    #: dates as ISO text, blanks left out.
     details: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
     stage: WorkbenchAppQuoteStage
     assignee: str

@@ -59,6 +59,12 @@
       ]
     },
     "inputs": [
+      "transaction_type",
+      "effective_date",
+      "rates_basis",
+      "rating_date",
+      "cancelled_from_inception",
+      "cancellation_reason",
       "mta_fee",
       "cancellation_fee",
       "inspection_fee",
@@ -115,9 +121,26 @@
       "quote_option": null,
       "total": null,
       "other_charged": null,
-      "other_override": null
+      "other_override": null,
+      "transaction_type": null,
+      "effective_date": null
     },
     "typed_on": {
+      "transaction_type": null,
+      "effective_date": [
+        "mta",
+        "cancellation"
+      ],
+      "rates_basis": [
+        "mta"
+      ],
+      "rating_date": null,
+      "cancelled_from_inception": [
+        "cancellation"
+      ],
+      "cancellation_reason": [
+        "cancellation"
+      ],
       "premium": [],
       "option": [],
       "premium_charged": [],
@@ -176,20 +199,6 @@
   },
   "quote_details": {
     "typed_on": {
-      "effective_date": [
-        "mta",
-        "cancellation"
-      ],
-      "cancellation_reason": [
-        "cancellation"
-      ],
-      "cancelled_from_inception": [
-        "cancellation"
-      ],
-      "rates_basis": [
-        "mta"
-      ],
-      "rating_date": null,
       "insured": null,
       "inception_date": null,
       "stage": null,

@@ -557,8 +557,7 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
     values: dict[str, list[dict[str, str | bool]]] = {}
     not_opened: list[str] = []
     previous: PreviousVersion | None = None
-    details = request.get(QUOTE_DETAILS_NAME)
-    cancelled = isinstance(details, Mapping) and cancels({QUOTE_DETAILS_NAME: [details]})
+    cancelled = cancels(request)
     for name, held in request.items():
         if name == PREVIOUS_KEY:
             try:

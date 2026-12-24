@@ -18,10 +18,26 @@
             {"name": "inception_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "expiry_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "is_renewal", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "stage", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "assignee", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "archived", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "created_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "created_by", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "modified_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "modified_by", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "haute_version", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "validation_passed", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null}
+          ],
+          "outputs": []
+        },
+        {
+          "name": "transaction_details",
+          "rows": "one",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "transaction_type", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "effective_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "cancellation_reason", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "cancelled_from_inception", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {
               "name": "rates_basis",
               "type": "str",
@@ -44,24 +60,8 @@
               "charge": null
             },
             {"name": "rating_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "stage", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "assignee", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "archived", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "created_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "created_by", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "modified_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "modified_by", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "haute_version", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "validation_passed", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null}
-          ],
-          "outputs": []
-        },
-        {
-          "name": "transaction_details",
-          "rows": "one",
-          "inputs": [
-            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "cancelled_from_inception", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "cancellation_reason", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {
               "name": "mta_fee",
               "type": "float",
@@ -240,7 +240,8 @@
   },
   "price": {
     "sample": {
-      "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "rating_date": "2026-01-01"},
+      "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+      "transaction_details": {"rating_date": "2026-01-01"},
       "policy": {"state": "NY", "limit": 1000.0},
       "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
     },
@@ -283,15 +284,15 @@
   },
   "changed": {
     "sample": {
-      "quote_details": [
-        {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception"}
-      ],
+      "quote_details": [{"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31"}],
+      "transaction_details": [{"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception"}],
       "policy": [{"state": "NY", "limit": "1,000"}],
       "items": [{"value": "10"}, {}, {"value": "30"}]
     },
     "previous": {
       "inputs": {
-        "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "rating_date": "2026-01-01"},
+        "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+        "transaction_details": {"rating_date": "2026-01-01"},
         "policy": {"state": "NY", "limit": 1000.0},
         "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
       },
@@ -308,22 +309,21 @@
     }
   },
   "typed": {
-    "quote_details": [
-      {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception"}
-    ],
+    "quote_details": [{"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31"}],
+    "transaction_details": [{"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "mta_fee": "10"}],
     "policy": [{"state": "NY", "limit": "2,000"}],
-    "items": [{"value": "10"}, {}, {"value": "30"}],
-    "transaction_details": [{"mta_fee": "10"}]
+    "items": [{"value": "10"}, {}, {"value": "30"}]
   },
   "typed_price": {
     "sample": {
-      "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"},
-      "transaction_details": {"mta_fee": 10.0},
+      "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+      "transaction_details": {"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01", "mta_fee": 10.0},
       "policy": {"state": "NY", "limit": 2000.0},
       "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}],
       "haute_previous": {
         "inputs": {
-          "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "rating_date": "2026-01-01"},
+          "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+          "transaction_details": {"rating_date": "2026-01-01"},
           "policy": {"state": "NY", "limit": 1000.0},
           "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
         },
@@ -386,14 +386,16 @@
   "cancelled": {
     "sample": {
       "quote_details": [
-        {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "transaction_type": "cancellation", "effective_date": "2026-10-01", "is_renewal": false}
+        {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false}
       ],
+      "transaction_details": [{"transaction_type": "cancellation", "effective_date": "2026-10-01"}],
       "policy": [{"state": "NY", "limit": "2,000"}],
       "items": [{"value": "10"}, {}, {"value": "30"}]
     },
     "previous": {
       "inputs": {
-        "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"},
+        "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+        "transaction_details": {"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"},
         "policy": {"state": "NY", "limit": 2000.0},
         "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
       },

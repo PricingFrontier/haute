@@ -16,7 +16,7 @@ import { formatValue } from "../utils/formatValue"
 import { dayText } from "../utils/isoDate"
 import { operationKey } from "../utils/operationKey"
 import { keptWhole } from "../utils/entryTyping"
-import { hasInputs, tableIndex, TRANSACTION_TYPES, transactionType, type TransactionType } from "../utils/quoteIdentity"
+import { detailsHome, type EntryDetailName, hasInputs, tableIndex, TRANSACTION_NAME, TRANSACTION_TYPES, transactionType, type TransactionType } from "../utils/quoteIdentity"
 import { formattedNumber, indexKey, KEPT_KEY, ROW_KEY, withPresetRows } from "../utils/sheetValues"
 import { basisOf, columnKey, sheetVisibility } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, detailsColumns, managedDetails, readableName, referenceName, type QuoteDetailName, type SampleRow } from "../utils/workbenchForm"
@@ -89,20 +89,24 @@ export const sameQuote = (a: Pick<WorkbenchAppQuote, "reference" | "option">, b:
   a.reference === b.reference && a.option === b.option
 
 /**
- * `values` with the quote_details cells the app sets taken from `saved`, the rest as typed:
- * the app sets the quote's reference, under `reference`, the form's name for it, among them
- * (`managedDetails`).
+ * `values` with the cells of the entry's details the app sets taken from `saved`, the rest as
+ * typed: the app sets the quote's reference, under `reference`, the form's name for it, among
+ * them (`managedDetails`).
  */
 export function withAppDetails(values: Values, saved: Values, reference: string): Values {
   const managed = managedDetails(reference)
   const pick = (row: SampleRow | undefined, set: boolean): SampleRow =>
     Object.fromEntries(Object.entries(row ?? {}).filter(([id]) => managed.has(id) === set))
-  const row = { ...pick(values[QUOTE_DETAILS_NAME]?.[0], false), ...pick(saved[QUOTE_DETAILS_NAME]?.[0], true) }
-  const others = Object.fromEntries(Object.entries(values).filter(([table]) => table !== QUOTE_DETAILS_NAME))
-  return Object.keys(row).length === 0 ? others : { ...others, [QUOTE_DETAILS_NAME]: [row] }
+  const merged = { ...values }
+  for (const table of [QUOTE_DETAILS_NAME, TRANSACTION_NAME]) {
+    const row = { ...pick(values[table]?.[0], false), ...pick(saved[table]?.[0], true) }
+    if (Object.keys(row).length === 0) delete merged[table]
+    else merged[table] = [row]
+  }
+  return merged
 }
 
-/** `values` without the quote_details cells the app sets: a quote's, which a quote made from it does not take (`without_app_details`). */
+/** `values` without the cells of the entry's details the app sets: a quote's, which a quote made from it does not take (`without_app_details`). */
 export const withoutAppDetails = (values: Values, reference: string): Values => withAppDetails(values, {}, reference)
 
 /**
@@ -366,14 +370,14 @@ export interface ListColumn {
   column: SchemaColumn | null
 }
 
-/** The quote_details column `key` of `form`'s schema, or null when it has none. */
+/** The column `key` of an entry's details in `form`'s schema, or null when it has none. */
 function detailColumn(form: FormSpec | null, key: string): SchemaColumn | null {
-  const table = form?.schema.tables.find((candidate) => candidate.name === QUOTE_DETAILS_NAME)
+  const table = form?.schema.tables.find((candidate) => candidate.name === detailsHome(key))
   return table?.inputs.find((candidate) => candidate.name === key) ?? null
 }
 
-/** A quote_details column of Haute's naming as the schema names it: its label, else its name read as words. */
-export function detailLabel(form: FormSpec | null, key: QuoteDetailName): string {
+/** A column of an entry's details of Haute's naming as the schema names it: its label, else its name read as words. */
+export function detailLabel(form: FormSpec | null, key: QuoteDetailName | EntryDetailName): string {
   return detailColumn(form, key)?.label || readableName(key)
 }
 

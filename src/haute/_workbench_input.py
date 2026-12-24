@@ -27,13 +27,14 @@ import polars as pl
 
 from haute._json_values import JsonValueError, json_value
 from haute._polars_utils import execution_collect
-from haute._workbench_amounts import TRANSACTION_NAME
+from haute._workbench_amounts import ENTRY_NAMES, TRANSACTION_NAME
 from haute._workbench_form import (
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
     TRANSACTION_TYPE,
     TRANSACTION_TYPES,
+    entry_details,
     entry_type,
     rating_date,
 )
@@ -105,8 +106,8 @@ def read_quote(
 
     With ``quote_details`` among the tables, the quote names its reference and option there
     and nowhere else, and every row of every table leading with them takes them
-    (:func:`haute._workbench_tables.carries_identity`). It says there what change it is too,
-    ``new`` when it says nothing, and the day whose rates price it is worked out where it does
+    (:func:`haute._workbench_tables.carries_identity`). ``transaction_details`` says what change it
+    is, ``new`` when it says nothing, and the day whose rates price it is worked out where it does
     not say it (:func:`_rated`). A many-row table's rows are in the order the quote gives them.
     """
     if not isinstance(quote, dict):
@@ -123,8 +124,9 @@ def read_quote(
                     f"tables hold no {QUOTE_DETAILS_NAME}"
                 )
             rows = [_identified(table, row, index, identity) for index, row in enumerate(rows)]
-        if table.name == QUOTE_DETAILS_NAME:
-            rows = [_rated(table, _saying_its_type(table, row)) for row in rows]
+        if table.name == TRANSACTION_NAME:
+            details = quote.get(QUOTE_DETAILS_NAME)
+            rows = [_rated(_saying_its_type(table, row), details) for row in rows]
         frame = _frame(table, rows)
         check_request_keys(table, frame)
         frames[table.port] = frame
@@ -148,17 +150,16 @@ def rating_date_problem(given: object, day: str | None) -> str:
     """Why *given* is not the day whose rates price a quote, which Haute works out as *day*."""
     works_out = "nothing, as it has no inception_date" if day is None else day
     return (
-        f"{QUOTE_DETAILS_NAME}.rating_date is {given}, and Haute works out {works_out}: "
-        "leave it out"
+        f"{TRANSACTION_NAME}.rating_date is {given}, and Haute works out {works_out}: leave it out"
     )
 
 
-def _rated(table: WorkbenchTable, row: Mapping[str, Any]) -> Mapping[str, Any]:
-    """*row*, a quote's ``quote_details``, with the day whose rates price it, worked out when it
-    does not say it (:func:`haute._workbench_form.rating_date`); refused when it says another."""
-    if not any(column.name == "rating_date" for column in table.columns):
-        return row
-    given, day = row.get("rating_date"), rating_date(row)
+def _rated(row: Mapping[str, Any], details: object) -> Mapping[str, Any]:
+    """*row*, a quote's ``transaction_details`` beside its *details*, what it holds as
+    ``quote_details``, with the day whose rates price it, worked out when it does not say it
+    (:func:`haute._workbench_form.rating_date`); refused when it says another."""
+    given = row.get("rating_date")
+    day = rating_date(entry_details({QUOTE_DETAILS_NAME: details, TRANSACTION_NAME: row}))
     if given is not None and given != day:
         raise WorkbenchInputError(rating_date_problem(given, day))
     return {**row, "rating_date": day}
@@ -238,10 +239,8 @@ def _identified(
 
 
 def _saying_its_type(table: WorkbenchTable, row: Mapping[str, Any]) -> Mapping[str, Any]:
-    """*row*, a quote's ``quote_details``, saying what change the quote is, ``new`` when it
+    """*row*, a quote's ``transaction_details``, saying what change the quote is, ``new`` when it
     does not; refused when it says anything but one of the three."""
-    if not any(column.name == TRANSACTION_TYPE for column in table.columns):
-        return row
     given = row.get(TRANSACTION_TYPE)
     kind = entry_type(given)
     if kind is None:
@@ -386,15 +385,17 @@ def workbench_table_frames(
 def _refuse_change(quote: Mapping[str, Any]) -> None:
     """Refuse what a caller of a deployed pipeline cannot ask: an MTA or a cancellation, which
     it would price as a new quote, the version one changes, and what is typed of a charge."""
-    details = quote.get(QUOTE_DETAILS_NAME)
-    kind = details.get(TRANSACTION_TYPE) if isinstance(details, Mapping) else None
-    asked = (
-        f"{QUOTE_DETAILS_NAME}.{TRANSACTION_TYPE} is {kind!r}"
-        if entry_type(kind) in ("mta", "cancellation")
-        else next(
-            (f"{name} is given" for name in (PREVIOUS_KEY, TRANSACTION_NAME) if name in quote), None
-        )
-    )
+    held = quote.get(TRANSACTION_NAME)
+    transaction = held if isinstance(held, Mapping) else {}
+    kind = transaction.get(TRANSACTION_TYPE)
+    typed = next((name for name in transaction if name not in ENTRY_NAMES), None)
+    asked: str | None = None
+    if entry_type(kind) in ("mta", "cancellation"):
+        asked = f"{TRANSACTION_NAME}.{TRANSACTION_TYPE} is {kind!r}"
+    elif PREVIOUS_KEY in quote:
+        asked = f"{PREVIOUS_KEY} is given"
+    elif typed is not None:
+        asked = f"{TRANSACTION_NAME}.{typed} is given"
     if asked is not None:
         raise WorkbenchInputError(
             f"{asked}, and this endpoint prices new quotes; an MTA or a cancellation is priced "

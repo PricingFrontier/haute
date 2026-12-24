@@ -48,7 +48,7 @@ A policy covers a list of vessels. It carries a policy fee of 100 and a levy of 
 
 | Node | Type | Reads | What it does |
 |---|---|---|---|
-| `rates_in_force` | [Banding](../building-models/nodes/banding.md) | `quote_details_input` | Names the rates in force on the quote's rating date |
+| `rates_in_force` | [Banding](../building-models/nodes/banding.md) | `transaction_details_input` | Names the rates in force on the quote's rating date |
 | `vessels_to_rate` | [Transform](../building-models/nodes/transform.md) | `vessels_input`, `rates_in_force` | Puts the name of the rates on each vessel |
 | `vessel_rate` | [Rating Step](../building-models/nodes/rating-step.md) | `vessels_to_rate` | Looks up each vessel's rate |
 | `total_premium` | Transform | `vessel_rate` | Adds up the vessels' premiums |
@@ -60,7 +60,7 @@ On each Transform, choose the input named under **Start from**, then add a **Fre
 
 ### 1. The rates in force
 
-`rates_in_force` bands the `rating_date` column of `quote_details` into a `rates` column:
+`rates_in_force` bands the `rating_date` column of `transaction_details` into a `rates` column:
 
 | Up to | Band name |
 |---|---|
@@ -151,7 +151,7 @@ The underwriter chooses the rates for each MTA, and sees what it would charge on
 - **Inception**: the rates the policy was sold on.
 - **Effective date**: the rates on the day the MTA takes effect.
 
-The choice reaches your pipeline as **rating_date** in `quote_details`. It is the inception date on a new quote and a renewal.
+The choice reaches your pipeline as **rating_date** in `transaction_details`. It is the inception date on a new quote and a renewal.
 
 - **Look rates up by `rating_date`**, never by today's date. If the pipeline takes no notice of it, both choices charge the same.
 - **Keep the old rates in the pipeline** while a policy sold on them can still change, and with them any model or logic that has changed since. Choose between the versions by the rating date, as `rates_in_force` does.

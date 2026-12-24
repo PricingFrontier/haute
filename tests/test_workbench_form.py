@@ -14,7 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from haute._explore_pivots import PIVOT_DECIMAL_PLACES_MAX
-from haute._workbench_amounts import TRANSACTION_NAME
+from haute._workbench_amounts import ENTRY_COLUMNS, TRANSACTION_NAME
 from haute._workbench_config import WorkbenchConfig
 from haute._workbench_folder import read_form_document
 from haute._workbench_form import (
@@ -35,7 +35,6 @@ from haute._workbench_form import (
     HeadingWidget,
     SchemaColumn,
     SchemaTable,
-    amounts_table,
     blank_form,
     details_columns,
     form_revision,
@@ -45,6 +44,7 @@ from haute._workbench_form import (
     managed_details,
     quote_details_table,
     render_form,
+    transaction_table,
     with_own_tables,
 )
 from tests._workbench_helpers import form_files, write_files
@@ -438,11 +438,13 @@ def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     assert (named_by["QUOTE_OPTION"], named_by["reference"]) == (QUOTE_OPTION, DEFAULT_REFERENCE)
     assert pairs("QUOTE_DETAILS_AFTER_REFERENCE") == QUOTE_DETAILS_AFTER_REFERENCE
     assert pairs("detailsColumns") == details_columns()
+    # What an entry is, which leads transaction_details.
+    assert pairs("ENTRY_COLUMNS") == ENTRY_COLUMNS
     assert pairs("identityColumns") == identity_columns(DEFAULT_REFERENCE)
     # The columns the app sets: those after the reference, and the reference with them under
     # whatever name the form gives it.
     assert managed is not None
-    named = re.findall(r"QUOTE_DETAILS\.(\w+)", managed.group(1))
+    named = re.findall(r"(?:QUOTE|ENTRY)_DETAILS\.(\w+)", managed.group(1))
     assert "new Set([reference, ...MANAGED_AFTER_REFERENCE])" in identity
     assert {DEFAULT_REFERENCE, *named} == managed_details(DEFAULT_REFERENCE)
     assert len(named) + 1 == len(managed_details(DEFAULT_REFERENCE))
@@ -510,7 +512,7 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
         "schema": {
             "tables": [
                 table.model_dump(mode="json")
-                for table in (quote_details_table(), amounts_table(DEFAULT_REFERENCE))
+                for table in (quote_details_table(), transaction_table(DEFAULT_REFERENCE))
             ]
         },
         "pages": [
@@ -1243,7 +1245,7 @@ def _with_details_table(change: Any = None) -> dict[str, Any]:
     table = quote_details_table().model_dump(mode="json")
     if change is not None:
         change(table)
-    amounts = amounts_table(DEFAULT_REFERENCE).model_dump(mode="json")
+    amounts = transaction_table(DEFAULT_REFERENCE).model_dump(mode="json")
     form["schema"]["tables"][:0] = [table, amounts]
     return form
 
@@ -1268,19 +1270,6 @@ def test_a_form_holding_hautes_quote_details_reads_and_writes_as_it_is() -> None
         name for name, _ in details_columns()
     ]
     assert with_own_tables(spec) is spec
-
-
-def test_a_cancellations_reason_takes_allowed_values() -> None:
-    def ruled(table: dict[str, Any]) -> None:
-        table["inputs"][DETAIL["cancellation_reason"]].update(
-            options=["Sold", "Not taken up"],
-            options_source={"file": "reasons.csv", "column": "reason"},
-        )
-
-    spec = read_document(_with_details_table(ruled))
-
-    held = {column.name: column for column in spec.data_schema.tables[0].columns}
-    assert held["cancellation_reason"].options == ["Sold", "Not taken up"]
 
 
 #: quote_details as an earlier Haute made it: its reference under the name it had then,
@@ -1959,22 +1948,6 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
             lambda t: t["inputs"][DETAIL["archived"]].update(default_value=True),
             "archived is set by the underwriter app and takes no rules or default",
         ),
-        (
-            lambda t: t["inputs"][DETAIL["transaction_type"]].update(options=["new"]),
-            "transaction_type is set by the underwriter app and takes no rules or default",
-        ),
-        (
-            lambda t: t["inputs"][DETAIL["effective_date"]].update(required=True),
-            "quote_details.effective_date takes no required",
-        ),
-        (
-            lambda t: t["inputs"][DETAIL["cancellation_reason"]].update(default_value="Sold"),
-            "quote_details.cancellation_reason takes no default_value",
-        ),
-        (
-            lambda t: t["inputs"][DETAIL["rates_basis"]].update(options=["Inception"]),
-            "quote_details.rates_basis takes no options",
-        ),
     ],
     ids=[
         "many-rows",
@@ -1991,10 +1964,6 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
         "options-source",
         "default",
         "ticked-default",
-        "transaction-type-options",
-        "effective-date-required",
-        "reason-default",
-        "rates-basis-options",
     ],
 )
 def test_a_quote_details_table_that_is_not_hautes_is_refused(change: Any, message: str) -> None:

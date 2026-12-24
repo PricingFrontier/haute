@@ -167,7 +167,7 @@ def test_a_hidden_inputs_rules_are_checked_once_it_shows() -> None:
 
 def test_a_changes_own_checks_are_made_whatever_the_sheets_hide() -> None:
     case = CASES["change_cases"][0]
-    date = ("quote_details", "effective_date")
+    date = ("transaction_details", "effective_date")
 
     checks = quote_checks(CHANGE_FORM, stored(case["values"], None, CHANGE_FORM), {date})
 
@@ -186,9 +186,9 @@ def test_a_changes_own_checks_are_made_whatever_the_sheets_hide() -> None:
     ],
 )
 def test_a_period_is_said_by_its_days(period: Any, text: str) -> None:
-    check = Check("period", "quote_details", "effective_date", False, period=period)
+    check = Check("period", "transaction_details", "effective_date", False, period=period)
 
-    assert check_text(CHANGE_FORM, check) == f"quote_details.Effective from {text}"
+    assert check_text(CHANGE_FORM, check) == f"transaction_details.Effective from {text}"
 
 
 def test_what_could_not_be_worked_out_says_what_to_type() -> None:

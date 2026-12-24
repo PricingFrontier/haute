@@ -161,9 +161,9 @@ ASSISTANT_NODE_DESCRIPTIONS = node_type_table(
                 "Read-only to you: the live quote request, split into the tables the installed "
                 "workbench defines, which the editor copies and keeps current. Wire downstream "
                 "nodes to its frames as to a Quote Input's; never add, change, rename or "
-                "delete it. Every quote is priced for the full term: quote_details.rating_date "
-                "is the day whose rates price it, and Haute works out what an MTA or a "
-                "cancellation charges."
+                "delete it. Every quote is priced for the full term: "
+                "transaction_details.rating_date is the day whose rates price it, and Haute "
+                "works out what an MTA or a cancellation charges."
             ),
             schema_effect="emits the request-table schemas the workbench defines",
             # The assistant authors no Workbench Input or Output, so no example shows one.

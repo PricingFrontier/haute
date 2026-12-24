@@ -26,12 +26,16 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from haute._execution_admission import ExecutionAdmissionError
 from haute._workbench_amounts import (
+    EFFECTIVE_RATES,
+    ENTRY_NAMES,
+    INCEPTION_RATES,
     OVERRIDE,
     OVERRIDE_REASON,
     PREMIUM,
     REFUND_FEES,
     TOTAL_CHARGED,
     TRANSACTION_NAME,
+    RatesBasis,
     TransactionType,
     charged_of,
 )
@@ -49,19 +53,16 @@ from haute._workbench_charge import (
 from haute._workbench_checks import day_text, in_period, period_text
 from haute._workbench_differences import ChangedInput, changed_inputs
 from haute._workbench_form import (
-    CHANGE_DETAILS,
     CHANGE_NAMES,
-    EFFECTIVE_RATES,
-    INCEPTION_RATES,
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     TRANSACTION_TYPE,
     VERSION_DETAILS,
     FormSpec,
     PreviousVersion,
-    RatesBasis,
     TermEntry,
     as_dated,
+    entry_details,
     entry_type,
     from_inception,
     managed_details,
@@ -101,7 +102,7 @@ class Entry:
     form: FormSpec
     kind: TransactionType
     #: The request as the pipeline reads it: without what is typed of its charges and without
-    #: the version it changes, its ``quote_details`` holding the day whose rates price it.
+    #: the version it changes, its ``transaction_details`` holding the day whose rates price it.
     request: Mapping[str, Any]
     #: What is typed on the entry: the fields charged on it, over what Haute works out, whether
     #: the fees are refunded, and why anything is typed over.
@@ -116,8 +117,8 @@ class Entry:
 
     @property
     def details(self) -> Mapping[str, Any]:
-        held = self.request.get(QUOTE_DETAILS_NAME)
-        return held if isinstance(held, Mapping) else {}
+        """What it says of itself (:func:`haute._workbench_form.entry_details`)."""
+        return entry_details(self.request)
 
     @property
     def rates(self) -> RatesBasis:
@@ -137,12 +138,13 @@ class Entry:
 
     def at(self, rates: RatesBasis) -> Entry:
         """The entry on *rates*."""
-        details = {**self.details, "rates_basis": rates}
+        day = rating_date({**self.details, "rates_basis": rates})
+        own = self.request.get(TRANSACTION_NAME) or {}
         return replace(
             self,
             request={
                 **self.request,
-                QUOTE_DETAILS_NAME: {**details, "rating_date": rating_date(details)},
+                TRANSACTION_NAME: {**own, "rates_basis": rates, "rating_date": day},
             },
         )
 
@@ -151,22 +153,17 @@ class Entry:
         version holds in place of the MTA's, but what says what the change is, which is the
         MTA's."""
         assert self.version is not None
-        own = _own_details(self.form)
+        own = managed_details(self.form.reference)
         held = self.version.inputs.get(QUOTE_DETAILS_NAME) or {}
+        details = self.request.get(QUOTE_DETAILS_NAME) or {}
         return {
-            **{
-                name: part for name, part in self.version.inputs.items() if name != TRANSACTION_NAME
-            },
+            **self.version.inputs,
             QUOTE_DETAILS_NAME: {
                 **{name: value for name, value in held.items() if name not in own},
-                **{name: value for name, value in self.details.items() if name in own},
+                **{name: value for name, value in details.items() if name in own},
             },
+            TRANSACTION_NAME: self.request.get(TRANSACTION_NAME) or {},
         }
-
-
-def _own_details(form: FormSpec) -> frozenset[str]:
-    """The columns of ``quote_details`` that say what a change is, or that Haute sets."""
-    return managed_details(form.reference) | CHANGE_DETAILS.keys()
 
 
 def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
@@ -175,22 +172,25 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     part Haute reads does not fit, when what it says it is and the version do not go together,
     and when it names another day's rates than it is priced at. What the pipeline reads is left
     for the Workbench Input to refuse."""
-    details = request.get(QUOTE_DETAILS_NAME)
-    details = details if isinstance(details, Mapping) else {}
+    details: Mapping[str, Any] = entry_details(request)
     # Anything that is none of the three is the Workbench Input's to refuse.
     kind = entry_type(details.get(TRANSACTION_TYPE)) or "new"
     version = _version_of(form, kind, request.get(PREVIOUS_KEY))
     if version is not None:
         # Every change takes these from the version it changes.
-        held = version.inputs.get(QUOTE_DETAILS_NAME) or {}
+        held = entry_details(version.inputs)
         details = as_dated({**details, **{name: held.get(name) for name in VERSION_DETAILS}})
     day = rating_date(details)
     given = details.get("rating_date")
     if given is not None and given != day:
         raise WorkbenchInputError(rating_date_problem(given, day))
+    # A part of another shape is the Workbench Input's to refuse, and is left as it came.
+    parts = [request.get(name, {}) for name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME)]
     sent = details_alone(request)
-    if QUOTE_DETAILS_NAME in request:
-        sent[QUOTE_DETAILS_NAME] = {**details, "rating_date": day} if details else details
+    if QUOTE_DETAILS_NAME in request and all(isinstance(part, Mapping) for part in parts):
+        said = {**details, "rating_date": day}
+        sent[QUOTE_DETAILS_NAME] = {n: v for n, v in said.items() if n not in ENTRY_NAMES}
+        sent[TRANSACTION_NAME] = {n: said[n] for n in ENTRY_NAMES if n in said}
     own = _typed_amounts(form, kind, request)
     fields, places = amount_fields(form)
     named = {each.name for each in fields}
@@ -217,7 +217,7 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
 
 def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> PreviousVersion | None:
     """The version an entry of *kind* changes, read from *given*, what its request holds."""
-    said = f"{QUOTE_DETAILS_NAME}.{TRANSACTION_TYPE}"
+    said = f"{TRANSACTION_NAME}.{TRANSACTION_TYPE}"
     if kind == "new":
         if given is not None:
             raise WorkbenchInputError(
@@ -241,9 +241,10 @@ def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> PreviousVe
         raise EarlierVersionError(kind)
     # As they were given: the model holds a number a browser would round as its text.
     version = version.model_copy(update={"inputs": given["inputs"]})
-    held = version.inputs.get(QUOTE_DETAILS_NAME)
-    if held is not None and not isinstance(held, Mapping):
-        raise WorkbenchInputError(f"{PREVIOUS_KEY}.inputs.{QUOTE_DETAILS_NAME} is not an object")
+    for name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME):
+        held = version.inputs.get(name)
+        if held is not None and not isinstance(held, Mapping):
+            raise WorkbenchInputError(f"{PREVIOUS_KEY}.inputs.{name} is not an object")
     unplaced = unplaced_problem(form, version.inputs)
     if unplaced is not None:
         raise WorkbenchInputError(f"The change cannot be priced: {unplaced}.")
@@ -267,7 +268,7 @@ def _typed_amounts(
 
 
 def _dates(details: Mapping[str, Any], version: PreviousVersion) -> Dates | str:
-    """The days a change of *version* whose ``quote_details`` are *details* is worked out by, or
+    """The days a change of *version* whose details are *details* is worked out by, or
     why there are none: a day missing, or one the change cannot take effect on."""
     days: dict[str, date] = {}
     for name, said in (
@@ -304,11 +305,14 @@ def _day(value: object) -> date | None:
 
 
 def details_alone(request: Mapping[str, Any]) -> dict[str, Any]:
-    """*request*, a quote's, as the pipeline prices its details and no change of them: what an
-    amendment is warned by, as it changes the wording of an entry and nothing it charges."""
-    return {
-        name: part for name, part in request.items() if name not in (TRANSACTION_NAME, PREVIOUS_KEY)
-    }
+    """*request*, a quote's, as the pipeline prices its details and no change of them, without what
+    is typed of its charges: what an amendment is warned by, as it changes the wording of an entry
+    and nothing it charges."""
+    sent = {name: part for name, part in request.items() if name != PREVIOUS_KEY}
+    held = sent.get(TRANSACTION_NAME)
+    if isinstance(held, Mapping):
+        sent[TRANSACTION_NAME] = {n: value for n, value in held.items() if n in ENTRY_NAMES}
+    return sent
 
 
 # ── Pricing ───────────────────────────────────────────────────────────────
@@ -546,7 +550,10 @@ def _changed(entry: Entry) -> list[ChangedInput]:
     if entry.kind != "mta" or entry.version is None:
         return []
     return changed_inputs(
-        entry.form, entry.version.inputs, entry.request, leaving=_own_details(entry.form)
+        entry.form,
+        entry.version.inputs,
+        entry.request,
+        leaving=managed_details(entry.form.reference),
     )
 
 
@@ -560,7 +567,7 @@ def _notices(entry: Entry, worked: Charges, old: Amounts, changed: list[ChangedI
     def said(amount: float) -> str:
         return f"{amount:,.0f}" if float(amount).is_integer() else f"{amount:,.{places}f}"
 
-    held = entry.version.inputs.get(QUOTE_DETAILS_NAME) or {}
+    held = entry_details(entry.version.inputs)
     same_day = (held.get("rating_date") or rating_date(held)) == rating_date(entry.details)
     for each in fields:
         was, now = (entry.version.priced or {}).get(each.name), old.get(each.name)

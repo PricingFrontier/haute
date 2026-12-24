@@ -7,7 +7,7 @@ defaults it, so a file holds only what is set. References are names: a column is
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import (
@@ -23,6 +23,7 @@ from pydantic import (
 )
 
 from haute._workbench_amounts import (
+    ENTRY_NAMES,
     FIELD_TYPED,
     PREMIUM,
     TRANSACTION_NAME,
@@ -535,29 +536,43 @@ class QuoteDetailsFile(_File):
             )
         if names != [name for name in details if name in names]:
             raise ValueError("the columns must be in Haute's order")
-        managed = managed_details(self.reference)
-        for column in self.columns:
-            takes = details_rules(column.name, self.reference)
-            given = [
-                key for key in DETAILS_TYPED if key in column.model_fields_set and key not in takes
-            ]
-            if given:
-                set_by = "is set by the underwriter app and " if column.name in managed else ""
-                raise ValueError(f"{column.name} {set_by}takes no {', '.join(given)}")
+        _check_rules(self.columns, self.reference)
         return self
 
 
-class AmountsFile(_File):
-    """What the project sets on Haute's ``transaction_details``: each of Haute's fields it gives
-    something, with what it gives it, and its own fields, each saying how it is charged. The
+def _check_rules(columns: Iterable[QuoteDetailsColumnFile], reference: str) -> None:
+    """Refuse *columns*, those of an entry's details that a file sets, holding a rule or a default
+    that the column does not take."""
+    managed = managed_details(reference)
+    for column in columns:
+        takes = details_rules(column.name, reference)
+        given = [
+            key for key in DETAILS_TYPED if key in column.model_fields_set and key not in takes
+        ]
+        if given:
+            set_by = "is set by the underwriter app and " if column.name in managed else ""
+            raise ValueError(f"{column.name} {set_by}takes no {', '.join(given)}")
+
+
+class TransactionFile(_File):
+    """What the project sets on Haute's ``transaction_details``: each column saying what an entry
+    is that it gives something, in Haute's order, with what it gives it; each of Haute's fields it
+    gives something, with what it gives it, and its own fields, each saying how it is charged. The
     columns Haute makes for them are written nowhere, and how a field is named and charged is
     held to by the form (``haute._workbench_form._check_amounts``)."""
 
+    columns: list[QuoteDetailsColumnFile] = Field(default_factory=list)
     inputs: list[AmountFile] = Field(default_factory=list)
     outputs: list[AmountFile] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _sets_only_what_a_field_takes(self) -> AmountsFile:
+    def _sets_only_what_a_column_takes(self) -> TransactionFile:
+        said = [column.name for column in self.columns]
+        if said != [name for name in ENTRY_NAMES if name in said]:
+            raise ValueError(
+                f"the columns are given once each, in Haute's order: {', '.join(ENTRY_NAMES)}"
+            )
+        _check_rules(self.columns, DEFAULT_REFERENCE)
         names = [column.name for column in (*self.inputs, *self.outputs)]
         if len(set(names)) != len(names):
             raise ValueError("a field is given twice")

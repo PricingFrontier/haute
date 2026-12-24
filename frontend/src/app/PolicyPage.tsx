@@ -16,7 +16,7 @@ import { answer, under } from "../utils/answers"
 import { dayText } from "../utils/isoDate"
 import { fromInception } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
-import { QUOTE_DETAILS } from "../utils/workbenchForm"
+import { ENTRY_DETAILS, QUOTE_DETAILS } from "../utils/quoteIdentity"
 import AppHeader from "./AppHeader"
 import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
@@ -31,7 +31,7 @@ import usePolicyStore from "./usePolicyStore"
 const MUTED = { color: "var(--text-secondary)" }
 
 /** The day an entry takes effect on: a change's own, an option's inception. */
-const startOf = (entry: WorkbenchAppPolicyQuote): unknown => entry.details[quoteKind(entry) === "new" ? QUOTE_DETAILS.inception_date : QUOTE_DETAILS.effective_date]
+const startOf = (entry: WorkbenchAppPolicyQuote): unknown => entry.details[quoteKind(entry) === "new" ? QUOTE_DETAILS.inception_date : ENTRY_DETAILS.effective_date]
 
 const day = (value: unknown): string => (typeof value === "string" && value !== "" ? dayText(value) : "—")
 
@@ -190,9 +190,9 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
             <th className={HEAD}>Type</th>
             <th className={HEAD}>{referenceHeading}</th>
             <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.quote_option)}</th>
-            <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.transaction_type)}</th>
+            <th className={HEAD}>{detailLabel(form, ENTRY_DETAILS.transaction_type)}</th>
             <th className={HEAD}>Stage</th>
-            <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.effective_date)}</th>
+            <th className={HEAD}>{detailLabel(form, ENTRY_DETAILS.effective_date)}</th>
             <th className={HEAD}>Validation</th>
             <th className={HEAD}>With</th>
             <th className={HEAD}>Saved</th>

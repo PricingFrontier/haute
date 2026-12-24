@@ -21,7 +21,7 @@ from haute._workbench_app import EASY_AUTH_NAME, create_app, read_release, write
 from haute._workbench_config import StoreEnvironment
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_rollout import AppState, HttpAnswer, _recorded
-from haute._workbench_tables import input_tables, output_tables
+from haute._workbench_tables import output_tables, pipeline_tables
 from haute.deploy._utils import shipped_graph
 from tests._project import use_project
 from tests._store_servers import Target
@@ -93,7 +93,7 @@ def amounts_code(premium: str, policy_fee: str = "0.0") -> str:
     """What fills ``transaction_details`` with a *premium* of a column of the policy's, for a
     pipeline that also reads the day whose rates price it."""
     return (
-        "df = policy_details_input.join(quote_details_input, "
+        "df = policy_details_input.join(transaction_details_input, "
         "on=['quote_reference', 'quote_option'], how='left', validate='1:1').select("
         f"premium={premium}, policy_fee=pl.lit({policy_fee}))"
     )
@@ -112,7 +112,7 @@ def _graph(spec: dict[str, Any], code: str, amounts: str) -> PipelineGraph:
                 "request",
                 NodeType.WORKBENCH_INPUT,
                 {
-                    "tables": [t.model_dump(mode="json") for t in input_tables(form)],
+                    "tables": [t.model_dump(mode="json") for t in pipeline_tables(form)],
                     "sample": {},
                 },
             ),
@@ -134,7 +134,7 @@ def _graph(spec: dict[str, Any], code: str, amounts: str) -> PipelineGraph:
         ],
     )
     return with_amounts(
-        graph, "request", "policy_details_input", "quote_details_input", code=amounts
+        graph, "request", "policy_details_input", "transaction_details_input", code=amounts
     )
 
 
@@ -285,13 +285,13 @@ class TwoApps:
         production and actioned."""
         address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}"
         opened = self.prod.get(f"{address}/1", headers=SIGNED_IN).json()
-        details = {
-            **opened["values"]["quote_details"][0],
-            "effective_date": "2027-03-01",
-            "rates_basis": "Inception",
-        }
+        entry = {"effective_date": "2027-03-01", "rates_basis": "Inception"}
         policy = {**opened["values"]["policy_details"][0], "exposure": "1600"}
-        values = {"quote_details": [details], "policy_details": [policy]}
+        values = {
+            "quote_details": opened["values"]["quote_details"],
+            "transaction_details": [entry],
+            "policy_details": [policy],
+        }
         source = {
             "reference": reference,
             "option": 1,

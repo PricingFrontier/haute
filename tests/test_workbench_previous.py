@@ -47,7 +47,7 @@ from tests._preview_targets import node_target
 from tests._project import project_app, use_project
 from tests._workbench_helpers import tables_form, workbench_project
 from tests.test_workbench_output import _write
-from tests.test_workbench_price import BOUND, NEW, TABLES, YEAR, pipeline
+from tests.test_workbench_price import BOUND, NEW, TABLES, pipeline
 
 FIXTURES = Path(__file__).resolve().parents[1] / "frontend/src/utils/__tests__/fixtures"
 #: Preview's sample as priced, made an MTA by the browser, and that a cancellation; and another
@@ -55,13 +55,12 @@ FIXTURES = Path(__file__).resolve().parents[1] / "frontend/src/utils/__tests__/f
 PREVIEWED = FIXTURES / "policyChange.json"
 CANCELLED = FIXTURES / "policyCancelled.json"
 CHANGE = {
-    **YEAR,
     "transaction_type": "mta",
     "effective_date": "2026-08-08",
     "rates_basis": "Inception",
 }
 #: The sample made an MTA doubling what the fleet is worth.
-SAMPLE = {**NEW, "quote_details": [CHANGE], "fleet": [{"port": "Leith", "worth": "2,000"}]}
+SAMPLE = {**NEW, "transaction_details": [CHANGE], "fleet": [{"port": "Leith", "worth": "2,000"}]}
 #: The version it changes, whose first voyage took more days than a browser's number holds.
 PREVIOUS = copy.deepcopy(BOUND)
 PREVIOUS["inputs"]["voyages"][0]["days"] = 2**60 + 1
@@ -126,7 +125,10 @@ def test_the_cancellation_the_browser_makes_prices_every_input_as_its_version_do
 
     version = priced.pop("haute_previous")["inputs"]
     own = {"transaction_type": "cancellation", "effective_date": "2026-09-01"}
-    assert priced == {**version, "quote_details": {**version["quote_details"], **own}}
+    assert priced == {
+        **version,
+        "transaction_details": {**version["transaction_details"], **own},
+    }
 
 
 def _cancelled(*perils: str) -> FormSpec:
@@ -306,17 +308,20 @@ def _preview(port: str, sample: dict[str, Any] | None = None) -> list[dict[str, 
 @pytest.mark.usefixtures("project")
 def test_a_node_reads_a_changes_own_details_on_its_rating_date_and_none_of_its_version() -> None:
     assert _preview("fleet_input")[0]["worth"] == 2000
-    [details] = _preview("quote_details_input")
-    assert (details["transaction_type"], details["rating_date"]) == ("mta", "2026-01-01")
+    [entry] = _preview("transaction_details_input")
+    assert (entry["transaction_type"], entry["rating_date"]) == ("mta", "2026-01-01")
 
-    own = {"values": {**SAMPLE, "quote_details": [{**CHANGE, "rates_basis": "Effective date"}]}}
-    [details] = _preview("quote_details_input", {**own, "previous": PREVIOUS})
-    assert details["rating_date"] == "2026-08-08"
+    # A charge typed on it is in the sample, and in no frame.
+    typed = {**CHANGE, "rates_basis": "Effective date", "mta_fee": "25"}
+    own = {"values": {**SAMPLE, "transaction_details": [typed]}}
+    [entry] = _preview("transaction_details_input", {**own, "previous": PREVIOUS})
+    assert entry["rating_date"] == "2026-08-08"
+    assert "mta_fee" not in entry
     # A cancellation is previewed for the full term, as a new quote on its details would be.
-    ends = {**YEAR, "transaction_type": "cancellation", "effective_date": "2026-08-08"}
-    cancelled = {"values": {**NEW, "quote_details": [ends]}, "previous": PREVIOUS}
-    [details] = _preview("quote_details_input", cancelled)
-    assert details["rating_date"] == "2026-01-01"
+    ends = {"transaction_type": "cancellation", "effective_date": "2026-08-08"}
+    cancelled = {"values": {**NEW, "transaction_details": [ends]}, "previous": PREVIOUS}
+    [entry] = _preview("transaction_details_input", cancelled)
+    assert entry["rating_date"] == "2026-01-01"
     assert _preview("fleet_input", cancelled)[0]["worth"] == 1000
 
 
@@ -326,7 +331,12 @@ def test_no_part_of_the_version_reaches_a_node_whatever_it_holds() -> None:
 
     frames = workbench_table_frames(config)
 
-    assert set(frames) == {"quote_details_input", "fleet_input", "voyages_input"}
+    assert set(frames) == {
+        "quote_details_input",
+        "transaction_details_input",
+        "fleet_input",
+        "voyages_input",
+    }
     assert "haute_previous" not in config["sample"]
 
 
@@ -375,7 +385,7 @@ def test_a_changes_test_quote_holds_its_version_and_is_charged_and_opens_from_it
 
     assert not_opened == []
     assert sample.previous == tables_form(TABLES, previous=PREVIOUS).previous
-    assert sample.values["quote_details"][0]["transaction_type"] == "mta"
+    assert sample.values["transaction_details"][0]["transaction_type"] == "mta"
     # A test quote whose version cannot be read opens without it, and says so.
     broken = {**request, "haute_previous": {"inputs": {}}}
     sample, not_opened = test_quotes.opened_values(tables_form(TABLES), broken)

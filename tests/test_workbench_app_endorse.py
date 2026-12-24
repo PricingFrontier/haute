@@ -266,9 +266,8 @@ def test_an_mta_is_endorsed_on_its_own_details_at_what_it_was_charged(page: Page
     names = ("reference", "option", "content_version")
     source = {**{name: bound[name] for name in names}, "relation": "mta"}
     typed = {
-        "quote_details": [
-            {**DETAILS, **YEAR, "effective_date": "2027-03-01", "rates_basis": "Inception"}
-        ],
+        "quote_details": [{**DETAILS, **YEAR}],
+        "transaction_details": [{"effective_date": "2027-03-01", "rates_basis": "Inception"}],
         "policy_details": [{**POLICY, "exposure": "1600"}],
     }
     made = _ok(page.create(source=source, values=typed, reference=None))["quote"]
@@ -291,7 +290,8 @@ def test_an_mta_is_endorsed_on_its_own_details_at_what_it_was_charged(page: Page
     done = _endorse(page, actioned, values, confirmed=check["confirm"], reason="Agreed")
     opened = _ok(done)["opened"]
     assert (opened["charge"], opened["tables"]) == (before["charge"], before["tables"])
-    assert opened["values"]["quote_details"][0]["rating_date"] == YEAR["inception_date"]
+    [transaction] = opened["values"]["transaction_details"]
+    assert transaction["rating_date"] == YEAR["inception_date"]
     # The version it changed takes no more endorsements.
     refused = page.client.get(f"{address(bound)}/endorse", headers=ANA)
     assert refused.status_code == 409

@@ -287,17 +287,17 @@ def test_a_condition_reads_an_entry_that_says_no_transaction_type_as_new(
     held: dict[str, str], shows: bool
 ) -> None:
     adjusted = {
-        "table": "quote_details",
+        "table": "transaction_details",
         "column": "transaction_type",
         "op": "not_equals",
         "values": ["new"],
     }
     spec = with_own_tables(every_type_form(match="all", conditions=[adjusted]))
     spec.pages[0].sections[0].widgets[0].fields.append(
-        FieldRef(table="quote_details", column="transaction_type")
+        FieldRef(table="transaction_details", column="transaction_type")
     )
 
-    assert ("p_target" in visibility(spec, {"quote_details": [held]}).pages) is shows
+    assert ("p_target" in visibility(spec, {"transaction_details": [held]}).pages) is shows
 
 
 @pytest.mark.parametrize(

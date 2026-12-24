@@ -983,8 +983,8 @@ def test_a_priced_mta_is_exported_with_what_it_charges_and_refused_once_its_vers
         cell("transaction_details.total_charged", "Slip", "B4"),
         cell("transaction_details.premium_override", "Slip", "B5"),
     )
-    form["sample"]["quote_details"][0].update(transaction_type="mta", effective_date="2026-08-08")
-    form["sample"]["transaction_details"] = [{"premium_override": "-12.5"}]
+    changes = {"transaction_type": "mta", "effective_date": "2026-08-08"}
+    form["sample"]["transaction_details"] = [{**changes, "premium_override": "-12.5"}]
     form["previous"] = {"inputs": {"policy": {"state": "TX"}}, "charges": []}
     priced = to_json_safe(previewed_quote(with_own_tables(spec_of(form))))
     charged = charge_of({"premium_charged": -12.5, "total_charged": None})

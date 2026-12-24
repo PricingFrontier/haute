@@ -5,6 +5,7 @@ held to the examples the view's copy of the rules is held to."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,7 @@ from haute._workbench_form import (
 from haute._workbench_tables import (
     input_tables,
     output_tables,
+    pipeline_tables,
     port_tables,
     quote_request,
     starting_value,
@@ -52,6 +54,15 @@ FIXTURE = (
 EXAMPLES: dict[str, Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))
 TABLE = EXAMPLES["table"]
 IDENTITY = ["quote_reference", "quote_option"]
+#: The columns saying what an entry is, which lead the table.
+ENTRY = [
+    "transaction_type",
+    "effective_date",
+    "rates_basis",
+    "rating_date",
+    "cancelled_from_inception",
+    "cancellation_reason",
+]
 LEVY = {"name": "levy", "charge": {"charged": "term"}}
 
 
@@ -208,6 +219,68 @@ def test_how_a_field_can_be_charged(case: dict[str, Any]) -> None:
     assert charge_problem(charge, output=case["output"]) == case["problem"]
 
 
+def _saying(column: str, **settings: Any) -> dict[str, Any]:
+    """The form's settings of one *column* that says what an entry is."""
+    data = EXAMPLE.model_dump(mode="json", by_alias=True)
+    held = next(c for c in data["schema"]["tables"][1]["inputs"] if c["name"] == column)
+    held.update(settings)
+    return data
+
+
+def test_a_cancellations_reason_takes_a_label_and_allowed_values(tmp_path: Path) -> None:
+    allowed = {
+        "options": ["Sold", "Not taken up"],
+        "options_source": {"file": "reasons.csv", "column": "reason"},
+    }
+    form = FormSpec.model_validate(_saying("cancellation_reason", label="Why", **allowed))
+    held = {column.name: column for column in amounts_of(form).inputs}
+    reason = held["cancellation_reason"]
+    assert (reason.label, reason.options) == ("Why", ["Sold", "Not taken up"])
+    files = folder_files(form, tmp_path)
+    assert json.loads(files["schema/transaction_details.json"])["columns"] == [
+        {
+            "name": "cancellation_reason",
+            "label": "Why",
+            "options_source": {"file": "reasons.csv", "column": "reason"},
+        }
+    ]
+    read, _ = form_from_files(config(tmp_path), files, lambda *_: ["Sold", "Not taken up"])
+    assert amounts_of(read) == amounts_of(form)
+
+
+@pytest.mark.parametrize(
+    ("column", "settings", "said"),
+    [
+        (
+            "transaction_type",
+            {"options": ["new"]},
+            "transaction_type is set by the underwriter app and takes no rules or default",
+        ),
+        (
+            "rating_date",
+            {"required": True},
+            "rating_date is set by the underwriter app and takes no rules or default",
+        ),
+        ("effective_date", {"required": True}, "transaction_details.effective_date takes no"),
+        (
+            "cancellation_reason",
+            {"default_value": "Sold"},
+            "transaction_details.cancellation_reason takes no default_value",
+        ),
+        (
+            "rates_basis",
+            {"options": ["Inception"]},
+            "transaction_details.rates_basis takes no options",
+        ),
+    ],
+)
+def test_a_setting_a_column_saying_what_an_entry_is_does_not_take_is_refused(
+    column: str, settings: dict[str, Any], said: str
+) -> None:
+    with pytest.raises(ValidationError, match=re.escape(said)):
+        FormSpec.model_validate(_saying(column, **settings))
+
+
 # ── Who fills each column ─────────────────────────────────────────────────────
 
 
@@ -235,6 +308,8 @@ def test_which_entries_each_column_is_typed_on() -> None:
 
 
 def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
+    # The quote's identity, what it is and whose rates price it are typed on none.
+    set_by_haute = {name for name, on in TABLE["typed_on"].items() if on is None}
     for kind in ("new", "mta", "cancellation"):
         locked = {
             name
@@ -242,7 +317,7 @@ def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
             if table == TRANSACTION_NAME
         }
         asked = {n for n, on in TABLE["typed_on"].items() if on is not None and kind not in on}
-        assert locked & TABLE["typed_on"].keys() - set(IDENTITY) == asked - set(TABLE["outputs"])
+        assert locked & TABLE["typed_on"].keys() - set_by_haute == asked - set(TABLE["outputs"])
         empty = {
             name
             for table, name in untyped_inputs(EXAMPLE.data_schema, kind)
@@ -250,18 +325,22 @@ def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
         }
         # What Haute works out is of every entry, though nobody types it.
         assert empty & {"premium_charged", "total_charged"} == set()
-        assert empty == {n for n in locked if not worked_out(amounts_of(EXAMPLE), n)} - set(
-            IDENTITY
-        )
+        typed = {name for name in locked if not worked_out(amounts_of(EXAMPLE), name)}
+        assert empty == typed - set_by_haute
 
 
 # ── In the pipeline and in a request ──────────────────────────────────────────
 
 
-def test_the_pipeline_fills_the_outputs_and_reads_nothing_of_the_table() -> None:
-    [_, inputs] = input_tables(EXAMPLE)
-    assert (inputs.name, inputs.has_port) == (TRANSACTION_NAME, False)
-    assert [table.port for table in port_tables(input_tables(EXAMPLE))] == ["quote_details_input"]
+def test_the_pipeline_reads_what_the_entry_is_and_fills_the_outputs() -> None:
+    [_, sent] = input_tables(EXAMPLE)
+    assert [column.name for column in sent.columns] == [
+        *IDENTITY,
+        *(name for name in TABLE["inputs"] if not name.endswith("_charged")),
+    ]
+    [_, read] = port_tables(pipeline_tables(EXAMPLE))
+    assert read.port == "transaction_details_input"
+    assert [column.name for column in read.columns] == [*IDENTITY, *ENTRY]
     [outputs] = port_tables(output_tables(EXAMPLE))
     assert outputs.port == "transaction_details_output"
     assert [column.name for column in outputs.columns] == [*IDENTITY, *TABLE["outputs"]]
@@ -270,10 +349,17 @@ def test_the_pipeline_fills_the_outputs_and_reads_nothing_of_the_table() -> None
 def test_a_request_holds_what_is_typed_and_none_of_what_haute_works_out() -> None:
     typed = {"mta_fee": "25", "premium_override": "160", "override_reason": "Agreed"}
     values = {
-        QUOTE_DETAILS_NAME: [{"transaction_type": "mta", "effective_date": "2027-03-01"}],
-        TRANSACTION_NAME: [{**typed, "premium_charged": "9999", "total_charged": "9999"}],
+        TRANSACTION_NAME: [
+            {
+                **{"transaction_type": "mta", "effective_date": "2027-03-01"},
+                **{**typed, "premium_charged": "9999", "total_charged": "9999"},
+            }
+        ],
     }
-    asked = {"mta_fee": 25, "premium_override": 160, "override_reason": "Agreed"}
+    asked = {
+        **{"transaction_type": "mta", "effective_date": "2027-03-01"},
+        **{"mta_fee": 25, "premium_override": 160, "override_reason": "Agreed"},
+    }
     assert quote_request(EXAMPLE, values)[TRANSACTION_NAME] == asked
     # An Export writes them all, as the quote's own.
     held = stored_quote(EXAMPLE, values)[TRANSACTION_NAME]
@@ -286,14 +372,14 @@ def test_an_amount_is_rounded_by_the_number_it_is_written_as(case: dict[str, Any
 
 
 def test_a_typed_amount_is_rounded_as_it_is_read_and_no_other_number() -> None:
-    details = {"transaction_type": "mta"}
     typed = {"mta_fee": "£1,000.005", "premium_override": "-0.005", "override_reason": "0.005"}
-    values = {"quote_details": [details], "transaction_details": [typed]}
+    values = {"transaction_details": [{"transaction_type": "mta", **typed}]}
 
     request = quote_request(tables_form([]), values)
 
     # Under one place each way as binary floats, and text is what was typed.
     assert request["transaction_details"] == {
+        "transaction_type": "mta",
         "mta_fee": 1000.01,
         "premium_override": -0.01,
         "override_reason": "0.005",
@@ -304,17 +390,22 @@ def test_a_request_holds_nothing_typed_on_another_entry() -> None:
     """Its cells are empty there, a box among them: only on a cancellation is Refund fees one
     left unticked, which is not to refund them."""
     typed = {name: "10" for name in TABLE["typed_on"] if name.endswith(("_fee", "_override"))}
-    sent = {TRANSACTION_NAME: [{**typed, "override_reason": "Agreed", "refund_fees": False}]}
+    says = {
+        "effective_date": "2027-03-01",
+        "rates_basis": "Inception",
+        "cancellation_reason": "Sold",
+        "cancelled_from_inception": False,
+    }
+    sent = {**typed, **says, "override_reason": "Agreed", "refund_fees": False}
     for kind in ("new", "mta", "cancellation"):
-        details = {"transaction_type": kind, "cancellation_reason": "Sold", "insured": "Acme"}
-        request = quote_request(EXAMPLE, {QUOTE_DETAILS_NAME: [details], **sent})
-        on = {n for n, entries in TABLE["typed_on"].items() if entries and kind in entries}
-        assert request[TRANSACTION_NAME].keys() == on
-        reason = {"cancellation_reason"} if kind == "cancellation" else set()
-        assert request[QUOTE_DETAILS_NAME].keys() & {"cancellation_reason", "insured"} == {
-            "insured",
-            *reason,
+        values = {
+            QUOTE_DETAILS_NAME: [{"insured": "Acme"}],
+            TRANSACTION_NAME: [{"transaction_type": kind, **sent}],
         }
+        request = quote_request(EXAMPLE, values)
+        on = {n for n, entries in TABLE["typed_on"].items() if entries and kind in entries}
+        assert request[TRANSACTION_NAME].keys() == {"transaction_type", *on}
+        assert request[QUOTE_DETAILS_NAME]["insured"] == "Acme"
 
 
 def test_a_new_quote_starts_with_the_defaults_of_what_it_is_charged() -> None:

@@ -19,7 +19,7 @@ from haute._logging import get_logger
 from haute._output_assembler import pruned_document
 from haute._temporal_text import exact_rows
 from haute._types import GLOBAL_CONSTANTS_FILE, PipelineGraph
-from haute._workbench_amounts import TRANSACTION_NAME
+from haute._workbench_amounts import ENTRY_NAMES, TRANSACTION_NAME
 from haute._workbench_config import read_workbench_config
 from haute._workbench_folder import unresolved_references
 from haute._workbench_form import (
@@ -149,7 +149,13 @@ def _as_endpoint_takes(case: _TestQuoteCase) -> _TestQuoteCase:
     expected = case.expected
     if expected is not None:
         expected = {name: part for name, part in expected.items() if name != CHARGE_KEY}
-    sent = {name: part for name, part in case.input.items() if name != TRANSACTION_NAME}
+    held = case.input.get(TRANSACTION_NAME)
+    sent = dict(case.input)
+    if isinstance(held, dict):
+        said = {name: value for name, value in held.items() if name in ENTRY_NAMES}
+        sent[TRANSACTION_NAME] = said
+        if not said:
+            del sent[TRANSACTION_NAME]
     return replace(case, input=sent, expected=expected)
 
 

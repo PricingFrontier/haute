@@ -76,7 +76,7 @@ describe("checkLine", () => {
   })
 
   it("says the days a change can take effect on", () => {
-    const period = (first: string | null, last: string | null) => checkLine(changeForm, { kind: "period", table: "quote_details", column: "effective_date", passed: false, rows: [], period: [first, last] }).rule
+    const period = (first: string | null, last: string | null) => checkLine(changeForm, { kind: "period", table: "transaction_details", column: "effective_date", passed: false, rows: [], period: [first, last] }).rule
 
     expect(period("2026-08-08", "2026-12-31")).toBe(`${dayText("2026-08-08")} to ${dayText("2026-12-31")}`)
     expect(period("2026-08-08", null)).toBe(`At least ${dayText("2026-08-08")}`)

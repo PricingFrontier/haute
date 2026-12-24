@@ -170,7 +170,7 @@ describe("useOpenQuoteStore", () => {
   })
 
   it("works a cancellation's charge out as it opens, and saves it with what the sheets show it charging", async () => {
-    const values = { ...VALUES, quote_details: [{ transaction_type: "cancellation" }] }
+    const values = { ...VALUES, transaction_details: [{ transaction_type: "cancellation" }] }
     const charge = charging(-40, "cancellation")
     vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({ amounts_held: false }, "cancellation"), { values, charge: null }))
     vi.mocked(saveAppQuote).mockResolvedValue(answer(changeQuote({ version: 2 }, "cancellation"), { values, charge }))
@@ -189,7 +189,7 @@ describe("useOpenQuoteStore", () => {
     ["keeps what an MTA would charge on the other rates through a save, which prices none but its own", false, { rates_basis: "Effective date", total: 75, why: null }],
     ["lets what the other rates came to go when the price moved as it was saved", true, null],
   ])("%s", async (_what, moved, kept) => {
-    const values = { ...VALUES, quote_details: [{ transaction_type: "mta", rates_basis: "Inception" }] }
+    const values = { ...VALUES, transaction_details: [{ transaction_type: "mta", rates_basis: "Inception" }] }
     const other = { rates_basis: "Effective date" as const, total: 75, why: null }
     vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({ priced_release: null }), { values, charge: null }))
     vi.mocked(saveAppQuote).mockResolvedValue(answer(changeQuote({ version: 2 }), { values, charge: charging(60, "mta"), moved }))

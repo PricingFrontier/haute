@@ -281,6 +281,8 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
         "created_by": "mallory",
         "modified_date": "2020-01-01",
         "haute_version": "0.0.1",
+    }
+    change = {
         "transaction_type": "cancellation",
         "effective_date": "2026-12-01",
         "cancellation_reason": "Sold",
@@ -288,7 +290,11 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
         "rates_basis": "Effective date",
         "rating_date": "2020-01-01",
     }
-    sent = {**VALUES, "quote_details": [{**DETAILS, **claimed}]}
+    sent = {
+        **VALUES,
+        "quote_details": [{**DETAILS, **claimed}],
+        "transaction_details": [change],
+    }
     made = page.create(values=sent).json()["quote"]
     saved = page.save(made, values=sent)
 
@@ -316,10 +322,8 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
         "inception_date": "2026-11-01",
         # An unticked box in a filled row is false, as the request priced it.
         "is_renewal": False,
-        # A quote is new whatever the page says, and holds nothing saying what a change is.
+        # A quote is new whatever the page says, and holds nothing saying when it changes one.
         "transaction_type": "new",
-        # Whose rates price it: its first day's.
-        "rating_date": "2026-11-01",
         "stage": "draft",
         "assignee": "ana@example.com",
         "archived": False,
@@ -341,10 +345,11 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
     request = answered["request"]["quote_details"]
     assert (request["quote_reference"], request["quote_option"]) == ("Q-000001", 1)
     assert (request["created_date"], request["created_by"]) == (today, "ana@example.com")
-    assert request["transaction_type"] == "new"
-    of_a_change = {"effective_date", "cancellation_reason", "rates_basis"}
-    assert not {*of_a_change, "cancelled_from_inception"} & request.keys()
-    assert request["rating_date"] == "2026-11-01"
+    # What it is, and whose rates price it, its first day's; nothing of a change.
+    assert answered["request"]["transaction_details"] == {
+        "transaction_type": "new",
+        "rating_date": "2026-11-01",
+    }
     assert not {"stage", "modified_date", "modified_by", "haute_version"} & request.keys()
     # Plain SQL over the store reads the quote as it was typed and priced.
     assert sql(
@@ -1148,18 +1153,14 @@ def test_a_policy_cancelled_from_inception_is_listed_so_and_its_refund_is_in_the
     source = {"reference": bound["reference"], "option": 1, "content_version": 2}
     typed = {
         "policy_details": POLICY_YEAR["policy_details"],
-        "quote_details": [
+        "quote_details": [details],
+        "transaction_details": [
             {
                 "transaction_type": "cancellation",
-                **details,
                 # The inception, whatever date is sent.
                 "effective_date": "2027-02-01",
                 "cancelled_from_inception": True,
                 "cancellation_reason": "Not wanted",
-            }
-        ],
-        "transaction_details": [
-            {
                 "premium_override": "-450",
                 "refund_fees": True,
                 "override_reason": "Agreed with the broker",

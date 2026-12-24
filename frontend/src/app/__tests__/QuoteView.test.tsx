@@ -267,7 +267,7 @@ describe("QuoteView", () => {
     const held = (quote: WorkbenchAppQuote) => {
       const { inception_date, expiry_date, transaction_type, effective_date } = quote.details as Record<string, string>
       const asked: Record<string, string> = transaction_type === "cancellation" ? { cancellation_reason: "Sold" } : { rates_basis: "Inception" }
-      return answer(quote, { values: { ...VALUES, quote_details: [{ quote_reference: "ABC-1", quote_option: String(quote.option), inception_date, expiry_date, transaction_type, effective_date, ...asked }] }, charge: worked(transaction_type === "cancellation" ? "cancellation" : "mta") })
+      return answer(quote, { values: { ...VALUES, quote_details: [{ quote_reference: "ABC-1", quote_option: String(quote.option), inception_date, expiry_date }], transaction_details: [{ transaction_type, effective_date, ...asked }] }, charge: worked(transaction_type === "cancellation" ? "cancellation" : "mta") })
     }
 
     it("actions it once asked, in place of marking it final, and undoes it giving a reason", async () => {
@@ -309,7 +309,7 @@ describe("QuoteView", () => {
       expect(screen.getByTestId("question")).toHaveTextContent(`It cancels the policy from ${dayText("2026-08-08")}`)
       fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name: "Cancel" }))
 
-      act(() => useWorkbenchPreviewStore.getState().setCell("quote_details", 0, "cancellation_reason", ""))
+      act(() => useWorkbenchPreviewStore.getState().setCell("transaction_details", 0, "cancellation_reason", ""))
       expect(screen.getByRole("button", { name: "Validation (1)" })).toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Action" })).toHaveAttribute("title", "Save your changes first")
       // Its values are the policy's, so no quote of its own is made of them.

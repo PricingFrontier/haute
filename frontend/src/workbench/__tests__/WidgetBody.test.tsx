@@ -27,7 +27,7 @@ import SheetCanvas from "../SheetCanvas"
 import { SheetValuesContext, useNewQuoteValues, useQuoteValues, useSampleValues } from "../useSheetValues"
 import { everyField, spacersShown } from "../sheet/fieldCells"
 import WidgetBody from "../WidgetBody"
-import { addTo, column, coverForm, currentForm, detailsTable, headingWidget, hiddenPerilsForm, indexColumn, loadForm, releasePointer, sheetForm, stubLayout, table, widgetsOf } from "./fixtures"
+import { addTo, amountsTable, column, coverForm, currentForm, detailsTable, headingWidget, hiddenPerilsForm, indexColumn, loadForm, releasePointer, sheetForm, stubLayout, table, widgetsOf } from "./fixtures"
 
 /** Equipment and premiums matched by an Integer index the request and answer both supply. */
 const matchedForm = () => setIndexKind(setIndexKind(sheetForm(), "equipment", "typed"), "premiums", "typed")
@@ -170,7 +170,7 @@ describe("WidgetBody", () => {
   })
 
   it("holds a Table's rows as the version a cancellation cancels had them: none typed into, added or deleted", () => {
-    loadForm({ ...sheetForm(), schema: { tables: [detailsTable(), ...sheetForm().schema.tables] }, sample: { equipment: [{ item: "Crane" }], quote_details: [{ transaction_type: "cancellation" }] } })
+    loadForm({ ...sheetForm(), schema: { tables: [detailsTable(), amountsTable(), ...sheetForm().schema.tables] }, sample: { equipment: [{ item: "Crane" }], transaction_details: [{ transaction_type: "cancellation" }] } })
     renderBody("w_grid")
 
     expect(screen.getByRole("textbox", { name: "Item row 1" })).toBeDisabled()

@@ -157,7 +157,7 @@ describe("UnderwriterApp", () => {
     expect(priceAppQuote).toHaveBeenCalledWith("rev-9", "0a1b2c3d4e5f", { policy: [{ state: "NY" }] }, null)
 
     // An MTA is priced as the entry it is, by the identity the app set on it.
-    const mta = { quote_details: [{ policy_number: "ABC-1", quote_reference: "ABC-1", quote_option: "2", transaction_type: "mta" }] }
+    const mta = { quote_details: [{ policy_number: "ABC-1", quote_reference: "ABC-1", quote_option: "2" }], transaction_details: [{ transaction_type: "mta" }] }
     await pricer?.(sheetForm(), mta)
     expect(priceAppQuote).toHaveBeenLastCalledWith("rev-9", "0a1b2c3d4e5f", mta, { reference: "ABC-1", option: 2 })
     expect(priced).toEqual({ tables: { premiums: [{ item: "Crane", premium: 120 }] }, sample: { policy: { state: "NY" } }, charge: charging(120) })

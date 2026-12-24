@@ -6,9 +6,9 @@
  * the reference once, as quote_details' first column (`referenceName`); a table read with no
  * form to ask is led by the identity when its block starts with a bare Text column and a bare
  * Integer `quote_option`, whatever the first is named (`ledBy`). Also here: a table's two
- * blocks, its inputs and its outputs, as the server's `SchemaTable` reads them; and Haute's
- * quote_details columns, by name, with those the app sets, which every request holds whatever
- * the sheets hide. Who types which column on which entry is `entryTyping`'s. A table and a
+ * blocks, its inputs and its outputs, as the server's `SchemaTable` reads them; and the columns
+ * of an entry's details, by name, quote_details' and those of `transaction_details` that say what
+ * the entry is, with those the app sets, which every request holds whatever the sheets hide. Who types which column on which entry is `entryTyping`'s. A table and a
  * column are known by their names (READ-23). Imported by `workbenchForm` and
  * `sheetVisibility` alike, which import each other, so it imports neither.
  */
@@ -22,8 +22,9 @@ import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 export const QUOTE_DETAILS_NAME = "quote_details"
 
 /**
- * The name of Haute's own table of what each entry of the quotes charges, second in every form
- * (`TRANSACTION_NAME` in `haute._workbench_amounts`); its columns are `transactionAmounts`'.
+ * The name of Haute's own table of what each entry of the quotes is and charges, second in every
+ * form (`TRANSACTION_NAME` in `haute._workbench_amounts`): `ENTRY_COLUMNS` lead it, and its
+ * amounts are `transactionAmounts`'.
  */
 export const TRANSACTION_NAME = "transaction_details"
 
@@ -53,12 +54,6 @@ export const QUOTE_DETAILS_AFTER_REFERENCE = [
   ["inception_date", "date"],
   ["expiry_date", "date"],
   ["is_renewal", "bool"],
-  ["transaction_type", "str"],
-  ["effective_date", "date"],
-  ["cancellation_reason", "str"],
-  ["cancelled_from_inception", "bool"],
-  ["rates_basis", "str"],
-  ["rating_date", "date"],
   ["stage", "str"],
   ["assignee", "str"],
   ["archived", "bool"],
@@ -84,17 +79,56 @@ export const QUOTE_DETAILS = Object.fromEntries(QUOTE_DETAILS_AFTER_REFERENCE.ma
   readonly [Column in QuoteDetailColumn as Column[0]]: Column[0]
 }
 
+/** The columns of `transaction_details` that say what an entry is, which lead it, as name and type (`ENTRY_COLUMNS`). */
+export const ENTRY_COLUMNS = [
+  ["transaction_type", "str"],
+  ["effective_date", "date"],
+  ["rates_basis", "str"],
+  ["rating_date", "date"],
+  ["cancelled_from_inception", "bool"],
+  ["cancellation_reason", "str"],
+] as const satisfies ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]>
+
+/** The name of a column that says what an entry is. */
+export type EntryDetailName = (typeof ENTRY_COLUMNS)[number][0]
+
+/** Each column that says what an entry is, checked as `QUOTE_DETAILS` is. */
+export const ENTRY_DETAILS = Object.fromEntries(ENTRY_COLUMNS.map(([name]) => [name, name])) as { readonly [Name in EntryDetailName]: Name }
+
+/** Whether `name` is a column that says what an entry is (`ENTRY_NAMES`). */
+export const isEntryDetail = (name: string): name is EntryDetailName => Object.hasOwn(ENTRY_DETAILS, name)
+
+/** The table that holds the column `name` of an entry's details (`details_home`). */
+export const detailsHome = (name: string): string => (isEntryDetail(name) ? TRANSACTION_NAME : QUOTE_DETAILS_NAME)
+
+type Cells = Readonly<Record<string, unknown>>
+
+/**
+ * What an entry's `rows`, by table, say of it, by column name: its quote_details with the
+ * columns of `transaction_details` that say what it is over them, which every rule that goes by
+ * both reads (`entry_details`). A table's row is the row itself, as a request holds it, or the
+ * one row of its list.
+ */
+export function entryDetails(rows: Cells): Record<string, unknown> {
+  const row = (table: string): Cells => {
+    const held = rows[table]
+    return (Array.isArray(held) ? held[0] : held) ?? {}
+  }
+  const transaction = Object.entries(row(TRANSACTION_NAME)).filter(([name]) => isEntryDetail(name))
+  return { ...row(QUOTE_DETAILS_NAME), ...Object.fromEntries(transaction) }
+}
+
 /** quote_details' columns, in order, as name and type: the quote's reference, a Text under `reference`, then Haute's own (`details_columns`). */
 export const detailsColumns = (reference: string = DEFAULT_REFERENCE): ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]> => [
   [reference, "str"],
   ...QUOTE_DETAILS_AFTER_REFERENCE,
 ]
 
-/** The columns after the reference that the underwriter app sets itself (`_MANAGED_AFTER_REFERENCE`). */
-const MANAGED_AFTER_REFERENCE: readonly QuoteDetailName[] = [
+/** The columns of an entry's details after the reference that the underwriter app sets itself (`_MANAGED_AFTER_REFERENCE`). */
+const MANAGED_AFTER_REFERENCE: readonly (QuoteDetailName | EntryDetailName)[] = [
   QUOTE_DETAILS.quote_option,
-  QUOTE_DETAILS.transaction_type,
-  QUOTE_DETAILS.rating_date,
+  ENTRY_DETAILS.transaction_type,
+  ENTRY_DETAILS.rating_date,
   QUOTE_DETAILS.stage,
   QUOTE_DETAILS.assignee,
   QUOTE_DETAILS.archived,
@@ -109,7 +143,7 @@ const MANAGED_AFTER_REFERENCE: readonly QuoteDetailName[] = [
 const managedByReference = new Map<string, ReadonlySet<string>>()
 
 /**
- * The columns of quote_details the underwriter app sets over whatever is typed, which take
+ * The columns of an entry's details the underwriter app sets over whatever is typed, which take
  * no rules and are in every request whatever the sheets hide (`managed_details`): the quote's
  * reference, under `reference`, is one of them. The same set for the same name, so what
  * holds it compares equal from one reading to the next.
@@ -127,13 +161,13 @@ export const TRANSACTION_TYPES = ["new", "mta", "cancellation"] as const
 export type TransactionType = (typeof TRANSACTION_TYPES)[number]
 
 /**
- * The earliest day, as ISO text, a change of the version of a policy whose quote_details are
- * `details` can take effect on: its inception, or its own effective date when it is a change
+ * The earliest day, as ISO text, a change of the version of a policy whose details
+ * (`entryDetails`) are `details` can take effect on: its inception, or its own effective date when it is a change
  * itself, so changes are dated in the order they are made; null for one holding neither
  * (`earliest_change`).
  */
 export function earliestChange(details: Readonly<Record<string, unknown>>): string | null {
-  const days = [details[QUOTE_DETAILS.inception_date], details[QUOTE_DETAILS.effective_date]].filter((day): day is string => typeof day === "string" && day !== "")
+  const days = [details[QUOTE_DETAILS.inception_date], details[ENTRY_DETAILS.effective_date]].filter((day): day is string => typeof day === "string" && day !== "")
   // ISO dates sort as the days they are.
   return days.length === 0 ? null : days.reduce((latest, day) => (day > latest ? day : latest))
 }
@@ -143,30 +177,29 @@ export const RATES_BASES = ["Inception", "Effective date"] as const
 export type RatesBasis = (typeof RATES_BASES)[number]
 
 /**
- * The day, as ISO text, whose rates price the entry whose quote_details are `details`: the
+ * The day, as ISO text, whose rates price the entry whose details are `details`: the
  * effective date on an MTA at the effective date's rates, and the inception date on every
  * other; null while that day is not given (`rating_date`).
  */
 export function ratingDate(details: Readonly<Record<string, unknown>>): string | null {
-  const effective = details[QUOTE_DETAILS.transaction_type] === "mta" && details[QUOTE_DETAILS.rates_basis] === RATES_BASES[1]
-  const day = details[effective ? QUOTE_DETAILS.effective_date : QUOTE_DETAILS.inception_date]
+  const effective = details[ENTRY_DETAILS.transaction_type] === "mta" && details[ENTRY_DETAILS.rates_basis] === RATES_BASES[1]
+  const day = details[effective ? ENTRY_DETAILS.effective_date : QUOTE_DETAILS.inception_date]
   return typeof day === "string" && day !== "" ? day : null
 }
 
 /**
- * What `value`, a transaction_type cell, says an entry is: `new` when there is none, as on a
- * quote from before the column, and null for anything that is none of the three (`entry_type`).
+ * What `value`, a transaction_type cell, says an entry is: `new` when there is none, and null
+ * for anything that is none of the three (`entry_type`).
  */
 export const entryType = (value: unknown): TransactionType | null =>
   value === undefined || value === null ? "new" : (TRANSACTION_TYPES.find((type) => type === value) ?? null)
 
-/** Whether the entry whose quote_details are `details` cancels its policy from inception, as though it had never begun: the one change dated before those already made (`from_inception`). */
+/** Whether the entry whose details are `details` cancels its policy from inception, as though it had never begun: the one change dated before those already made (`from_inception`). */
 export const fromInception = (details: Readonly<Record<string, unknown>>): boolean =>
-  entryType(details[QUOTE_DETAILS.transaction_type]) === "cancellation" && details[QUOTE_DETAILS.cancelled_from_inception] === true
+  entryType(details[ENTRY_DETAILS.transaction_type]) === "cancellation" && details[ENTRY_DETAILS.cancelled_from_inception] === true
 
 /** What change `values`, a quote's rows by table, say it is; `new` where the cell says none of the three. */
-export const transactionType = (values: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>): TransactionType =>
-  entryType(values[QUOTE_DETAILS_NAME]?.[0]?.[QUOTE_DETAILS.transaction_type]) ?? "new"
+export const transactionType = (values: Cells): TransactionType => entryType(entryDetails(values)[ENTRY_DETAILS.transaction_type]) ?? "new"
 
 /**
  * The quote's identity at the head of every table but quote_details, as name and type: the
@@ -336,11 +369,12 @@ export const isQuoteKey = (table: Blocks, column: Pick<SchemaColumn, "name">): b
   table.name === QUOTE_DETAILS_NAME ? column.name === tableReference(table) || column.name === QUOTE_OPTION : isIdentityColumn(table, column)
 
 /**
- * Whether `column` of `table` is one the underwriter app sets itself: in quote_details, its
- * managed columns, the reference under the table's own name for it (`managedDetails`).
+ * Whether `column` of `table` is one the underwriter app sets itself: of the columns of an
+ * entry's details in the table that holds them, those managed, the reference under the table's
+ * own name for it (`managedDetails`).
  */
 export const isManagedDetail = (table: Blocks, column: Pick<SchemaColumn, "name">): boolean =>
-  table.name === QUOTE_DETAILS_NAME && managedDetails(tableReference(table) ?? DEFAULT_REFERENCE).has(column.name)
+  table.name === detailsHome(column.name) && managedDetails(tableReference(table) ?? DEFAULT_REFERENCE).has(column.name)
 
 /** A table's columns the sheets can show and test: its own inputs then its own outputs, the quote's identity left out. */
 export const sheetColumns = (table: Blocks): SchemaColumn[] => [...ownInputs(table), ...ownOutputs(table)]

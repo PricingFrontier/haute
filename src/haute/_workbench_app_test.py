@@ -39,6 +39,7 @@ from haute._workbench_form import (
     ExcelCellsExport,
     ExportWidget,
     FormSpec,
+    entry_details,
     entry_type,
 )
 from haute._workbench_rollout import CLOCK, Clock, HttpAnswer, fetch, post
@@ -289,8 +290,7 @@ def cells_exports(form: FormSpec) -> list[ExportWidget]:
 def _is_a_change(request: Mapping[str, Any]) -> bool:
     """Whether *request* says it is anything but a new quote: the app sets the type of a quote
     it makes, so one run as a new quote would be priced as what it does not say it is."""
-    details = request.get(QUOTE_DETAILS_NAME)
-    return isinstance(details, dict) and entry_type(details.get(TRANSACTION_TYPE)) != "new"
+    return entry_type(entry_details(request).get(TRANSACTION_TYPE)) != "new"
 
 
 def _change_run(

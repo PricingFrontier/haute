@@ -64,16 +64,16 @@ describe("ValidationButton", () => {
     const { values, tables, charged, earliest } = fixture.change_cases[0] as unknown as { values: Record<string, SampleRow[]>; tables: PricedQuote["tables"]; charged: Record<string, number>; earliest: string }
     const lines = Object.entries(charged).map(([name, amount]) => ({ field: name.replace("_charged", ""), charged: amount }))
     const charge = { lines, total: 8 } as unknown as PricedQuote["charge"]
-    const early = { ...values, quote_details: [{ ...values.quote_details[0], effective_date: "2025-12-31" }] }
+    const early = { ...values, transaction_details: [{ ...values.transaction_details[0], effective_date: "2025-12-31" }] }
 
     const { rerender } = render(<ValidationButton form={changeForm} values={early} price={priced(tables, charge)} earliest={earliest} />)
     const button = screen.getByRole("button", { name: "Validation (1)" })
     expect(button).toHaveAttribute("title", "1 check fails: the quote cannot be actioned yet")
     fireEvent.click(button)
-    expect(failing()).toEqual([`quote_details · Effective from ${dayText("2026-01-01")} to ${dayText("2026-12-31")}`])
+    expect(failing()).toEqual([`transaction_details · Effective from ${dayText("2026-01-01")} to ${dayText("2026-12-31")}`])
 
     rerender(<ValidationButton form={changeForm} values={values} price={priced(tables, charge)} earliest="2026-09-01" />)
-    expect(failing()).toEqual([`quote_details · Effective from ${dayText("2026-09-01")} to ${dayText("2026-12-31")}`])
+    expect(failing()).toEqual([`transaction_details · Effective from ${dayText("2026-09-01")} to ${dayText("2026-12-31")}`])
 
     // A charge Haute could not work out is typed.
     rerender(<ValidationButton form={changeForm} values={values} price={priced(tables, { ...charge!, lines: [{ ...charge!.lines[0], charged: null }, ...charge!.lines.slice(1)] })} earliest={earliest} />)

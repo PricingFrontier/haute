@@ -269,7 +269,9 @@ test.describe("workbench", () => {
     await expect(total).toHaveText("40.00", { timeout: 60_000 })
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible()
-    expect(readFormFile("sample/transaction_details.json")).toEqual([{ premium_override: "40" }])
+    expect(readFormFile("sample/transaction_details.json")).toEqual([
+      { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Inception", premium_override: "40" },
+    ])
 
     await preview()
     await expect(total).toHaveText("40.00", { timeout: 60_000 })

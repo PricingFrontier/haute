@@ -71,12 +71,15 @@ def charging(**amounts: float) -> Any:
     return {**held, "total": pytest.approx(sum(amounts.values()))}
 
 
-def changed(exposure: str = "1600", **details: Any) -> dict[str, Any]:
+def changed(exposure: str = "1600", **typed: Any) -> dict[str, Any]:
     """The policy's sheets with another exposure, from the middle of its year, at inception's
-    rates."""
-    rates = {"rates_basis": "Inception"}
-    held = {**DETAILS, **YEAR, "effective_date": "2027-03-01", **rates, **details}
-    return {"quote_details": [held], "policy_details": [{**POLICY, "exposure": exposure}]}
+    rates, with *typed* of the entry itself."""
+    entry = {"effective_date": "2027-03-01", "rates_basis": "Inception", **typed}
+    return {
+        "quote_details": [{**DETAILS, **YEAR}],
+        "transaction_details": [entry],
+        "policy_details": [{**POLICY, "exposure": exposure}],
+    }
 
 
 @pytest.fixture(autouse=True)
@@ -150,8 +153,13 @@ def test_an_mta_is_made_priced_saved_and_actioned_on_the_version_it_changes(page
     }
     [changed_exposure] = priced["charge"]["changed"]
     assert (changed_exposure["column"], changed_exposure["before"]) == ("exposure", 1000.0)
-    assert not {"haute_previous", "transaction_details"} & priced["request"].keys()
-    assert priced["request"]["quote_details"]["rating_date"] == YEAR["inception_date"]
+    assert "haute_previous" not in priced["request"]
+    assert priced["request"]["transaction_details"] == {
+        "transaction_type": "mta",
+        "effective_date": "2027-03-01",
+        "rates_basis": "Inception",
+        "rating_date": YEAR["inception_date"],
+    }
 
     sent = {"shown": priced["tables"], "shown_charge": as_shown(priced)}
     saved = _ok(page.save(made, values=changed(), **sent))
@@ -172,14 +180,16 @@ def test_an_mta_is_made_priced_saved_and_actioned_on_the_version_it_changes(page
 def test_an_mta_at_its_own_days_rates_with_a_fee_and_an_amount_typed_over(page: Page) -> None:
     made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
     typed = {"mta_fee": "25", "policy_fee_override": "-5", "override_reason": "Agreed"}
-    values = {**changed(rates_basis="Effective date"), "transaction_details": [typed]}
+    values = changed(rates_basis="Effective date", **typed)
 
     priced = _ok(_price(page, values, entry=_entry(made)))
     saved = _ok(page.save(made, values=values, shown=priced["tables"]))
 
     charged = charging(premium=round(330 * LEFT, 2), mta_fee=25.0, policy_fee=-5.0)
     assert _charged(priced) == _charged(saved) == charged
-    assert priced["request"]["quote_details"]["rating_date"] == "2027-03-01"
+    # What prices it says whose rates.
+    assert priced["request"]["transaction_details"]["rating_date"] == "2027-03-01"
+    assert saved["values"]["transaction_details"][0]["mta_fee"] == "25"
     # The other rates are charged with the same typed amounts.
     assert priced["charge"]["other"]["total"] == round(round(300 * LEFT, 2) + 20, 2)
     assert priced["charge"]["reason"] == "Agreed"
@@ -206,21 +216,20 @@ def test_a_cancellation_refunds_what_is_unused_with_no_pipeline_and_no_price(
         raise AssertionError("nothing prices a cancellation")
 
     monkeypatch.setattr(workbench_app, "score_graph", fails)
-    typed = {**changed(cancellation_reason="Sold"), "transaction_details": [{}]}
+    typed = changed(cancellation_reason="Sold")
     opened = _ok(_change(page, bound, typed, "cancellation"))
     made, refund = opened["quote"], charging(premium=-round(500 * LEFT, 2))
     assert _charged(opened) == refund
 
     # Whatever its sheets send, but for its date, its reason and what it charges.
-    details = {"effective_date": "2027-04-01", "cancellation_reason": "Sold"}
-    amounts = {"cancellation_fee": "25", "refund_fees": True}
-    sent = {"quote_details": [details], "transaction_details": [amounts]}
+    ends = {"effective_date": "2027-04-01", "cancellation_reason": "Sold"}
+    sent = {"transaction_details": [{**ends, "cancellation_fee": "25", "refund_fees": True}]}
     priced = _ok(_price(page, sent, entry=_entry(made)))
     saved = _ok(page.save(made, values=sent, shown=None))
 
     assert priced["tables"] == {}
     assert priced["request"]["policy_details"]["exposure"] == 1000.0
-    assert priced["request"]["quote_details"]["transaction_type"] == "cancellation"
+    assert priced["request"]["transaction_details"]["transaction_type"] == "cancellation"
     later = charging(premium=-round(500 * 214 / 365, 2), policy_fee=-20.0, cancellation_fee=25.0)
     assert _charged(priced) == _charged(saved) == later
     assert saved["values"]["policy_details"][0]["exposure"] == "1000"
@@ -236,7 +245,7 @@ def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
 ) -> None:
     form = copy.deepcopy(FORM)
     written = [
-        ("quote_details", "cancellation_reason"),
+        ("transaction_details", "cancellation_reason"),
         ("transaction_details", "premium"),
         ("transaction_details", "premium_charged"),
         ("transaction_details", "total_charged"),
@@ -263,7 +272,7 @@ def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
             raise AssertionError("nothing prices a cancellation")
 
         monkeypatch.setattr(workbench_app, "score_graph", fails)
-        typed = {**changed(cancellation_reason="Sold"), "transaction_details": [{}]}
+        typed = changed(cancellation_reason="Sold")
         made = _ok(_change(page, bound, typed, "cancellation"))["quote"]
         done = _ok(page.change(made, "action", operation=page.key()))["quote"]
         asked = {"component": _slip_id(client), "version": done["version"]}
@@ -311,8 +320,7 @@ def test_old_details_that_cannot_be_priced_say_why_and_the_mta_is_saved(
     # As the page says of any pricing that failed: an incident, never the pipeline's words.
     assert "no rate" not in premium["why"] and "incident" in premium["why"].lower()
     assert priced["charge"]["other"]["total"] is None
-    typed = {"premium_override": "10", "override_reason": "Agreed"}
-    values = {**changed(), "transaction_details": [typed]}
+    values = changed(premium_override="10", override_reason="Agreed")
     saved = _ok(page.save(made, values=values, shown=priced["tables"]))
     done = page.change(saved["quote"], "action", operation=page.key())
     assert _ok(done)["quote"]["stage"] == "actioned"
@@ -326,7 +334,7 @@ def test_the_other_rates_failing_or_hanging_leave_what_the_mta_charges(
 
     def later(what: Callable[[], None]) -> Callable[[dict[str, Any]], None]:
         def asked(request: dict[str, Any]) -> None:
-            if request["quote_details"]["rating_date"] == "2027-03-01":
+            if request["transaction_details"]["rating_date"] == "2027-03-01":
                 what()
 
         return asked
@@ -360,7 +368,7 @@ def test_a_price_names_a_change_alone_and_never_two_versions(page: Page) -> None
     both = _price(page, changed(), entry=_entry(made), previous=previous)
     new = _price(page, VALUES, entry=_entry(bound))
     gone = _price(page, VALUES, entry={"reference": bound["reference"], "option": 9})
-    alone = _price(page, {**changed(transaction_type="mta"), **_identified(made)})
+    alone = _price(page, _identified(made))
 
     assert both.status_code == 422
     assert new.status_code == 422 and "changes no policy" in new.json()["detail"]["message"]
@@ -371,12 +379,9 @@ def test_a_price_names_a_change_alone_and_never_two_versions(page: Page) -> None
 
 def _identified(quote: dict[str, Any]) -> dict[str, Any]:
     """The change's sheets with its identity, as an app that does not keep it prices it."""
-    named = {
-        "quote_reference": quote["reference"],
-        "quote_option": str(quote["option"]),
-        "transaction_type": "mta",
-    }
-    return {"quote_details": [{**changed()["quote_details"][0], **named}]}
+    named = {"quote_reference": quote["reference"], "quote_option": str(quote["option"])}
+    sheets = changed(transaction_type="mta")
+    return {**sheets, "quote_details": [{**sheets["quote_details"][0], **named}]}
 
 
 def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_keeps_neither(

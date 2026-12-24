@@ -53,8 +53,7 @@ NEW = {
 MTA = {
     "input": {
         **QUOTE,
-        "quote_details": {
-            **QUOTE["quote_details"],
+        "transaction_details": {
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
             "rates_basis": "Inception",
@@ -109,21 +108,26 @@ def test_an_endpoint_answers_the_outputs_of_transaction_details_rounded_as_money
 @pytest.mark.parametrize(
     ("change", "refusal"),
     [
-        ({"transaction_type": "mta"}, "quote_details.transaction_type is 'mta'"),
-        ({"transaction_type": "cancellation"}, "quote_details.transaction_type is 'cancellation'"),
-        ("haute_previous", "haute_previous is given"),
-        ("transaction_details", "transaction_details is given"),
-        ({"rating_date": "2026-08-08"}, "quote_details.rating_date is 2026-08-08, and Haute works"),
+        (
+            {"transaction_details": {"transaction_type": "mta"}},
+            "transaction_details.transaction_type is 'mta'",
+        ),
+        (
+            {"transaction_details": {"transaction_type": "cancellation"}},
+            "transaction_details.transaction_type is 'cancellation'",
+        ),
+        ({"haute_previous": {}}, "haute_previous is given"),
+        ({"transaction_details": {"mta_fee": 25}}, "transaction_details.mta_fee is given"),
+        (
+            {"transaction_details": {"rating_date": "2026-08-08"}},
+            "transaction_details.rating_date is 2026-08-08, and Haute works",
+        ),
     ],
 )
 def test_an_endpoint_refuses_what_only_the_app_prices(
-    resolved: ResolvedDeploy, change: str | dict[str, str], refusal: str
+    resolved: ResolvedDeploy, change: dict[str, Any], refusal: str
 ) -> None:
-    quote = copy.deepcopy(QUOTE)
-    if isinstance(change, str):
-        quote[change] = {}
-    else:
-        quote["quote_details"].update(change)
+    quote = {**copy.deepcopy(QUOTE), **change}
 
     with pytest.raises(WorkbenchInputError) as refused:
         _answer(resolved, quote)

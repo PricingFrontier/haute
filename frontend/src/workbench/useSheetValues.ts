@@ -26,7 +26,7 @@ import useWorkbenchPricingStore, { previewBasis, usePricingContext, type SampleP
 import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewStore"
 import { watch, type Part } from "../utils/answers"
 import { checkedPrice, quoteChecks } from "../utils/quoteChecks"
-import { TRANSACTION_NAME, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, transactionType } from "../utils/quoteIdentity"
+import { ENTRY_DETAILS, entryDetails, TRANSACTION_NAME, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, transactionType } from "../utils/quoteIdentity"
 import { sampleEarliest } from "../utils/policyChange"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
@@ -132,31 +132,35 @@ function useSteadyVisibility(next: SheetVisibility): SheetVisibility {
 const STAND_IN_REFERENCE = "PREVIEW"
 const STAND_IN_OPTION = "1"
 
-/** `rows` with quote_details' identity as `form`'s sample is priced under it, the reference under the form's name for it, and what change it is priced as, `new` for a cell left empty. */
+/** `rows` with quote_details' identity as `form`'s sample is priced under it, the reference under the form's name for it, and in `transaction_details` what change it is priced as, `new` for a cell left empty. */
 function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
-  const standIn = { [referenceName(form)]: STAND_IN_REFERENCE, [QUOTE_DETAILS.quote_option]: STAND_IN_OPTION, [QUOTE_DETAILS.transaction_type]: transactionType(rows) }
-  return { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, ...standIn }, ...rest] }
+  const standIn = { [referenceName(form)]: STAND_IN_REFERENCE, [QUOTE_DETAILS.quote_option]: STAND_IN_OPTION }
+  return {
+    ...rows,
+    [QUOTE_DETAILS_NAME]: [{ ...details, ...standIn }, ...rest],
+    [TRANSACTION_NAME]: [{ ...rows[TRANSACTION_NAME]?.[0], [ENTRY_DETAILS.transaction_type]: transactionType(rows) }],
+  }
 }
 
 /**
  * `rows` with the cells Haute works out from `values` and the price they were given, whatever
  * each held: quote_details' validation_passed, ticked while every check passes (`quoteChecks`,
- * which Validation reads too, with the earliest day a change can take effect on), and its
- * rating_date (`ratingDate`); and what the entry charges (`chargedAmounts`), empty where that
- * is not known. A quote held to reading with no charge worked out shows what it was kept with.
+ * which Validation reads too, with the earliest day a change can take effect on); and in
+ * `transaction_details` its rating_date (`ratingDate`) and what the entry charges
+ * (`chargedAmounts`), empty where that is not known. A quote held to reading with no charge worked out shows what it was kept with.
  */
 function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null, earliest: string | null, readOnly: boolean): RowsByTable {
   const passed = quoteChecks(form, values, checkedPrice(price), earliest).every((check) => check.passed)
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
-  const worked = { ...details, [QUOTE_DETAILS.validation_passed]: passed, [QUOTE_DETAILS.rating_date]: ratingDate(details) ?? "" }
-  const settled = { ...rows, [QUOTE_DETAILS_NAME]: [worked, ...rest] }
+  const transaction: SampleRow = { ...rows[TRANSACTION_NAME]?.[0], [ENTRY_DETAILS.rating_date]: ratingDate(entryDetails(rows)) ?? "" }
+  const settled = { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, [QUOTE_DETAILS.validation_passed]: passed }, ...rest], [TRANSACTION_NAME]: [transaction] }
   const table = form.schema.tables.find(isAmounts)
   const charge = price?.charge ?? null
   if (table === undefined || (charge === null && readOnly)) return settled
   const amounts = chargedAmounts(charge)
   const charged = table.inputs.filter(({ name }) => amountKind(table, name) === "worked_out").map(({ name }) => [name, String(amounts[name] ?? "")])
-  return { ...settled, [TRANSACTION_NAME]: [{ ...rows[TRANSACTION_NAME]?.[0], ...Object.fromEntries(charged) }] }
+  return { ...settled, [TRANSACTION_NAME]: [{ ...transaction, ...Object.fromEntries(charged) }] }
 }
 
 /** The schema as a quote with `visibility` reads it, made again only when either changes. */

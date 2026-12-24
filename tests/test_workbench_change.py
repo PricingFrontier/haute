@@ -83,7 +83,7 @@ CHANGED = "2026-08-08"
 def rated(request: Mapping[str, Any]) -> dict[str, Any]:
     """The premium by what each vessel is worth, dearer by a tenth from July, a levy of 5% of
     it, and a policy fee of 100 whatever is priced."""
-    later = request["quote_details"]["rating_date"] >= "2026-07-01"
+    later = request["transaction_details"]["rating_date"] >= "2026-07-01"
     worth = sum(vessel["worth"] for vessel in request.get("vessels", []))
     premium = round(worth * (1.1 if later else 1.0), 2)
     return {
@@ -111,9 +111,12 @@ def busy() -> ExecutionAdmissionError:
 
 def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = None) -> Any:
     """The policy bound on 1 January for 12,000 with its fee and levy, unless given *charges*."""
-    details = {**YEAR, "rating_date": "2026-01-01"}
     return {
-        "inputs": {"quote_details": details, "vessels": [dict(vessel) for vessel in vessels]},
+        "inputs": {
+            "quote_details": {**YEAR},
+            "transaction_details": {"transaction_type": "new", "rating_date": "2026-01-01"},
+            "vessels": [dict(vessel) for vessel in vessels],
+        },
         "earliest": "2026-01-01",
         "priced": {"premium": 12000, "policy_fee": 100, "levy": 600},
         "charges": [BOUND] if charges is None else charges,
@@ -137,14 +140,14 @@ def mta(
     **parts: Any,
 ) -> dict[str, Any]:
     return {
-        "quote_details": {
-            "quote_reference": "ABC-1",
-            "quote_option": 2,
+        "quote_details": {"quote_reference": "ABC-1", "quote_option": 2},
+        "transaction_details": {
             "transaction_type": "mta",
             "rates_basis": basis,
             **({} if on is None else {"effective_date": on}),
+            "mta_fee": 25,
+            **(amounts or {}),
         },
-        "transaction_details": {"mta_fee": 25, **(amounts or {})},
         "vessels": [dict(vessel) for vessel in vessels],
         **parts,
         "haute_previous": version(FERRY, TUG) if previous is None else previous,
@@ -157,13 +160,13 @@ def cancellation(
     given = version(FERRY, TUG, charges=charges)
     del given["priced"]
     return {
-        "quote_details": {
-            "quote_reference": "ABC-1",
-            "quote_option": 3,
+        "quote_details": {"quote_reference": "ABC-1", "quote_option": 3},
+        "transaction_details": {
             "transaction_type": "cancellation",
             "effective_date": on,
+            "cancellation_fee": 50,
+            **(amounts or {}),
         },
-        "transaction_details": {"cancellation_fee": 50, **(amounts or {})},
         "haute_previous": given,
     }
 
@@ -201,20 +204,20 @@ class TestWhatIsAsked:
 
         worked(mta(FERRY, TUG, SECOND_TUG, amounts={"premium_override": 5}), price)
 
-        days = [request["quote_details"]["rating_date"] for request in asked]
-        assert days == ["2026-01-01", "2026-01-01", CHANGED, CHANGED]
         assert [len(request["vessels"]) for request in asked] == [3, 2, 3, 2]
-        assert [request["quote_details"]["rates_basis"] for request in asked] == [
-            "Inception",
-            "Inception",
-            "Effective date",
-            "Effective date",
+        said_of_it = {"transaction_type": "mta", "effective_date": CHANGED}
+        inception = {**said_of_it, "rates_basis": "Inception", "rating_date": "2026-01-01"}
+        effective = {**said_of_it, "rates_basis": "Effective date", "rating_date": CHANGED}
+        # What the entry is, and nothing typed of what it charges, which no node sees.
+        assert [request["transaction_details"] for request in asked] == [
+            inception,
+            inception,
+            effective,
+            effective,
         ]
         for request in asked:
-            # Haute's own to read: no node sees either.
-            assert request.keys().isdisjoint({"transaction_details", "haute_previous"})
+            assert "haute_previous" not in request
             assert request["quote_details"].items() >= YEAR.items()
-            assert request["quote_details"]["transaction_type"] == "mta"
             assert request["quote_details"]["quote_option"] == 2
 
     def test_the_old_details_are_the_mtas_request_with_the_versions_inputs(self) -> None:
@@ -227,12 +230,14 @@ class TestWhatIsAsked:
         assert old["quote_details"] == {
             "quote_reference": "ABC-1",
             "quote_option": 2,
+            "insured": "Acme",
+            **YEAR,
+        }
+        assert old["transaction_details"] == {
             "transaction_type": "mta",
             "effective_date": CHANGED,
             "rates_basis": "Inception",
             "rating_date": "2026-01-01",
-            "insured": "Acme",
-            **YEAR,
         }
         assert old["voyages"] == previous["inputs"]["voyages"]
         assert "perils" not in old
@@ -253,7 +258,9 @@ class TestWhatIsAsked:
         worked(cancellation([BOUND]), price)
         assert asked == []
         worked({"quote_details": {"quote_reference": "A", "quote_option": 1, **YEAR}}, price)
-        assert [request["quote_details"]["rating_date"] for request in asked] == ["2026-01-01"]
+        assert [request["transaction_details"] for request in asked] == [
+            {"rating_date": "2026-01-01"}
+        ]
 
 
 class TestTheExamples:
@@ -335,7 +342,9 @@ class TestTheExamples:
         change = worked(mta(FERRY, TUG, SECOND_TUG))
         made = cancellation([BOUND, saved(2, CHANGED, change)], amounts={"cancellation_fee": 0})
         made["haute_previous"]["earliest"] = CHANGED
-        made["quote_details"].update(cancelled_from_inception=True, effective_date="2026-11-01")
+        made["transaction_details"].update(
+            cancelled_from_inception=True, effective_date="2026-11-01"
+        )
         charged = 12700 + (change.charges.total or 0)
 
         def refunded() -> float | None:
@@ -348,7 +357,9 @@ class TestTheExamples:
         assert worked(made).answer.days_left == 365
 
         # The same day typed is as any other before the MTA.
-        made["quote_details"].update(cancelled_from_inception=False, effective_date="2026-01-01")
+        made["transaction_details"].update(
+            cancelled_from_inception=False, effective_date="2026-01-01"
+        )
         assert refunded() is None
         [premium, *_] = worked(made).answer.lines
         assert "must be from 8 August 2026" in (premium.why or "")
@@ -374,7 +385,7 @@ class TestWhatCannotBeWorkedOut:
             def price(
                 request: Mapping[str, Any], failure: Exception = failure
             ) -> Mapping[str, Any]:
-                if request["quote_details"]["rating_date"] == CHANGED:
+                if request["transaction_details"]["rating_date"] == CHANGED:
                     raise failure
                 return rated(request)
 
@@ -438,7 +449,7 @@ class TestWhatIsRefused:
     @pytest.mark.parametrize(
         ("change", "refusal"),
         [
-            ({"quote_details": {"transaction_type": "new"}}, "is given and .* is 'new'"),
+            ({"transaction_details": {"transaction_type": "new"}}, "is given and .* is 'new'"),
             ({"haute_previous": None}, "'mta' and haute_previous is not given"),
             ({"haute_previous": 5}, "haute_previous: "),
             ({"haute_previous": {"inputs": {}}}, "haute_previous.charges: Field required"),
@@ -446,8 +457,14 @@ class TestWhatIsRefused:
                 {"haute_previous": {"inputs": {}, "charges": [{"option": 1, "from": 5}]}},
                 r"haute_previous.charges\[0\].from: ",
             ),
-            ({"transaction_details": {"mta_fee": "x"}}, "transaction_details.mta_fee is 'x', not"),
-            ({"transaction_details": []}, "transaction_details is a list, not an object"),
+            (
+                {"transaction_details": {"transaction_type": "mta", "mta_fee": "x"}},
+                "transaction_details.mta_fee is 'x', not",
+            ),
+            (
+                {"transaction_details": [], "haute_previous": None},
+                "transaction_details is a list, not an object",
+            ),
         ],
     )
     def test_a_request_that_does_not_fit_names_the_spot(
@@ -470,7 +487,7 @@ class TestWhatIsRefused:
 
     def test_another_days_rates_than_it_is_priced_at_are_refused_naming_both(self) -> None:
         request = mta(FERRY)
-        request["quote_details"]["rating_date"] = CHANGED
+        request["transaction_details"]["rating_date"] = CHANGED
         with pytest.raises(WorkbenchInputError, match=f"{CHANGED}, and Haute .* 2026-01-01"):
             entry_of(FORM, request)
 
@@ -564,15 +581,10 @@ def test_an_mta_with_nothing_changed_prices_the_details_it_changes_as_themselves
     left unticked. Whatever the two are read by, they are one request."""
     values = {
         "quote_details": [
-            {
-                "quote_reference": "ABC-1",
-                "quote_option": "2",
-                "transaction_type": "mta",
-                "rates_basis": "Inception",
-                "effective_date": CHANGED,
-                "insured": "Acme",
-                **YEAR,
-            }
+            {"quote_reference": "ABC-1", "quote_option": "2", "insured": "Acme", **YEAR}
+        ],
+        "transaction_details": [
+            {"transaction_type": "mta", "rates_basis": "Inception", "effective_date": CHANGED}
         ],
         "vessels": [{"vessel": "Ferry", "worth": "8,000"}],
         "voyages": [{"port": "Leith", "days": "3"}, {"port": "Hull"}],

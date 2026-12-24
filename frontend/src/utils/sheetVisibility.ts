@@ -7,7 +7,7 @@
  * are held to the cases in __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { entryType, fromInception, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, sheetColumns, tableColumns, tableIndex, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
+import { detailsHome, ENTRY_DETAILS, entryDetails, entryType, fromInception, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, sheetColumns, tableColumns, tableIndex, TRANSACTION_NAME, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
 import { isLockedInput, isUntested, keptWhole, requestInputs, typedOn } from "./entryTyping"
 import { isDay } from "./isoDate"
 import {
@@ -539,7 +539,7 @@ function totalOf(table: SchemaTable, condition: RowTotal, rows: readonly Row[]):
 /** The value of a one-row table's column, its first row's; an entry's transaction type left empty is `new`, as the pipeline is sent it. */
 function firstCell(rows: RowsByTable, tableId: string, columnId: string) {
   const value = rows[tableId]?.[0]?.[columnId]
-  return tableId === QUOTE_DETAILS_NAME && columnId === QUOTE_DETAILS.transaction_type ? (entryType(value) ?? value) : value
+  return tableId === TRANSACTION_NAME && columnId === ENTRY_DETAILS.transaction_type ? (entryType(value) ?? value) : value
 }
 
 /** The keys of a counted table's inputs other than the index, any of which on a component that shows lets a count without tests hold. */
@@ -888,12 +888,12 @@ export function withLocked<R extends Record<string, unknown>>(schema: FormSchema
 
 const appSetBySchema = new WeakMap<FormSchema, Partial<Record<TransactionType, ReadonlySet<string>>>>()
 
-/** The columns of quote_details the app sets whatever the entry, by `columnKey`: its managed ones (`managedDetails`), the reference under `reference` among them, and the quote's name. */
-const managedColumns = (reference: string): string[] => [...managedDetails(reference), QUOTE_DETAILS.quote_name].map((id) => columnKey(QUOTE_DETAILS_NAME, id))
+/** The columns of an entry's details the app sets whatever the entry, by `columnKey`: its managed ones (`managedDetails`), the reference under `reference` among them, and the quote's name. */
+const managedColumns = (reference: string): string[] => [...managedDetails(reference), QUOTE_DETAILS.quote_name].map((id) => columnKey(detailsHome(id), id))
 
 /**
  * The columns the app sets itself in `form` on an entry of `type`, by `columnKey`, which take
- * no typing on a sheet, in Preview as in the app: quote_details' managed columns, the quote's
+ * no typing on a sheet, in Preview as in the app: the managed columns of its details, the quote's
  * reference under the form's name for it among them; the quote's name, given in the New quote
  * window as the quote is made and never changed after; and, of the columns saying what a change
  * is or what an entry charges, those not typed on such an entry (`typedOn`), empty or worked
@@ -922,13 +922,13 @@ export function lockedColumns(form: Pick<FormSpec, "schema"> | null, values: Row
   const type = transactionType(values)
   const appSet = appSetColumns(form, type)
   if (form === null || type === "new") return appSet
-  const undated = fromInception(values[QUOTE_DETAILS_NAME]?.[0] ?? {})
+  const undated = fromInception(entryDetails(values))
   const kind = undated ? "inception" : type
   const held = lockedBySchema.get(form.schema) ?? {}
   const made = held[kind] ?? new Set([
     ...appSet,
     ...form.schema.tables.flatMap((table) => table.inputs.filter((column) => isLockedInput(table, column, type)).map((column) => columnKey(table.name, column.name))),
-    ...(undated ? [columnKey(QUOTE_DETAILS_NAME, QUOTE_DETAILS.effective_date)] : []),
+    ...(undated ? [columnKey(TRANSACTION_NAME, ENTRY_DETAILS.effective_date)] : []),
   ])
   lockedBySchema.set(form.schema, { ...held, [kind]: made })
   return made

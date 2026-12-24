@@ -129,25 +129,19 @@ Its columns are fixed, in this order:
 | **quote_name** | The quote's name, keyed in the New quote window and never changed after |
 | **insured**, **broker**, **inception_date**, **expiry_date** | Typed by the underwriter |
 | **is_renewal** | A tick box: ticked for a quote made with the app's **Renew**, and ticked by the underwriter for a renewal started any other way |
-| **transaction_type** | Set by the app: `new` for a quote, `mta` for a mid-term adjustment (MTA) of a policy, `cancellation` for a cancellation of one |
-| **effective_date** | The day an MTA or a cancellation takes effect. Empty on a quote |
-| **cancellation_reason** | Why a policy is cancelled. Empty on a quote and on an MTA |
-| **cancelled_from_inception** | A tick box: ticked for a cancellation of a policy as if it had never begun. Its effective date is then the inception date |
-| **rates_basis** | The rates an MTA is priced on: **Inception** or **Effective date**. Empty on anything else |
-| **rating_date** | Set by the app: the day whose rates price the quote. The effective date for an MTA on **Effective date**, and the inception date for everything else. [Look rates up by it](mtas-and-cancellations.md#which-days-rates) |
 | **stage**, **assignee**, **archived** | Set by the app |
 | **created_date**, **created_by** | Set by the app: when the quote was made, and by whom |
 | **modified_date**, **modified_by** | Set by the app: when the quote was last saved or changed, and by whom |
 | **haute_version** | Set by the app: the version of Haute it ran then |
 | **validation_passed** | Set by the app: ticked when the quote as last saved passes every check **Mark final** makes |
 
-The schema pane lists fourteen of them: the reference and option under **Keys**, then **quote_name**, **insured**, **broker**, **inception_date**, **expiry_date**, **is_renewal**, **transaction_type**, **effective_date**, **cancellation_reason**, **cancelled_from_inception**, **rates_basis** and **validation_passed**. It doesn't list the other columns the app sets.
+The schema pane lists nine of them: the reference and option under **Keys**, then **quote_name**, **insured**, **broker**, **inception_date**, **expiry_date**, **is_renewal** and **validation_passed**. It doesn't list the other columns the app sets.
 
-Put the table's columns on the sheets as any other columns, with labels, groups, help and placeholders. The ones your underwriters type can have defaults and rules too. Of the four that say what a change is (**effective_date**, **cancellation_reason**, **cancelled_from_inception** and **rates_basis**), only **cancellation_reason** takes a rule, its allowed values, and none takes a default. You needn't put these four on a sheet: the app shows them above the sheets of an MTA or a cancellation. Anything else about a quote, such as its currency or how long the offer stands, goes in a table of your own.
+Put the table's columns on the sheets as any other columns, with labels, groups, help and placeholders. The ones your underwriters type can have defaults and rules too. Anything else about a quote, such as its currency or how long the offer stands, goes in a table of your own.
 
-The reference and the columns the app sets take no typing on the sheets, and no rules or default. **quote_name** takes no typing on the sheets either. On a quote, nor do the four that say what a change is. Preview acts as the app does: none of these takes typing there, the reference and option show `PREVIEW` and 1, and **transaction_type** shows `new`.
+The reference and the columns the app sets take no typing on the sheets, and no rules or default. **quote_name** takes no typing on the sheets either. Preview acts as the app does: none of these takes typing there, and the reference and option show `PREVIEW` and 1.
 
-The pipeline receives `quote_details` as any other input, whatever the sheets hide, so a rule can read a quote's inception date or whether it is a renewal. **transaction_type** is never empty there: a quote saved before the column was added reads as `new`.
+The pipeline receives `quote_details` as any other input, whatever the sheets hide, so a rule can read a quote's inception date or whether it is a renewal.
 
 The exceptions are not sent to the pipeline. They stay with the quote, so assigning or archiving a quote never changes what it was priced on:
 
@@ -206,9 +200,28 @@ After a rename:
 
 ## Transaction details
 
-`transaction_details` is Haute's second table, straight after `quote_details` in every workbench. It holds what each quote, MTA and cancellation charges, in one row. It is one place for the premium and the fees, so the app, your reports and Haute's own sums all read the same figures. You can't use the name for a table of your own.
+`transaction_details` is Haute's second table, straight after `quote_details` in every workbench. In one row, it holds what each transaction is (a quote, a mid-term adjustment (MTA) or a cancellation) and what it charges. It is one place for the premium and the fees, so the app, your reports and Haute's own sums all read the same figures. You can't use the name for a table of your own.
 
-It starts with four fields, each a Decimal:
+### What the transaction is
+
+The table starts with six columns, fixed in this order:
+
+| Column | What it holds |
+|---|---|
+| **transaction_type** | Set by the app: `new` for a quote, `mta` for an MTA of a policy, `cancellation` for a cancellation of one |
+| **effective_date** | The day an MTA or a cancellation takes effect. Empty on a quote |
+| **rates_basis** | The rates an MTA is priced on: **Inception** or **Effective date**. Empty on anything else |
+| **rating_date** | Set by the app: the day whose rates price the quote. The effective date for an MTA on **Effective date**, and the inception date for everything else. [Look rates up by it](mtas-and-cancellations.md#which-days-rates) |
+| **cancelled_from_inception** | A tick box: ticked for a cancellation of a policy as if it had never begun. Its effective date is then the inception date |
+| **cancellation_reason** | Why a policy is cancelled. Empty on a quote and on an MTA |
+
+You needn't put them on a sheet: the app shows the ones to fill in above the sheets of an MTA or a cancellation. If you do, they take labels, groups, help and placeholders. **cancellation_reason** also takes allowed values, which is the only rule any of them takes. None takes a default. On a quote none of them takes typing, in the app or in Preview.
+
+The pipeline receives the six as `transaction_details_input`, whatever the sheets hide. **transaction_type** and **rating_date** are filled in on every quote that has an inception date. What the underwriter types of the charges is not among them, as Haute works the charges out itself.
+
+### What it charges
+
+Four fields come next, each a Decimal:
 
 | Field | Filled by | Charged | On |
 |---|---|---|---|

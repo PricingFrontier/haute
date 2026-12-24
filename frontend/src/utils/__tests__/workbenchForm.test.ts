@@ -422,7 +422,7 @@ describe("Haute's transaction_details", () => {
     spec = addWidget(spec, "s", { ...createWidget("import", rect, spec), id: "w_in" })
     spec = setImportTable(spec, "w_in", TRANSACTION_NAME)
     expect(widgetProblems(spec).map((problem) => problem.message)).toContainEqual(expect.stringContaining("fills transaction_details, which no Import does"))
-    expect(tablePorts(amountsOf(spec))).toEqual(["transaction_details_output"])
+    expect(tablePorts(amountsOf(spec))).toEqual(["transaction_details_input", "transaction_details_output"])
   })
 })
 
@@ -714,7 +714,7 @@ describe("problems", () => {
     expect(messages(asOutputs(spec))).toEqual([])
     // Nor are the choices of a column of Haute's own, in a form as the server makes it.
     const made = policyChange.form as unknown as FormSpec
-    expect(made.schema.tables[0].inputs.find((each) => each.name === "rates_basis")?.options).toEqual(["Inception", "Effective date"])
+    expect(made.schema.tables[1].inputs.find((each) => each.name === "rates_basis")?.options).toEqual(["Inception", "Effective date"])
     expect(messages(made)).toEqual([])
   })
 
@@ -3808,12 +3808,12 @@ describe("the quote's reference under the project's own name", () => {
       expect(ownInputs(details)).toEqual(details.inputs)
       expect(details.inputs.filter((held) => isQuoteKey(details, held)).map((held) => held.name)).toEqual(["policy_number", "quote_option"])
       expect(details.inputs.filter((held) => !isManagedDetail(details, held)).map((held) => held.name)).toEqual([
-        "quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "effective_date", "cancellation_reason", "cancelled_from_inception", "rates_basis",
+        "quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal",
       ])
       expect(isManagedDetail(table("policy", { inputs: identity("policy_number") }), { name: "policy_number" })).toBe(false)
-      // What an Import fills and a Text Box takes leave the app's own out under that name, and an Import what a change is.
+      // What an Import fills and a Text Box takes leave the app's own out under that name.
       expect(importColumns(details).map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
-      expect(textBoxColumns({ tables: [details] })[0].columns.map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "cancellation_reason", "rates_basis"])
+      expect(textBoxColumns({ tables: [details] })[0].columns.map((held) => held.name)).toEqual(["quote_name", "insured", "broker"])
     })
 
     it("names a table led by the identity under another name among the schema's problems, in the server's words, and leaves it as it is", () => {

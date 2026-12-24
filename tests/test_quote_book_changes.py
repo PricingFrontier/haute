@@ -134,9 +134,11 @@ def test_a_change_is_the_next_option_of_its_policy_at_quote_and_unpriced(
     assert made.earliest == POLICY_YEAR["inception_date"]
     assert sql(
         store,
-        "SELECT transaction_type, stage, source_relation, source_version, content_version "
+        "SELECT stage, source_relation, source_version, content_version "
         "FROM quote_details WHERE quote_option = 2",
-    ) == [(relation, "quote", relation, bound.content_version, 1)]
+    ) == [("quote", relation, bound.content_version, 1)]
+    held = "SELECT transaction_type FROM transaction_details WHERE quote_option = 2"
+    assert sql(store, held) == [(relation,)]
     # The policy stands as it did.
     assert book.get("A-1", 1) == bound
 
@@ -150,18 +152,18 @@ def test_an_mta_takes_its_policys_dates_and_name_whatever_a_page_sends(
         "inception_date": "2020-01-01",
         "expiry_date": "2040-01-01",
         "transaction_type": "new",
-        "cancellation_reason": "None of these",
     }
-    made = change(book, bound, **sent)
-    saved = save_change(book, made, values=change_values(**sent, insured="Acme Freight"))
+    reason = {"cancellation_reason": "None of these"}
+    made = change(book, bound, **sent, **reason)
+    saved = save_change(book, made, values=change_values(**sent, **reason, insured="Acme Freight"))
 
+    assert "cancellation_reason" not in book.read("A-1", 2).values["transaction_details"][0]
     for quote in (made, saved):
         assert quote.kind == "mta"
         assert {name: quote.details.get(name) for name in sent} == {
             "quote_name": "Fleet",
             **POLICY_YEAR,
             "transaction_type": "mta",
-            "cancellation_reason": None,
         }
     # The rest of its details are its own to change.
     assert (saved.details["insured"], saved.details["effective_date"]) == ("Acme Freight", MIDYEAR)
@@ -173,16 +175,21 @@ def test_a_cancellation_holds_what_its_version_does_but_its_date_and_reason(
 ) -> None:
     held = book.read("A-1", 1).values
     made = change(book, bound, "cancellation", insured="Another")
+    as_made = book.read("A-1", 2).values
     other = {**change_values(cancellation_reason="Unpaid", broker="Another"), "vehicles": []}
     saved = save_change(book, made, values=other, priced=False)
-
-    for quote, reason in ((made, "Sold the fleet"), (saved, "Unpaid")):
-        assert quote.details["cancellation_reason"] == reason
-        assert quote.details["insured"] == "Acme Haulage" and "broker" not in quote.details
-        # It has no rates to choose, and says the day its version's were of.
-        assert "rates_basis" not in quote.details
-        assert quote.details["rating_date"] == POLICY_YEAR["inception_date"]
     now = book.read("A-1", 2).values
+
+    for quote, sheets, reason in (
+        (made, as_made, "Sold the fleet"),
+        (saved, now, "Unpaid"),
+    ):
+        assert quote.details["insured"] == "Acme Haulage" and "broker" not in quote.details
+        [transaction] = sheets["transaction_details"]
+        assert transaction["cancellation_reason"] == reason
+        # It has no rates to choose, and says the day its version's were of.
+        assert "rates_basis" not in transaction
+        assert transaction["rating_date"] == POLICY_YEAR["inception_date"]
     # Its cells say which boxes are unticked, which the version's leave out.
     ticked = {
         name: [{key: cell for key, cell in row.items() if cell is not False} for row in rows]
@@ -206,6 +213,12 @@ AMOUNTS = {
 }
 
 
+def _charging(values: dict[str, Any], amounts: dict[str, Any]) -> dict[str, Any]:
+    """*values* with *amounts* typed of the entry's charges, beside what they say it is."""
+    held = next(iter(values.get("transaction_details", [])), {})
+    return {**values, "transaction_details": [{**held, **amounts}]}
+
+
 def _amounts(store: Target, option: int) -> dict[str, Any]:
     """What the store holds of what an entry charges, but its empty cells."""
     query = f"SELECT {', '.join(AMOUNTS)} FROM transaction_details WHERE quote_option = {option}"
@@ -226,7 +239,7 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
     assert _amounts(store, 1) == new
 
     mta = change(book, bound)
-    mta = save_change(book, mta, values={**change_values(), **sent})
+    mta = save_change(book, mta, values=_charging(change_values(), AMOUNTS))
     amounts = {
         "mta_fee": 25.0,
         "premium_override": 160.0,
@@ -244,7 +257,7 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
     save_change(
         book,
         cancellation,
-        values={**change_values(cancellation_reason="Sold"), **sent},
+        values=_charging(change_values(cancellation_reason="Sold"), AMOUNTS),
         priced=False,
     )
     assert _amounts(store, 3) == {
@@ -277,14 +290,14 @@ def _hiding() -> FormSpec:
             "show_when": {"match": "all", "conditions": list(tests)},
         }
 
-    kept = {"table": "quote_details", "column": "transaction_type"}
+    kept = {"table": "transaction_details", "column": "transaction_type"}
     whole: dict[str, Any] = {**kept, "op": "not_equals", "values": ["cancellation"]}
     south = {"table": "policy", "column": "region", "op": "equals", "values": ["south"]}
     widgets = [
         widget(0, "collection", "policy", ["region", "drivers", "telematics"], whole),
         widget(1, "tableInput", "vehicles", ["value", "garaged"], whole),
         widget(2, "collection", "policy", ["cover_limit", "flood"], south),
-        widget(3, "collection", "quote_details", ["transaction_type"]),
+        widget(3, "collection", "transaction_details", ["transaction_type"]),
     ]
     section = {"id": "s", "title": "s", "height": 600, "widgets": widgets}
     page = {"id": "p", "title": "Sheet 1", "width": 1280, "sections": [section]}
@@ -363,18 +376,19 @@ def test_a_policy_cancelled_takes_no_other_change(book: QuoteBook, bound: Any) -
 @pytest.mark.parametrize(
     ("relation", "details", "why"),
     [
-        ("mta", {"effective_date": ""}, "quote_details.effective_date needs a value"),
+        ("mta", {"effective_date": ""}, "transaction_details.effective_date needs a value"),
         (
             "mta",
             {"effective_date": "2026-12-31"},
-            "An MTA of A-1/1 cannot be made yet: quote_details.effective_date must be from "
+            "An MTA of A-1/1 cannot be made yet: transaction_details.effective_date must be from "
             "1 January 2027 to 31 December 2027.",
         ),
         ("mta", {"effective_date": "2028-01-01"}, "must be from 1 January 2027"),
         (
             "cancellation",
             {"cancellation_reason": " "},
-            "A cancellation of A-1/1 cannot be made yet: quote_details.cancellation_reason needs",
+            "A cancellation of A-1/1 cannot be made yet: transaction_details.cancellation_reason "
+            "needs",
         ),
     ],
 )
@@ -438,10 +452,13 @@ def test_an_alternative_of_an_mta_is_another_of_the_same_version(
         book,
         None,  # type: ignore[arg-type]
         source=Source("A-1", 2, "alternative"),
-        values=change_values(expiry_date="2040-01-01"),
+        values=change_values(expiry_date="2040-01-01", rates_basis="Effective date"),
     )
 
     assert (second.label, second.kind, second.stage) == ("A-1/3", "mta", "quote")
+    # The day it takes effect on and the rates it is priced at are the ones it was made with.
+    [held] = book.read("A-1", 3).values["transaction_details"]
+    assert (held["effective_date"], held["rates_basis"]) == (MIDYEAR, "Effective date")
     assert (second.source, second.details["expiry_date"]) == (
         first.source,
         POLICY_YEAR["expiry_date"],
@@ -516,7 +533,7 @@ def test_a_change_is_actioned_only_saved_on_the_release_with_every_check_passed(
     misdated = save_change(book, made, values=change_values(effective_date="2028-01-01"))
     with pytest.raises(
         QuoteNotReadyError,
-        match="A-1/2 cannot be actioned yet: quote_details.effective_date must be from",
+        match="A-1/2 cannot be actioned yet: transaction_details.effective_date must be from",
     ):
         action(book, misdated)
     assert misdated.details["validation_passed"] is False
@@ -564,6 +581,67 @@ def test_an_undo_takes_an_actioned_change_back_to_quote_and_only_the_newest(
         undo(book, first)
     book.archive("A-1", 3, version=back.version, actor=ANA)
     assert undo(book, first).stage == "quote"
+
+
+#: The day each entry of A-1 takes effect on and whether it cancels from inception, as the
+#: Quotes list reads them in quote_details and as transaction_details says them.
+CHANGE_DAYS = (
+    "SELECT d.quote_option, d.change_date, t.effective_date, d.change_from_inception, "
+    "t.cancelled_from_inception FROM quote_details AS d JOIN transaction_details AS t "
+    "ON t.quote_reference = d.quote_reference AND t.quote_option = d.quote_option "
+    "ORDER BY d.quote_option"
+)
+
+
+def test_the_list_reads_of_a_change_what_its_own_table_says_through_every_write(
+    book: QuoteBook, store: Target, bound: Any
+) -> None:
+    def said() -> list[tuple[Any, ...]]:
+        rows = sql(store, CHANGE_DAYS)
+        assert [(str(row[1]), bool(row[3])) for row in rows] == [
+            (str(row[2]), bool(row[4])) for row in rows
+        ]
+        return [
+            (row[0], None if row[1] is None else str(row[1])[:10], bool(row[3])) for row in rows
+        ]
+
+    mta = change(book, bound)
+    assert said() == [(1, None, False), (2, MIDYEAR, False)]
+    mta = save_change(book, mta, values=change_values(effective_date="2027-04-01"))
+    moved = [(1, None, False), (2, "2027-04-01", False)]
+    assert said() == moved
+
+    # Nothing but a save writes either.
+    mta = book.archive("A-1", 2, version=mta.version, actor=ANA)
+    mta = book.restore("A-1", 2, version=mta.version, actor=ANA)
+    mta = undo(book, action(book, mta))
+    mta = book.assign("A-1", 2, version=mta.version, actor=ANA, assignee=JO)
+    assert said() == moved
+
+    book.archive("A-1", 2, version=mta.version, actor=ANA)
+    inception = POLICY_YEAR["inception_date"]
+    actioned(book, bound, "cancellation", effective_date=inception, cancelled_from_inception=True)
+    assert said() == [*moved, (3, inception, True)]
+
+
+def test_a_save_that_fails_part_way_leaves_both_tables_as_they_were(
+    book: QuoteBook, store: Target, bound: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mta = save_change(book, change(book, bound))
+    before = sql(store, CHANGE_DAYS)
+    whole = QuoteBook._write_rows
+
+    def breaks(self: QuoteBook, connection: Any, rows: Any) -> None:
+        # As a database that goes away once quote_details and some of the rest are written.
+        whole(self, connection, {name: rows[name] for name in list(rows)[:2]})
+        raise RuntimeError("gone")
+
+    monkeypatch.setattr(QuoteBook, "_write_rows", breaks)
+    with pytest.raises(RuntimeError, match="gone"):
+        save_change(book, mta, values=change_values(effective_date="2027-04-01"))
+
+    assert sql(store, CHANGE_DAYS) == before
+    assert book.get("A-1", 2).version == mta.version
 
 
 def test_an_action_and_its_undo_sent_again_act_once(book: QuoteBook, bound: Any) -> None:
@@ -771,9 +849,8 @@ WIDE = _covering("fire", "theft")
 
 def _dated(values: Any = COVERED) -> Any:
     """*values* as a change's sheets hold them, its date typed and a cancellation's reason."""
-    [details] = values["quote_details"]
-    typed = {**details, "effective_date": MIDYEAR, "cancellation_reason": "Sold the fleet"}
-    return {**values, "quote_details": [typed]}
+    typed = {"effective_date": MIDYEAR, "cancellation_reason": "Sold the fleet"}
+    return {**values, "transaction_details": [typed]}
 
 
 def _covered(store: Target) -> Any:
@@ -1087,12 +1164,12 @@ def test_what_was_written_for_a_change_is_what_a_save_of_it_keeps(
         at=at,
     )
 
-    kept = saved.values["quote_details"][0]
-    priced = written["quote_details"][0]
-    # A box the sheets show unticked is the false it was written as.
-    assert {name: kept.get(name) for name in priced if name != "archived"} == {
-        name: value for name, value in priced.items() if name != "archived"
-    }
+    for table in ("quote_details", "transaction_details"):
+        kept, priced = saved.values[table][0], written[table][0]
+        # A box the sheets show unticked is the false it was written as.
+        assert {name: kept.get(name) for name in priced if name != "archived"} == {
+            name: value for name, value in priced.items() if name != "archived"
+        }
     assert saved.values["policy"] == written["policy"]
     assert saved.quote.kind == "cancellation"
 
@@ -1124,8 +1201,6 @@ def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_
     # One at quote, and a draft of another reference, are no version of any policy.
     save_change(book, change(book, mta))
     save(book, make(book, "B-1"))
-    # A quote bound before Haute kept what a quote is.
-    store.run("UPDATE quote_details SET transaction_type = NULL WHERE quote_option = 1")
 
     days = [("2026-12-31", []), ("2027-01-01", [1]), ("2027-02-28", [1]), (MIDYEAR, [2])]
     for day, options in [*days, ("2027-12-31", [2]), ("2028-01-01", [])]:

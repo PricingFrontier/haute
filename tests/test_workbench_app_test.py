@@ -134,7 +134,8 @@ def _changing(spec: FormSpec) -> dict[str, Any]:
     changed = _request(spec)
     period = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
     change = {"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception"}
-    changed["quote_details"].update({**period, **change})
+    changed["quote_details"].update(period)
+    changed["transaction_details"] = change
     changed["haute_previous"] = {
         "inputs": {"quote_details": period, "policy": {"limit": 1}},
         "earliest": "2026-01-01",

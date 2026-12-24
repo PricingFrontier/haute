@@ -472,7 +472,7 @@ def test_a_change_dated_a_day_it_cannot_take_effect_on_fails_saying_so(project: 
     assert _save(http).status_code == 200
     [row] = _rows(project)
     before = {name: held for name, held in row["input"].items() if name != "quote_details"}
-    row["input"]["quote_details"] |= {
+    row["input"]["transaction_details"] = {
         "transaction_type": "cancellation",
         "effective_date": "2026-03-01",
     }

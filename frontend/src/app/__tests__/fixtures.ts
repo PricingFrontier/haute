@@ -142,7 +142,7 @@ export function changeQuote(overrides: Partial<WorkbenchAppQuote> = {}, kind: "m
     ...(kind === "cancellation" ? { priced_release: null } : {}),
     ...overrides,
   })
-  const held = { quote_reference: quote.reference, quote_option: quote.option, inception_date: "2026-01-01", expiry_date: "2026-12-31", transaction_type: kind, effective_date: "2026-08-08", ...(kind === "mta" ? { rates_basis: "Inception" } : {}), stage: quote.stage, validation_passed: true }
+  const held = { quote_reference: quote.reference, quote_option: quote.option, inception_date: "2026-01-01", expiry_date: "2026-12-31", transaction_type: kind, effective_date: "2026-08-08", stage: quote.stage, validation_passed: true }
   return { ...quote, details: overrides.details ?? { ...quote.details, ...held } }
 }
 

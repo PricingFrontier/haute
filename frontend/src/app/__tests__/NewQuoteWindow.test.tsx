@@ -36,12 +36,11 @@ const store = () => useNewQuoteStore.getState()
 const KEPT = keptCreationKey("motor", "ana@example.com")
 const made = (overrides: Parameters<typeof answer>[0] = {}) => answer({ reference: "ABC-1", priced_release: null, ...overrides })
 
-/** The release's form: Haute's quote_details first, as every form holds it, its columns as `set` sets them, by id. */
+/** The release's form: Haute's own tables first, as every form holds them, their columns as `set` sets them, by name. */
 function formWith(set: Record<string, Partial<SchemaColumn>> = {}): FormSpec {
   const sheets = sheetForm()
-  const details = detailsTable()
-  details.inputs = details.inputs.map((column) => ({ ...column, ...set[column.name] }))
-  return { ...sheets, schema: { tables: [details, ...sheets.schema.tables] } }
+  const own = [detailsTable(), amountsTable()].map((table) => ({ ...table, inputs: table.inputs.map((column) => ({ ...column, ...set[column.name] })) }))
+  return { ...sheets, schema: { tables: [...own, ...sheets.schema.tables] } }
 }
 
 const windowShown = () => screen.getByTestId("new-quote-window")
@@ -171,16 +170,11 @@ describe("NewQuoteWindow", () => {
     const DATES = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
     const HELD = { quote_reference: "ABC-1", quote_option: "1", quote_name: "Fleet", insured: "Acme", ...DATES }
     const labels = () => within(windowShown()).getAllByTestId(/^label-(?:quote_details|transaction_details):/).map((label) => label.dataset.testid?.split(":")[1])
-    /** `held` with Haute's transaction_details, whose cancellation fee is 35 until another is typed. */
-    const charging = (held: FormSpec): FormSpec => {
-      const amounts = amountsTable()
-      amounts.inputs = amounts.inputs.map((column) => (column.name === "cancellation_fee" ? { ...column, default_value: "35" } : column))
-      const [details, ...rest] = held.schema.tables
-      return { ...held, schema: { tables: [details, amounts, ...rest] } }
-    }
-    const policy = (details: Record<string, string | boolean> = HELD, quote: Parameters<typeof answer>[0] = {}, dropped: string[] = []) =>
+    /** What a cancellation's fee is until another is typed. */
+    const FEE = { cancellation_fee: { default_value: "35" } }
+    const policy = (details: Record<string, string | boolean> = HELD, quote: Parameters<typeof answer>[0] = {}, dropped: string[] = [], transaction: Record<string, string> = { transaction_type: "new" }) =>
       vi.mocked(openAppQuote).mockResolvedValue(
-        answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01", content_version: 3, version: 7, ...quote }, { values: { policy: [{ state: "NY" }], quote_details: [details] }, dropped }),
+        answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01", content_version: 3, version: 7, ...quote }, { values: { policy: [{ state: "NY" }], quote_details: [details], transaction_details: [transaction] }, dropped }),
       )
     const open = (relation: "mta" | "cancellation" | "alternative", option = 1) => act(() => store().openDerived({ reference: "ABC-1", option, relation }, { label: `ABC-1/${option}` }))
 
@@ -214,11 +208,15 @@ describe("NewQuoteWindow", () => {
       await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/2/edit"))
       const [body, source, reference] = vi.mocked(createAppQuote).mock.calls[0]
       expect([source, reference]).toEqual([{ reference: "ABC-1", option: 1, relation: "mta", content_version: 3 }, null])
-      expect(body.values).toEqual({ policy: [{ state: "NY" }], quote_details: [{ quote_name: "Fleet", insured: "Acme Ltd", ...DATES, is_renewal: true, effective_date: "2026-08-08", rates_basis: "Effective date" }] })
+      expect(body.values).toEqual({
+        policy: [{ state: "NY" }],
+        quote_details: [{ quote_name: "Fleet", insured: "Acme Ltd", ...DATES, is_renewal: true }],
+        transaction_details: [{ effective_date: "2026-08-08", rates_basis: "Effective date" }],
+      })
     })
 
     it("asks a cancellation whether it is from inception, for its date, its reason, its fee and whether the fees go back, the reason one there must be", async () => {
-      form = charging(formWith({ cancellation_reason: { options: ["Sold", "Non-payment"] } }))
+      form = formWith({ ...FEE, cancellation_reason: { options: ["Sold", "Non-payment"] } })
       useAppStore.setState({ form })
       policy()
       vi.mocked(createAppQuote).mockResolvedValue(made({ option: 2, stage: "quote" }))
@@ -237,12 +235,12 @@ describe("NewQuoteWindow", () => {
       await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
       const [body, source] = vi.mocked(createAppQuote).mock.calls[0]
       expect(source).toMatchObject({ relation: "cancellation", content_version: 3 })
-      expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES, effective_date: "2026-08-08", cancellation_reason: "Sold" }])
-      expect(body.values.transaction_details).toEqual([{ cancellation_fee: "35" }])
+      expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES }])
+      expect(body.values.transaction_details).toEqual([{ effective_date: "2026-08-08", cancellation_reason: "Sold", cancellation_fee: "35" }])
     })
 
     it("cancels from inception with no date to type, the fees going back and its own at none, until they are changed", async () => {
-      form = charging(form)
+      form = formWith(FEE)
       useAppStore.setState({ form })
       policy()
       vi.mocked(createAppQuote).mockResolvedValue(made({ option: 2, stage: "quote" }))
@@ -265,13 +263,13 @@ describe("NewQuoteWindow", () => {
       fireEvent.click(create())
       await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
       const { values } = vi.mocked(createAppQuote).mock.calls[0][0]
-      expect(values.quote_details[0]).toMatchObject({ cancelled_from_inception: true, effective_date: DATES.inception_date })
-      expect(values.transaction_details).toEqual([{ cancellation_fee: "", refund_fees: true }])
+      expect(values.transaction_details).toEqual([{ cancelled_from_inception: true, effective_date: DATES.inception_date, cancellation_reason: "Not wanted", cancellation_fee: "", refund_fees: true }])
     })
 
     it("dates an MTA of an MTA afresh, no earlier than the one before it, and keeps an alternative's date", async () => {
-      const mta = { ...HELD, quote_option: "2", transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Effective date" }
-      policy(mta, { option: 2, stage: "actioned", earliest: "2026-08-08" })
+      const mta = { ...HELD, quote_option: "2" }
+      const priced = { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Effective date" }
+      policy(mta, { option: 2, stage: "actioned", earliest: "2026-08-08" }, [], priced)
       shown()
       await open("mta", 2)
       expect(field("Effective date")).toHaveValue("")
@@ -281,7 +279,7 @@ describe("NewQuoteWindow", () => {
       act(() => store().close())
 
       const at = changeQuote({ earliest: "2026-01-01" })
-      policy(mta, { option: 2, stage: "quote", details: at.details, relation: "mta" })
+      policy(mta, { option: 2, stage: "quote", details: at.details, relation: "mta" }, [], priced)
       vi.mocked(createAppQuote).mockResolvedValue(made({ option: 3, stage: "quote" }))
       await open("alternative", 2)
       expect(screen.getByRole("dialog", { name: "Alternative of ABC-1/2" })).toBeInTheDocument()
@@ -292,7 +290,8 @@ describe("NewQuoteWindow", () => {
       await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
       const [body, source, reference] = vi.mocked(createAppQuote).mock.calls[0]
       expect([source, reference]).toEqual([{ reference: "ABC-1", option: 2, relation: "alternative" }, null])
-      expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES, effective_date: "2026-08-08", rates_basis: "Effective date" }])
+      expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES }])
+      expect(body.values.transaction_details).toEqual([{ effective_date: "2026-08-08", rates_basis: "Effective date" }])
     })
 
     it("makes no change of a policy holding a row with no place on the sheets, which it would take off, and a duplicate of one", async () => {
@@ -310,7 +309,7 @@ describe("NewQuoteWindow", () => {
 
       // An alternative of an MTA is made of the policy's version, which the server reads: a row the
       // MTA alone holds, added to it while it was allowed, is named and goes no further.
-      policy({ ...HELD, transaction_type: "mta", effective_date: "2026-08-08" }, { option: 2, stage: "quote", details: changeQuote().details, relation: "mta" }, ["policy row 2 (CA)"])
+      policy(HELD, { option: 2, stage: "quote", details: changeQuote().details, relation: "mta" }, ["policy row 2 (CA)"], { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Inception" })
       await open("alternative", 2)
       expect(create()).toBeEnabled()
       expect(windowShown()).toHaveTextContent("policy row 2 (CA)")
@@ -373,7 +372,7 @@ describe("NewQuoteWindow", () => {
 
   it("makes the quote with its reference and details over a new quote's defaults, and takes it to its own address", async () => {
     form = formWith({ quote_name: { default_value: "Fleet" } })
-    form.schema.tables[1].inputs[0].default_value = "NY"
+    form.schema.tables.find((table) => table.name === "policy")!.inputs[0].default_value = "NY"
     useAppStore.setState({ form })
     vi.mocked(createAppQuote).mockResolvedValue(made())
     shown()
@@ -793,7 +792,7 @@ describe("NewQuoteWindow", () => {
     const fields = windowFields(bare, "new")
     // quote_option, now first, is Haute's own and no reference.
     expect(fields.map((field) => field.found?.column.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
-    expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], { kind: "new", earliest: null, reference: "", details: { quote_name: "Fleet" }, amounts: {} })).toEqual({})
+    expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], { kind: "new", earliest: null, reference: "", details: { quote_name: "Fleet" }, transaction: {} })).toEqual({})
   })
 
   it("asks for the reference under the name the release's form gives it, and makes the quote's values under it", async () => {

@@ -32,7 +32,7 @@ FLEET = [{"port": "Leith", "worth": "1,000"}]
 NEW = {"quote_details": [YEAR], "fleet": FLEET, "voyages": [{"days": "10"}, {}, {"days": "30"}]}
 #: What the pipeline charges for a fleet: 1.2 of what it is worth, a tenth dearer from July.
 AMOUNTS = (
-    "df = fleet_input.join(quote_details_input, on=['quote_reference', 'quote_option'], "
+    "df = fleet_input.join(transaction_details_input, on=['quote_reference', 'quote_option'], "
     "how='left', validate='1:1').select("
     "premium=pl.col('worth') * 1.2 * pl.when(pl.col('rating_date') >= pl.date(2026, 7, 1))"
     ".then(1.1).otherwise(1.0), policy_fee=pl.lit(25.0))"
@@ -84,7 +84,7 @@ def pipeline(
         ],
     )
     return with_amounts(
-        graph, "workbench_input", "fleet_input", "quote_details_input", code=amounts
+        graph, "workbench_input", "fleet_input", "transaction_details_input", code=amounts
     )
 
 
@@ -127,7 +127,8 @@ def _line(answer: dict[str, Any], field: str) -> dict[str, Any]:
 #: The policy bound for 1,200 and its fee, as Preview makes a change of the new quote.
 BOUND = {
     "inputs": {
-        "quote_details": {**YEAR, "is_renewal": False, "rating_date": "2026-01-01"},
+        "quote_details": {**YEAR, "is_renewal": False},
+        "transaction_details": {"transaction_type": "new", "rating_date": "2026-01-01"},
         "fleet": {"port": "Leith", "worth": 1000},
         "voyages": [{"row_number": 1, "days": 10}, {"row_number": 3, "days": 30}],
     },
@@ -144,13 +145,20 @@ BOUND = {
 }
 
 
-def _changed(kind: str = "mta", previous: dict[str, Any] = BOUND, **parts: Any) -> FormSpec:
-    """The sample made an MTA or a cancellation from 8 August, an MTA worth twice as much."""
-    details = {**YEAR, "transaction_type": kind, "effective_date": "2026-08-08"}
+def _changed(
+    kind: str = "mta",
+    previous: dict[str, Any] = BOUND,
+    fleet: list[dict[str, Any]] | None = None,
+    **typed: Any,
+) -> FormSpec:
+    """The sample made an MTA or a cancellation from 8 August with *typed* of it, an MTA worth
+    twice as much."""
+    entry = {"transaction_type": kind, "effective_date": "2026-08-08"}
     if kind == "mta":
-        details["rates_basis"] = "Inception"
-        parts = {"fleet": [{"port": "Leith", "worth": "2,000"}], **parts}
-    return tables_form(TABLES, {**NEW, "quote_details": [details], **parts}, previous=previous)
+        entry["rates_basis"] = "Inception"
+        fleet = fleet or [{"port": "Leith", "worth": "2,000"}]
+    sample = {**NEW, "transaction_details": [{**entry, **typed}], "fleet": fleet or FLEET}
+    return tables_form(TABLES, sample, previous=previous)
 
 
 @pytest.mark.usefixtures("project")
@@ -159,7 +167,7 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
 
     assert answer["error"] is None
     assert answer["sample"]["fleet"] == {"port": "Leith", "worth": 1000}
-    assert answer["sample"]["quote_details"]["rating_date"] == "2026-01-01"
+    assert answer["sample"]["transaction_details"]["rating_date"] == "2026-01-01"
     stand_in = {"quote_reference": "PREVIEW", "quote_option": 1}
     assert answer["tables"]["fleet"] == [{**stand_in, "factor": str(2**53 + 1)}]
     # A row the pipeline gave nothing for is left out, as a deployed pipeline's answer is.
@@ -172,7 +180,7 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
 
 @pytest.mark.usefixtures("project")
 def test_an_mta_is_charged_for_what_it_changes_and_compared_on_the_other_rates() -> None:
-    answer = _priced(_changed(transaction_details=[{"mta_fee": "10"}]))
+    answer = _priced(_changed(mta_fee="10"))
 
     # 146 of 365 days left: 2,400 less 1,200 on both days' rates, and a tenth more on its own.
     premium = _line(answer, "premium")
@@ -195,10 +203,8 @@ def test_the_two_prices_are_rounded_before_they_are_compared() -> None:
         "df = fleet_input.select(premium=pl.when(pl.col('worth') > 1000).then(100.006)"
         ".otherwise(100.004), policy_fee=pl.lit(0.0))"
     )
-    details = {**YEAR, "transaction_type": "mta", "effective_date": YEAR["inception_date"]}
-    form = _changed(quote_details=[{**details, "rates_basis": "Inception"}])
 
-    answer = _priced(form, pipeline(amounts=amounts))
+    answer = _priced(_changed(effective_date=YEAR["inception_date"]), pipeline(amounts=amounts))
 
     premium = _line(answer, "premium")
     assert (premium["before"], premium["after"], premium["charged"]) == (100.0, 100.01, 0.01)

@@ -47,12 +47,12 @@ from haute._workbench_amounts import (
 )
 from haute._workbench_form import (
     POLICY_DATES,
-    QUOTE_DETAILS_NAME,
     TRANSACTION_TYPE,
     FormSpec,
     SchemaColumn,
     SchemaTable,
     TransactionType,
+    entry_details,
     entry_type,
     from_inception,
     locked_inputs,
@@ -62,7 +62,7 @@ from haute._workbench_tables import allowed_values
 #: Which of a column's rules a check is of, the period a change's effective date is in, or that
 #: a change has what it charges for a field.
 CheckKind = Literal["required", "range", "allowed", "validation", "period", "charged"]
-#: The checks an entry has of its own by what it is, each column of ``quote_details`` with its
+#: The checks an entry has of its own by what it is, each column of ``transaction_details`` with its
 #: checks, which come before those of the column's rules.
 CHANGE_CHECKS: Mapping[TransactionType, Mapping[str, tuple[CheckKind, ...]]] = {
     "new": {},
@@ -167,7 +167,7 @@ def quote_checks(
     (``haute._workbench_visibility.visibility``), each a table's name and a column's, and
     *earliest*, on an MTA or a cancellation, the earliest day a change of the version it is
     made from can take effect on (``earliest_change``), None when it is not known."""
-    details = next(iter(rows.get(QUOTE_DETAILS_NAME, [])), {})
+    details = entry_details(rows)
     entry = entry_type(details.get(TRANSACTION_TYPE)) or "new"
     locked = locked_inputs(form.data_schema, entry)
     first, last = (_iso(details.get(name)) for name in POLICY_DATES)
@@ -181,9 +181,9 @@ def quote_checks(
         tested = held if table.rows == "many" else [held[0] if held else {}]
         # A many-row table's rows are named by its index; a one-row table has none.
         index = table.index
-        own = CHANGE_CHECKS[entry] if table.name == QUOTE_DETAILS_NAME else {}
+        own: Mapping[str, tuple[CheckKind, ...]] = {}
         if table.name == TRANSACTION_NAME and entry != "new":
-            own = _amount_checks(table, tested[0], entry)
+            own = {**CHANGE_CHECKS[entry], **_amount_checks(table, tested[0], entry)}
         for column in table.columns:
             is_input = not table.is_output(column.name)
             if entry == "cancellation" and not is_input:

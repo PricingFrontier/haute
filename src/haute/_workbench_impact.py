@@ -39,6 +39,7 @@ from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     TRANSACTION_TYPE,
+    entry_details,
     entry_type,
     raw_reference,
 )
@@ -484,9 +485,7 @@ def _named_for(values: Mapping[str, Any], baseline: Side, candidate: Side) -> Ma
 
 def _changes(values: Mapping[str, Any]) -> bool:
     """Whether a quote whose *values* these are is an MTA or a cancellation."""
-    rows = values.get(QUOTE_DETAILS_NAME)
-    details = rows[0] if isinstance(rows, list) and rows else None
-    return isinstance(details, Mapping) and entry_type(details.get(TRANSACTION_TYPE)) != "new"
+    return entry_type(entry_details(values).get(TRANSACTION_TYPE)) != "new"
 
 
 def _quote(

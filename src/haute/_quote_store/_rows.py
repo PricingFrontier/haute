@@ -29,13 +29,11 @@ from haute._workbench_charge import Charges
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
-    TRANSACTION_TYPE,
     Cell,
     FormSpec,
     SchemaColumn,
     SchemaTable,
     cancels,
-    entry_type,
     identity_names,
     kept_whole,
     worked_out,
@@ -49,6 +47,7 @@ from haute._workbench_tables import (
     input_tables,
     numbered_value,
     output_tables,
+    pipeline_tables,
     preset_rows,
     priced_tables,
     quote_request_rows,
@@ -447,15 +446,13 @@ def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
 
 def version_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
     """The inputs of the version of a policy *rows* hold, by table name, as a request holds the
-    version a change is made from (``PREVIOUS_KEY``): each table's but ``transaction_details``,
-    of the columns a request gives it, so none of the quote's identity and none the app changes
+    version a change is made from (``PREVIOUS_KEY``): each table's, of the columns a request gives
+    it but what is typed of a charge, so none of the quote's identity and none the app changes
     over an entry's life. Every row is there as it was stored, one the form no longer allows
     among them, with no default filled in and nothing hidden left out; a date is its ISO text and
     a whole number itself, however large."""
     inputs: dict[str, Any] = {}
-    for table in input_tables(form):
-        if table.name == TRANSACTION_NAME:
-            continue
+    for table in pipeline_tables(form):
         names = [column.name for column in request_columns(table)]
         held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
         inputs[table.name] = (held[0] if held else {}) if table.one_row else held
@@ -484,9 +481,6 @@ def _row_cells(
         if column.index == "numbered" or (not details and column.name in identity):
             continue
         value = row.get(column.name)
-        if details and column.name == TRANSACTION_TYPE:
-            # Saved before the column, a quote is a new one.
-            value = entry_type(value) or value
         cell = False if whole and value is False else sheet_cell(column, value)
         if cell is not None:
             cells[column.name] = cell

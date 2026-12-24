@@ -37,7 +37,6 @@ from haute._typed_numbers import trim_typed
 from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_checks import Check, CheckKind, broken_rules, check_text
 from haute._workbench_form import (
-    CHANGE_DETAILS,
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
     VERSION_DETAILS,
@@ -124,10 +123,10 @@ def endorsed(
 
 def _details(form: FormSpec, label: str, opened: Values, values: Values) -> dict[str, Any]:
     """The ``quote_details`` row an endorsement sends, what the app sets as it was opened;
-    refused when it holds another name or date, or says otherwise what a change is."""
+    refused when it holds another name or date."""
     [held] = opened.get(QUOTE_DETAILS_NAME) or [{}]
     sent = next(iter(values.get(QUOTE_DETAILS_NAME) or []), {})
-    fixed = (*VERSION_DETAILS, *CHANGE_DETAILS)
+    fixed = VERSION_DETAILS
     if any(_entered(sent.get(name)) != _entered(held.get(name)) for name in fixed):
         raise QuoteStoreError(f"An endorsement changes neither the name of {label} nor its dates.")
     aside = {*managed_details(form.reference), *fixed}
@@ -139,7 +138,7 @@ def _details(form: FormSpec, label: str, opened: Values, values: Values) -> dict
 
 def _amounts(form: FormSpec, label: str, opened: Values, values: Values) -> list[dict[str, Any]]:
     """The ``transaction_details`` rows an endorsement sends, as they were opened; refused when
-    any of what is typed there is sent otherwise."""
+    any of what is typed there, what says what a change is among it, is sent otherwise."""
     held = [dict(row) for row in opened.get(TRANSACTION_NAME) or []]
     was, sent = (next(iter(rows), {}) for rows in (held, values.get(TRANSACTION_NAME) or []))
     for table in form.data_schema.tables:
@@ -148,7 +147,9 @@ def _amounts(form: FormSpec, label: str, opened: Values, values: Values) -> list
             for column in table.inputs
             if typed_on(table, column.name)
         ):
-            raise QuoteStoreError(f"An endorsement changes nothing {label} charges.")
+            raise QuoteStoreError(
+                f"An endorsement changes neither what {label} is nor what it charges."
+            )
     return held
 
 

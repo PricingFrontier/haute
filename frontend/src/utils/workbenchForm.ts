@@ -51,12 +51,14 @@ import {
   TRANSACTION_NAME,
   blankColumn,
   type Block,
+  ENTRY_DETAILS,
   hasInputs,
   hasOutputs,
   identityColumns,
   identityCount,
   identityNames,
   type IndexKind,
+  isEntryDetail,
   isIdentityColumn,
   isManagedDetail,
   isOutputColumn,
@@ -93,7 +95,7 @@ import {
   type PricedRows,
   type RowsByTable,
 } from "./sheetValues"
-import { fieldNameProblem, isAmounts, isMadeColumn, isStandardField, madeFor, newCharge, PREMIUM, REFUND_FEES, takesCharge, withMadeColumns } from "./transactionAmounts"
+import { fieldNameProblem, isAmounts, isHauteColumn, isMadeColumn, isStandardField, madeFor, newCharge, PREMIUM, REFUND_FEES, takesCharge, withMadeColumns } from "./transactionAmounts"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { keyCollisions } from "./workbenchTables"
 import {
@@ -778,12 +780,12 @@ export const addSchemaColumn = (spec: FormSpec, tableId: string, block: Block, c
 /**
  * How many columns head a block and stay there: the quote's identity at its head, and after
  * it the index, in whichever block holds it; in quote_details its reference and option, the
- * reference being its first column whatever it is named; in `transaction_details` the fields
- * Haute gives every form too.
+ * reference being its first column whatever it is named; in `transaction_details` the columns
+ * saying what an entry is and the fields Haute gives every form too.
  */
 const fixedHead = (table: SchemaTable, block: Block): number => {
   if (isAmounts(table)) {
-    const own = table[block].findIndex((column) => !isIdentityColumn(table, column) && !isStandardField(table, column.name))
+    const own = table[block].findIndex((column) => !isIdentityColumn(table, column) && !isHauteColumn(table, column.name))
     return own === -1 ? table[block].length : own
   }
   if (isQuoteDetails(table)) {
@@ -855,13 +857,14 @@ const indexTakes = (column: SchemaColumn, patch: Partial<SchemaColumn>): boolean
 
 /**
  * Whether the column `columnId` of `transaction_details` may take `patch`, as the server's
- * `_check_amounts` holds it: a field alone, whose type is an amount's; how a field of Haute's
- * is named and charged stays; another is named so that no column Haute makes for it is one the
+ * `_check_amounts` holds it: one saying what an entry is keeps its name and type; of the others
+ * a field alone, whose type is an amount's; how a field of Haute's is named and charged stays; another is named so that no column Haute makes for it is one the
  * table has (`fieldNameProblem`) and charged as its block lets it (`takesCharge`); and the
  * decimal places are the table's, set on `premium` and never none.
  */
 function amountTakes(spec: FormSpec, table: SchemaTable, columnId: string, patch: Partial<SchemaColumn>): boolean {
   const { charge } = schemaColumnOf(table, columnId)
+  if (charge === null && isEntryDetail(columnId)) return (["name", "type", "charge", "index"] as const).every((key) => patch[key] === undefined)
   if (charge === null || patch.type !== undefined || patch.charge === null) return false
   if (patch.decimal_places !== undefined && (columnId !== PREMIUM || patch.decimal_places === null)) return false
   if (isStandardField(table, columnId)) return patch.name === undefined && patch.charge === undefined
@@ -962,12 +965,12 @@ export const changeSchemaColumnType = (
  * table's index, which is never removed, goes to the head of the block it now belongs to
  * (`withIndexAsNeeded`), and the quote's identity, which stays, heads its first block
  * (`withIdentityPlaced`). The columns Haute makes for a field of `transaction_details` go with
- * it, and its own fields stay.
+ * it, and Haute's own columns there stay.
  */
 export const removeSchemaColumn = (spec: FormSpec, tableId: string, columnId: string): FormSpec =>
   isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) ||
   isIndex(schemaTableOf(spec, tableId), columnId) ||
-  isStandardField(schemaTableOf(spec, tableId), columnId) ||
+  isHauteColumn(schemaTableOf(spec, tableId), columnId) ||
   isMadeColumn(schemaTableOf(spec, tableId), { name: columnId })
     ? spec
     : edit(spec, (draft) => {
@@ -2671,16 +2674,15 @@ export function withCell(rows: readonly SampleRow[], row: number, columnId: stri
  */
 export function withTyped(schema: FormSchema, values: Readonly<Record<string, readonly SampleRow[]>>, tableId: string, row: number, columnId: string, value: SampleValue): Record<string, SampleRow[]> {
   const rows = withCell(values[tableId] ?? [], row, columnId, value)
-  const inception = tableId === QUOTE_DETAILS_NAME && columnId === QUOTE_DETAILS.cancelled_from_inception
+  const inception = tableId === TRANSACTION_NAME && columnId === ENTRY_DETAILS.cancelled_from_inception
   const ticked = value === true
   if (!inception || ticked === (values[tableId]?.[row]?.[columnId] === true)) return { [tableId]: rows }
-  const [details, ...rest] = rows
-  const dated = [{ ...details, [QUOTE_DETAILS.effective_date]: ticked ? (details[QUOTE_DETAILS.inception_date] ?? "") : "" }, ...rest]
-  const amounts = schema.tables.find(isAmounts)
-  if (amounts === undefined) return { [tableId]: dated }
-  const own = amounts.inputs.filter((column) => column.charge?.on.includes("cancellation"))
-  const fees = Object.fromEntries(own.map((column) => [column.name, ticked ? "" : (startingValue(amounts, column, "cancellation") ?? "")]))
-  return { [tableId]: dated, [amounts.name]: [{ ...values[amounts.name]?.[0], ...fees, [REFUND_FEES]: ticked }] }
+  const [typed, ...rest] = rows
+  const table = schema.tables.find(isAmounts)
+  const own = table?.inputs.filter((column) => column.charge?.on.includes("cancellation")) ?? []
+  const fees = own.map((column) => [column.name, ticked ? "" : (startingValue(table as SchemaTable, column, "cancellation") ?? "")])
+  const from = ticked ? (values[QUOTE_DETAILS_NAME]?.[0]?.[QUOTE_DETAILS.inception_date] ?? "") : ""
+  return { [tableId]: [{ ...typed, ...Object.fromEntries(fees), [ENTRY_DETAILS.effective_date]: from, [REFUND_FEES]: ticked }, ...rest] }
 }
 
 /** The sample with one cell of a table's row typed, empty rows added up to it (`withTyped`). */
@@ -3504,9 +3506,9 @@ const isNumber = (text: string, whole: boolean): boolean =>
   // A whole number is told from its digits, never from a rounded Number.
   whole ? readTypedWhole(text) !== null : readTypedNumber(text) !== null
 
-/** A table's ports, as the pipeline's tables name them: `<name>_input` while it has inputs, but those of `transaction_details`, and `<name>_output` while it has outputs. */
+/** A table's ports, as the pipeline's tables name them: `<name>_input` while it has inputs and `<name>_output` while it has outputs. */
 export const tablePorts = (table: SchemaTable): string[] => [
-  ...(hasInputs(table) && !isAmounts(table) ? [`${table.name}_input`] : []),
+  ...(hasInputs(table) ? [`${table.name}_input`] : []),
   ...(hasOutputs(table) ? [`${table.name}_output`] : []),
 ]
 
@@ -3683,6 +3685,8 @@ const STORE_OWN_NAMES: ReadonlySet<string> = new Set([
   "note_at",
   "charge_version",
   "charge_fields",
+  "change_date",
+  "change_from_inception",
   "activity_id",
   "operation_key",
   "occurred_at",
@@ -3692,23 +3696,24 @@ const STORE_OWN_NAMES: ReadonlySet<string> = new Set([
   "reason",
   "changes",
   "charge",
+  "effective_date",
 ])
 
 /**
  * The columns an earlier Haute's quote_details held that it makes no more, which a form drops
  * (`QUOTE_DETAILS_RETIRED` in `src/haute/_workbench_form.py`, which a test holds this to).
  */
-const QUOTE_DETAILS_RETIRED: ReadonlySet<string> = new Set(["valid_until", "currency", "cancellation_fee"])
+const QUOTE_DETAILS_RETIRED: ReadonlySet<string> = new Set(["valid_until", "currency"])
 
 /**
  * Why the quote's reference cannot be named `name` in `spec`, or null when it can. It
  * is held to what every column's name is (`columnNameProblem`, a length every database keeps
  * whole, none of the store's own prefix) and, whatever its case, is none of: quote_details'
- * other columns; the columns an earlier Haute's quote_details held, which a form drops
+ * other columns; those of `transaction_details` that say what an entry is; the columns an earlier Haute's quote_details held, which a form drops
  * (`QUOTE_DETAILS_RETIRED`); the store's own columns beside it (`STORE_OWN_NAMES`); a column of any
  * table's own, its index included, which would keep the identity from that table. Nor a name
  * quote_details' sample row already holds a value under, as no column's is (`sampleHolds`).
- * Its own name in another case is no other column's, so it fits. The first four are the
+ * Its own name in another case is no other column's, so it fits. The first five are the
  * server's refusals too (`reference_problem`, in its words where it has them).
  */
 export function referenceNameProblem(spec: FormSpec, name: string): string | null {
@@ -3721,6 +3726,7 @@ export function referenceNameProblem(spec: FormSpec, name: string): string | nul
   if (name.startsWith(STORE_PREFIX)) return `${refused}: it starts ${STORE_PREFIX}, which the quote store keeps for its own names`
   const lower = folded(name)
   if (QUOTE_DETAILS_AFTER_REFERENCE.some(([held]) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} holds a column of that name`
+  if (isEntryDetail(lower)) return `${refused}: ${TRANSACTION_NAME} holds a column of that name`
   if ([...QUOTE_DETAILS_RETIRED].some((held) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} held a column of that name in an earlier Haute, which a form drops`
   if (STORE_OWN_NAMES.has(lower)) return `${refused}: the quote store keeps a column of that name beside it`
   for (const table of spec.schema.tables) {

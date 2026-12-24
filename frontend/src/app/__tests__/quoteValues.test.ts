@@ -69,7 +69,7 @@ describe("values", () => {
   })
 
   it("show a cancellation, which nothing prices, at what it was saved charging", () => {
-    const values = { quote_details: [{ transaction_type: "cancellation" }] }
+    const values = { transaction_details: [{ transaction_type: "cancellation" }] }
     const saved = { values, tables: null, request: {}, charge: charging(-40, "cancellation") }
     expect(savedPrice(sheetForm(), values, saved)).toMatchObject({ tables: {}, charge: saved.charge })
     expect(savedPrice(sheetForm(), values, { ...saved, charge: null })).toBeNull()

@@ -38,9 +38,8 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 from haute._typed_numbers import trim_typed
-from haute._workbench_amounts import TRANSACTION_NAME
+from haute._workbench_amounts import ENTRY_NAMES, TRANSACTION_NAME
 from haute._workbench_form import (
-    QUOTE_DETAILS_NAME,
     TRANSACTION_TYPE,
     CollectionWidget,
     ColumnType,
@@ -319,7 +318,7 @@ def _first_cell(rows: Rows, table_name: str, column_name: str) -> str | bool | N
     """The value typed into a one-row table's column: its first row's."""
     first = next(iter(rows.get(table_name, ())), None)
     value = None if first is None else first.get(column_name)
-    if (table_name, column_name) == (QUOTE_DETAILS_NAME, TRANSACTION_TYPE):
+    if (table_name, column_name) == (TRANSACTION_NAME, TRANSACTION_TYPE):
         # Empty, it reads as new, as the pipeline is sent it.
         return entry_type(value) or value
     return value
@@ -457,9 +456,10 @@ def _untested(table: SchemaTable, column: SchemaColumn) -> bool:
     """Whether no condition tests *column* of *table* or tests against it: quote_details'
     ``validation_passed``, which the checks work out from the rules of what shows, so were it to
     decide what shows, the quote's saved answer would change what the next check of the same
-    values reads; and what Haute makes in ``transaction_details`` beside its fields."""
-    made = table.name == TRANSACTION_NAME and column.charge is None
-    return made or worked_out(table, column.name)
+    values reads; and what Haute makes in ``transaction_details`` beside its fields and the
+    columns saying what an entry is."""
+    own = column.charge is not None or column.name in ENTRY_NAMES
+    return (table.name == TRANSACTION_NAME and not own) or worked_out(table, column.name)
 
 
 def _one_row_column(

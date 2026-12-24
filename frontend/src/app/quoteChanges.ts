@@ -8,7 +8,7 @@ import { contentWithout, memoryHold, sendHeld } from "../api/keyedWrites"
 import type { WorkbenchAppQuote, WorkbenchAppQuoteChangeResponse } from "../api/types"
 import useQuestionStore, { type QuestionAsked } from "../stores/useQuestionStore"
 import { dayText } from "../utils/isoDate"
-import { QUOTE_DETAILS } from "../utils/quoteIdentity"
+import { ENTRY_DETAILS } from "../utils/quoteIdentity"
 import { isClosed, quoteKind, type QuoteOutcome } from "./quoteActions"
 import { operationKey } from "./quoteValues"
 
@@ -69,7 +69,7 @@ export function changeAsked(change: AskedChange, quote: WorkbenchAppQuote): Aske
         failed: `Could not bind ${label}`,
       }
     case "action": {
-      const from = dayText(String(quote.details[QUOTE_DETAILS.effective_date]))
+      const from = dayText(String(quote.details[ENTRY_DETAILS.effective_date]))
       return {
         question: {
           title: `Action ${label}?`,

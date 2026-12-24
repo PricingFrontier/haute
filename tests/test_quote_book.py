@@ -42,7 +42,7 @@ from haute._workbench_change import Old
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
 from tests._store_servers import Target, backends, configured, database
-from tests._workbench_helpers import AMOUNTS
+from tests._workbench_helpers import AMOUNTS, entry_rows
 
 PROJECT = "motor"
 ANA = "ana@example.com"
@@ -814,7 +814,7 @@ POLICY_YEAR = {"inception_date": "2027-01-01", "expiry_date": "2027-12-31"}
 def policy_values(**details: Any) -> dict[str, Any]:
     """A fully keyed quote with its policy dates, *details* over them."""
     held = {"quote_name": "Fleet", "insured": "Acme Haulage", **POLICY_YEAR, **details}
-    return values(quote_details=[{name: value for name, value in held.items() if value}])
+    return values(**entry_rows({name: value for name, value in held.items() if value}))
 
 
 def final_quote(
@@ -1497,17 +1497,21 @@ def test_a_quote_opens_with_its_cells_as_text_and_its_rows_in_their_places(
     assert opened.dropped == []
 
 
-def test_a_quote_kept_before_its_type_was_opens_and_is_listed_as_new(
+def test_a_quote_of_its_own_says_it_is_new_and_has_no_change_to_date(
     book: QuoteBook, store: Target
 ) -> None:
     save(book, make(book))
-    assert sql(store, "SELECT transaction_type FROM quote_details") == [("new",)]
-    store.script("UPDATE quote_details SET transaction_type = NULL;")
+    assert sql(store, "SELECT transaction_type, effective_date FROM transaction_details") == [
+        ("new", None)
+    ]
+    assert sql(store, "SELECT change_date, change_from_inception FROM quote_details") == [
+        (None, None)
+    ]
 
     opened = book.read("A-1", 1)
 
     assert opened.quote.details["transaction_type"] == "new"
-    assert opened.values["quote_details"][0]["transaction_type"] == "new"
+    assert opened.values["transaction_details"][0]["transaction_type"] == "new"
     [listed] = book.page().quotes
     assert listed.details["transaction_type"] == "new"
 

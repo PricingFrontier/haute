@@ -47,28 +47,32 @@ GROUP BY d.broker;
 
 A bound quote is a policy. Each [MTA and cancellation](../../building-the-workbench/underwriter-app.md#mtas-and-cancellations) of it is a quote of its own under the policy's reference, with the next **quote_option**. It holds the whole policy as the change leaves it, not only what changed.
 
-| Column of `quote_details` | Holds |
-|---|---|
-| **transaction_type** | `new`, `mta` or `cancellation`. It can be empty on a quote saved before Haute had the column, which is a `new` one |
-| **stage** | `draft`, `final`, `bound`, `declined` or `not_taken_up` for a quote, and `quote` or `actioned` for an MTA or a cancellation |
-| **effective_date** | The day the change takes effect. Empty on a quote |
-| **term** | Which of the reference's terms it is in, from 1. A [renewal](../../building-the-workbench/underwriter-app.md#renewing-a-policy) that keeps the policy's reference is in the next. It can be empty on a quote saved before Haute had the column, which is in term 1 |
+| Column | Table | Holds |
+|---|---|---|
+| **transaction_type** | `transaction_details` | `new`, `mta` or `cancellation` |
+| **effective_date** | `transaction_details` | The day the change takes effect. Empty on a quote |
+| **stage** | `quote_details` | `draft`, `final`, `bound`, `declined` or `not_taken_up` for a quote, and `quote` or `actioned` for an MTA or a cancellation |
+| **term** | `quote_details` | Which of the reference's terms it is in, from 1. A [renewal](../../building-the-workbench/underwriter-app.md#renewing-a-policy) that keeps the policy's reference is in the next. It can be empty on a quote saved before Haute had the column, which is in term 1 |
 
 The option of each policy in force on a day, here 8 August 2026:
 
 ```sql
 SELECT d.quote_reference, d.quote_option
 FROM quote_details AS d
+JOIN transaction_details AS t ON t.quote_reference = d.quote_reference
+                             AND t.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
-  AND COALESCE(d.transaction_type, 'new') <> 'cancellation'
+  AND t.transaction_type <> 'cancellation'
   AND '2026-08-08' BETWEEN d.inception_date AND d.expiry_date
-  AND COALESCE(d.effective_date, d.inception_date) <= '2026-08-08'
+  AND COALESCE(t.effective_date, d.inception_date) <= '2026-08-08'
   AND NOT EXISTS (
     SELECT 1
     FROM quote_details AS v
+    JOIN transaction_details AS w ON w.quote_reference = v.quote_reference
+                                 AND w.quote_option = v.quote_option
     WHERE v.quote_reference = d.quote_reference
       AND v.stage IN ('bound', 'actioned')
-      AND COALESCE(v.effective_date, v.inception_date) <= '2026-08-08'
+      AND COALESCE(w.effective_date, v.inception_date) <= '2026-08-08'
       AND (COALESCE(v.term, 1) > COALESCE(d.term, 1)
            OR (COALESCE(v.term, 1) = COALESCE(d.term, 1)
                AND v.quote_option > d.quote_option))
@@ -82,14 +86,14 @@ What each term of a policy has cost in all is the sum of what its bound quote an
 ```sql
 SELECT d.quote_reference, COALESCE(d.term, 1) AS term,
        CASE WHEN COUNT(*) = COUNT(CASE WHEN d.charge_version = d.content_version
-                                       THEN a.total_charged END)
-            THEN SUM(a.premium_charged) END AS premium,
+                                       THEN t.total_charged END)
+            THEN SUM(t.premium_charged) END AS premium,
        CASE WHEN COUNT(*) = COUNT(CASE WHEN d.charge_version = d.content_version
-                                       THEN a.total_charged END)
-            THEN SUM(a.total_charged) END AS total
+                                       THEN t.total_charged END)
+            THEN SUM(t.total_charged) END AS total
 FROM quote_details AS d
-LEFT JOIN transaction_details AS a
-  ON a.quote_reference = d.quote_reference AND a.quote_option = d.quote_option
+LEFT JOIN transaction_details AS t
+  ON t.quote_reference = d.quote_reference AND t.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
 GROUP BY d.quote_reference, COALESCE(d.term, 1);
 ```
@@ -106,8 +110,10 @@ Both are empty for a term with an entry whose amounts are missing or are of an e
 They count only while **charge_version** in `quote_details` equals **content_version**. The two differ when the quote was last saved without a price, or by a version of Haute from before the table. Every policy and change whose amounts don't count:
 
 ```sql
-SELECT d.quote_reference, d.quote_option, d.transaction_type, d.stage
+SELECT d.quote_reference, d.quote_option, t.transaction_type, d.stage
 FROM quote_details AS d
+LEFT JOIN transaction_details AS t
+  ON t.quote_reference = d.quote_reference AND t.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
   AND (d.charge_version IS NULL OR d.charge_version <> d.content_version)
 ORDER BY d.quote_reference, d.quote_option;
@@ -116,14 +122,14 @@ ORDER BY d.quote_reference, d.quote_option;
 Everything charged or refunded from a day in 2026:
 
 ```sql
-SELECT COALESCE(d.effective_date, d.inception_date) AS from_day,
-       d.broker, a.premium_charged, a.total_charged
+SELECT COALESCE(t.effective_date, d.inception_date) AS from_day,
+       d.broker, t.premium_charged, t.total_charged
 FROM quote_details AS d
-JOIN transaction_details AS a ON a.quote_reference = d.quote_reference
-                             AND a.quote_option = d.quote_option
+JOIN transaction_details AS t ON t.quote_reference = d.quote_reference
+                             AND t.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
   AND d.charge_version = d.content_version
-  AND COALESCE(d.effective_date, d.inception_date) BETWEEN '2026-01-01' AND '2026-12-31'
+  AND COALESCE(t.effective_date, d.inception_date) BETWEEN '2026-01-01' AND '2026-12-31'
 ORDER BY from_day, d.quote_reference, d.quote_option;
 ```
 

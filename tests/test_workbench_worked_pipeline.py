@@ -115,7 +115,7 @@ def workbench_input(): ...
 
 
 @pipeline.banding(config="config/banding/rates_in_force.json")
-def rates_in_force(quote_details_input): ...
+def rates_in_force(transaction_details_input): ...
 
 
 {_transform("vessels_to_rate")}
@@ -202,16 +202,18 @@ def _charge(
     vessels: list[dict[str, Any]],
     previous: dict[str, Any] | None = None,
     typed: dict[str, Any] | None = None,
-    **details: Any,
+    **entry: Any,
 ) -> dict[str, Any]:
-    """What a quote of *vessels* charges, or a change to the *previous* version of it."""
+    """What a quote of *vessels* charges, or a change to the *previous* version of it, *entry*
+    saying what change with what is *typed* of its charges."""
     keys = {"quote_reference": "ABC-1", "quote_option": 1, "quote_name": "Harbour fleet"}
     request: dict[str, Any] = {
-        "quote_details": {**keys, "transaction_type": "new", **YEAR, **details},
+        "quote_details": {**keys, **YEAR},
+        "transaction_details": {"transaction_type": "new", **entry, **(typed or {})},
         "vessels": vessels,
     }
     if previous is not None:
-        request |= {"haute_previous": previous, "transaction_details": typed or {}}
+        request["haute_previous"] = previous
     charge: dict[str, Any] = test_quotes.price_request(release, request)[test_quotes.CHARGE_KEY]
     return charge
 

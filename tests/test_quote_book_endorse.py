@@ -27,8 +27,9 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
-from haute._workbench_form import FormSpec, with_own_tables
+from haute._workbench_form import FormSpec, details_home, with_own_tables
 from tests._store_servers import Target
+from tests._workbench_helpers import entry_rows
 from tests.test_quote_book import (
     ANA,
     HAUTE,
@@ -187,7 +188,7 @@ VALUES: dict[str, Any] = {
     "covers": [{"peril": "Fire", "extent": "Full"}, {"peril": "Theft", "extent": "Part"}],
     "items": [{"described": "Crane", "value": "10"}, {"described": "Truck", "value": "20"}],
 }
-#: The details an MTA's sheets hold of what it changes.
+#: What an MTA's sheets hold of its details.
 AS_AN_MTA = {"effective_date": MIDYEAR, "rates_basis": "Inception", "insured": "Acme"}
 DOCUMENT = {
     "premium": {"total_premium": 512.4},
@@ -249,7 +250,7 @@ def of(changes: list[dict[str, Any]], table: str) -> list[tuple[Any, ...]]:
 def _mta(book: QuoteBook) -> Any:
     bound = bind(book, final(book))
     made = change(book, bound)
-    typed = {**VALUES, "quote_details": [AS_AN_MTA]}
+    typed = {**VALUES, **entry_rows(AS_AN_MTA)}
     return action(book, save(book, made, values=typed, document=DOCUMENT))
 
 
@@ -263,8 +264,10 @@ def test_a_wording_changes_on_that_quote_alone_at_the_price_it_was_agreed_at(
     quote = made(book)
     before = {
         name: sql(store, f"SELECT * FROM {name} ORDER BY quote_option")
-        for name in ("premium", "items", "clauses", "interests", "covers")
+        for name in ("transaction_details", "premium", "items", "clauses", "interests", "covers")
     }
+    dated = "SELECT change_date, change_from_inception FROM quote_details ORDER BY quote_option"
+    days = sql(store, dated)
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
 
@@ -278,6 +281,7 @@ def test_a_wording_changes_on_that_quote_alone_at_the_price_it_was_agreed_at(
     )
     for name, rows in before.items():
         assert sql(store, f"SELECT * FROM {name} ORDER BY quote_option") == rows
+    assert sql(store, dated) == days
     # Everything the quote's row says of its stage, its price and its save stands.
     assert (after.stage, after.priced, after.priced_release) == (stage, True, RELEASE)
     assert (after.saved_at, after.saved_by) == (quote.saved_at, quote.saved_by)
@@ -516,7 +520,7 @@ def test_a_priced_tables_rows_stay_and_only_their_cells_change(
     [
         ({"quote_name": "Other"}, "neither the name"),
         ({"inception_date": "2027-01-02"}, "nor its dates"),
-        ({"effective_date": MIDYEAR}, "nor its dates"),
+        ({"effective_date": MIDYEAR}, "neither what A-1/1 is nor what it charges"),
     ],
 )
 def test_the_quotes_name_and_dates_and_what_the_app_sets_stand(
@@ -524,7 +528,8 @@ def test_the_quotes_name_and_dates_and_what_the_app_sets_stand(
 ) -> None:
     quote = final(book)
     values = sheets(book, quote)
-    values["quote_details"][0].update(typed)
+    for name, value in typed.items():
+        values[details_home(name)][0][name] = value
     _refused(book, quote, values, why)
 
     # A page that sends other administration sends nothing: it is taken as stored.
@@ -547,7 +552,7 @@ def test_what_a_quote_charges_is_no_endorsements_to_change(book: QuoteBook, stor
         values = sheets(book, quote)
         values["policy"][0]["address"] = "2 Low Rd"
         values["transaction_details"][0].update(changed)
-        _refused(book, quote, values, "An endorsement changes nothing A-1/2 charges")
+        _refused(book, quote, values, "neither what A-1/2 is nor what it charges")
 
     # Sent as they are, or what nobody types there, they stand.
     values = sheets(book, quote)
@@ -636,10 +641,11 @@ def test_the_policys_current_version_and_a_final_option_before_a_bind_take_one(
     take(second, "amend it rather than A-1/2")
     changed = change(book, bound)
     take(changed, "A-1/3 still takes changes")
-    typed = {**VALUES, "quote_details": [AS_AN_MTA]}
+    typed = {**VALUES, **entry_rows(AS_AN_MTA)}
     mta = action(book, save(book, changed, values=typed, document=DOCUMENT))
     take(book.get("A-1", 1), "amend it rather than A-1/1")
-    ended = {**typed, "quote_details": [{"effective_date": MIDYEAR, "cancellation_reason": "Sold"}]}
+    ends = {"effective_date": MIDYEAR, "cancellation_reason": "Sold"}
+    ended = {**typed, "transaction_details": [ends]}
     over = change(book, mta, "cancellation")
     action(book, save(book, over, values=ended, document=DOCUMENT))
     take(book.get("A-1", 3), "amend it rather than A-1/3")

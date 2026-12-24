@@ -20,7 +20,7 @@ const mta = () => screen.getByRole("button", { name: "MTA" })
 const cancel = () => screen.getByRole("button", { name: "Cancel policy" })
 const close = (what: string) => screen.getByRole("button", { name: `Close ${what}` })
 const changed = { ...form, ...fixture.changed } as unknown as FormSpec
-const cancelled = { ...changed, sample: { ...changed.sample, quote_details: [{ ...changed.sample.quote_details[0], transaction_type: "cancellation" }] } }
+const cancelled = { ...changed, sample: { ...changed.sample, transaction_details: [{ ...changed.sample.transaction_details[0], transaction_type: "cancellation" }] } }
 const date = () => screen.getByLabelText<HTMLInputElement>("Effective date", { selector: "input[type=date]" })
 
 beforeEach(() => {
@@ -84,14 +84,14 @@ describe("PolicyChangeButtons", () => {
 
   it("cancels an MTA priced as it stands, and changes no cancellation", () => {
     useWorkbenchFormStore.setState({ form: changed })
-    priced(changed, { ...fixture.price.sample, quote_details: { ...fixture.price.sample.quote_details, transaction_type: "mta", effective_date: "2026-08-08" } })
+    priced(changed, { ...fixture.price.sample, transaction_details: { transaction_type: "mta", effective_date: "2026-08-08" } })
     const view = render(<PolicyChangeButtons disabled={false} />)
     fireEvent.click(cancel())
     expect([date().min, date().max]).toEqual(["2026-08-08", "2026-12-31"])
     view.unmount()
 
     useWorkbenchFormStore.setState({ form: cancelled })
-    priced(cancelled, { ...fixture.price.sample, quote_details: { ...fixture.price.sample.quote_details, transaction_type: "cancellation", effective_date: "2026-08-08" } })
+    priced(cancelled, { ...fixture.price.sample, transaction_details: { transaction_type: "cancellation", effective_date: "2026-08-08" } })
     render(<PolicyChangeButtons disabled={false} />)
     expect(mta()).toBeDisabled()
   })
@@ -106,7 +106,7 @@ describe("PolicyChangeButtons", () => {
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
     fireEvent.change(date(), { target: { value: "2026-12-31" } })
     fireEvent.click(screen.getByTestId("policy-change-apply"))
-    expect(useWorkbenchFormStore.getState().form?.sample.quote_details[0]).toMatchObject({ transaction_type: "cancellation", effective_date: "2026-12-31" })
+    expect(useWorkbenchFormStore.getState().form?.sample.transaction_details[0]).toMatchObject({ transaction_type: "cancellation", effective_date: "2026-12-31" })
   })
 
   it("makes an MTA at the effective date's rates when they are picked", () => {
@@ -118,7 +118,7 @@ describe("PolicyChangeButtons", () => {
     fireEvent.change(date(), { target: { value: "2026-08-08" } })
     fireEvent.click(screen.getByTestId("policy-change-apply"))
 
-    expect(useWorkbenchFormStore.getState().form?.sample.quote_details[0]).toMatchObject({ effective_date: "2026-08-08", rates_basis: "Effective date" })
+    expect(useWorkbenchFormStore.getState().form?.sample.transaction_details[0]).toMatchObject({ effective_date: "2026-08-08", rates_basis: "Effective date" })
   })
 
   it("cancels from inception with no date to type", () => {
@@ -129,7 +129,7 @@ describe("PolicyChangeButtons", () => {
     expect(date()).toHaveValue("2026-01-01")
     fireEvent.click(screen.getByTestId("policy-change-apply"))
 
-    expect(useWorkbenchFormStore.getState().form?.sample.quote_details[0]).toMatchObject({ transaction_type: "cancellation", cancelled_from_inception: true, effective_date: "2026-01-01" })
+    expect(useWorkbenchFormStore.getState().form?.sample.transaction_details[0]).toMatchObject({ transaction_type: "cancellation", cancelled_from_inception: true, effective_date: "2026-01-01" })
   })
 
   it.each([

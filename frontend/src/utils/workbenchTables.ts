@@ -15,7 +15,7 @@ import type { SubmodelBoundaryEdgeData } from "../types/node"
 import { listed } from "./indexText"
 import { NODE_TYPES } from "./nodeTypes"
 import { castFamily } from "./polarsDtypes"
-import { TRANSACTION_NAME, IDENTITY_LENGTH, QUOTE_DETAILS_NAME, tableIndex } from "./quoteIdentity"
+import { IDENTITY_LENGTH, QUOTE_DETAILS_NAME, tableIndex } from "./quoteIdentity"
 import { readTypedNumber, readTypedWhole } from "./typedNumbers"
 
 /** The workbench's tables and sample quote from one fetch, numbered so that only the newest counts. */
@@ -30,10 +30,9 @@ export interface WorkbenchTables {
 
 /**
  * Whether a node has a port for `table`: it holds a column, and so a frame to read into or to
- * fill, and is not the inputs of Haute's `transaction_details`, which Haute reads and no
- * pipeline does (`WorkbenchTable.has_port`).
+ * fill (`WorkbenchTable.has_port`).
  */
-const isPort = (table: WorkbenchTable): boolean => table.columns.length > 0 && !(table.name === TRANSACTION_NAME && table.side === "input")
+const isPort = (table: WorkbenchTable): boolean => table.columns.length > 0
 
 /** Tables' ports (`isPort`), by `port`, in order, a port counting once. */
 export function workbenchTablePorts(tables: readonly WorkbenchTable[]): string[] {

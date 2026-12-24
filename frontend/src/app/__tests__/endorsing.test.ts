@@ -16,10 +16,12 @@ import { applyBlock, changeText, endorsementKey, endorsingSheets, keptSheets, re
 import { draftKey, readDraft, valuesKey, writeDraft, writeKept, type Values } from "../quoteValues"
 import { appQuote } from "./fixtures"
 
-/** Sheets with quote_details, the policy, the equipment, whose rows hold no output, items priced by an index typed, and perils priced a row to each value. */
+const named = (form: FormSpec, name: string) => form.schema.tables.find((each) => each.name === name)!
+
+/** Sheets with Haute's own tables, the policy, the equipment, whose rows hold no output, items priced by an index typed, and perils priced a row to each value. */
 function endorsedForm(): FormSpec {
   const form = sheetForm()
-  form.schema.tables.unshift(detailsTable())
+  form.schema.tables.unshift(detailsTable(), amountsTable())
   form.schema.tables.push(
     table("items", { rows: "many", inputs: [indexColumn("item_id", "typed"), column("note")], outputs: [column("premium", { type: "float", label: "Premium", number_format: "currency_gbp", decimal_places: 0 })] }),
     table("perils", { rows: "many", inputs: [column("peril", { index: "values", options: ["AOP", "FLOOD", "EQ"], options_source: { file: "perils.csv", column: "peril" } }), column("clause")], outputs: [column("rate", { type: "float" })] }),
@@ -41,8 +43,9 @@ afterEach(() => window.localStorage.clear())
 describe("endorsingSheets", () => {
   it("locks what the app sets, the quote's name and dates, what a change is and a priced table's typed index, and nothing else", () => {
     const { locked, fixedRows } = endorsingSheets(endorsedForm(), OPENED)
-    for (const name of ["quote_reference", "quote_name", "inception_date", "expiry_date", "transaction_type", "effective_date", "cancellation_reason"]) {
-      expect(locked.has(columnKey("quote_details", name)), name).toBe(true)
+    for (const name of ["quote_reference", "quote_name", "inception_date", "expiry_date"]) expect(locked.has(columnKey("quote_details", name)), name).toBe(true)
+    for (const name of ["transaction_type", "effective_date", "rates_basis", "rating_date", "cancelled_from_inception", "cancellation_reason"]) {
+      expect(locked.has(columnKey("transaction_details", name)), name).toBe(true)
     }
     expect(locked.has(columnKey("items", "item_id"))).toBe(true)
     expect([columnKey("items", "note"), columnKey("policy", "state"), columnKey("equipment", "row_number"), columnKey("perils", "peril"), columnKey("quote_details", "insured")].filter((key) => locked.has(key))).toEqual([])
@@ -51,7 +54,7 @@ describe("endorsingSheets", () => {
 
   it("locks what the entry charges, a fee typed on it among them, which only pricing it again changes", () => {
     const form = endorsedForm()
-    form.schema.tables.push(amountsTable({ inputs: [amountColumn("survey_fee", { on: ["new"] })] }))
+    form.schema.tables.splice(1, 1, amountsTable({ inputs: [amountColumn("survey_fee", { on: ["new"] })] }))
     const { locked } = endorsingSheets(form, OPENED)
     for (const name of ["mta_fee", "survey_fee", "premium_override", "premium_charged", "refund_fees", "total_charged"]) expect(locked.has(columnKey("transaction_details", name)), name).toBe(true)
   })
@@ -147,7 +150,7 @@ describe("an endorsement kept in this browser", () => {
     // What nobody typed reads otherwise on the sheets of now: they are right.
     const opened: Values = { ...OPENED, policy: [{ state: "NY", year: "2020.0" }], quote_details: [{ ...OPENED.quote_details[0], assignee: "jo" }] }
     const since = endorsedForm()
-    since.schema.tables[2].inputs.push(column("hired", { type: "bool" }))
+    named(since, "equipment").inputs.push(column("hired", { type: "bool" }))
 
     const back = restored(since, opened, kept(typed))
 
@@ -325,7 +328,7 @@ describe("an endorsement kept in this browser", () => {
     const typed: Values = { ...was, equipment: [{ ...was.equipment[0], item: "Hoist" }] }
     // The release has made the ledger an input.
     const since = endorsedForm()
-    since.schema.tables[2].inputs.push(column("ledger"))
+    named(since, "equipment").inputs.push(column("ledger"))
     const opened: Values = { ...OPENED, equipment: [{ $row: "1", $kept: '{"crew":"4"}', item: "Crane", ledger: "A1" }] }
 
     expect(restored(since, opened, kept(typed, { opened: was })).values.equipment).toEqual([{ $row: "1", $kept: '{"crew":"4"}', item: "Hoist", ledger: "A1" }])
@@ -333,7 +336,7 @@ describe("an endorsement kept in this browser", () => {
 
   it("clears nothing in a column the sheets have gained, and names what has no place on them", () => {
     const since = endorsedForm()
-    since.schema.tables[1].inputs = [column("state"), column("territory")]
+    named(since, "policy").inputs = [column("state"), column("territory")]
     const opened: Values = { ...OPENED, policy: [{ state: "NY", territory: "North" }] }
     const places = { [columnKey("policy", "year")]: "policy.year" }
 
@@ -375,7 +378,7 @@ describe("in words", () => {
       "items · Premium: 2 more rows",
     ])
     const checked = endorsedForm()
-    checked.schema.tables[4].outputs.push(column("ok", { type: "bool", validation: true, validation_message: "Refer to a senior" }))
+    named(checked, "items").outputs.push(column("ok", { type: "bool", validation: true, validation_message: "Refer to a senior" }))
     expect(warningTexts(checked, warning({ kind: "validation", column: "ok", rows: [{ row: "7", stored: true, endorsed: false }] }))[0]).toMatch(/^items row 7 · Ok: Refer to a senior$/i)
     expect(warningTexts(form, warning({ kind: "unpriced", table: null, column: null, which: "endorsed", problem: "The pipeline failed." }))).toEqual(["No price as amended: The pipeline failed."])
   })

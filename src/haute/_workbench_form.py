@@ -27,10 +27,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -49,7 +49,12 @@ from haute._explore_pivots import PIVOT_DECIMAL_PLACES_MAX
 from haute._hashing import content_hash_bytes
 from haute._json_safe import to_json_safe
 from haute._workbench_amounts import (
+    EFFECTIVE_RATES,
+    ENTRY_COLUMNS,
+    ENTRY_NAMES,
+    ENTRY_OPTIONS,
     FIELD_TYPED,
+    HAUTE_NAMES,
     TRANSACTION_NAME,
     TRANSACTION_TYPES,
     Charge,
@@ -1355,15 +1360,7 @@ class FormSpec(_Strict):
                 return data
             held = {column.get("name"): column for column in kept}
             known = [
-                {
-                    **held.get(name, {"name": name, "type": column_type}),
-                    **(
-                        {"options": [*DETAILS_OPTIONS[name]]}
-                        if name in DETAILS_OPTIONS and not held.get(name, {}).get("options")
-                        else {}
-                    ),
-                }
-                for name, column_type in today
+                held.get(name, {"name": name, "type": column_type}) for name, column_type in today
             ]
             named = {name for name, _ in today}
             others = [column for column in kept if column.get("name") not in named]
@@ -1508,6 +1505,8 @@ def _check_ids(things: str, ids: list[str]) -> None:
 
 #: Haute's table of a quote's details, by its name, which identifies it (READ-23).
 QUOTE_DETAILS_NAME = "quote_details"
+#: Haute's own two tables, first in every form.
+HAUTE_TABLES = (QUOTE_DETAILS_NAME, TRANSACTION_NAME)
 #: Why another table under its name is refused, in the words the view's schema editor uses
 #: too (``frontend/src/utils/workbenchForm.ts``).
 QUOTE_DETAILS_REFUSAL = (
@@ -1530,12 +1529,6 @@ QUOTE_DETAILS_AFTER_REFERENCE: tuple[tuple[str, ColumnType], ...] = (
     ("inception_date", "date"),
     ("expiry_date", "date"),
     ("is_renewal", "bool"),
-    ("transaction_type", "str"),
-    ("effective_date", "date"),
-    ("cancellation_reason", "str"),
-    ("cancelled_from_inception", "bool"),
-    ("rates_basis", "str"),
-    ("rating_date", "date"),
     ("stage", "str"),
     ("assignee", "str"),
     ("archived", "bool"),
@@ -1550,17 +1543,8 @@ QUOTE_DETAILS_AFTER_REFERENCE: tuple[tuple[str, ColumnType], ...] = (
 QUOTE_DETAILS_FIXED_NAMES: frozenset[str] = frozenset(
     name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE
 )
-#: The columns an earlier Haute made that it makes no more: a form holding one drops it. What a
-#: cancellation is charged moved to ``transaction_details``.
-QUOTE_DETAILS_RETIRED: frozenset[str] = frozenset({"valid_until", "currency", "cancellation_fee"})
-#: Which day's rates an MTA is priced at, as ``rates_basis`` says it: its policy's inception's,
-#: or its own effective date's.
-RatesBasis = Literal["Inception", "Effective date"]
-RATES_BASES: tuple[RatesBasis, ...] = get_args(RatesBasis)
-INCEPTION_RATES, EFFECTIVE_RATES = RATES_BASES
-#: The allowed values Haute gives its own columns of ``quote_details``, which no project sets
-#: and none of its files holds.
-DETAILS_OPTIONS: Mapping[str, tuple[str, ...]] = {"rates_basis": RATES_BASES}
+#: The columns an earlier Haute made that it makes no more: a form holding one drops it.
+QUOTE_DETAILS_RETIRED: frozenset[str] = frozenset({"valid_until", "currency"})
 #: The quote store's own columns in the two tables that hold the reference beside columns
 #: of Haute's naming: ``quote_details``' (``haute._quote_store._schema.STORE_COLUMNS``) and
 #: ``haute_activity``'s. The reference takes none of their names, whatever its case; a test
@@ -1582,6 +1566,8 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "note_at",
         "charge_version",
         "charge_fields",
+        "change_date",
+        "change_from_inception",
         "activity_id",
         "operation_key",
         "occurred_at",
@@ -1591,9 +1577,10 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "reason",
         "changes",
         "charge",
+        "effective_date",
     }
 )
-#: The column of quote_details that says which of ``TRANSACTION_TYPES`` an entry is.
+#: The column of ``transaction_details`` that says which of ``TRANSACTION_TYPES`` an entry is.
 TRANSACTION_TYPE = "transaction_type"
 #: What an entry that changes a policy is called in a message.
 CHANGE_NAMES: Mapping[TransactionType, str] = {"mta": "an MTA", "cancellation": "a cancellation"}
@@ -1601,7 +1588,7 @@ CHANGE_NAMES: Mapping[TransactionType, str] = {"mta": "an MTA", "cancellation": 
 
 @dataclass(frozen=True, slots=True)
 class ChangeDetail:
-    """A column of ``quote_details`` that says what a change is."""
+    """A column of ``transaction_details`` that says what a change is."""
 
     #: The entries an underwriter types it on; on any other it is empty and takes no typing.
     typed_on: frozenset[TransactionType]
@@ -1609,7 +1596,7 @@ class ChangeDetail:
     rules: frozenset[str]
 
 
-#: The columns of ``quote_details`` that say what a change is, by name: who sets each, which
+#: The columns of ``transaction_details`` that say what a change is, by name: who sets each, which
 #: ``managed_details`` cannot say as its columns take no typing on any entry, and the rules each
 #: takes. Everything that asks which entry types a column asks :func:`typed_on`. The view holds
 #: the same (``CHANGE_DETAILS`` in ``frontend/src/utils/entryTyping.ts``).
@@ -1624,7 +1611,7 @@ CHANGE_DETAILS: Mapping[str, ChangeDetail] = {
 #: The rules a column of quote_details the underwriter types on any quote takes.
 DETAILS_TYPED = ("required", "min", "max", "options", "options_source", "default_value")
 #: The columns after the reference that the underwriter app sets itself
-#: (:func:`managed_details`).
+#: (:func:`managed_details`), ``transaction_details``' two among them.
 _MANAGED_AFTER_REFERENCE: frozenset[str] = frozenset(
     {
         QUOTE_OPTION,
@@ -1680,9 +1667,9 @@ def details_columns(reference: str = DEFAULT_REFERENCE) -> tuple[tuple[str, Colu
 
 
 def managed_details(reference: str) -> frozenset[str]:
-    """The columns of ``quote_details`` the underwriter app sets itself, whatever a page
-    sends: read only on its sheets, taking no rules, and in every request whatever the
-    sheets hide. The quote's reference, under *reference*, is one of them."""
+    """The columns of an entry's details (:func:`entry_details`) the underwriter app sets
+    itself, whatever a page sends: read only on its sheets, taking no rules, and in every request
+    whatever the sheets hide. The quote's reference, under *reference*, is one of them."""
     return _MANAGED_AFTER_REFERENCE | {reference}
 
 
@@ -1692,17 +1679,40 @@ POLICY_DATES = ("inception_date", "expiry_date")
 VERSION_DETAILS = ("quote_name", *POLICY_DATES)
 
 
+def entry_details(rows: Mapping[str, Any]) -> dict[str, Any]:
+    """What an entry's *rows*, by table name, say of it, by column name: its ``quote_details``
+    with the columns of ``transaction_details`` that say what it is over them
+    (:data:`haute._workbench_amounts.ENTRY_NAMES`). Every rule that goes by both reads this one
+    mapping. Neither the quote's reference nor a field of the project's takes one of their names,
+    so none stands for another. A table's row is the row itself or the one row of its list; one of
+    neither shape says nothing. The view holds the same: ``entryDetails`` in
+    ``frontend/src/utils/quoteIdentity.ts``."""
+    details, transaction = (_one_row(rows.get(name)) for name in HAUTE_TABLES)
+    return {**details, **{name: transaction[name] for name in ENTRY_NAMES if name in transaction}}
+
+
+def _one_row(part: object) -> Mapping[str, Any]:
+    if isinstance(part, Sequence) and not isinstance(part, str | bytes):
+        part = next(iter(part), None)
+    return part if isinstance(part, Mapping) else {}
+
+
+def details_home(name: str) -> str:
+    """The table that holds the column *name* of an entry's details (:func:`entry_details`)."""
+    return TRANSACTION_NAME if name in ENTRY_NAMES else QUOTE_DETAILS_NAME
+
+
 def typed_on(table: SchemaTable, name: str) -> frozenset[TransactionType] | None:
     """The entries an underwriter types the column *name* of *table* on, for a column that says
     what a change is or what an entry charges: on any other it is empty and takes no typing, and
     one with none is filled by the pipeline or by Haute. None for every other column, which says
     neither. The view holds the same: ``typedOn`` in ``frontend/src/utils/entryTyping.ts``, held
     to one set of examples with this."""
-    if table.name == QUOTE_DETAILS_NAME:
-        detail = CHANGE_DETAILS.get(name)
-        return None if detail is None else detail.typed_on
     if table.name != TRANSACTION_NAME:
         return None
+    if name in ENTRY_NAMES:
+        detail = CHANGE_DETAILS.get(name)
+        return None if detail is None else detail.typed_on
     fields = table.amounts
     if amount_kind(name, {held: table.is_output(held) for held in fields}) is None:
         return None
@@ -1733,7 +1743,7 @@ def worked_out(table: SchemaTable, name: str) -> bool:
 def kept_whole(name: str) -> bool:
     """Whether the table *name* is one of Haute's, which a quote holds whole whatever its sheets
     hide."""
-    return name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME)
+    return name in HAUTE_TABLES
 
 
 def request_inputs(table: SchemaTable) -> list[SchemaColumn]:
@@ -1789,20 +1799,20 @@ def locked_inputs(
 
 
 def earliest_change(details: Mapping[str, Any]) -> str | None:
-    """The earliest day, as ISO text, a change of the version of a policy whose
-    ``quote_details`` are *details* can take effect on: its inception, or its own effective date
-    when it is a change itself, so changes are dated in the order they are made. None for one
-    holding neither."""
+    """The earliest day, as ISO text, a change of the version of a policy whose details
+    (:func:`entry_details`) are *details* can take effect on: its inception, or its own effective
+    date when it is a change itself, so changes are dated in the order they are made. None for
+    one holding neither."""
     days = [details.get("inception_date"), details.get("effective_date")]
     held = [day.isoformat() if isinstance(day, date) else day for day in days if day]
     return max(held, default=None)
 
 
 def rating_date(details: Mapping[str, Any]) -> str | None:
-    """The day, as ISO text, whose rates price the entry whose ``quote_details`` are *details*,
-    as the store, a sheet or a request holds them: the effective date on an MTA at the effective
-    date's rates, and the inception date on every other. None while that day is not given. The
-    view holds the same: ``ratingDate`` in ``frontend/src/utils/quoteIdentity.ts``."""
+    """The day, as ISO text, whose rates price the entry whose details (:func:`entry_details`)
+    are *details*, as the store, a sheet or a request holds them: the effective date on an MTA at
+    the effective date's rates, and the inception date on every other. None while that day is not
+    given. The view holds the same: ``ratingDate`` in ``frontend/src/utils/quoteIdentity.ts``."""
     own = (
         entry_type(details.get(TRANSACTION_TYPE)) == "mta"
         and details.get("rates_basis") == EFFECTIVE_RATES
@@ -1812,17 +1822,18 @@ def rating_date(details: Mapping[str, Any]) -> str | None:
 
 
 def from_inception(details: Mapping[str, Any]) -> bool:
-    """Whether the entry whose ``quote_details`` are *details*, as the store, a sheet or a
-    request holds them, cancels its policy from inception, as though it had never begun: the one
-    change dated before those already made. The view holds the same: ``fromInception`` in
-    ``frontend/src/utils/quoteIdentity.ts``."""
+    """Whether the entry whose details (:func:`entry_details`) are *details*, as the store, a
+    sheet or a request holds them, cancels its policy from inception, as though it had never
+    begun: the one change dated before those already made. The view holds the same:
+    ``fromInception`` in ``frontend/src/utils/quoteIdentity.ts``."""
     cancellation = entry_type(details.get(TRANSACTION_TYPE)) == "cancellation"
     return cancellation and details.get("cancelled_from_inception") is True
 
 
 def as_dated(details: Mapping[str, Any]) -> dict[str, Any]:
-    """*details*, an entry's ``quote_details``, taking effect on the inception date where it is a
-    cancellation from inception, whatever date came with it, so the two never disagree."""
+    """*details*, an entry's (:func:`entry_details`), taking effect on the inception date where
+    it is a cancellation from inception, whatever date came with it, so the two never
+    disagree."""
     if not from_inception(details):
         return dict(details)
     return {**details, "effective_date": details.get("inception_date")}
@@ -1830,23 +1841,22 @@ def as_dated(details: Mapping[str, Any]) -> dict[str, Any]:
 
 def entry_type(value: object) -> TransactionType | None:
     """What *value*, a ``transaction_type`` as a request, a sheet or the store holds it, says
-    an entry is: ``new`` when there is none, as on a quote from before the column, and None for
+    an entry is: ``new`` when there is none, as a request may leave it out, and None for
     anything that is none of the three."""
     if value is None:
         return "new"
     return next((kind for kind in TRANSACTION_TYPES if kind == value), None)
 
 
-def cancels(rows: Mapping[str, Sequence[Mapping[str, Any]]]) -> bool:
-    """Whether a quote's *rows*, by table name, as its sheets or the store hold them, are a
-    cancellation's, whose every input is as the version it cancels holds it: one its sheets hide
-    too, and a box unticked or holding nothing as that one is."""
-    details = next(iter(rows.get(QUOTE_DETAILS_NAME) or ()), None) or {}
-    return entry_type(details.get(TRANSACTION_TYPE)) == "cancellation"
+def cancels(rows: Mapping[str, Any]) -> bool:
+    """Whether a quote's *rows*, by table name, as its sheets, the store or a request holds them,
+    are a cancellation's, whose every input is as the version it cancels holds it: one its sheets
+    hide too, and a box unticked or holding nothing as that one is."""
+    return entry_type(entry_details(rows).get(TRANSACTION_TYPE)) == "cancellation"
 
 
 def details_rules(name: str, reference: str) -> frozenset[str]:
-    """Which of ``DETAILS_TYPED`` the column *name* of ``quote_details`` takes: none for one
+    """Which of ``DETAILS_TYPED`` the column *name* of an entry's details takes: none for one
     the app sets, those :data:`CHANGE_DETAILS` names for one saying what a change is, and
     every one for any other."""
     if name in managed_details(reference):
@@ -1870,16 +1880,21 @@ def identity_names(reference: str) -> frozenset[str]:
 
 def reference_problem(name: str) -> str | None:
     """Why the quote's reference cannot be named *name*, None when it can: it shares
-    ``quote_details`` with Haute's own columns and the store's, and ``haute_activity`` with
-    the store's, so it takes none of their names, whatever its case, nor the name of a
-    column an earlier Haute's ``quote_details`` held (``QUOTE_DETAILS_RETIRED``), which a
-    form drops. What every column's name is held to (an identifier, a length a database
-    keeps) is held of it as of any."""
+    ``quote_details`` with Haute's own columns and the store's, ``transaction_details`` with
+    Haute's, and ``haute_activity`` with the store's, so it takes none of their names,
+    whatever its case, nor the name of a column an earlier Haute's ``quote_details`` held
+    (``QUOTE_DETAILS_RETIRED``), which a form drops. What every column's name is held to (an
+    identifier, a length a database keeps) is held of it as of any."""
     folded = name.casefold()
     if folded in {held.casefold() for held in QUOTE_DETAILS_FIXED_NAMES}:
         return (
             f"The quote's reference cannot be named {name}: {QUOTE_DETAILS_NAME} holds a "
             "column of that name"
+        )
+    if folded in HAUTE_NAMES:
+        return (
+            f"The quote's reference cannot be named {name}: {TRANSACTION_NAME} holds a column of "
+            "that name"
         )
     if folded in {held.casefold() for held in QUOTE_DETAILS_RETIRED}:
         return (
@@ -1921,7 +1936,7 @@ def quote_details_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:
         name=QUOTE_DETAILS_NAME,
         rows="one",
         inputs=[
-            SchemaColumn(name=name, type=column_type, options=[*DETAILS_OPTIONS.get(name, ())])
+            SchemaColumn(name=name, type=column_type)
             for name, column_type in details_columns(reference)
         ],
     )
@@ -1949,14 +1964,20 @@ def _check_quote_details(table: SchemaTable) -> None:
     problem = reference_problem(reference)
     if problem is not None:
         raise ValueError(problem)
+    _check_details_rules(table.name, table.columns, reference)
+
+
+def _check_details_rules(table: str, columns: Iterable[SchemaColumn], reference: str) -> None:
+    """Refuse *columns*, those of an entry's details that *table* holds, given a rule or a
+    default that the column does not take (:func:`details_rules`)."""
     managed = managed_details(reference)
-    for column in table.columns:
+    for column in columns:
         given = {
             "required": column.required,
             "min": column.min is not None,
             "max": column.max is not None,
             "options": bool(column.options)
-            and tuple(column.options) != DETAILS_OPTIONS.get(column.name),
+            and tuple(column.options) != ENTRY_OPTIONS.get(column.name),
             "options_source": column.options_source is not None,
             "default_value": column.default_value not in ("", False),
         }
@@ -1967,10 +1988,9 @@ def _check_quote_details(table: SchemaTable) -> None:
         ]
         if refused:
             raise ValueError(
-                f"{QUOTE_DETAILS_NAME}.{column.name} is set by the underwriter app and takes no "
-                "rules or default"
+                f"{table}.{column.name} is set by the underwriter app and takes no rules or default"
                 if column.name in managed
-                else f"{QUOTE_DETAILS_NAME}.{column.name} takes no {', '.join(refused)}"
+                else f"{table}.{column.name} takes no {', '.join(refused)}"
             )
 
 
@@ -1978,11 +1998,19 @@ def _check_amounts(table: SchemaTable, reference: str) -> None:
     """Refuse a ``transaction_details`` that is not Haute's: a column that is no field, or a field
     of another type, named as another column is, charged as none can be, or given what no field
     takes. *reference* is the name the form gives the quote's reference."""
-    where = f"{TRANSACTION_NAME} is Haute's own table of what each quote charges"
+    where = f"{TRANSACTION_NAME} is Haute's own table of what each quote is and charges"
     if table.rows != "one":
         raise ValueError(f"{where}, one row for each: name yours otherwise")
     fields = table.amounts
-    made = {column.name for column in made_columns(fields)}
+    types = dict(ENTRY_COLUMNS)
+    entry = [column for column in table.own_inputs if column.name in types]
+    for column in entry:
+        if column.type != types[column.name] or column.index:
+            raise ValueError(
+                f"{TRANSACTION_NAME}.{column.name} is Haute's, and what it holds is not changed"
+            )
+    _check_details_rules(TRANSACTION_NAME, entry, reference)
+    made = {*types, *(column.name for column in made_columns(fields))}
     for block, outputs in ((table.own_inputs, False), (table.own_outputs, True)):
         for column in block:
             standard = standard_field(column.name)
@@ -2110,8 +2138,8 @@ def identity_clashes(spec: FormSpec) -> list[str]:
     ]
 
 
-def amounts_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:
-    """Haute's table of what each quote charges, as a form holds it when the project adds
+def transaction_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:
+    """Haute's table of what each quote is and charges, as a form holds it when the project adds
     nothing to it, led by the quote's identity under *reference*."""
     made = raw_amounts(None, reference)
     assert made is not None
@@ -2129,7 +2157,7 @@ def with_own_tables(spec: FormSpec) -> FormSpec:
         names.insert(0, QUOTE_DETAILS_NAME)
     if TRANSACTION_NAME not in names:
         reference = FormSchema(tables=tables).reference
-        tables.insert(names.index(QUOTE_DETAILS_NAME) + 1, amounts_table(reference))
+        tables.insert(names.index(QUOTE_DETAILS_NAME) + 1, transaction_table(reference))
     if len(tables) == len(spec.data_schema.tables):
         return spec
     return spec.model_copy(

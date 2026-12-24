@@ -7,7 +7,7 @@ When your quotes are keyed in through the project's [workbench](../../building-t
 
 A Workbench Input has no inputs: nothing connects into it. Its outputs come from the workbench's schema.
 
-- Each table of the schema that has inputs is a separate output, holding the table's inputs, except Haute's `transaction_details`, whose typed amounts Haute reads itself. The output is named by the table's name with `_input` (`ce_equipment_input`). Connect each output to the node that uses it.
+- Each table of the schema that has inputs is a separate output, holding the table's inputs. Of Haute's `transaction_details` it holds only what the transaction is: Haute reads the typed amounts itself. The output is named by the table's name with `_input` (`ce_equipment_input`). Connect each output to the node that uses it.
 - A pipeline has only one Quote Input or Workbench Input. Once it has either, the palette entry is greyed out with "Only one Quote Input or Workbench Input allowed per pipeline".
 - Enabling or disabling the workbench changes only what the palette offers. To swap a Quote Input for a Workbench Input, delete the Quote Input and drag in the Workbench Input.
 
@@ -50,7 +50,7 @@ A Workbench Input needs the project's workbench: in a project whose workbench is
 
 The node reads one quote, whatever change it is part of. Haute prices a mid-term adjustment (MTA) by running the pipeline on the policy as changed and as it was, each for the full term, and works out what to charge from the two. It never runs the pipeline for a cancellation. So the pipeline prices every quote for the full term and needs no steps of its own for either.
 
-`quote_details` says what a pipeline may need to know:
+The `transaction_details_input` output says what a pipeline may need to know:
 
 - **transaction_type** is `new` or `mta`.
 - **rating_date** is the day whose rates price the quote. Use it, not today's date, to choose the rates.
@@ -98,7 +98,7 @@ A value that doesn't fit its column, such as text in a number column, stops the 
 
 A live request never uses the sample. It holds one quote the same way, each table under its name: an object for a table with one row per quote, a list of objects for one with many. It is read into the tables the same way.
 
-A live request prices a new quote. One that asks for an MTA or a cancellation, or that holds `transaction_details`, is refused: the underwriter app prices those.
+A live request prices a new quote, and needn't hold `transaction_details`. One that asks for an MTA or a cancellation, or that gives an amount or an override there, is refused: the underwriter app prices those.
 
 ## The quote's reference and option
 

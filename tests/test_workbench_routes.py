@@ -93,7 +93,8 @@ DETAILS = {
     "index_values": [],
     "reference": "quote_reference",
 }
-#: What a request holds of ``transaction_details``: what is typed there, on no port.
+#: What the pipeline reads of ``transaction_details``: what an entry is, and nothing typed of
+#: what it charges.
 AMOUNTS = {
     **DETAILS,
     "name": "transaction_details",
@@ -101,14 +102,12 @@ AMOUNTS = {
     "columns": [
         table_column("quote_reference", "str"),
         table_column("quote_option", "int"),
-        table_column("mta_fee", "float", 2),
-        table_column("cancellation_fee", "float", 2),
-        table_column("premium_override", "float", 2),
-        table_column("policy_fee_override", "float", 2),
-        table_column("mta_fee_override", "float", 2),
-        table_column("cancellation_fee_override", "float", 2),
-        table_column("refund_fees", "bool"),
-        table_column("override_reason", "str"),
+        table_column("transaction_type", "str"),
+        table_column("effective_date", "date"),
+        table_column("rates_basis", "str"),
+        table_column("rating_date", "date"),
+        table_column("cancelled_from_inception", "bool"),
+        table_column("cancellation_reason", "str"),
     ],
 }
 

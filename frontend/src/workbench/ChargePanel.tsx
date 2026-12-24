@@ -14,7 +14,7 @@ import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
 import { changedText } from "../utils/changeWords"
 import { chargeRows, turned, turnedText, type ChargeRow } from "../utils/chargeRows"
 import type { PolicyChange } from "../utils/policyChange"
-import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, RATES_BASES, transactionType, type RatesBasis } from "../utils/quoteIdentity"
+import { ENTRY_DETAILS, RATES_BASES, transactionType, type RatesBasis } from "../utils/quoteIdentity"
 import { cellKey } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
 import { isAmounts, madeFor, OVERRIDE_REASON, REFUND_FEES, TOTAL_CHARGED } from "../utils/transactionAmounts"
@@ -57,7 +57,6 @@ function fieldOf(table: SchemaTable, name: string, required = false): Fillable {
 
 function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set())
-  const details = form.schema.tables.find((table) => table.name === QUOTE_DETAILS_NAME) as SchemaTable
   const amounts = form.schema.tables.find(isAmounts) as SchemaTable
   const { price, basis, rows, readOnly, locked } = values
   const charge = price?.charge ?? null
@@ -110,21 +109,21 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
       <div className="flex min-w-[260px] flex-1 flex-col gap-2">
         {refunds ? (
           <>
-            {tick(fieldOf(details, QUOTE_DETAILS.cancelled_from_inception))}
+            {tick(fieldOf(amounts, ENTRY_DETAILS.cancelled_from_inception))}
             <div className="flex flex-wrap gap-x-3 gap-y-2">
-              {field(fieldOf(details, QUOTE_DETAILS.effective_date, true), "w-36")}
-              {field(fieldOf(details, QUOTE_DETAILS.cancellation_reason, true), "w-56")}
+              {field(fieldOf(amounts, ENTRY_DETAILS.effective_date, true), "w-36")}
+              {field(fieldOf(amounts, ENTRY_DETAILS.cancellation_reason, true), "w-56")}
             </div>
             {tick(fieldOf(amounts, REFUND_FEES))}
           </>
         ) : (
           <div className="flex flex-wrap gap-x-6 gap-y-2">
-            {field(fieldOf(details, QUOTE_DETAILS.effective_date, true), "w-36")}
+            {field(fieldOf(amounts, ENTRY_DETAILS.effective_date, true), "w-36")}
             <Rates
-              label={fieldLabel(fieldOf(details, QUOTE_DETAILS.rates_basis))}
-              chosen={rows[details.name]?.[0]?.[QUOTE_DETAILS.rates_basis]}
-              onChoose={(rates) => values.setCell(details.name, 0, QUOTE_DETAILS.rates_basis, rates)}
-              disabled={off(details.name, QUOTE_DETAILS.rates_basis)}
+              label={fieldLabel(fieldOf(amounts, ENTRY_DETAILS.rates_basis))}
+              chosen={typed[ENTRY_DETAILS.rates_basis]}
+              onChoose={(rates) => values.setCell(amounts.name, 0, ENTRY_DETAILS.rates_basis, rates)}
+              disabled={off(amounts.name, ENTRY_DETAILS.rates_basis)}
               charge={charge}
               total={fieldOf(amounts, TOTAL_CHARGED)}
               stale={stale}

@@ -33,7 +33,7 @@ import os
 import re
 import stat
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -53,6 +53,8 @@ from haute._json_files import ANY, JsonPath, at, render_json_bytes
 from haute._temp_folder import haute_temp_root
 from haute._workbench_amounts import (
     AMOUNT_DECIMALS,
+    ENTRY_NAMES,
+    ENTRY_OPTIONS,
     FIELD_ANY,
     FIELD_TYPED,
     PREMIUM,
@@ -73,16 +75,15 @@ from haute._workbench_folder_files import (
     NAME_PATTERN,
     NOT_IN_COMPONENT_FILE,
     SAMPLE,
-    AmountsFile,
     IndexFile,
     PlacementFile,
     QuoteDetailsFile,
     SheetFile,
     ShowWhenFile,
     TableFile,
+    TransactionFile,
 )
 from haute._workbench_form import (
-    DETAILS_OPTIONS,
     QUOTE_DETAILS_NAME,
     ExcelCellsExport,
     ExportWidget,
@@ -304,7 +305,7 @@ def render_folder_file(value: BaseModel | list[Any]) -> bytes:
         else _a_condition
         if isinstance(value, COMPONENT_FILES)
         else _schema_one_line
-        if isinstance(value, TableFile | QuoteDetailsFile | AmountsFile)
+        if isinstance(value, TableFile | QuoteDetailsFile | TransactionFile)
         else _never
     )
     return render_json_bytes(data, one_line=one_line)
@@ -511,8 +512,18 @@ def _table_file_model(table: SchemaTable, problems: list[str]) -> TableFile:
 
 
 def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
-    columns: list[dict[str, Any]] = []
-    for column in table.columns:
+    # The reference's name is the table's first column's; written only when the project
+    # gave it one (the files hold only what is set).
+    return QuoteDetailsFile.model_validate(
+        {"reference": table.columns[0].name, "columns": _details_given(table.columns)}
+    )
+
+
+def _details_given(columns: Iterable[SchemaColumn]) -> list[dict[str, Any]]:
+    """What the project gives each of *columns*, those of an entry's details, that it gives
+    something."""
+    details: list[dict[str, Any]] = []
+    for column in columns:
         given = {
             key: value
             for key, value in column.model_dump(mode="json").items()
@@ -522,19 +533,18 @@ def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
             # own are not the project's.
             and not (
                 key == "options"
-                and (column.options_source is not None or column.name in DETAILS_OPTIONS)
+                and (column.options_source is not None or column.name in ENTRY_OPTIONS)
             )
         }
         if given:
-            columns.append({"name": column.name, **given})
-    # The reference's name is the table's first column's; written only when the project
-    # gave it one (the files hold only what is set).
-    return QuoteDetailsFile.model_validate({"reference": table.columns[0].name, "columns": columns})
+            details.append({"name": column.name, **given})
+    return details
 
 
-def _amounts_file(table: SchemaTable) -> AmountsFile:
-    """*table*'s, ``transaction_details``', file: of each field what the project gives it, and a
-    field of Haute's given nothing left out. The columns Haute makes are not written."""
+def _transaction_file(table: SchemaTable) -> TransactionFile:
+    """*table*'s, ``transaction_details``', file: of each column saying what an entry is and of
+    each field what the project gives it, and one of Haute's given nothing left out. The columns
+    Haute makes are not written."""
     blocks: dict[str, list[dict[str, Any]]] = {"inputs": [], "outputs": []}
     for name, column in table.amounts.items():
         output, standard = table.is_output(name), standard_field(name)
@@ -553,7 +563,8 @@ def _amounts_file(table: SchemaTable) -> AmountsFile:
             given["charge"] = data["charge"]
         if given:
             blocks["outputs" if output else "inputs"].append({"name": name, **given})
-    return AmountsFile.model_validate(blocks)
+    said = [column for column in table.own_inputs if column.name in ENTRY_NAMES]
+    return TransactionFile.model_validate({"columns": _details_given(said), **blocks})
 
 
 def _sample_rows(table: SchemaTable, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -598,7 +609,7 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
         model: BaseModel = (
             _quote_details_file(table)
             if table.name == QUOTE_DETAILS_NAME
-            else _amounts_file(table)
+            else _transaction_file(table)
             if table.name == TRANSACTION_NAME
             else _table_file_model(table, problems)
         )
@@ -1139,17 +1150,17 @@ def form_from_files(
     }
     for column in quote_details["inputs"]:
         column.update(given.get(column["name"], {}))
-    # A project from before Haute's table of what each quote charges takes it as it is read, and
-    # is written with it at its next save.
-    amounts: AmountsFile = (
-        _parse(config, files, _table_file(TRANSACTION_NAME), AmountsFile)
+    # A project from before Haute's table of what each quote is and charges takes it as it is
+    # read, and is written with it at its next save.
+    transaction: TransactionFile = (
+        _parse(config, files, _table_file(TRANSACTION_NAME), TransactionFile)
         if TRANSACTION_NAME in index.tables
-        else AmountsFile()
+        else TransactionFile()
     )
-    tables: list[dict[str, Any]] = [
-        quote_details,
-        {"name": TRANSACTION_NAME, **amounts.model_dump(mode="json", exclude_unset=True)},
-    ]
+    given_there = transaction.model_dump(mode="json", exclude_unset=True)
+    said = given_there.pop("columns", [])
+    given_there["inputs"] = [*said, *given_there.get("inputs", [])]
+    tables: list[dict[str, Any]] = [quote_details, {"name": TRANSACTION_NAME, **given_there}]
     parsed_tables: list[tuple[str, TableFile]] = []
     for name in index.tables[1:]:
         if name == TRANSACTION_NAME:

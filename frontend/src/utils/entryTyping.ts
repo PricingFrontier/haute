@@ -1,27 +1,27 @@
 /**
  * Who fills each column of Haute's own tables, and on which entries of the quotes
- * (specs/workbench): the columns of quote_details that say what a change is and those of
- * `transaction_details` are typed on some entries and empty on the others (`typedOn`), some
+ * (specs/workbench): the columns of `transaction_details` that say what a change is and what it
+ * charges are typed on some entries and empty on the others (`typedOn`), some
  * Haute works out (`isWorkedOut`), and an MTA or a cancellation takes the rest from the version
  * of the policy it changes (`isLockedInput`). The server's rules are `typed_on`, `worked_out`,
  * `request_inputs` and `locked_inputs` in `src/haute/_workbench_form.py`, held to one set of
  * examples with these. It imports neither `workbenchForm` nor `sheetVisibility`, which import it.
  */
 import type { SchemaColumn, SchemaTable } from "../api/types"
-import { TRANSACTION_NAME, isManagedDetail, QUOTE_DETAILS, QUOTE_DETAILS_NAME, type QuoteDetailName, type TransactionType } from "./quoteIdentity"
+import { TRANSACTION_NAME, type EntryDetailName, isEntryDetail, isManagedDetail, QUOTE_DETAILS, QUOTE_DETAILS_NAME, type TransactionType } from "./quoteIdentity"
 import { amountKind, amountTypedOn, isMadeColumn } from "./transactionAmounts"
 
 type Table = Pick<SchemaTable, "name" | "inputs" | "outputs">
 type Named = Pick<SchemaColumn, "name">
 
-/** A rule a column of quote_details may take in the schema (`DETAILS_TYPED`). */
+/** A rule a column of an entry's details may take in the schema (`DETAILS_TYPED`). */
 export type DetailRule = "required" | "min" | "max" | "options" | "options_source" | "default_value"
 
 /**
  * The columns that say what a change is, by name: the entries an underwriter types each on,
  * empty and taking no typing on any other, and the rules it takes (`CHANGE_DETAILS`).
  */
-const CHANGE_DETAILS: Readonly<Partial<Record<QuoteDetailName, { typedOn: readonly TransactionType[]; rules: readonly DetailRule[] }>>> = {
+const CHANGE_DETAILS: Readonly<Partial<Record<EntryDetailName, { typedOn: readonly TransactionType[]; rules: readonly DetailRule[] }>>> = {
   effective_date: { typedOn: ["mta", "cancellation"], rules: [] },
   cancellation_reason: { typedOn: ["cancellation"], rules: ["options", "options_source"] },
   cancelled_from_inception: { typedOn: ["cancellation"], rules: [] },
@@ -46,8 +46,8 @@ const QUOTE_DETAILS_STORE_ONLY: ReadonlySet<string> = new Set([
   QUOTE_DETAILS.validation_passed,
 ])
 
-/** The entries the quote_details column `name` is typed on, for one saying what a change is; null for any other. */
-export const detailTypedOn = (name: string): readonly TransactionType[] | null => CHANGE_DETAILS[name as QuoteDetailName]?.typedOn ?? null
+/** The entries the column `name` of an entry's details is typed on, for one saying what a change is; null for any other. */
+const detailTypedOn = (name: string): readonly TransactionType[] | null => CHANGE_DETAILS[name as EntryDetailName]?.typedOn ?? null
 
 /**
  * The entries an underwriter types the column `name` of `table` on, for one that says what a
@@ -55,7 +55,7 @@ export const detailTypedOn = (name: string): readonly TransactionType[] | null =
  * with none is filled by the pipeline or by Haute. Null for every other column (`typed_on`).
  */
 export const typedOn = (table: Table, name: string): readonly TransactionType[] | null =>
-  table.name === QUOTE_DETAILS_NAME ? detailTypedOn(name) : table.name === TRANSACTION_NAME ? amountTypedOn(table, name) : null
+  table.name !== TRANSACTION_NAME ? null : isEntryDetail(name) ? detailTypedOn(name) : amountTypedOn(table, name)
 
 /** Whether the column `name` of `table` is typed on some entry and not on one of `type`, where it is empty (`untyped_inputs`). */
 export function isUntyped(table: Table, name: string, type: TransactionType): boolean {
@@ -101,14 +101,14 @@ export function isLockedInput(table: Table, column: Named, type: TransactionType
 }
 
 /**
- * Whether `column` of `table` takes `rule`: of quote_details' columns, none the app sets does,
+ * Whether `column` of `table` takes `rule`: of the columns of an entry's details, none the app sets does,
  * and those saying what a change is take their own (`details_rules`); a field of
  * `transaction_details` takes no allowed values, an amount typed as it is, and one the pipeline
  * fills, whose value is asked for on the entries it is charged on, none (`FIELD_TYPED`).
  */
 export function takesRule(table: Table, column: Pick<SchemaColumn, "name">, rule: DetailRule): boolean {
-  if (table.name === TRANSACTION_NAME) return amountKind(table, column.name) === "typed" && rule !== "options" && rule !== "options_source"
-  if (table.name !== QUOTE_DETAILS_NAME) return true
   if (isManagedDetail(table, column)) return false
-  return CHANGE_DETAILS[column.name as QuoteDetailName]?.rules.includes(rule) ?? true
+  if (table.name !== TRANSACTION_NAME) return true
+  if (isEntryDetail(column.name)) return CHANGE_DETAILS[column.name]?.rules.includes(rule) ?? false
+  return amountKind(table, column.name) === "typed" && rule !== "options" && rule !== "options_source"
 }

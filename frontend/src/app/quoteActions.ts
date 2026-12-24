@@ -5,7 +5,7 @@
  */
 import type { QuoteSource } from "../api/app"
 import type { FormSpec, WorkbenchAppPolicyEntry, WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../api/types"
-import { earliestChange, entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
+import { earliestChange, ENTRY_DETAILS, entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
 import { dayText } from "../utils/isoDate"
 import type { PolicyChange } from "../utils/policyChange"
 import { detailLabel, STAGE_LABEL } from "./quoteValues"
@@ -21,7 +21,7 @@ export const underSource = (source: Pick<QuoteSource, "relation" | "continues"> 
   source !== null && (source.continues === true || source.relation === "alternative" || source.relation === "mta" || source.relation === "cancellation")
 
 /** What `quote` is: a quote of its own, or an MTA or a cancellation of one. */
-export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): TransactionType => entryType(quote.details[QUOTE_DETAILS.transaction_type]) ?? "new"
+export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): TransactionType => entryType(quote.details[ENTRY_DETAILS.transaction_type]) ?? "new"
 
 /** An MTA and a cancellation as the app names each. */
 export const CHANGE_LABEL: Readonly<Record<PolicyChange, string>> = { mta: "MTA", cancellation: "Cancellation" }

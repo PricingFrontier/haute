@@ -10,9 +10,9 @@ the form. In a quote, and in a priced
 quote, a one-row table is an object under its table's name and a many-row table a list of
 objects, ``{"policy_details": {...}, "equipment": [{...}, ...]}``: a request holds the
 inputs and a response the outputs. A block with no column of its own is not a port: there
-is nothing to read into or to fill. Nor are the inputs of Haute's ``transaction_details``,
-what is typed of a charge, which a request holds and no node reads
-(:attr:`WorkbenchTable.has_port`). Every table but ``quote_details`` leads with the quote's
+is nothing to read into or to fill. Of Haute's ``transaction_details``, the pipeline reads the
+columns saying what an entry is; what is typed of its charges a request holds and no node reads
+(:func:`pipeline_tables`). Every table but ``quote_details`` leads with the quote's
 identity, its ``reference`` and ``option``: a request gives them in ``quote_details`` alone
 (:func:`request_columns`), and the frames and the response carry them on every row.
 """
@@ -33,7 +33,7 @@ from haute._graph_utils import is_frame_label
 from haute._json_safe import carried_whole, non_finite_float_token, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
-from haute._workbench_amounts import TRANSACTION_NAME
+from haute._workbench_amounts import ENTRY_NAMES, TRANSACTION_NAME
 from haute._workbench_charge import rounded_amount
 from haute._workbench_form import (
     PREVIOUS_KEY,
@@ -44,6 +44,7 @@ from haute._workbench_form import (
     ColumnType,
     IndexKind,
     cancels,
+    entry_details,
     entry_type,
     identity_columns,
     index_text_limit,
@@ -230,10 +231,8 @@ class WorkbenchTable(_Strict):
 
     @property
     def has_port(self) -> bool:
-        """Whether a node has a port for it: it holds a column, and is not the inputs of Haute's
-        ``transaction_details``, which Haute reads and no pipeline does (``isPort`` in the
-        view)."""
-        return bool(self.columns) and not (self.name == TRANSACTION_NAME and self.side == "input")
+        """Whether a node has a port for it: it holds a column (``isPort`` in the view)."""
+        return bool(self.columns)
 
     @property
     def frame_schema(self) -> pl.Schema:
@@ -381,15 +380,37 @@ class WorkbenchTables:
 
 
 def workbench_tables(spec: FormSpec) -> WorkbenchTables:
-    tables, response_tables = input_tables(spec), output_tables(spec)
+    sample = sample_quote(spec)
     # What is typed of its charges is Haute's to read, as the version it changes is.
-    sample = {name: part for name, part in sample_quote(spec).items() if name != TRANSACTION_NAME}
-    return WorkbenchTables(tables, sample, response_tables)
+    said = {n: v for n, v in sample.pop(TRANSACTION_NAME, {}).items() if n in ENTRY_NAMES}
+    if said:
+        sample[TRANSACTION_NAME] = said
+    return WorkbenchTables(pipeline_tables(spec), sample, output_tables(spec))
+
+
+def pipeline_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
+    """The Workbench Input's tables: :func:`input_tables`, with ``transaction_details`` holding
+    the quote's identity and the columns that say what an entry is, and none typed of a charge,
+    which Haute reads and no pipeline does."""
+    return tuple(
+        table
+        if table.name != TRANSACTION_NAME
+        else table.model_copy(
+            update={
+                "columns": [
+                    column
+                    for column in table.columns
+                    if column.name in (table.reference, QUOTE_OPTION, *ENTRY_NAMES)
+                ]
+            }
+        )
+        for table in input_tables(spec)
+    )
 
 
 def input_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
-    """The Workbench Input's tables: each input table's input side, the quote's identity and
-    its inputs, in schema order, checked."""
+    """The tables a request holds: each input table's input side, the quote's identity and
+    its inputs, in schema order, checked. The pipeline reads them as :func:`pipeline_tables`."""
     tables = tuple(_input_side(table) for table in spec.data_schema.tables if table.has_inputs)
     check_tables(tables, owner="Workbench Input")
     return tables
@@ -814,8 +835,7 @@ def _quoted(
     the sheet, by its name, and whether anything is typed. A row nothing is typed in is left
     out, unless *carried* says it holds something the sheets do not show."""
     held = cancels(spec.sample)
-    details = next(iter(spec.sample.get(QUOTE_DETAILS_NAME) or []), {})
-    kind = entry_type(details.get(TRANSACTION_TYPE))
+    kind = entry_type(entry_details(spec.sample).get(TRANSACTION_TYPE))
     sample: dict[str, Any] = {}
     numbers: dict[str, list[int]] = {}
     typed = False
@@ -853,25 +873,25 @@ def _quoted(
             if (record := _record(table, columns, row, number, held=held))
             or (carried is not None and carried(row))
         ]
+        if table.name == TRANSACTION_NAME:
+            # Whose rates price it is said of a quote with nothing typed there too.
+            rated = _rated(numbered[0][1] if numbered else {}, sample)
+            numbered = [(1, rated)] if rated else []
         if numbered:
             records = [record for _, record in numbered]
-            if table.name == QUOTE_DETAILS_NAME:
-                records = [_rated(table, record) for record in records]
             sample[table.name] = records if table.rows == "many" else records[0]
             if table.rows == "many":
                 numbers[table.name] = [number for number, _ in numbered]
     return sample, numbers, typed
 
 
-def _rated(table: SchemaTable, details: Mapping[str, Any]) -> dict[str, Any]:
-    """*details*, a quote's ``quote_details`` read from its sheets, with the day whose rates
-    price it as Haute works it out (:func:`haute._workbench_form.rating_date`), whatever the
-    sheets hold for it."""
-    rated = {name: value for name, value in details.items() if name != "rating_date"}
-    day = rating_date(details)
-    if day is None or not any(column.name == "rating_date" for column in table.inputs):
-        return rated
-    return {**rated, "rating_date": day}
+def _rated(transaction: Mapping[str, Any], quote: Mapping[str, Any]) -> dict[str, Any]:
+    """*transaction*, a quote's ``transaction_details`` read from its sheets as *quote*, the tables
+    read before it, was, with the day whose rates price it as Haute works it out
+    (:func:`haute._workbench_form.rating_date`), whatever the sheets hold for it."""
+    rated = {name: value for name, value in transaction.items() if name != "rating_date"}
+    day = rating_date(entry_details({**quote, TRANSACTION_NAME: rated}))
+    return rated if day is None else {**rated, "rating_date": day}
 
 
 def quote_request_rows(

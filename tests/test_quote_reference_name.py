@@ -163,6 +163,10 @@ def test_the_old_name_is_a_column_of_a_tables_own_once_the_reference_is_renamed(
         "source_reference",
         "currency",
         "Valid_Until",
+        "transaction_type",
+        "Effective_Date",
+        "mta_fee",
+        "total_charged",
     ],
 )
 def test_the_reference_takes_no_name_haute_or_the_store_holds_beside_it(name: str) -> None:
