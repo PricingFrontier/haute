@@ -178,22 +178,22 @@ describe("NewQuoteWindow", () => {
       const [details, ...rest] = held.schema.tables
       return { ...held, schema: { tables: [details, amounts, ...rest] } }
     }
-    const policy = (details: Record<string, string> = HELD, quote: Parameters<typeof answer>[0] = {}, dropped: string[] = []) =>
+    const policy = (details: Record<string, string | boolean> = HELD, quote: Parameters<typeof answer>[0] = {}, dropped: string[] = []) =>
       vi.mocked(openAppQuote).mockResolvedValue(
         answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01", content_version: 3, version: 7, ...quote }, { values: { policy: [{ state: "NY" }], quote_details: [details] }, dropped }),
       )
     const open = (relation: "mta" | "cancellation" | "alternative", option = 1) => act(() => store().openDerived({ reference: "ABC-1", option, relation }, { label: `ABC-1/${option}` }))
 
     it("asks an MTA for its date, in the policy's period, and makes it from the policy as the window was filled", async () => {
-      policy()
+      policy({ ...HELD, is_renewal: true })
       vi.mocked(createAppQuote).mockResolvedValue(made({ option: 2, stage: "quote" }))
       shown()
       await open("mta")
 
       expect(screen.getByRole("dialog", { name: "MTA of ABC-1/1" })).toBeInTheDocument()
-      // Its name and dates are the policy's, so the window does not ask for them.
-      expect(labels()).toEqual(["quote_reference", "effective_date", "rates_basis", "insured", "broker", "is_renewal"])
-      expect(field("Quote reference")).toBeDisabled()
+      // Its reference, name, dates and whether it is a renewal are the policy's, so the window
+      // does not ask for them.
+      expect(labels()).toEqual(["effective_date", "rates_basis", "insured", "broker"])
       expect(field("Effective date")).toHaveFocus()
       // Its policy's rates until the effective date's are picked, as most MTAs are priced.
       expect(field("Rates basis")).toHaveValue("Inception")
@@ -214,7 +214,7 @@ describe("NewQuoteWindow", () => {
       await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/2/edit"))
       const [body, source, reference] = vi.mocked(createAppQuote).mock.calls[0]
       expect([source, reference]).toEqual([{ reference: "ABC-1", option: 1, relation: "mta", content_version: 3 }, null])
-      expect(body.values).toEqual({ policy: [{ state: "NY" }], quote_details: [{ quote_name: "Fleet", insured: "Acme Ltd", ...DATES, effective_date: "2026-08-08", rates_basis: "Effective date" }] })
+      expect(body.values).toEqual({ policy: [{ state: "NY" }], quote_details: [{ quote_name: "Fleet", insured: "Acme Ltd", ...DATES, is_renewal: true, effective_date: "2026-08-08", rates_basis: "Effective date" }] })
     })
 
     it("asks a cancellation whether it is from inception, for its date, its reason, its fee and whether the fees go back, the reason one there must be", async () => {
@@ -226,7 +226,7 @@ describe("NewQuoteWindow", () => {
       await open("cancellation")
 
       expect(screen.getByRole("dialog", { name: "Cancel policy ABC-1/1" })).toBeInTheDocument()
-      expect(labels()).toEqual(["quote_reference", "cancelled_from_inception", "effective_date", "cancellation_reason", "cancellation_fee", "refund_fees"])
+      expect(labels()).toEqual(["cancelled_from_inception", "effective_date", "cancellation_reason", "cancellation_fee", "refund_fees"])
       expect(field("Cancellation fee")).toHaveValue("35.00")
       key("Effective date", "2026-08-08")
       expect(create()).toHaveAttribute("title", "Cancellation reason: Required")
@@ -285,7 +285,7 @@ describe("NewQuoteWindow", () => {
       vi.mocked(createAppQuote).mockResolvedValue(made({ option: 3, stage: "quote" }))
       await open("alternative", 2)
       expect(screen.getByRole("dialog", { name: "Alternative of ABC-1/2" })).toBeInTheDocument()
-      expect(labels()).toEqual(["quote_reference", "effective_date", "rates_basis", "insured", "broker", "is_renewal"])
+      expect(labels()).toEqual(["effective_date", "rates_basis", "insured", "broker"])
       expect(field("Effective date")).toHaveValue("2026-08-08")
       expect(field("Rates basis")).toHaveValue("Effective date")
       fireEvent.click(create())
@@ -335,7 +335,7 @@ describe("NewQuoteWindow", () => {
       act(() => store().offerKept())
 
       expect(screen.getByRole("dialog", { name: "MTA of ABC-1/1" })).toBeInTheDocument()
-      expect(labels()).toEqual(["quote_reference", "effective_date", "rates_basis", "insured", "broker", "is_renewal"])
+      expect(labels()).toEqual(["effective_date", "rates_basis", "insured", "broker"])
       expect(field("Effective date")).toHaveValue("2026-08-08")
     })
   })

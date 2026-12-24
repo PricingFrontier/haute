@@ -3090,12 +3090,13 @@ Out of scope:
   the quote's name required, as it is never changed after, and every value fitting its
   column, a required one left empty for Mark final to ask for;
   Create waits on them, and Cancel or `Escape` closes a window that has sent nothing,
-  leaving the page behind it as it was. MTA's and Cancel policy's hold the reference, its
-  source's, taking no typing, then the columns saying what the change is
+  leaving the page behind it as it was. MTA's and Cancel policy's are of
+  the policy their title names, so they hold neither the reference nor, on an MTA, `is_renewal`,
+  each the version's: first the columns saying what the change is
   that are typed on one (`effective_date` and an MTA's `rates_basis`, on Inception; a cancellation's
   `cancelled_from_inception`, `effective_date`, `cancellation_reason`, `cancellation_fee` and
-  `refund_fees`), then, on an MTA, any other that takes typing on one (`insured`,
-  `broker` and `is_renewal`): the date required and within the days a change of the version can
+  `refund_fees`), then, on an MTA, `insured`
+  and `broker`: the date required and within the days a change of the version can
   take effect on, or the inception date where the cancellation is from it, the reason required, one of
   its list where it has one, and the fee left
   empty or within its range. The rest is the version's, as the window was filled from it;

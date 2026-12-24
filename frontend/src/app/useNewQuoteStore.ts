@@ -140,12 +140,13 @@ interface NewQuoteState {
 const askedFor = (name: string, kind: TransactionType): boolean => name === NAME_COLUMN || (CHANGE_CHECKS[kind][name]?.includes("required") ?? false)
 
 /**
- * The window's fields for a `kind`: the reference, the quote_details column the release's
+ * The window's fields for a `kind`: a quote's reference, the quote_details column the release's
  * form names it (`referenceName`), keyed in the window alone, then the columns the underwriter
  * types on one: those of quote_details saying what a change is, **Cancelled from inception**
  * first, what a cancellation is charged and whether it refunds the fees, then the other columns
  * of quote_details, each in the table's order. The reference and what the window asks for are
- * required.
+ * required. A change is its policy's, which its title names, so its window asks for neither the
+ * reference nor whether it is a renewal.
  */
 export function windowFields(form: FormSpec, kind: TransactionType): ShownField[] {
   const table = form.schema.tables.find((candidate) => candidate.name === QUOTE_DETAILS_NAME)
@@ -154,7 +155,7 @@ export function windowFields(form: FormSpec, kind: TransactionType): ShownField[
   const managed = managedDetails(named)
   const reference = table.inputs.find((column) => column.name === named)
   const typed = table.inputs
-    .filter((column) => !managed.has(column.name) && !isLockedInput(table, column, kind))
+    .filter((column) => !managed.has(column.name) && !isLockedInput(table, column, kind) && (kind === "new" || column.name !== QUOTE_DETAILS.is_renewal))
     .map((column) => (askedFor(column.name, kind) ? { ...column, required: true } : column))
   const says = typed.filter((column) => detailTypedOn(column.name) !== null)
   const inception = ({ name }: SchemaColumn) => name === QUOTE_DETAILS.cancelled_from_inception
@@ -162,7 +163,7 @@ export function windowFields(form: FormSpec, kind: TransactionType): ShownField[
   const charged = amounts !== undefined && kind === "cancellation" ? amounts.inputs.filter((column) => column.charge?.on.includes(kind) || column.name === REFUND_FEES) : []
   const fields = (of: SchemaTable, columns: SchemaColumn[]): ShownField[] => columns.map((column) => ({ key: columnKey(of.name, column.name), found: { table: of, column } }))
   return [
-    ...fields(table, [...(reference === undefined ? [] : [{ ...reference, required: true }]), ...says.filter(inception), ...says.filter((column) => !inception(column))]),
+    ...fields(table, [...(reference === undefined || kind !== "new" ? [] : [{ ...reference, required: true }]), ...says.filter(inception), ...says.filter((column) => !inception(column))]),
     ...(amounts === undefined ? [] : fields(amounts, charged)),
     ...fields(table, typed.filter((column) => detailTypedOn(column.name) === null)),
   ]

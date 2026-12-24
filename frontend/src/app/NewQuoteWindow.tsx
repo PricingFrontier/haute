@@ -1,7 +1,7 @@
 /**
  * The New quote window (specs/workbench), over the page it was asked for from: the
- * reference, its source's and taking no typing for an alternative, an MTA or a cancellation, and
- * for a renewal which reference it goes under, asked first, then
+ * reference, its source's and taking no typing for an alternative, left out for an MTA or a
+ * cancellation, and for a renewal which reference it goes under, asked first, then
  * the columns the underwriter types on what is made, drawn as a Collection draws them, with Create and
  * Cancel; while its creation is unanswered it takes no typing, and with no answer it offers
  * Try again, sending what was sent, and Close, keeping it.
