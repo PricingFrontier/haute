@@ -96,6 +96,37 @@ GROUP BY d.quote_reference, COALESCE(d.term, 1);
 
 Both are empty for a term with an entry whose amounts are missing or are of an earlier save, so a cost is never understated.
 
+## What each entry charged
+
+[`transaction_amounts`](../../building-the-workbench/schema.md#transaction-amounts) has two figures for each amount:
+
+- **premium** is for the full term of the policy as the quote or MTA leaves it. Adding these up counts the same cover more than once.
+- **premium_charged** is what that quote, MTA or cancellation charged, negative for a refund. Add these up for what the customer paid. **total_charged** is the same with the fees.
+
+They count only while **charge_version** in `quote_details` equals **content_version**. The two differ when the quote was last saved without a price, or by a version of Haute from before the table. Every policy and change whose amounts don't count:
+
+```sql
+SELECT d.quote_reference, d.quote_option, d.transaction_type, d.stage
+FROM quote_details AS d
+WHERE d.stage IN ('bound', 'actioned')
+  AND (d.charge_version IS NULL OR d.charge_version <> d.content_version)
+ORDER BY d.quote_reference, d.quote_option;
+```
+
+Everything charged or refunded from a day in 2026:
+
+```sql
+SELECT COALESCE(d.effective_date, d.inception_date) AS from_day,
+       d.broker, a.premium_charged, a.total_charged
+FROM quote_details AS d
+JOIN transaction_amounts AS a ON a.quote_reference = d.quote_reference
+                             AND a.quote_option = d.quote_option
+WHERE d.stage IN ('bound', 'actioned')
+  AND d.charge_version = d.content_version
+  AND COALESCE(d.effective_date, d.inception_date) BETWEEN '2026-01-01' AND '2026-12-31'
+ORDER BY from_day, d.quote_reference, d.quote_option;
+```
+
 ## How quotes ended
 
 How many quotes each broker's clients took up, and how many were declined or [not taken up](../../building-the-workbench/underwriter-app.md#a-quote-that-wont-be-bound), counting each option:
@@ -146,6 +177,8 @@ A table holds each quote as it was last saved:
 | **priced_release** | The release that priced it |
 | **source_reference**, **source_option**, **source_relation** | The quote it was made from, and how |
 | **content_version**, **source_version** | **quote_version** when its values last changed, and the same for the quote it was made from, as it was then |
+| **charge_version** | **content_version** when its amounts were last worked out ([What each entry charged](#what-each-entry-charged)) |
+| **charge_fields** | The amounts its total is made of, by name, separated by commas |
 | **handover_note**, **note_by**, **note_at** | The handover note, who wrote it and when |
 
 Beside your tables sits `haute_activity`, a row for each thing done to a quote:
@@ -156,6 +189,7 @@ Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 | **occurred_at**, **actor** | When, and by whom |
 | **quote_version** | The quote's **quote_version** after it, or the one exported |
 | **reason** | Why, where the app asked |
+| **charge** | On a save, what was worked out, as JSON text: each amount before and after, anything typed over it and why, and the total |
 | **effective_date**, **changes** | On an [amendment of a bound quote](../../building-the-workbench/underwriter-app.md#amending-a-bound-quote), `endorsed`: the day it takes effect, and what it changed and was warned of, as JSON text |
 
 Your tables hold a quote's newest wording from the moment it is amended. What it said before is in **changes**:

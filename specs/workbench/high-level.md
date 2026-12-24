@@ -95,8 +95,10 @@ Out of scope:
   only from its date; undoing an endorsement, which another corrects, or any entry but the
   current version; reinstating a policy cancelled; changing the policy's period; a policy
   bound outside the workbench; carrying what was typed on an entry gone out of date onto a new
-  one; fields of a cancellation beyond its date, reason and fee; keeping the file an Export
-  made; and a permission of its own to bind, action or undo.
+  one; fields of a cancellation beyond its date, its reason and what it charges; an amount for each
+  vessel or other row; short-period scales and minimum retained premiums that Haute works out; an
+  override that moves the fields worked out from it; an MTA or a cancellation through a deployed
+  endpoint; keeping the file an Export made; and a permission of its own to bind, action or undo.
 - `haute init`'s other scaffolding ([cli](../cli/high-level.md),
   [pipeline-config](../pipeline-config/high-level.md)).
 
@@ -311,8 +313,8 @@ Out of scope:
   exported by each Export to an Excel workbook of cells the form holds, the answer a
   workbook. Each step is printed; one that fails, a quote that cannot be put on the sheets
   among them, fails the command after them all, and a quote that cannot be marked final
-  is said and left unexported. An MTA's or a cancellation's test quote is priced on the
-  version it holds under `haute_previous`, as the impact report's are (below), and nothing of
+  is said and left unexported. An MTA's or a cancellation's test quote is priced and charged from
+  the version it holds under `haute_previous`, as the impact report's are (below), and nothing of
   it is saved: the app makes one only from a policy it keeps. A project with no test quotes opens its store and saves
   nothing. Nothing of a hosted environment is reached.
 - **Rolling the hosted app out.** `haute app rollout ENVIRONMENT` rolls the Container App
@@ -473,8 +475,8 @@ Out of scope:
   that app's own release and form revision. Staging's store holds none of production's
   quotes, so the version an MTA or a cancellation changes is read from production too
   (`GET /api/app/quotes/{reference}/{option}/previous`) and sent beside the values to both
-  (`previous`), its whole numbers exact however large. A staging release whose Previous
-  version is off refuses such a quote, and is named as refusing it. Each app reads the values,
+  (`previous`), its whole numbers exact however large. What the change charges is compared too
+  (What each entry charges, below). Each app reads the values,
   and that version beside them, through its own form as it reads any
   quote's values: a value in a column it does not know is left out, and a column it adds
   holds nothing typed, read as the form reads a blank (an unticked box in a filled row is
@@ -550,8 +552,7 @@ Out of scope:
 - **The form.** The form is one document as the editor, the routes, a release and the
   quote store hold it: `version` (1), `name`, `schema` (its tables), `pages` (its sheets,
   at least one), `sample` (the quote typed while building, `{}` for none) and `previous`
-  (the version of the policy that quote changes, null for none; The previous version,
-  below). The form
+  (the version of the policy that quote changes, null for none; Pricing an MTA, below). The form
   folder spells it as files (below). Every field has one canonical spelling and an unknown
   field is refused. A schema table has a name, which identifies it, no two in a form
   differing only in case, `rows` (`one` per quote, such as policy details, or `many`,
@@ -627,15 +628,17 @@ Out of scope:
   company or line of business, its columns the quote's reference (`quote_reference` until
   the project renames it: The quote's reference, below), `quote_option`,
   `quote_name`, `insured`, `broker`, `inception_date`, `expiry_date`, `is_renewal`,
-  `transaction_type`, `effective_date`, `cancellation_reason`, `cancellation_fee`,
+  `transaction_type`, `effective_date`, `cancellation_reason`, `cancelled_from_inception`,
+  `rates_basis`, `rating_date`,
   `stage`, `assignee`, `archived`, `created_date`, `created_by`, `modified_date`,
   `modified_by`, `haute_version` and `validation_passed`, in that order, `inception_date`, `expiry_date`,
-  `effective_date`, `created_date` and `modified_date` Dates, `is_renewal`, `archived` and
-  `validation_passed` True/false, `quote_option` an Integer, `cancellation_fee` a Decimal and
-  the rest Text. A form
+  `effective_date`, `rating_date`, `created_date` and `modified_date` Dates, `is_renewal`,
+  `cancelled_from_inception`, `archived` and `validation_passed` True/false, `quote_option` an Integer and
+  the rest Text. Second is Haute's table of what each entry charges, `transaction_amounts`
+  (What each entry charges, below). A form
   read or saved without it takes it on, and one holding it as an earlier Haute made it is
-  brought to today's: one Haute makes no more is dropped (`valid_until` and
-  `currency`), those it holds keep what the project gave them, the missing ones are added,
+  brought to today's: one Haute makes no more is dropped (`valid_until`,
+  `currency` and `cancellation_fee`), those it holds keep what the project gave them, the missing ones are added,
   the reference as `quote_reference` where the table starts with a column of Haute's own,
   and all take today's order, the data it was read from left as it was. That holds wherever
   a form is read: the project's folder, the editor's save and a release's form. A field, a column
@@ -646,9 +649,9 @@ Out of scope:
   column of another name, or one of its own retyped) is
   refused, as is a rule or a default on the quote's reference, `quote_option`, `stage`,
   `assignee`, `archived`, `created_date`, `created_by`, `modified_date`, `modified_by`,
-  `haute_version`, `transaction_type` or `validation_passed`, which the underwriter app sets.
-  `effective_date` takes no rule or default either, `cancellation_reason` allowed values
-  alone and `cancellation_fee` a smallest and a largest alone. Its labels, groups,
+  `haute_version`, `transaction_type`, `rating_date` or `validation_passed`, which the underwriter app sets.
+  `effective_date`, `cancelled_from_inception` and `rates_basis`, whose two values are Haute's, take no
+  rule or default either, and `cancellation_reason` allowed values alone. Its labels, groups,
   help and placeholders are the project's, as are the rules and defaults of the other columns
   the underwriter types; the sheets show its columns, and the pipeline receives it, as any
   other input table's.
@@ -656,10 +659,11 @@ Out of scope:
   **What change an entry is.** `transaction_type` says what a quote is: `new` for an option,
   `mta` for a mid-term adjustment of one and `cancellation` for a cancellation of one, set by
   the app as the entry is made. `effective_date`, the day a change takes effect, is typed on
-  an MTA and a cancellation, and `cancellation_reason` and `cancellation_fee` on a
-  cancellation; each is empty, taking no typing, on any other entry (`CHANGE_DETAILS`, which
-  the view holds as the server does). All four are in every request, whatever the sheets
-  hide. A `transaction_type` left out or null, in the store as in a request, reads as `new`,
+  an MTA and a cancellation, `rates_basis`, the day whose rates it is at, `Inception` or `Effective
+  date`, on an MTA, and `cancellation_reason` and `cancelled_from_inception` on a cancellation; each is
+  empty, taking no typing, on any other entry (Which columns take typing, below). `rating_date`, the day
+  whose rates price the entry, is Haute's and on every one. All six are in every request, whatever the
+  sheets hide. A `transaction_type` left out or null, in the store as in a request, reads as `new`,
   so no frame, sheet or condition finds it empty; any other text is refused, naming the
   three. Whatever a page sends, a save writes the type the entry was made with, and empties
   what that type does not hold.
@@ -901,8 +905,7 @@ Out of scope:
     that name later takes the value at the next read; a row that holds the column's own
     value as well is refused at save, naming the row, since a file holds a name once.
   - `previous.json`, while the sample is an MTA or a cancellation: the version of the policy
-    it changes, its `inputs` and `outputs` by table as a request's `haute_previous` holds
-    them (The previous version, below).
+    it changes, as a request's `haute_previous` holds it (Pricing an MTA, below).
 
   Only what is set is written. The keys that say what a thing is are always written: the
   index's `version`, `name`, `schema` and `sheets`; a table's `rows`, and its `inputs` and
@@ -975,7 +978,7 @@ Out of scope:
   folder's path from the project root (`rating/workbench`). The editor reads it once when it starts. While the workbench is not
   enabled nothing in the editor changes on its account.
 - **The tables.** `GET /api/workbench/tables` answers each input table's inputs as `tables`,
-  the previous version's tables as `previous_tables` (The previous version, below), the
+  `transaction_amounts`' aside, as no node reads what is typed there, the
   sample quote as `sample`, each output table's outputs as `response_tables`, as the
   pipeline holds them (The tables as the pipeline holds them, below) and as the form defines
   them now. It answers nothing of the columns the quote store keeps beside the form's, which
@@ -1062,7 +1065,7 @@ Out of scope:
     |---|---|
     | Display | In Preview |
     | Reset | While building, and while the sample holds a new quote's values and nothing else |
-    | MTA, Cancel policy | While building, while no Workbench Input has Previous version on, and while the sample is not priced as it stands, lacks an inception or an expiry date, or is a cancellation |
+    | MTA, Cancel policy | While building, and while the sample is not priced as it stands, lacks an inception or an expiry date, or is a cancellation |
     | Close MTA in MTA's place, Close cancellation in Cancel policy's, while the sample is one | While building |
     | Test quotes | While building, and until the form is read |
     | Validation | While building, and until the form is read |
@@ -1475,20 +1478,23 @@ Out of scope:
   allowed values. Haute's `quote_details` table, first, keeps
   its structure and its place: its name and rows, its inputs alone and its columns' names,
   types and order are fixed, it is neither deleted nor given a column, and no table moves
-  above it. Its schema view shows thirteen fields: the quote's reference and `quote_option`
+  above it. Its schema view shows fourteen fields: the quote's reference and `quote_option`
   under Keys, without configuration buttons, `quote_option` locked and the reference's
   name cell taking typing while building, and `quote_name`, `insured`, `broker`,
-  `inception_date`, `expiry_date`, `is_renewal`, `effective_date`, `cancellation_reason` and
-  `cancellation_fee` under Inputs, with labels, groups, help,
+  `inception_date`, `expiry_date`, `is_renewal`, `effective_date`, `cancellation_reason`,
+  `cancelled_from_inception` and `rates_basis` under Inputs, with labels, groups, help,
   defaults, placeholders and rules where applicable, and `transaction_type` and
   `validation_passed`, which the app sets, with a label, group and help and no default or
   rule, shown so a sheet can show what change an entry is and
-  whether the saved quote passes its checks. Its field count is thirteen. The
-  remaining managed fields (`stage`, `assignee`, `archived`, `created_date`, `created_by`,
+  whether the saved quote passes its checks. Its field count is fourteen. The
+  remaining managed fields (`rating_date`, `stage`, `assignee`, `archived`, `created_date`, `created_by`,
   `modified_date`, `modified_by`, `haute_version`) and all ten storage-only fields are
   hidden in Build, Preview and schema search. Existing forms, field settings, sheets,
   runtime behavior and SQL definitions are preserved; this is schema-pane visibility
   only. A user column with the same name in another table remains visible and editable.
+  `transaction_amounts`, second, keeps its name, rows and place likewise, and takes fields of the
+  project's own: its schema view lists the fields alone, each with how it is charged, Haute's four with
+  those settings fixed, and a field's settings name the columns Haute makes for it.
   Renaming the reference there is one undo step that renames `quote_details`' column, the
   head of every table and every use in the form: a field, a chart's category, a
   condition, a column look, a query parameter, an Import's column names, an Export's
@@ -2183,29 +2189,29 @@ Out of scope:
   any edit, in Preview as while building, and dropped with a column or table removed from
   the schema. The toolbar's Reset, in Preview, starts it again as a new quote, as one
   undo step and without asking: each one-row input table holding its columns' defaults,
-  nothing else, with no previous version, so each grid shows its starting rows, empty; a
+  nothing else, changing no version of a policy, so each grid shows its starting rows, empty; a
   new quote's values alone are not priced (below).
 - **An MTA or a cancellation in Preview.** The toolbar's MTA and Cancel policy make the
-  sample a change to the quote it holds, while the pipeline's Workbench Input has Previous
-  version on. Either asks for the effective date, no earlier than the inception date, or
-  than the effective date of the MTA the sample already is, and no later than the expiry
-  date, then takes the sample and its price as the previous version and makes the sample an
-  MTA or a cancellation from that date, all in one undo step; the analyst then types the
-  change, and a cancellation's reason and fee on the sheets. The previous version is what
-  was priced: the request the sample built, and the answer's rows, with a row for each input
-  row the answer gave nothing for, as the quote store holds them. A cancellation of an MTA
-  takes the MTA as its previous version, with none of the one before it.
+  sample a change to the quote it holds. MTA asks for the effective date and the rates, Inception
+  chosen, and Cancel policy for the effective date or **Cancelled from inception**; the date is no
+  earlier than the inception date, or than the effective date of the MTA the sample already is, and no
+  later than the expiry date. It then takes the sample as it was priced as the version changed, and
+  makes the sample an MTA or a cancellation from that date, starting with the defaults of what is typed
+  of its charges, all in one undo step; the analyst types the change on the sheets, and what it
+  charges in the charge panel (below). The version is what was priced: its inputs, its outputs of
+  `transaction_amounts`, the earliest day it can be changed from, and the term's charges, which are
+  those the version was given, if it is an MTA itself, and then its own. So a cancellation of an MTA
+  refunds both entries.
 
   While the sample is an MTA, its button is Close MTA, and while it is a cancellation Cancel
   policy's is Close cancellation. Closing makes the sample a new quote again, in one undo
-  step: the sheets keep what they hold, and what said what the change was (its type, its
-  date, a cancellation's reason and fee) and the previous version go. It needs no price and
-  no setting, so a change that cannot be priced is closed all the same. So the toolbar makes
-  no MTA of an MTA; the underwriter app does.
+  step: the sheets keep what they hold, and what said what the change was, what was typed of its
+  charges and the version it changed go. It needs no price, so a change that cannot be priced is closed
+  all the same. So the toolbar makes no MTA of an MTA; the underwriter app does.
 
   An MTA's inception date, expiry date and name are the earlier version's and take no
-  typing. On a cancellation only its date, reason and fee do: no other cell takes typing, no
-  row is added or deleted and no Import runs. The previous version is part of the form:
+  typing. On a cancellation only what says what it is and what it charges does: no other cell takes
+  typing, no row is added or deleted and no Import runs. The version it changes is part of the form:
   saved with the sample, undone as any edit, following a rename of a table or a column and
   losing one removed, as the sample does; a column moved between its table's inputs and
   outputs takes its values there with it, as the quote store keeps the two together. Another change of the schema, as a column given
@@ -2241,14 +2247,15 @@ Out of scope:
   and its outputs show dashes with nothing said. Whether anything is typed is one rule,
   which Preview, the app's pricing and its Save, and the server all apply:
   a value in a column the sheets show, other than a column the app sets, a numbered
-  index, an index of values and a column's default; a typed index's value is typing. A pricing asks `POST /api/workbench/tables` for the tables
-  and sample Haute takes from the form as it stands, then previews the Workbench Output a
-  table at a time through the preview route on the document as the editor holds it, the
-  whole pipeline even while a submodel is open, with the active source and the form as it
-  stands: every Workbench Input and Workbench Output of that request, at the top level or
+  index, an index of values and a column's default; a typed index's value is typing. A pricing asks `POST /api/workbench/price`, sending
+  the document as the editor holds it, the whole pipeline even while a submodel is open, with the active
+  source and the form as it stands. The server previews the Workbench Output on them: every Workbench
+  Input and Workbench Output of that request, at the top level or
   inside a submodel, takes the tables and sample the form sent defines, rather than the
-  folder's, and nothing is written. An answer longer than the preview holds (10,000 rows,
-  or fewer for a wide table) fails the pricing, naming the table, rather than being priced
+  folder's, and nothing is written. It answers every table whole, with what the entry charges, pricing an
+  MTA on both choices of rates within the one time limit the pipeline has (What each entry charges,
+  below). A table of over 10,000 rows, or cut short as its rows are too wide to show, fails the pricing,
+  naming the table, rather than being priced
   from its first rows. One pricing runs at a time; asked again meanwhile,
   it prices once more when it finishes, on the form as it is then. A Collection's output
   column shows its table's value in the answer in its column's format, or as the data
@@ -2582,11 +2589,13 @@ Out of scope:
   whole but for the columns the quote store keeps alone), tables and columns by name, under
   the identity Preview prices a quote under (reference `PREVIEW`, option 1), so the file
   prices as it stands wherever it is read; an MTA's or a cancellation's holds
-  `haute_previous`, so it is priced from the same previous version however the project moves.
+  `haute_previous`, so it is priced and charged from the same version however the project moves.
   `expected` is the Workbench Output's answer as the underwriter app's price route gives it:
   every output table's outputs by its name as a list of its rows, each a table with inputs
   holding its index, a one-row table's included, values as JSON carries them (a date as ISO
-  text, a number that is not finite as null) and a value left empty left out. A file in the folder
+  text, a number that is not finite as null) and a value left empty left out, and, under
+  `haute_charge`, what the quote charges by the `_charged` columns and `total_charged`, all a
+  cancellation's holds. A file in the folder
   holding anything else (several rows, a row without `expected`, an `expected` that is not
   tables of rows) is one of deploy's test quotes, which the panel lists as one it cannot
   open and the build scores as deploy does. The toolbar's Test quotes, in Preview, opens a
@@ -2615,7 +2624,7 @@ Out of scope:
     value whose table or column the form no longer has, or that its column's type or
     allowed values no longer take, compared as the column's type reads both, is listed as
     not opened, and a row whose index value is no longer allowed is listed and left out
-    whole. An MTA's or a cancellation's previous version opens with it, as it is held, and a
+    whole. The version an MTA or a cancellation changes opens with it, as it is held, and a
     cancellation as it holds its own: each box that is unticked, and no row for a value
     allowed since. What
     is opened can be changed and saved as a new test quote, or replace
@@ -2852,9 +2861,7 @@ Out of scope:
   before it is priced, and with nothing else typed there is nothing to save (422), what the
   sheets show decided with the app's details in place, as the page decides it, save a
   creation, which makes the quote holding what it starts with, unpriced, priced as it opens.
-  A creation of an MTA or a cancellation is refused (409) on a release whose Workbench Input
-  has Previous version off, which `GET /api/app/release` says (`previous_version`), as
-  nothing could price it. A creation names the reference the underwriter keyed
+  A creation names the reference the underwriter keyed
   (`reference`), every creation but an alternative's, an MTA's, a cancellation's or that of a
   renewal which says it `continues` its source's, each of which
   takes its source's and names none (422 otherwise); a reference
@@ -2958,8 +2965,7 @@ Out of scope:
   may only read quotes. An action, Archive among them, the entry does not take as it stands
   (the store, below) is off, saying why: its stage or its type, as that a draft is marked
   final before it is bound; that an option of its term is bound, or that something on the page
-  rests on an entry to undo, naming it; or, of MTA and Cancel policy, that the release prices
-  none. Mark final, Bind, Mark not taken up, Mark declined, Action, Amend of a final or closed
+  rests on an entry to undo, naming it. Mark final, Bind, Mark not taken up, Mark declined, Action, Amend of a final or closed
   quote and both Undos ask on this page what the quote's own bar asks, and are made of the
   entry as it was last saved, the page staying where it is: Mark final, Mark declined and
   Action say so while this browser keeps values typed on it and never saved. Amend of a bound
@@ -3086,10 +3092,12 @@ Out of scope:
   Create waits on them, and Cancel or `Escape` closes a window that has sent nothing,
   leaving the page behind it as it was. MTA's and Cancel policy's hold the reference, its
   source's, taking no typing, then the columns saying what the change is
-  that are typed on one (`effective_date`, and a cancellation's `cancellation_reason` and
-  `cancellation_fee`), then, on an MTA, any other that takes typing on one (`insured`,
+  that are typed on one (`effective_date` and an MTA's `rates_basis`, on Inception; a cancellation's
+  `cancelled_from_inception`, `effective_date`, `cancellation_reason`, `cancellation_fee` and
+  `refund_fees`), then, on an MTA, any other that takes typing on one (`insured`,
   `broker` and `is_renewal`): the date required and within the days a change of the version can
-  take effect on, the reason required, one of its list where it has one, and the fee left
+  take effect on, or the inception date where the cancellation is from it, the reason required, one of
+  its list where it has one, and the fee left
   empty or within its range. The rest is the version's, as the window was filled from it;
   one holding a row with no place on the current sheets makes none, naming it. Renew's asks
   first which reference the renewal goes under, Continue `ABC-1`, its source's, or New
@@ -3421,8 +3429,8 @@ Out of scope:
   group with the Quote Input's colour and shape and an icon of its own. Its tables are the
   form's input tables and its sample the form's sample quote (The tables as the pipeline
   holds them), read from the form folder wherever the pipeline runs (below).
-  - **Read as dataframes.** A Workbench Input has one port per input table, `<table>_input`
-    (and, with Previous version on, the previous version's ports, below), and reads a quote
+  - **Read as dataframes.** A Workbench Input has one port per input table but
+    `transaction_amounts`, `<table>_input`, and reads a quote
     into them with no JSON path, each table under its own name in the quote: a one-row table
     is its one row (of nulls when the quote does not hold it) and a many-row table the rows
     the quote holds.
@@ -3456,64 +3464,10 @@ Out of scope:
     sets. Those others a request may leave out, null then: a deploy caller's values are
     priced as sent, the null quote holds them null and the sample holds what the analyst
     typed.
-  - **The previous version.** An MTA charges for what changed and a cancellation returns
-    what is left, so the pipeline has to see the version of the policy the change is made
-    from. The node's one setting, Previous version (`previous_version` in its config, off
-    unless it is on there), gives it more ports: for each table with inputs
-    `previous_<table>_input`, and for each with outputs `previous_<table>_output`, holding
-    that block's columns as its own port holds them. Off, nothing about the node changes.
-
-    Every previous frame leads with the reference and option of the quote being priced, not
-    those of the version it was made from, so a previous table joins the current one on the
-    reference, `quote_option` and the index, as any two of the form's tables join. Its rows
-    are the version's as they were kept: no Show when applies, and no default is filled in.
-    A many-row table's are in its index's order, whoever sends them, so a pipeline that reads
-    rows in order prices a change the same from the sheets, the store and a request.
-
-    In a request it is one key beside the tables, `haute_previous`, a name no table can
-    take, with the version's `inputs` and `outputs`, each table under its name as a request
-    and a response hold it:
-
-    ```json
-    {
-      "quote_details": {"quote_reference": "ABC-1", "quote_option": 3,
-                        "transaction_type": "mta", "effective_date": "2026-08-08"},
-      "policy": {"sum_insured": 500000},
-      "haute_previous": {
-        "inputs": {"quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"},
-                   "policy": {"sum_insured": 400000}},
-        "outputs": {"premium": {"annual_premium": 12000}}
-      }
-    }
-    ```
-
-    It is read as the rest of the request is, each value typed and refused as there, naming
-    the spot (`haute_previous.inputs.policy.sum_insured`): a key the tables do not name is
-    not read and a column left out is null. It gives no reference or option. A new quote has
-    none: each one-row previous table is one row of nulls, and each many-row one has no
-    rows, in the null quote too.
-
-    What a quote is and what it holds are held together, since a change priced with nothing
-    to change from would charge for the whole risk again, and nobody would be told:
-
-    | | Refused |
-    |---|---|
-    | A new quote | With `haute_previous` |
-    | An MTA or a cancellation | While the setting is off; without `haute_previous`; without both policy dates in its `inputs`; with no value in its `outputs` |
-
-    Beyond that a value the pipeline needs and the version lacks is the pipeline's to check,
-    with a validation. A port the setting gives that is also a table's own, as a table named
-    `previous_policy` beside `policy` makes `previous_policy_input` twice, is refused naming
-    both, while the setting is on. Building the app and deploying refuse a pipeline with it
-    on while nothing the response is made from reads one of its ports: every change would be
-    priced as if it were a new quote. Previews, runs and training read the sample's previous version (In Preview,
-    below); `Pipeline.score` is given the previous frames by port, as any other. A deployed
-    pipeline's input schema holds `haute_previous` while the setting is on. The null quote
-    deploy's dry run and the app's build price is a new one, so only a test quote checks an
-    MTA there. In the app it is the store's rows of the version the entry changes, read by
-    their columns and never through the sheets, which leave out a row the form no longer
-    allows, and an output's rows holding no output, and fill a hidden cell's default; read
-    from the project's own tables each time, it follows the form as they do.
+  - **An MTA or a cancellation.** The node reads one quote's details, for the full term, whatever that
+    quote is: what is typed of its charges and the version it changes are Haute's to read (What each
+    entry charges, below), and none of either reaches a node. Its `rating_date` is given a request that
+    leaves it out, and one that gives another day than Haute works out is refused.
   - **No data file; the sample.** A Workbench Input reads no data file. Without a request, in editor
     runs and previews and in generated code's `run()`, it reads its sample as it reads a
     request, so the sample prices as the quote it stands for would when deployed: each port
@@ -3584,12 +3538,12 @@ Out of scope:
     folder once and carry the tables in the bundle, the sample left out (No data file;
     the sample, below), so a deployed pipeline and a release run on the tables they were built
     with and never read a folder. A Workbench Input inside a submodel reads the same form.
-    Its config holds neither, only its `previous_version` setting: `tables` or `sample` in it
+    Its config holds neither, as it has no settings: `tables` or `sample` in it
     is refused (Failure model).
   - **Live sample.** The pipeline editor previews what the sheets hold, saved or not: a
     value typed into Preview reaches the Workbench Input's previews with no save. Once the
     form is read into the view, each of the editor's reads of the pipeline's data sends the
-    sample the view holds, with the previous version it changes when it is an MTA or a
+    sample the view holds, with the version it changes when it is an MTA or a
     cancellation, and the Workbench Input takes it in place of the saved sample,
     over the saved form: the schema, the sheets and their Shown when rules stay as saved,
     so a table or column added, renamed or removed in the view reaches the pipeline only
@@ -3617,8 +3571,7 @@ Out of scope:
     the workbench enabled, each time it adopts a pipeline document (opening one, or reloading
     it after a branch switch or a change on disk), whenever the form folder changes on disk
     and after each save of the form; only the newest fetch counts. A Workbench Input's ports
-    are the tables fetched, at the top level and inside a submodel alike, the previous
-    version's among them while its own setting is on. Nothing of them is
+    are the tables fetched, at the top level and inside a submodel alike. Nothing of them is
     in the node, so an edit of the graph, an undo and a redo never change them, and a fetch
     never changes a Quote Input.
   - **Connections follow port names.** A connection to a port the tables
@@ -3630,12 +3583,9 @@ Out of scope:
     table is a new port, and a table that loses its last input loses its port. A connection
     to a port the tables do not have, as one written into
     the pipeline file by hand can be, fails the run naming the port. A Quote Input's
-    connections still follow a renamed table by position. Turning Previous version off takes
-    the ports it gave and the connections to them away in one undo step, and says so: the
-    setting is the node's, so undo brings both back.
-  - **Its panel** has the tick box Previous version, and shows the tables fetched, read-only,
-    under "Tables from the workbench", the previous version's after the others while it is
-    ticked, each by its port's name, with whatever the editor finds wrong with it as a port (not an
+    connections still follow a renamed table by position.
+  - **Its panel** shows the tables fetched, read-only,
+    under "Tables from the workbench", each by its port's name, with whatever the editor finds wrong with it as a port (not an
     identifier, a reserved word, a repeat), and a note on what previews run on: "Previews run on the
     workbench's sample values, read as a request is: a table with many rows and nothing
     typed has none." while the sample has values, and "Previews run on one row of nulls per
@@ -4015,8 +3965,8 @@ Out of scope:
   next begins and some to the day before.
 
   An MTA and a cancellation each change a policy, and each is an entry of its own under the
-  policy's reference, its next option, priced against the version of the policy it was made
-  from (The previous version, above). A term's *current version* is its entry, bound or
+  policy's reference, its next option, charged against the version of the policy it was made
+  from (What each entry charges, below). A term's *current version* is its entry, bound or
   actioned,
   that no other bound or actioned entry was made from: the bound quote, then each change
   actioned in turn. As each is made from the one before it, it is always the highest option
@@ -4030,7 +3980,8 @@ Out of scope:
   the old contents back with nothing to say so; when
   it holds a row the form no longer allows, naming the row, which would read as taken off the
   policy, and while it does a change of it made already is neither priced nor saved and an MTA
-  of it given no alternative; and when its date, reason or fee fails a check, naming each. The version is its
+  of it given no alternative; and when what was keyed of what it is or charges fails a check, naming
+  each. The version is its
   source, with the relation `mta` or `cancellation`, from which its `transaction_type` is
   set, so the two never differ. A version takes any number of them at quote. Create
   alternative of an MTA makes another MTA of the same version, holding what the first holds:
@@ -4039,8 +3990,8 @@ Out of scope:
   a reference of its own, holding nothing that says what a change is.
 
   *What it takes from its version.* An MTA's `inception_date`, `expiry_date` and `quote_name`
-  are its version's, and so is every input of a cancellation but its date, its reason and its
-  fee, a row's kept values among them. The server writes them over whatever a page sends, as
+  are its version's, and so is every input of a cancellation but what says what it is and what it
+  charges, a row's kept values among them. The server writes them over whatever a page sends, as
   it does the details it sets, as the entry is made and at every save. What a cancellation
   holds does not depend on what its sheets show: an input they hide on the cancellation alone,
   as a condition on `transaction_type` can, is stored and priced as the version holds it. One
@@ -4113,8 +4064,8 @@ Out of scope:
   *What refuses one*, before anything is priced: an effective date that is empty, after the
   entry's expiry, or before the earliest day a change of it can take effect on; a changed
   cell, or a cell of an added row, whose value is not of its column's type or breaks a rule of
-  its column, each named; a change to the quote's name, its policy dates or what says what a
-  change is, its type, effective date, reason and fee; a typed index left blank or on two rows; in a table that holds outputs, a row added,
+  its column, each named; a change to the quote's name, its policy dates, what says what a
+  change is or what it charges; a typed index left blank or on two rows; in a table that holds outputs, a row added,
   taken off or given another index, since the row's agreed price would go with it, and a priced
   item added or taken off is an MTA; the entry having moved on since it was opened; and
   nothing changed. A field left alone is not checked, so one made required since stops
@@ -4122,8 +4073,7 @@ Out of scope:
 
   *What it warns of.* The entry is priced twice on the running release, as stored and as
   endorsed, and neither price is kept. The two differ by the list of changes alone: both have
-  the entry's own dates, both have today's rates, and an MTA is priced against the version it
-  changed. The endorsement warns of an output, validations aside, that differs between them, as
+  the entry's own dates and its own rating date, and neither is priced as a change. The endorsement warns of an output, validations aside, that differs between them, as
   a save says its price moved, in how many rows and with both values in the first of them; of
   a validation that passes as stored and fails as endorsed; and of a price that cannot be made, with why, whether the sheets, the
   pipeline or its time ran out, though not of an app too busy to price, which is an error to
@@ -4470,6 +4420,464 @@ Out of scope:
   whose DDL commits as it runs, and Databricks SQL and Snowflake, whose keys are not
   enforced, are not store engines, though any of them can read the store's tables.
 
+### What each entry charges
+
+Haute works out what each entry of the quotes charges: a new quote, a renewal, an MTA or a
+cancellation. The pipeline prices the **full term** of the policy an entry holds, the same for each,
+and never sees the version before, the days left or the refund. Settled with the owner on 23 December
+2026.
+
+- `transaction_amounts`, a table of every schema, holds two amounts for each field: what it is for the
+  full term, which the pipeline prices, and what this entry **charges**, which Haute works out.
+- On an MTA the underwriter chooses the effective date and the rates, inception or the effective
+  date's. Haute prices the old and the new details on those rates and charges the difference for the
+  days left.
+- A cancellation refunds the unused part of what was charged, which is all of it where it is
+  cancelled from inception, with or without the fees.
+- What Haute works out can be typed over, with a reason.
+
+#### The table
+
+`transaction_amounts` holds one row for each entry. It is Haute's own table, second in every schema
+after `quote_details`, and a project's own table cannot take its name.
+
+| Field | Filled by | Charged | On |
+|---|---|---|---|
+| `premium` | The pipeline | Over the term | |
+| `policy_fee` | The pipeline | Once | New quotes and renewals |
+| `mta_fee` | The underwriter | Once | MTAs |
+| `cancellation_fee` | The underwriter | Once | Cancellations |
+
+A project adds fields of its own, such as a levy, an inspection fee or the broker's commission, to the
+table's Inputs (typed by the underwriter) or its Outputs (filled by the pipeline). Every field is a
+Decimal. An added one has these settings, which the four show fixed:
+
+| Setting | Choices | A new field starts with |
+|---|---|---|
+| **Charged** | **Over the term**: changed and refunded for the days left. An output only. **Once**: charged whole, and kept or refunded whole | Over the term for an output, Once for an input |
+| **On** | Which entries a Once field is charged on: New quotes and renewals, MTAs, or both; or, for an input, Cancellations alone. An output has no Cancellations, as no pipeline runs on one | New quotes and renewals |
+| **In the total** | Off for an amount already inside another, as a commission is inside the premium: worked out and kept, and no part of what the customer pays | On |
+
+- **What goes where.** An amount refunded for unused days is Over the term, a percentage of the
+  premium among them. An amount charged once is Once, and is never inside `premium`: a share of it
+  would be refunded with it.
+- **The full term** is the policy's own, inception to expiry, whether six months or eighteen.
+- **An MTA fee a pipeline works out** is an added output, Once, on MTAs, with `mta_fee` left empty.
+- **Input fields** take Required, a smallest and a largest value and a default, `mta_fee` and
+  `cancellation_fee` among them, which hold only on the entries the field is charged on. The default
+  is its standard amount.
+- **Decimal places.** `premium` holds the table's, 2 until changed, 0 included, and never none. Every
+  amount is rounded to it once, half away from zero, as it enters the table: an output by the
+  Workbench Output as it fills it, a typed amount as it is read, a charge as it is worked out. So
+  what the pipeline's answer shows, what a sum uses, what is stored and what a later change reads
+  are one number.
+- **A name** is refused when it, or a column Haute makes from it, is one the table already has, and
+  when the longest of those would pass the 63 characters a database keeps.
+
+*The columns Haute makes.* For a field `levy`, beside it:
+
+| Column | Holds | Set by |
+|---|---|---|
+| `levy_override` | What is typed over what Haute worked out, signed as a charge | The underwriter, on an MTA or a cancellation |
+| `levy_charged` | What this entry charges | Haute |
+
+Every field has both, and an override is held to none of the field's own rules. Then, once in the
+table:
+
+| Column | Holds | Set by |
+|---|---|---|
+| `refund_fees` | Whether a cancellation refunds the Once fields | The underwriter, on a cancellation |
+| `override_reason` | Why anything was typed over | The underwriter, on an MTA or a cancellation |
+| `total_charged` | The sum of `_charged` over the fields that count in the total | Haute |
+
+- They are made as the form loads, as the quote's identity is, and never written in the project's
+  files. The schema pane lists the fields alone, and each field's settings name the columns it has.
+  They are placed on sheets and exports as any column.
+- `premium` is headed **Full-term premium**, and any other by its name, until the project labels it.
+- `schema/transaction_amounts.json` holds what the project sets on Haute's fields, and its own.
+
+*Filling it.* The table has outputs, so the Workbench Output has `transaction_amounts_output`. The
+frame connected to it holds `premium`, `policy_fee` and each output the project adds, by name. What is
+typed in the table is never sent to the pipeline: the Workbench Input has no
+`transaction_amounts_input`, and a request holds the typed columns under `transaction_amounts`, which
+Haute reads and no node does.
+
+*How it is held.* Each column is of one of three kinds, said by one function in Python and one in the
+view, and everything that reads or writes the table goes by it:
+
+| | Typed | Priced | Worked out |
+|---|---|---|---|
+| Columns | The input fields, `_override`, `refund_fees`, `override_reason` | The output fields | `_charged`, `total_charged` |
+| Block of the schema | Inputs | Outputs | Inputs, as `validation_passed` is |
+| In a request | Yes | No | No |
+| Port | None | `transaction_amounts_output` | None |
+| A save writes | What the page sent | What was priced | The server's sums, whatever the page sent |
+| Amend | Leaves it | Leaves it | Leaves it |
+| On the sheets, in an export and in a quote opened again | As an input | As an output, none while the quote holds no price | As an input, so a cancellation shows them with no price |
+
+The table is kept whole whatever the sheets hide, as `quote_details` is. A removed field's columns are
+out of the form, so they are carried with the row through a save, as any column the store keeps is.
+
+*An amount left empty:*
+
+| Empty | Means |
+|---|---|
+| An output, on an entry it is charged on, Over the term ones on every entry but a cancellation | It is Required: the quote prices and saves as a draft, and Mark final and Action are stopped. A pipeline with no fee answers 0 |
+| An output, on any other entry | Nothing: it is not read |
+| A typed field | 0, unless the project made it Required |
+| `_charged`, on an entry whose amounts count | 0: the field was added since |
+
+So a fee the pipeline failed to look up is never taken for no fee.
+
+#### The sums
+
+A charge is signed: a refund is a negative one.
+
+| Name | What it is |
+|---|---|
+| days | Expiry date − inception date + 1: the first and last days both count |
+| days left | Expiry date − effective date + 1; on a new quote or a renewal, days |
+| old, new | What the pipeline prices the version being changed, and the MTA, at for the full term |
+| the term's charges | What each bound and actioned entry of the term charged, to the version being changed |
+
+| | An Over the term field | A Once field |
+|---|---|---|
+| New quote, renewal | The amount | The amount, if it is charged on one; else 0 |
+| MTA | (new − old) × days left ÷ days | The amount **new** came with, or typed, if it is charged on one; else 0 |
+| Cancellation | −(the sum of each of the term's charges × its unused share) | The amount typed, if it is charged on one; else 0, or with `refund_fees` ticked −(the sum of the term's charges) |
+| Either change, overridden | What is typed | What is typed |
+
+A charge's **unused share** is the days left on the cancellation ÷ the days left when that charge took
+effect, and never more than 1.
+
+- **Why each charge by its own days.** 12,000 charged for 365 days and 1,200 charged for the last 146
+  are both part used. With 146 left, 4,800 of the first is unused and all 1,200 of the second: 6,000,
+  what the policy's full-term premium of 15,000 comes to for those days. No premium in force has to
+  be kept, nor an override put back to a full term.
+- **Rounding.** Old, new and the term's charges are already rounded, as they entered the table. The
+  sum is rounded once, and an unused share never.
+- **Exact arithmetic.** The sums are made on exact fractions of the numbers as they are written, never
+  on binary floats, so a half is a half. One module does them; the browser never does, and shows what
+  the server answers.
+- **Charges that can be used.** Each entry keeps the names of the fields its total was made of:
+  those that counted in the total and charged other than 0. A cancellation uses an entry's charges
+  while they count (What the store keeps, below) and while those names are the ones today's settings
+  give: the fields that count in the total, are not charged on cancellations, and hold other than 0 on
+  that entry. A field removed, renamed, moved in or out of the total or moved to cancellations since it
+  was charged leaves the two apart. So with a premium of 100 and a commission of 20 outside the total,
+  for which the customer paid 100, counting the commission later never refunds 120. While any entry of
+  the term has charges that cannot be used, no refund is worked out for any field, saying which entry
+  and why, and the underwriter types each: "ABC-1/1 holds no amounts, so type each refund", or "ABC-1/1
+  was charged on fields that have changed since, so type each refund".
+- **Once or Over the term** is by the field's setting on the day of the cancellation. Neither refunds
+  more than was charged.
+
+*Worked examples.* A policy from 1 January to 31 December 2026 costs 12,000: a ferry for 8,000 and a
+tug for 4,000. From 8 August 146 of its 365 days are left. The effective date's rates are all 10%
+higher. `premium`:
+
+| Change on 8 August | Rates | Old | New | Charged | Refund if cancelled that day |
+|---|---|---:|---:|---:|---:|
+| None | | | | | 4,800 |
+| A second tug, worth 3,000 | Inception | 12,000 | 15,000 | 1,200 | 6,000 |
+| The same | Effective date | 13,200 | 16,500 | 1,320 | 6,120 |
+| The first tug taken off | Inception | 12,000 | 8,000 | −1,600 | 3,200 |
+| The same | Effective date | 13,200 | 8,800 | −1,760 | 3,040 |
+| The first tug swapped for its like | Inception | 12,000 | 12,000 | 0 | 4,800 |
+| The same | Effective date | 13,200 | 13,200 | 0 | 4,800 |
+| The same, 160 typed over it | Effective date | 13,200 | 13,200 | 160 | 4,960 |
+
+With a policy fee of 100, an MTA fee of 25 and an added levy of 5% of the premium, Over the term, and
+the second tug added on inception rates:
+
+| Entry | `premium_charged` | `levy_charged` | Fees charged | `total_charged` |
+|---|---:|---:|---:|---:|
+| New quote | 12,000 | 600 | 100 | 12,700 |
+| MTA | 1,200 | 60 | 25 | 1,285 |
+| Then cancelled on 8 August, fees kept, with a fee of 50 | −6,000 | −300 | 50 | −6,250 |
+| Or with fees refunded | −6,000 | −300 | −75 | −6,375 |
+| Or cancelled from inception, fees refunded and no fee | −13,200 | −660 | −125 | −13,985 |
+
+#### Which columns take typing
+
+One rule over both of Haute's tables says on which entries a column takes typing, held once in Python
+and once in the view, and everything that asks it asks the rule: the cells the sheets lock, what a save
+empties, what a cancellation takes from its version, the checks, the columns Amend leaves alone and
+those an Import does not read.
+
+| Column | Takes typing on |
+|---|---|
+| `cancelled_from_inception`, `cancellation_reason`, `refund_fees` | A cancellation |
+| `rates_basis` | An MTA |
+| `effective_date`, `override_reason`, `_override` | An MTA and a cancellation; but on an MTA, no override of a field typed on MTAs or charged on cancellations |
+| A typed field | The entries it is charged on |
+
+On any other entry each of these is empty and takes no typing, whatever a page sends. `effective_date`
+takes none on a cancellation from inception either. `rating_date`, `_charged` and `total_charged` take
+no typing on any entry and are of every one: a `_charged` amount or a total is empty only where it is
+not worked out yet, or cannot be.
+
+- **Amend** changes none of them on a bound quote or an MTA.
+- **Import** reads none of them.
+- **A quote made from another.** A duplicate, a renewal and an alternative of a quote take its typed
+  fields charged on new quotes. An alternative of an MTA takes its rates and its typed fields, and no
+  override. An MTA and a cancellation start with their typed fields' defaults. None takes a
+  `_charged` amount.
+
+`rating_date` is the day whose rates price the entry: the effective date on an MTA whose `rates_basis`
+is `Effective date`, and the inception date on every other entry, so a renewal is on its own. A request
+can leave it out; one giving another day than Haute works out is refused, naming both. It is stored as
+every column of `quote_details` is, so SQL can group a book by the rates it was sold on, and every write
+of a quote's details sets it. The pipeline looks its rates up by it. One that takes no notice of it
+prices both choices alike, and rates from inception are there only as long as the pipeline keeps them.
+
+#### Pricing an MTA
+
+A request holds the version being changed under `haute_previous`, a name no table can take, which Haute
+reads and no node does:
+
+```json
+{
+  "quote_details": {"quote_reference": "ABC-1", "quote_option": 3, "transaction_type": "mta",
+                    "effective_date": "2026-08-08", "rates_basis": "Effective date"},
+  "transaction_amounts": {"mta_fee": 25},
+  "policy": {"sum_insured": 500000},
+  "haute_previous": {
+    "inputs": {"quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31",
+                                 "rating_date": "2026-01-01"},
+               "policy": {"sum_insured": 400000}},
+    "earliest": "2026-01-01",
+    "priced": {"premium": 12000, "policy_fee": 100},
+    "charges": [{"option": 1, "from": "2026-01-01", "counted": ["policy_fee", "premium"],
+                 "amounts": {"premium": 12000, "policy_fee": 100}}]
+  }
+}
+```
+
+- `inputs` is each input table as the version holds it, without `transaction_amounts`.
+- `earliest` is the first day a change of the version can take effect on: its inception, or the later
+  effective date of an MTA or an amendment already made. A change made in Preview or a test quote is so
+  refused the same days as one in the app.
+- `priced` is the version's own outputs of `transaction_amounts`, for the first notice below.
+- `charges` is the term's charges, an entry each in the order they were made: its option; the day it
+  took effect, which is the inception date on a new quote or a renewal; the names its total was made
+  of; and in `amounts` each field's `_charged` by the field's name. One whose amounts do not count
+  holds its option and day alone. An MTA uses it only for what is shown.
+
+*The two prices.* They differ by what the underwriter changed and by nothing else:
+
+- **New** is the request without `haute_previous`.
+- **Old** is the same request with every input the version holds in place of the MTA's own, but what
+  says what the change is: the identity, `transaction_type`, the columns above that take typing on an
+  MTA, `rating_date` and what else Haute sets stay the MTA's. So a pipeline that adds an amount to
+  `premium` on every MTA adds it to both, and it is not charged.
+
+*Once fields* are never a difference. An output charged on MTAs is what **new** came with. The
+`policy_fee` a pipeline answers on an MTA is not read, so one that takes no notice of
+`transaction_type` does not charge it again.
+
+*Both rates.* A pricing in the app or in Preview prices the two on the rates chosen, then again on the
+other, so the underwriter sees each total before choosing: four pricings, or two when the effective date
+is the inception date. They run one after the other within the one time limit a pricing has. The first
+two are the answer. The other two are only for comparing, so whatever happens to them, running out of
+time among them, that choice shows why and the answer stands. A pricing left running past the limit
+keeps its place until it ends.
+
+A save prices the first two alone. The page keeps the other choice's total from its last pricing, unless
+the save says the price moved: that total is then cleared until the next one.
+
+| What cannot be priced | What happens |
+|---|---|
+| New, on the rates chosen | The MTA is not priced, refused as any quote is, naming why |
+| New, with an output it is charged for empty | It is priced, and Haute works out no charge for that field. The output is Required, so Action is stopped, with an override or without |
+| Old, on the rates chosen, or an Over the term amount of it is empty | It is priced, and Haute works out no charge for those fields, saying why. The underwriter can type each |
+| Either, on the other rates, or no time is left for them | That choice shows why in place of its total |
+| An app too busy to price | Refused to be tried again, as any pricing is |
+
+The MTA's outputs are those of **new** on the rates chosen, saved as the pipeline answered them. On
+the effective date's rates `premium` so holds 16,500: what the policy would cost sold that day.
+
+#### A cancellation
+
+It is not priced: no pipeline runs, so it needs no release's price and its outputs are empty. Its
+charges are worked out as it is made, and again at every save and whenever its panel's boxes change.
+
+- Its inputs are the cancelled version's, but for the columns typed on a cancellation.
+- `haute_previous` holds `inputs`, `earliest` and `charges`, and no `priced`.
+- An Export writes its details with its outputs empty, and the workbook names no release.
+- Its validations are the pipeline's, so none is checked.
+- **Fees.** `refund_fees` starts unticked, so fees are kept. Ticked, every Once field of the term is
+  refunded whole. To refund some of them, or part of one, the underwriter types over it: 0 to keep
+  one, or what goes back.
+
+*Cancelled from inception.* Ticked, the server sets `effective_date` to the inception date and it takes
+no typing, so the two never disagree. Unticked, the date is emptied to be typed.
+
+- **The refund** needs no rule of its own: no charge is part used, so every unused share is 1.
+- **Its fees.** Ticking it also ticks `refund_fees` and empties the cancellation's typed fields, and
+  unticking it undoes both, putting their defaults back. Each happens once, as the box is pressed, and
+  can be changed after.
+- **Its date** can be before the MTAs and amendments already made. It is the one change that can,
+  and only by the tick: the same date typed is refused as before the last change. The version it
+  cancels keeps its own earliest day, so Undo leaves the dates as they were.
+- **The term** reads **Cancelled from inception** as soon as it is actioned, even where its
+  inception is still to come, and is in force on no day. So does the policy in the Quotes list where
+  that term is the one it is listed by, counted under Cancelled. No other term changes: with next
+  year's renewal cancelled from inception, this year's cover still reads Bound, and no longer says it
+  is renewed.
+- **The next term** can begin from the inception date, as from any cancellation's date.
+
+#### The charge panel
+
+Under the bar of an MTA or a cancellation, in the app and in Preview, above the sheets and part of no
+sheet, stands what it charges. An analyst places nothing for it.
+
+| On an MTA | On a cancellation |
+|---|---|
+| Effective date | Cancelled from inception |
+| Rates: Inception and Effective date, each with its total | Effective date and reason |
+| A line for each field: before, after, charged, override | Refund fees |
+| Total | A line for each field: charged so far, refund, override |
+| The reason, once anything is typed over | Total refunded, or to pay |
+| What changed, folded, with how many | The reason, once anything is typed over |
+| Notices | Notices |
+
+- **A line** shows for every Over the term field, every Once field charged on the entry, and on a
+  cancellation every Once field the term was charged or whose refund could not be worked out. A field
+  typed on the entry has its own box in place of an override, and an override beside it only on a
+  cancellation of a term charged it, as one moved to cancellations since. An MTA has **Add a fee or
+  refund**, which shows the other Once fields, so a policy fee can be given back or charged. A field
+  outside the total is below it. So every amount that has to be typed before Action has a box.
+- **Signs.** A cancellation's boxes ask for the refund, and turn its sign to be stored. An MTA's ask
+  for the charge.
+- Its boxes are the cells of the two tables, so one an analyst also put on a sheet holds the same
+  value. They take typing exactly when the sheets do.
+- **What changed** lists every input that differs between the two versions but those of
+  `transaction_amounts`: the table, the row, the column and both values, a row added or taken off
+  whole. A field added to the form since the policy was bound is empty on the old version, and is
+  here. Rows match by their index; in a Numbered table two rows holding the same match first, so
+  deleting the first row does not list all those after it.
+- Unpriced since it was typed in, the amounts show as the prices do then.
+- Actioned, or opened again later, it shows what the last save worked out.
+
+*Notices*, none of which stops anything:
+
+| When | Said |
+|---|---|
+| The version's own `rating_date` is the MTA's, and an Over the term field of old is not what it was priced at, in `priced` | "The old details now price at 12,150, and were priced at 12,000. The charge may not be what was paid." |
+| On the effective date's rates, a row is taken off or the premium's charge is below 0 | "What is taken off is refunded at 8 August 2026's rates, not at what was paid." |
+| A field's charge would take what the term was charged for it below 0 | "This refunds more premium than was charged." |
+| A cancellation's total is above 0 | "This cancellation charges the customer." |
+
+The first has two causes: the pipeline no longer keeps the old rates, or the version was amended since it
+was priced.
+
+#### What the store keeps
+
+`transaction_amounts` is a table of the database as every table of the schema is, keyed by the reference
+and the option.
+
+*A save* writes its whole row, in the save's one transaction: the typed fields the page sent, the outputs
+as priced, and the columns Haute works out from the server's own sums, whatever the page sent under their
+names. A save without a price leaves its outputs and Haute's columns empty, but on a cancellation, which
+has no price to wait for. The charges rest on the version being changed as it was read. A save made after
+that version moved on is refused as out of date, so a charge never rests on one that has.
+
+*`charge_version`* is one of the store's own columns of `quote_details`, beside `content_version`, which
+it is set to when the amounts are worked out. **An entry's amounts count only while the two are equal.** A
+release from before this saves a quote without knowing the table, moving `content_version` on and leaving
+the amounts, so after going back to one and forward again such a quote holds no amounts that count rather
+than old ones. An amendment changes no amount, and moves both on together while they are equal, and leaves
+`charge_version` alone when they are not. *`charge_fields`*, beside it, is the names the entry's total was
+made of, in order and separated by commas, written with the amounts.
+
+The version a change is priced from, `haute_previous`, is read from the store in one transaction: the
+version's inputs, what it was priced at and the term's charges.
+
+*Checks.* A change and a quote are held to these beside those there are (Validation, above):
+
+| Entry | Check |
+|---|---|
+| New quote, MTA | Each output charged on it is Required |
+| Each | A typed field's rules, on the entries it is charged on and no other |
+| MTA | `effective_date`: Required, and the period. `rates_basis`: Required, and one of its two values. Each field charged on an MTA, over the term or once, has its `_charged`: "Could not be worked out: type what it charges" |
+| Cancellation | `effective_date`: Required, and the period unless from inception. `cancellation_reason`: Required. Every field's `_charged`, said as an MTA's |
+| Either change | `override_reason`: Required once anything is typed over |
+
+None of a cancellation's outputs or validations is checked. `validation_passed` says what the checks come
+to. The view's copy makes the same.
+
+*What each step needs:*
+
+| Step | Rule |
+|---|---|
+| Mark final | The outputs held, beside what it needs of any quote |
+| Bind | Refused while the quote's amounts do not count, as those of one marked final before Haute kept them: "ABC-1/1 holds no amounts: amend it, then save it and mark it final again." |
+| Action | In date and passing its checks; an MTA priced on the running release; a cancellation needs no release's price |
+| Amend a bound quote or an MTA | Prices what is stored and what is typed on the entry's own rating date, with no `haute_previous`. None of the amounts or choices changes |
+| Undo | The amounts are kept |
+
+*What the history keeps.* A save's row of `haute_activity` holds in `charge`, JSON text, what was worked
+out: the rates chosen and their rating date, days and days left, each field's old and new or why not,
+Haute's own figure and what was typed over it, the reason, the term's charges, the total and the notices.
+The history shows its total, and each override with the reason. The panel of a saved entry is drawn from
+it, the other choice's total left out until the next pricing.
+
+*Fields changed while policies run:*
+
+| Change | What follows |
+|---|---|
+| A field added | Entries saved before hold nothing for it, which is 0. An MTA charges the difference between old and new on it, as on any field |
+| A field in the total removed | Its columns stay in the database. The refund of a policy charged it is typed, as its total was made of a field there is no longer |
+| A field renamed | In the schema pane its columns are renamed with it wherever they are used: the sheets, the exports, the sample and `previous.json`. In the database they are new columns, as any renamed field's is, and until the old values are moved to them it is as one removed |
+| **In the total** changed | As one removed, for a policy charged it |
+| **On** changed to Cancellations | As one removed, for a policy charged it |
+| **Charged** or **On** changed otherwise | Charges already saved stay as they are. A later cancellation refunds them by the new setting |
+
+*Projects and databases from before the table.* A project takes the table when it is opened, and is
+written with it at its next save. `quote_details.cancellation_fee`, where the fee was, is retired, and a
+field placed on a sheet for it shows **Missing column**, as one for any column taken out does. A pipeline
+fills nothing until a frame is connected, so its quotes save as drafts and are not marked final:
+"transaction_amounts.Full-term premium needs a value". A hosted database gains the table and the columns
+through the SQL the schema pane exports, and until it is run the app opens no quote, naming them. Policies
+already bound hold no amounts: they take an MTA, and a cancellation of one asks for each refund to be
+typed.
+
+#### Where a change is priced
+
+One module makes the requests and the sums, given a way to price one request. Everything that prices a
+change goes through it, so all of them charge alike:
+
+| Where | What it does |
+|---|---|
+| The app's price route | Answers `charge` beside the tables: each field's amounts, the totals, what changed and the notices. For a new quote, its charges. A cancellation's `tables` are empty |
+| The app's save | The same on the rates chosen, worked out again on the server. What the page shows is never saved: it sends the `_charged` amounts it shows (`shown_charge`) beside its tables, and the save says the price moved when any differs, as when only the old details' price did |
+| Preview | `POST /api/workbench/price` runs each pricing on the pipeline open in the editor and answers the tables and `charge`. Preview prices every sample through it |
+| A test quote | Its `input` holds `haute_previous`, and its `expected` a `haute_charge` of any of the `_charged` columns and `total_charged`, each compared as any number is, within its tolerance. A cancellation's `expected` holds that alone |
+| `haute app test`, and the test-quote run of a workbench project's CI | Price a change as above |
+| `haute deploy`, `haute smoke` and `haute impact`, which send test quotes to an endpoint | Leave out an MTA or a cancellation, saying how many: "2 test quotes are MTAs or cancellations, which the endpoint does not price: left out". A new quote is sent without its `transaction_amounts`, and its expected outputs are compared without `haute_charge`. A folder holding nothing else is refused as an empty one is |
+| The impact report on saved quotes | Compares the `_charged` amounts too. A change on an app from a Haute that kept no charges is not compared, saying so |
+
+*In the editor*, a Workbench Input on a sample that is a change gives the sample's own details with its
+`rating_date`, and nothing of the version before. A cancellation's sample previews at the full term, as a
+new quote on its details would.
+
+*A deployed endpoint* answers `transaction_amounts` with the outputs the pipeline filled, and works
+nothing out. It refuses `transaction_type` `mta` and `cancellation`, `haute_previous`, and a
+`transaction_amounts` in a request: "this endpoint prices new quotes; an MTA or a cancellation is priced by
+the underwriter app". It never prices one as a new quote. Haute's own pricings say so to the reader, so a
+caller cannot. Its schema does not hold `haute_previous`.
+
+*A Show when* tests the table's fields as any column, and none of the columns Haute makes in it, as it
+tests no `validation_passed`.
+
+*A version an earlier Haute kept*, with `outputs` and no charges, is read as holding none. In
+`previous.json` the project so opens, and Preview refuses to price the sample until it is closed, naming
+the buttons of what it is: "The sample is an MTA of a quote an earlier Haute kept: press Close MTA, then
+MTA again.", or "The sample is a cancellation of a quote an earlier Haute kept: press Close cancellation,
+then Cancel policy again." A test quote holding one fails, saying to open it in Preview, make it again the
+same way and save it. Nothing is converted, as the charges are not in it.
+
 ## Design rationale
 
 - **A project setting, not an installed package.** Whether a project's quotes come through a
@@ -4576,7 +4984,7 @@ Out of scope:
   pricing runs at a time, and entries made while it runs are priced once more after it, on
   the values as they are then. While a cell is being typed in, the sheets show the
   pipeline's answer for the values entered.
-- **The form as it stands.** Pricing asks the server for the tables of the unsaved form
+- **The form as it stands.** Pricing sends the server the unsaved form
   rather than reading the saved file, so a Collection shows the pipeline's answer for what
   is on the sheet now, as a rater's cell would.
 - **The sample as it stands, the schema as saved.** The pipeline editor's reads send the
@@ -4589,10 +4997,10 @@ Out of scope:
   value instead would put a step on the save ledger for every number typed and write the
   pipeline with it. Every other run reads the saved folder, so a save is still what changes
   what a job, a test quote or a release prices.
-- **Test quotes priced as saved.** Pricing the sample asks for the unsaved form's tables, so
+- **Test quotes priced as saved.** Pricing the sample sends the unsaved form, so
   the sheets answer what is typed now; test quotes are priced on the project as saved, as
   `haute app build` prices them in CI, through the scorer the app prices with, so a quote
-  Preview shows unchanged is one CI shows unchanged, and the preview route's row limit never
+  Preview shows unchanged is one CI shows unchanged, and Preview's row limit never
   cuts a kept answer short. A test quote replays its stored request rather than the sheets
   rebuilding it, so what is accepted is always the answer to the request kept beside it.
 - **One file a test quote, in deploy's shape.** A JSON file each, in the folder deploy's test
@@ -4829,12 +5237,27 @@ Out of scope:
   The two share one decision, that either is the request input, and nothing else: the Quote
   Input's reader stays its own, the workbench's tables carry nothing derived, and a test
   reports a check that names the Quote Input alone where it means a request input.
-- **The previous version is a setting, under the current identity.** Always giving its ports
-  would treble every Workbench Input's outputs for projects that adjust nothing. Its rows
-  lead with the quote being priced's reference and option because a pipeline joins them to
-  the current ones: with the earlier option on them that join would match nothing, and an
-  MTA would charge nothing without saying so. For the same reason a change with no previous
-  version, or an empty one, is refused rather than read as nulls.
+- **Haute works out a charge, not the pipeline.** A pipeline once read the version of the policy before,
+  behind a setting, and worked out the days left, the refund and the fee itself. Every project built the
+  same arithmetic, and a slip in it mis-prices without saying so. Decided with the owner on 23 December
+  2026, who wanted an MTA to be a transaction as any other is, in a table of the schema with standard
+  fields a project adds to.
+- **A table of amounts, in Haute's own names.** Ticking Premium on a column of the project's own was set
+  aside: its name differs from project to project, so no one query or screen could name it, and fees
+  needed more ticks. So was a row for each amount in place of a column: the pipeline would fill a
+  many-row table, and every line of a report would join it.
+- **Fees are fields of their own.** One fee field for every entry would have a pipeline that takes no
+  notice of `transaction_type` charge its new-business fee on every MTA. Fees worked out as a difference
+  of old and new would cancel out, as both are priced as an MTA.
+- **Two amounts and no premium in force.** The charges and their dates give the same refund, and a third
+  amount had to be rounded, and an override put back to a full term, to keep it.
+- **One rate basis for a whole MTA, chosen by the underwriter.** Re-rating the whole policy on the
+  effective date's rates and charging the difference has the customer pay a rate rise on cover already
+  bought: 1,800 in the second row of the worked examples, where the tug costs 1,320. Pricing what is taken
+  off and what is added apart, or a rating date for each row, puts a few cases right and makes every
+  product harder. The overrides cover those.
+- **No rules for a kind of amount**, such as a tax's or a commission's. They differ by country and change,
+  and Haute knows only how an amount is charged.
 - **Read from the form folder, not copied.** A Workbench Input and a Workbench Output once
   kept copies of the tables in their configs, and the Input a copy of the sample, so that
   runs, tests, generated code and deploy never read the form; the editor kept the copies
@@ -5008,7 +5431,7 @@ Out of scope:
   underwriter what a quote lacks only once they asked, one press at a time. The toolbar's
   button says it as the quote is typed, red or green, and lists what fails alone: what
   passes asks nothing of the underwriter (decided 2026-11-25). It is worked out in the browser, since Preview prices the
-  sample through the editor's preview and the app through its own route, and neither
+  sample on the pipeline open in the editor and the app its own release, and neither
   answer holds the values typed as the server would store them; the server's check at
   Mark final is the one that counts, and one set of cases holds the two alike.
 - **What the pipeline sees never moves under a price.** The details the app changes over a
@@ -5235,11 +5658,6 @@ Out of scope:
   where it is, as it shows a field on a column dropped. A sample value under a name its
   table does not hold stops neither: the sample prices it nowhere, and a release ships no
   sample.
-- `haute app build` and `haute deploy` refuse a Workbench Input with Previous version on
-  while nothing the response is made from reads one of the ports it gives, naming the node:
-  "Workbench Input 'workbench_input' has Previous version on, and nothing the response is
-  made from reads one of its previous tables, so an MTA would be priced as a new quote:
-  connect one, or turn Previous version off."
 - `haute app build` refuses a workbench project whose `haute.toml` declares no environment
   of the quote store, once the project has resolved and before anything is written:
   "haute.toml declares no quote store environment, so the app could keep no quotes: declare
@@ -5288,7 +5706,7 @@ Out of scope:
   structured 422 for tables the Quote Input's rules refuse and FastAPI's 422 for a body
   that is not a form; it writes nothing. A pricing that fails for any reason, a pipeline
   without a Workbench Output, a sample that does not fit
-  its tables or the preview route's failure, shows as the toolbar's reason and empties the
+  its tables or the pipeline's own failure, shows as the toolbar's reason and empties the
   output columns, never as a toast; an answer that arrives after the view has left is
   dropped.
 - `POST /api/workbench/export` answers 404 while the workbench is not enabled and
@@ -5371,19 +5789,14 @@ Out of scope:
   value, `null` or a list). Resolving a table point and the cache report read the tables
   alone, so a misfit sample never stops them. A sample the view holds that does not fit
   fails the editor's previews alike, before it is saved.
-- A quote whose type and previous version do not go together (The previous version) is
-  refused wherever it is read, in the words of whatever read it: "quote_details.transaction_type
-  is 'mta' and haute_previous is not given: an MTA is priced from the version it changes",
-  "haute_previous is given and quote_details.transaction_type is 'new': a new quote has no
-  previous version", "haute_previous.inputs.quote_details holds no expiry_date",
-  "haute_previous.outputs holds no value", and, while the setting is off,
-  "quote_details.transaction_type is 'mta' and this Workbench Input does not read the previous
-  version: turn on Previous version in its panel". Turning the setting off with an MTA on the
-  sheets fails the previews until it is closed, in words of their own: "The workbench's sample
-  is an MTA, and this Workbench Input does not read the previous version: turn on Previous
-  version in its panel, or press Close MTA in the workbench's Preview and save it." Two ports of one name while it is on: "The
-  Workbench Input's port 'previous_policy_input' is table 'previous_policy''s own and the
-  previous version of 'policy''s: rename the table, or turn Previous version off."
+- A quote whose type and version changed do not go together (Pricing an MTA) is refused by whatever
+  prices it: "quote_details.transaction_type is 'mta' and haute_previous is not given: an MTA charges for
+  what it changes", or "haute_previous is given and quote_details.transaction_type is 'new': a new quote
+  changes no version". A part of the version that does not fit is refused naming the spot. A deployed
+  endpoint refuses each of these requests whole: "quote_details.transaction_type is 'mta', and this
+  endpoint prices new quotes; an MTA or a cancellation is priced by the underwriter app".
+- A charge that cannot be worked out fails nothing. Its line says why, its total is not known, and Action
+  is stopped until each is typed (What each entry charges).
 - A preview request whose sample has cells that are not text or ticks, or is past the
   request's bounds, is refused with the request's standard 422.
 - A request whose rows of a many-row input table do not each hold its index's value, or

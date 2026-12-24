@@ -4,7 +4,9 @@ it needs."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -511,3 +513,29 @@ def test_a_policy_bound_before_its_amounts_were_kept_takes_an_mta_and_typed_refu
     ended = save(book, book.get("A-1", 3), values=_sheets({}), priced=False)
     assert _of(store, 3)["premium"] == -round(1100.1 * BY_THE_DAY, 2)
     assert action(book, ended).stage == "actioned"
+
+
+def test_the_docs_sql_reads_what_each_entry_charged_and_which_amounts_do_not_count(
+    book: QuoteBook, store: Target
+) -> None:
+    page = (
+        Path(__file__).parents[1] / "docs/workbench-deployment/database/reading-quotes.md"
+    ).read_text(encoding="utf-8")
+    [section] = re.findall(r"^## What each entry charged\n(.*?)^## ", page, re.M | re.S)
+    [uncounted, charged] = re.findall(r"```sql\n(.*?);\n```", section, re.S)
+    bind(book, _final(book, _saved(book, make(book, values=TYPED))))
+    # A draft is no charge.
+    _saved(book, make(book, "B-1", values=TYPED))
+    [(inception,)] = sql(
+        store, "SELECT inception_date FROM quote_details WHERE quote_reference = 'A-1'"
+    )
+    charged = charged.replace("2026-", f"{str(inception)[:4]}-")
+
+    [(day, _, premium, total)] = sql(store, charged)
+    assert (str(day)[:10], premium, total) == (str(inception)[:10], 1000.1, 1125.8)
+    assert sql(store, uncounted) == []
+
+    _saved_by_an_earlier_haute(store)
+
+    assert sql(store, charged) == []
+    assert [tuple(row) for row in sql(store, uncounted)] == [("A-1", 1, "new", "bound")]

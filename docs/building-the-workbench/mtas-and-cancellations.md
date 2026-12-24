@@ -1,91 +1,73 @@
 # MTAs and Cancellations
 
-Once a quote is bound it is a policy, and the policy can change before it expires. A mid-term adjustment (MTA) changes what it covers from a day. A cancellation ends it on a day. Underwriters make both in the [app](underwriter-app.md#mtas-and-cancellations), and your pipeline says what each one costs.
+Once a quote is bound it is a policy, and the policy can change before it expires. A mid-term adjustment (MTA) changes what it covers from a day. A cancellation ends it on a day. Underwriters make both in the [app](underwriter-app.md#mtas-and-cancellations).
 
-Haute gives the pipeline the policy as it was before the change. The arithmetic is yours: how much of the year to charge for, what a cancellation returns, and whether a change is priced on the rates the policy was sold on or on today's.
-
-This page builds a pipeline that prices a new quote, an MTA and a cancellation with one set of nodes.
+Your pipeline prices the policy for its **full term**, the same way for a new quote, a renewal and an MTA. Haute works out what each one charges or refunds. You build nothing for the days left, the refund or the version before.
 
 ---
 
-## Turning them on
+## What your pipeline gives
 
-1. Put **effective_date**, **cancellation_reason** and **cancellation_fee** from [quote_details](schema.md#quote-details) on a sheet, so underwriters can see and change them. The app also asks for them in the window that makes the change.
+Every workbench has Haute's table [`transaction_amounts`](schema.md#transaction-amounts). Connect a node to **transaction_amounts_output** on the [Workbench Output](../building-models/nodes/workbench-output.md), with these columns:
+
+| Column | What to give |
+|---|---|
+| `premium` | What the policy costs for its full term, from its inception to its expiry, without any fees |
+| `policy_fee` | The fee for a new quote or a renewal. Give 0 if you charge none |
+
+A quote can't be marked final while either is empty, so a fee your pipeline failed to find is never taken for no fee.
+
+- **Never cut the premium down for part of a term.** Haute does that. If the pipeline does it too, the charge is cut twice.
+- **Never put a fee in the premium.** Part of it would be refunded with the premium. A fee for making an MTA would also be missed, as Haute charges only what the MTA changes.
+
+## What Haute works out
+
+| | Premium | Fees |
+|---|---|---|
+| **New quote or renewal** | The full term | The policy fee |
+| **MTA** | The full-term premium after the change less the one before it, for the days left | The MTA fee, typed by the underwriter |
+| **Cancellation** | Refunds the unused part of everything charged so far | The cancellation fee, typed by the underwriter. Fees already charged are kept unless the underwriter chooses to refund them |
+
+- The first and last days of the policy both count.
+- For an MTA, Haute runs your pipeline twice on the same day's rates: once on the policy as it was, and once as it is now. The two differ only by what the underwriter changed.
+- For a cancellation it doesn't run your pipeline. The refund comes from what the policy was charged.
+- The underwriter can type over any amount, giving a reason.
 
 ## The example
 
-A policy covers a list of vessels. The underwriter chooses whether a change is priced on the rates in force at the policy's inception or on those in force on the day of the change.
+A policy covers a list of vessels. It carries a policy fee of 100 and a levy of 5% of the premium.
 
 ### The schema
 
 | Table | Rows | Inputs | Outputs |
 |---|---|---|---|
-| `policy` | One | `rates_from`: Text, with **Inception** and **Effective date** as its allowed values | |
 | `vessels` | Many | `vessel`: Text, the table's **Typed** index<br>`vessel_type`: Text<br>`hull_value`: Decimal | |
-| `pricing` | One | | `annual_premium`: Decimal<br>`amount`: Decimal |
-
-The two outputs are:
-
-- **annual_premium**, what a full year of the policy costs as it now stands. The next change starts from it.
-- **amount**, what this quote, MTA or cancellation charges, or returns when it is negative.
+| `transaction_amounts` | One | | `levy`: Decimal, added to Haute's own fields and charged **Over the term** |
 
 ### The nodes
 
 | Node | Type | Reads | What it does |
 |---|---|---|---|
-| `rating_date` | [Transform](../building-models/nodes/transform.md) | `quote_details_input`, `policy_input` | Works out the day whose rates to use |
-| `rates_in_force` | [Banding](../building-models/nodes/banding.md) | `rating_date` | Names the rates in force on that day |
-| `premium` | [Submodel](../building-models/nodes/submodel.md) | `vessels_input`, `rates_in_force` | Rates the vessels as they are now |
-| `previous_premium` | An [instance](../building-models/nodes/instances.md) of `premium` | `previous_vessels_input`, `rates_in_force` | Rates the vessels as they were before the change |
-| `charge` | Transform | `quote_details_input`, `premium`, `previous_premium`, `previous_pricing_output` | Works out the annual premium and the amount |
-
-`charge` connects to the `pricing_output` input of the [Workbench Output](../building-models/nodes/workbench-output.md).
-
-Inside `premium` are three nodes, in this order:
-
-| Node | Type | Reads | What it does |
-|---|---|---|---|
-| `vessels_to_rate` | Transform | `vessels`, `rates_in_force` | Puts the name of the rates on each vessel |
+| `rates_in_force` | [Banding](../building-models/nodes/banding.md) | `quote_details_input` | Names the rates in force on the quote's rating date |
+| `vessels_to_rate` | [Transform](../building-models/nodes/transform.md) | `vessels_input`, `rates_in_force` | Puts the name of the rates on each vessel |
 | `vessel_rate` | [Rating Step](../building-models/nodes/rating-step.md) | `vessels_to_rate` | Looks up each vessel's rate |
 | `total_premium` | Transform | `vessel_rate` | Adds up the vessels' premiums |
+| `amounts` | Transform | `quote_details_input`, `total_premium` | Gives the premium, the levy and the policy fee |
 
-`vessels` and `rates_in_force` are the submodel's inputs, and `premium` is its output, from `total_premium`.
+`amounts` connects to the **transaction_amounts_output** input of the Workbench Output.
 
-The Transform nodes' code is below. On each, choose the input named under **Start from**, then add a **Free code** step holding the code.
+On each Transform, choose the input named under **Start from**, then add a **Free code** step holding the code.
 
-### 1. The day whose rates to use
+### 1. The rates in force
 
-`rating_date` starts from `quote_details_input`:
-
-```python
-df = df.join(
-    policy_input,
-    on=["quote_reference", "quote_option"],
-    how="left",
-    validate="1:1",
-)
-df = df.with_columns(
-    starts=pl.coalesce("effective_date", "inception_date"),
-)
-df = df.with_columns(
-    rating_date=pl.when(pl.col("rates_from") == "Effective date")
-    .then(pl.col("starts"))
-    .otherwise(pl.col("inception_date")),
-)
-```
-
-A new quote has no effective date, so it starts, and is rated, on its inception date.
-
-`rates_in_force` bands the `rating_date` column into a `rates` column:
+`rates_in_force` bands the `rating_date` column of `quote_details` into a `rates` column:
 
 | Up to | Band name |
 |---|---|
 | `2026-06-30` | January 2026 |
 | | July 2026 |
 
-### 2. Both versions on the same rates
-
-`vessels_to_rate` starts from `vessels`:
+`vessels_to_rate` starts from `vessels_input`:
 
 ```python
 df = df.join(
@@ -103,6 +85,8 @@ df = df.join(
 | January 2026 | 0.010 | 0.020 |
 | July 2026 | 0.011 | 0.022 |
 
+### 2. The amounts
+
 `total_premium` starts from `vessel_rate`:
 
 ```python
@@ -111,61 +95,25 @@ df = df.group_by("quote_reference", "quote_option").agg(
 )
 ```
 
-Select the finished `premium` submodel and click **Instance**. Name the instance `previous_premium`, and connect `previous_vessels_input` to its `vessels` input and `rates_in_force` to its `rates_in_force` input. Both versions now go through the same tables, so the difference between them is what the change is worth, and nothing else.
-
-### 3. What to charge
-
-`charge` starts from `quote_details_input`:
+`amounts` starts from `quote_details_input`:
 
 ```python
 df = df.join(
-    premium,
-    on=["quote_reference", "quote_option"],
-    how="left",
-    validate="1:1",
-)
-df = df.join(
-    previous_premium,
-    on=["quote_reference", "quote_option"],
-    how="left",
-    validate="1:1",
-    suffix="_before",
-)
-df = df.join(
-    previous_pricing_output,
+    total_premium,
     on=["quote_reference", "quote_option"],
     how="left",
     validate="1:1",
 )
 df = df.with_columns(
-    difference=pl.col("premium").fill_null(0) - pl.col("premium_before").fill_null(0),
-    before=pl.col("annual_premium").fill_null(0),
-    starts=pl.coalesce("effective_date", "inception_date"),
-)
-df = df.with_columns(
-    days=(pl.col("expiry_date") - pl.col("inception_date")).dt.total_days() + 1,
-    days_left=(pl.col("expiry_date") - pl.col("starts")).dt.total_days() + 1,
-)
-df = df.with_columns(
-    part_left=pl.col("days_left") / pl.col("days"),
-)
-df = df.with_columns(
-    annual_premium=pl.when(pl.col("transaction_type") == "cancellation")
-    .then(0.0)
-    .otherwise(pl.col("before") + pl.col("difference"))
-    .round(2),
-    amount=pl.when(pl.col("transaction_type") == "cancellation")
-    .then(pl.col("cancellation_fee").fill_null(0) - pl.col("before") * pl.col("part_left"))
-    .otherwise(pl.col("difference") * pl.col("part_left"))
-    .round(2),
+    levy=pl.col("premium") * 0.05,
+    policy_fee=pl.lit(100),
 )
 ```
 
-- **An MTA** adds the difference to the annual premium the policy already had, and charges the difference for the days left. The first and last days both count.
-- **A cancellation** returns the annual premium for the days left, less the fee.
-- **A new quote** has nothing before it. The previous vessels are none and the previous premium is empty, so the difference is the whole price and all of the days are left.
+Nothing here asks whether the quote is an MTA.
 
-Start from the annual premium that was saved, as this does, and not from a new price of the whole policy. On rates that have gone up since inception, a new price would charge the increase on every vessel, when only one was added.
+- **Say how each join's keys match**: `validate` in code, or **Check key cardinality** on a **Join another input** step. Without it, Haute has to allow for every row of one matching every row of the other, and can refuse to join two long tables.
+- **Join a node or a table as it comes in**, as these do. A join to something worked out inside the join, such as `total_premium.select(...)`, is refused when the app is built.
 
 ### What it charges
 
@@ -176,46 +124,71 @@ The policy runs from 1 January to 31 December 2026 and covers two vessels:
 | Kittiwake | Ferry | 800,000 |
 | Razorbill | Tug | 200,000 |
 
-On the January rates it costs 12,000 a year. From 8 August, with 146 of its 365 days left, a tug worth 150,000 is added, or the policy is cancelled:
+An MTA from 8 August, with 146 of the 365 days left, adds a tug worth 150,000. The underwriter types an MTA fee of 25:
 
-| Change | Rates from | amount | annual_premium |
-|---|---|---:|---:|
-| MTA adding the tug | Inception | 1,200 | 15,000 |
-| MTA adding the tug | Effective date | 1,320 | 15,300 |
-| MTA changing nothing that is rated | Either | 0 | 12,000 |
-| Cancellation | Either | -4,800 | 0 |
-| Cancellation with a fee of 50 | Either | -4,750 | 0 |
-| Cancellation of the MTA on inception rates | Either | -6,000 | 0 |
-| Cancellation of the MTA on effective date rates | Either | -6,120 | 0 |
+| Entry | Rates | Premium | Levy | Fees | Total |
+|---|---|---:|---:|---:|---:|
+| New quote | Inception | 12,000 | 600 | 100 | 12,700 |
+| MTA | Inception | 1,200 | 60 | 25 | 1,285 |
+| MTA | Effective date | 1,320 | 66 | 25 | 1,411 |
+
+The tug adds 3,000 to the full-term premium on the January rates, and 146/365 of that is 1,200.
+
+If the policy is then cancelled, after the MTA on the inception rates:
+
+| Cancellation | Premium | Levy | Fees | Total |
+|---|---:|---:|---:|---:|
+| From 8 August, with a fee of 50 | -6,000 | -300 | 50 | -6,250 |
+| The same, refunding the fees | -6,000 | -300 | -75 | -6,375 |
+| From inception, refunding the fees, with no cancellation fee | -13,200 | -660 | -125 | -13,985 |
 
 To try it, type the policy into [Preview](preview.md#an-mta-or-a-cancellation) and press **MTA** or **Cancel policy**. Keep a few as [test quotes](preview.md#test-quotes), so a later change to the pipeline shows on them.
 
-## Making it your own
+## Which day's rates
 
-- **What a cancellation returns** is this example's choice, not a rule. Many policies return less than the days left, or nothing. Change `amount` in `charge` to follow your wording.
-- **Rates from inception** last only as long as you keep them. While a policy sold on old rates can still be changed, keep the old tables in the pipeline, and with them any old model and any logic that has changed since. Choose between the versions by the rating date, as `rates_in_force` does.
-- **A policy's whole premium** is the sum of **amount** over its bound quote and its actioned changes. See [Reading Quotes with SQL](../workbench-deployment/database/reading-quotes.md#policies-and-their-changes).
-- **Say how each join's keys match**: `validate` in code, or **Check key cardinality** on a **Join another input** step. Without it Haute has to allow for every row of one table matching every row of the other. The app still builds and prices a small quote, but refuses to price one with many rows, such as a schedule of a thousand vessels.
-- **Rate the two versions apart**, as the instance does. Stacking them with **Append inputs** and then joining or grouping the result is refused by the build.
+The underwriter chooses the rates for each MTA, and sees what it would charge on each before choosing:
 
-## Comparing a table row by row
+- **Inception**: the rates the policy was sold on.
+- **Effective date**: the rates on the day the MTA takes effect.
 
-When the price depends on which rows changed, join the table to its previous version on the reference, **quote_option** and the table's index. A Transform that starts from `vessels_input` and reads `previous_vessels_input`:
+The choice reaches your pipeline as **rating_date** in `quote_details`. It is the inception date on a new quote and a renewal.
 
-```python
-df = df.join(
-    previous_vessels_input,
-    on=["quote_reference", "quote_option", "vessel"],
-    how="full",
-    coalesce=True,
-    validate="1:1",
-    suffix="_before",
-)
-df = df.with_columns(
-    hull_value_change=pl.col("hull_value").fill_null(0)
-    - pl.col("hull_value_before").fill_null(0),
-)
-```
+- **Look rates up by `rating_date`**, never by today's date. If the pipeline takes no notice of it, both choices charge the same.
+- **Keep the old rates in the pipeline** while a policy sold on them can still change, and with them any model or logic that has changed since. Choose between the versions by the rating date, as `rates_in_force` does.
 
-- **Give the table a Typed index** ([The index](schema.md#the-index)). It names the row, so a vessel is matched to itself. A Numbered index holds the row's place, so deleting the first row makes every later row look changed.
-- **Make the join a full one.** It keeps a row that was added, which has nothing before it, and a row that was taken off, which has nothing now. A left join loses the rows taken off.
+## Amounts of your own
+
+Add any other amount as a field of `transaction_amounts` ([Transaction amounts](schema.md#transaction-amounts)). Three common ones:
+
+| Amount | Add it under | Charged | In the total |
+|---|---|---|---|
+| A levy, or anything else that is a share of the premium | Outputs | **Over the term** | Ticked |
+| The broker's commission, when it is already inside the premium | Outputs | **Over the term** | Not ticked. It is worked out and kept, and isn't added to what the customer pays |
+| An MTA fee your pipeline works out | Outputs | **Once**, on **MTAs** | Ticked. Leave **mta_fee** empty |
+
+Your pipeline can fill a **Once** output on every quote. Haute reads it only on the entries it is charged on.
+
+## When an amount can't be worked out
+
+Its line in the app says **Could not be worked out**, with the reason. The change can't be actioned until the underwriter types the amount and gives a reason.
+
+| What it says | Why |
+|---|---|
+| An error from your pipeline | The policy as it was before the MTA can't be priced any more: the pipeline has dropped its rates, or refuses a value it used to take |
+| "ABC-1/1 holds no amounts, so type each refund" | That quote or MTA was last saved by a version of Haute without this table |
+| "ABC-1/1 was charged on fields that have changed since, so type each refund" | A field in its total has been removed or renamed, or a setting of it has changed ([Changing a field](schema.md#changing-a-field-while-policies-run)) |
+
+## What the underwriter is warned of
+
+None of these stops the change:
+
+| Warning | Why |
+|---|---|
+| "The old details now price at 12,150, and were priced at 12,000. The charge may not be what was paid." | The pipeline prices the same policy, on the same day's rates, differently than when it was sold. Check that the old rates are still in the pipeline. An amendment of the policy's wording since can cause it too |
+| "What is taken off is refunded at 8 August 2026's rates, not at what was paid." | The MTA takes cover off on the effective date's rates. Choose **Inception** to refund it at the rates it was sold on |
+| "This refunds more premium than was charged." | An amount typed over, or cover taken off at dearer rates, gives back more than the policy has paid |
+| "This cancellation charges the customer." | Its fee is more than its refund |
+
+## What a deployed endpoint does
+
+An endpoint from [`haute deploy`](../deployment/index.md) prices new quotes only. It answers `transaction_amounts` as your pipeline filled it. A request for an MTA or a cancellation is refused.

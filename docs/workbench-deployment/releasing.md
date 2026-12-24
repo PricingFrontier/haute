@@ -26,7 +26,7 @@ A change to the schema needs each environment's database changed too. When it ad
 Once staging is rolled out, the same run compares it with production on quotes your underwriters saved (`haute app impact`), for whoever approves production. It prices up to 100 of production's final and bound quotes and actioned MTAs and cancellations, newest first, on both apps, changing nothing, and keeps `impact_report.md` as the run's artifact: a file the run keeps, which you download from the run's page ([Releasing a change](#releasing-a-change) says where). The report lists:
 
 - the output fields only one release has, listed once;
-- for each output field both releases have, how many quotes it moved in, and its largest rise and fall;
+- for each output field both releases have, and each **_charged** amount ([The columns Haute makes](../building-the-workbench/schema.md#the-columns-haute-makes)), how many quotes it moved in, and its largest rise and fall;
 - each quote whose prices moved, with production's value, staging's and the change. A many-row table's rows are matched by the table's index in each release, even when the index has been renamed. If the index is of another kind (**Numbered**, **Typed** or **A row for each value**) or another type in the new release, the rows can't be matched, and the report lists the quote among those that no longer compare;
 - the quotes that no longer compare, those the new release refuses, and those production couldn't price.
 
@@ -98,9 +98,9 @@ Before you start, check whether the release came with a type or key change in th
 - A bound quote keeps its price. If it was bound at a wrong one, **Undo bind** and **Amend** take it back to a draft.
 - An actioned MTA or cancellation keeps its price. If it was actioned at a wrong one, **Undo action** takes it back, and it is priced again when it is next opened to edit.
 
-**Keep the version of Haute once a quote is bound, endorsed, declined or not taken up.** If the change you undo also upgraded Haute from a version without **Bind**, put back the pipeline and leave the upgrade in: a version without **Bind** can't open a quote that is bound, declined or not taken up, nor the history of one that ever was, or was endorsed. The same goes for a version without **MTA** and **Cancel policy**, once either has been made.
+**Keep the version of Haute once a quote is bound, declined or not taken up.** If the change you undo also upgraded Haute from a version without **Bind**, put back the pipeline and leave the upgrade in: a version without **Bind** can't open a quote that is bound, declined or not taken up, nor the history of one that ever was. The same goes for a version without **MTA** and **Cancel policy**, once either has been made.
 
-The same goes for the rollout that first brings **Bind** in: if it fails, the version before it is put back. Ask underwriters not to bind, endorse, decline or mark a quote not taken up until that run has finished. If one did, nothing is lost: the quote opens again once a version with **Bind** runs.
+The same goes for the rollout that first brings **Bind** in: if it fails, the version before it is put back. Ask underwriters not to bind, decline or mark a quote not taken up until that run has finished. If one did, nothing is lost: the quote opens again once a version with **Bind** runs.
 
 ## Trying a branch on the dev app
 

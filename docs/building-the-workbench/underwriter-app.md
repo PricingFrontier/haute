@@ -22,7 +22,7 @@ Each row shows:
 - the reference;
 - its quote name (or its insured when it has no name, or its reference and option when it has neither);
 - its insured, broker and inception date, under the labels the sheets give them;
-- its status. A cancellation to come shows as **Cancelled from 1 Nov 2026**, and a [renewal](#renewing-a-policy) bound for the next term as **Renewed from 1 Jan 2027**;
+- its status. A cancellation to come shows as **Cancelled from 1 Nov 2026**, one of a policy that never began as **Cancelled from inception**, and a [renewal](#renewing-a-policy) bound for the next term as **Renewed from 1 Jan 2027**;
 - under **In progress**, each quote, MTA and cancellation still to be finished, and who it is with (**MTA 1 · You**). One in another term than the row's says which (**Term 2, Option 1 · You**).
 
 A bound policy's row reads from the policy as it now stands. Before anything is bound, it reads from the option saved last, passing over any [declined or not taken up](#a-quote-that-wont-be-bound) while another is still open.
@@ -68,7 +68,7 @@ The **Actions** menu holds the rest of what you do to a quote. It is the same li
 | **Undo bind**, **Undo action** | Takes a bound quote back to **Final**, or an actioned change back to **Quote** |
 | **Renew** | Opens the window to [renew](#renewing-a-policy) the quote, with **is_renewal** ticked. Once an option of the term is [bound](#binding-a-quote), only the policy as it now stands can be renewed |
 | **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it. Greyed out while an option of the term is bound. An alternative of an MTA is another MTA of the same policy |
-| **MTA**, **Cancel policy** | Make a [mid-term adjustment or a cancellation](#mtas-and-cancellations) of a bound policy. Greyed out in an app that doesn't price them |
+| **MTA**, **Cancel policy** | Make a [mid-term adjustment or a cancellation](#mtas-and-cancellations) of a bound policy |
 
 A quote made from another is linked to it.
 
@@ -130,6 +130,7 @@ A quote opens on the sheets of the release the app is running, whichever release
 When the insured takes a final quote up, press **Bind**. The quote becomes **Bound**: the policy as it was sold, with the values and price it was marked final with.
 
 - It needs an inception date and an expiry date, in that order. If one is missing, **Bind** is greyed out: amend the quote, fill the date in and mark it final again.
+- It needs its premium and fees. A quote marked final before Haute kept them says it **holds no amounts**: amend it, save it and mark it final again.
 - One option of a term is bound at a time. While one is, no other option of it can be bound or renewed, and no alternative of a quote can be made in it. Options already there can still be saved and marked final.
 - A bound quote can't be saved or archived. You can still assign it, write its note, run its Exports, [amend its wording](#amending-a-bound-quote), renew it and make an MTA or a cancellation of it.
 
@@ -189,22 +190,50 @@ If your changes would move the price or fail a validation, or the quote can't be
 
 ### MTAs and cancellations
 
-A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellation ends it on a day. The app offers both once the pipeline prices them ([MTAs and Cancellations](mtas-and-cancellations.md)).
+A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellation ends it on a day. Haute works out what each one charges or refunds ([MTAs and Cancellations](mtas-and-cancellations.md)).
 
 1. On the policy's page, choose **MTA** or **Cancel policy** in **Actions** on the row the policy now stands at: the bound quote or, once it has been changed, its latest actioned MTA.
-2. Key the **Effective date**, any day from the policy's inception to its expiry. After an MTA or an amendment, the next change can't be dated before it. A cancellation needs its **Cancellation reason** too, and can take a **Cancellation fee**.
+2. Key the **Effective date**, any day from the policy's inception to its expiry. After an MTA or an amendment, the next change can't be dated before it.
+    - An MTA also asks for its **Rates basis**, which day's rates to price it on.
+    - A cancellation needs its **Cancellation reason**, and can take a **Cancellation fee**. Tick **Cancelled from inception** for a policy that should never have begun: it needs no date.
 3. **Create** makes the change the policy's next option (`ABC-1/2` from `ABC-1/1`), at the stage **Quote**, and opens it.
-4. For an MTA, type what changes. The price is the price of the change. **Save** keeps it, as it does a quote.
+4. For an MTA, type what changes. [What it charges](#what-it-charges) shows above the sheets as you type. **Save** keeps it, as it does a quote.
 5. When the insured agrees, press **Action**. The change becomes **Actioned**, and the policy now stands as it says.
 
 | | What you can type |
 |---|---|
 | **MTA** | Everything but the inception date, the expiry date and the quote's name |
-| **Cancellation** | Its effective date, its reason and its fee |
+| **Cancellation** | Its date, its reason and what it refunds |
+
+An MTA's sheets show the premium for the full term. What the change costs the customer is above them.
 
 - **Several at once.** A policy can have any number of changes at **Quote**, such as two versions of an MTA for the insured to choose from. Once one is actioned, or the bound quote is amended, the others are out of date: they open read only, and a notice says what was done. Make the change again from the policy as it now stands, or archive it.
 - **An actioned change** can't be saved or archived. You can still assign it, write its note and run its Exports, and renew the policy from it. You can also amend an actioned MTA's wording, or make the next change from it. A cancelled term takes no other change.
 - **Undo action**, in **Action**'s place, takes a change actioned by mistake back to **Quote** and asks for a reason. Changes are undone last first: it is refused while a later change, or a renewal, that isn't archived was made from this one, naming it.
+
+#### What it charges
+
+A panel above the sheets of an MTA or a cancellation shows what it charges, line by line, with the total.
+
+**On an MTA:**
+
+- **Rates basis** has **Inception**, the rates the policy was sold on, and **Effective date**, the rates on the day of the change. Each shows its total, so you can see both before you choose.
+- Each line shows the amount for the full term **Before** and **After** the change, and what is **Charged** for the days left.
+- Type the MTA's own fee on its line.
+- **Add a fee or refund** adds a line for another fee, such as the policy fee, to charge it again or give some of it back.
+- **What changed** lists everything that differs from the policy as it was.
+
+**On a cancellation:**
+
+- Each line shows what has been **Charged so far** and the **Refund**.
+- Fees are kept unless you tick **Refund fees**, which refunds them all. To refund only some, type each one's refund.
+- **Cancelled from inception** refunds everything. It ticks **Refund fees** and clears the cancellation fee, and you can change either after.
+
+**To charge or refund a different amount,** type it under **Override** on its line, and say why. On a cancellation, type what goes back to the customer. Clear it to go back to the amount worked out.
+
+If a line says **Could not be worked out**, type its amount before you press **Action**. A warning in the panel tells you something to check, and doesn't stop you ([What the underwriter is warned of](mtas-and-cancellations.md#what-the-underwriter-is-warned-of)).
+
+**History** shows what each save charged, and each amount typed over with its reason.
 
 ### When someone else saved it
 

@@ -102,18 +102,18 @@ When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a
 
 ## An MTA or a cancellation
 
-Make the sample a change to the policy it holds, to see the pipeline price a mid-term adjustment (MTA) or a cancellation ([MTAs and Cancellations](mtas-and-cancellations.md) builds a pipeline that does):
+Make the sample a change to the policy it holds, to see what a mid-term adjustment (MTA) or a cancellation charges ([MTAs and Cancellations](mtas-and-cancellations.md) works through an example):
 
 1. In Preview, type a quote with its inception and expiry dates, and wait for its price.
-2. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the expiry date.
-3. Type the change. The price is now the changed policy's, for the full term.
+2. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the expiry date. An MTA asks for its **Rates basis** too, and a cancellation can be **Cancelled from inception** instead.
+3. For an MTA, type the change. The sheets show the changed policy's price for the full term, and the panel above them [what the change charges](underwriter-app.md#what-it-charges), as in the app.
 
 The quote as it was priced becomes the policy being changed. The button you pressed now says **Close MTA** or **Close cancellation**. Press it to make the sample a new quote again, with everything you've typed kept. To go back to the quote as it was before the change, press **Undo** instead.
 
 | | What you can type |
 |---|---|
 | **MTA** | Everything but the inception date, the expiry date and the quote's name |
-| **Cancel policy** | The effective date, the cancellation reason and the cancellation fee, where a sheet shows them |
+| **Cancel policy** | What is in the panel: its date, its reason and what it refunds |
 
 - Press **Cancel policy** on a priced MTA to cancel the policy as the MTA left it, from the MTA's effective date onwards. A cancellation can't be changed.
 - **Reset** clears the sheets as well, for an empty new quote.
@@ -164,7 +164,7 @@ Test quotes are priced on the project as saved, exactly as the app's build price
 | **Accept** (the tick), or **Accept all** | Prices it again and keeps the new answer as the one it is compared with. A quote changed since the run, or a pipeline changed since, isn't accepted until you run again |
 | **Delete** (the bin) | Removes the test quote's file |
 
-A test quote saved from an MTA or a cancellation keeps the version it changes, so it is always priced from that same version.
+A test quote saved from an MTA or a cancellation keeps the version it changes, so it is always priced from that same version. What it charges is compared as its outputs are.
 
 A run marks each test quote with one of four results:
 
@@ -178,3 +178,5 @@ When you build the app (`haute app build`, which CI runs on every pull request),
 - One whose answer moved is listed, and the build still passes. The move is the change the pull request makes. Its reviewers read it in `test_quotes_report.md`, which CI keeps with the run.
 - One that no longer compares is listed too, with the reason, and the build still passes.
 - One that doesn't price fails the build.
+
+Deploying to an endpoint prices the test quotes too, but for the MTAs and cancellations, which an endpoint doesn't price. The deploy says how many it left out. Keep at least one test quote that is neither.
