@@ -705,7 +705,8 @@ Out of scope:
   for a table that leads with no identity), given from the form's own reading as the
   tables are made, and a request's columns, the reading of a quote and the Workbench
   Output's identity go by it. The reference's name is held to what every column's is,
-  and, whatever its case, is none of `quote_details`' other columns, the store's own
+  and, whatever its case, is none of `quote_details`' other columns, Haute's columns of
+  `transaction_details`, the store's own
   columns of `quote_details` or `haute_activity`'s columns: the form refuses those
   wherever it is read or saved, saying which. A column of a table's own under the
   reference's name or named `quote_option` is the clash it always was

@@ -2201,8 +2201,8 @@ export function bindParameter(spec: FormSpec, id: string, name: string, field: F
 /**
  * The columns of a table an Import fills: the inputs an underwriter types, a typed index
  * among them, neither the quote's identity, a numbered index nor an index of values, whose
- * values the sheets give, nor an output, nor in quote_details a column the app sets or one
- * saying what a change is, keyed as the change is made.
+ * values the sheets give, nor an output, nor in quote_details a column the app sets, nor in
+ * transaction_details one typed on some entries alone.
  */
 export const importColumns = (table: SchemaTable): SchemaColumn[] =>
   ownInputs(table).filter((column) => isTyping(column) && !isManagedDetail(table, column) && typedOn(table, column.name) === null)

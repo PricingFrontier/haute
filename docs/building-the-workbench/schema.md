@@ -188,7 +188,7 @@ The name then shows wherever the reference does:
 
 A name is refused, and the editor says why, when:
 
-- another column of `quote_details` or of any table already has it, whatever its case;
+- another column of `quote_details`, `transaction_details` or any table of yours already has it, whatever its case;
 - the quote store keeps a column of that name beside the reference (**saved_at**, **actor** and the like);
 - it is **currency** or **valid_until**, columns an earlier Haute's `quote_details` held.
 

@@ -1585,8 +1585,9 @@ def test_an_mta_is_priced_for_the_full_term_on_its_rating_date_every_way(
     """An MTA is priced as a new quote on its own details is, on the day whose rates it
     takes, which every way reads as the same frames: the sample's in a preview, in Preview's own
     pricing, ``haute run`` and ``pipeline.run()``, the request's in a test quote, priced as the
-    underwriter app prices one, and the frames themselves in ``pipeline.score()``. What it
-    charges for the change is worked out after, by the two that charge."""
+    underwriter app prices one, and the frames themselves in ``pipeline.score()``, which names
+    no quote without a ``quote_details`` to read it from. What it charges for the change is
+    worked out after, by the two that charge."""
     from haute._workbench_app import resolve_release
     from haute._workbench_input import read_quote, workbench_input_tables
     from haute._workbench_test_quotes import effective_request, price_request
