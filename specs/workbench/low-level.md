@@ -174,7 +174,7 @@ The comparison's `store` differences identify each internal column of a form-bac
 table by its table and column name; activity-table differences keep their table-wide
 scope. The manual-repair SQL notes and matching criteria are unchanged. `schemaColumns`
 in `schema/schemaText.ts` filters `QUOTE_DETAILS_MANAGED` out of quote_details except
-`transaction_type`, `validation_passed` and `IDENTITY_NAMES`, and the columns Haute makes out of
+`validation_passed` and `IDENTITY_NAMES`, and the columns Haute makes out of
 transaction_details, retaining all columns of other tables. Schema search, TableBlock's
 row selection/count, DatabaseMark and TableDatabaseDetails use this same visibility rule.
 Rows keep their canonical block indices. No storage-only rows are rendered. Hidden-column
