@@ -238,15 +238,6 @@ type SubmodelBoundaryNode = Pick<SimpleNode, "id"> & {
   data: Pick<SimpleNode["data"], "nodeType" | "config">
 }
 
-/** Read a graph only from a complete canonical submodel definition. */
-export function submodelGraphFromMetadata(value: unknown): SubmodelGraphLike | undefined {
-  if (!isSubmodelDefinition(value)) return undefined
-  return {
-    nodes: value.graph.nodes as unknown as SimpleNode[],
-    edges: value.graph.edges as SimpleEdge[],
-  }
-}
-
 export function canonicalSubmodelBoundary(
   boundaryNode: SubmodelBoundaryNode,
   submodels: SubmodelsLike,

@@ -57,7 +57,8 @@ export function chargeRows(table: SchemaTable, change: PolicyChange, charge: Ent
     const line = lines.get(field.name) ?? null
     const [override] = madeFor(field.name)
     const own = !isOutputColumn(table, field) && isChargedOn(how, change)
-    const refundable = change === "cancellation" && line !== null && line.before !== 0
+    // One whose refund could not be worked out needs its box even where the term was charged none.
+    const refundable = change === "cancellation" && line !== null && (line.before !== 0 || line.why !== null)
     const over = (amountTypedOn(table, override)?.includes(change) ?? false) && (!own || (refundable && line.before !== null) || typedText(typed, override))
     const shows = how.charged === "term" || isChargedOn(how, change) || typedText(typed, override) || added.has(field.name) || refundable
     if (shows) rows.push({ field, line, own, over })

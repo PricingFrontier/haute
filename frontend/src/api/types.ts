@@ -256,7 +256,6 @@ export type {
   WorkbenchFormResponse,
   WorkbenchFormSaveResponse,
   WorkbenchParamFileResponse,
-  WorkbenchPriceResponse,
   WorkbenchStatusResponse,
   WorkbenchStoreCatalogueResponse,
   WorkbenchStoreCompareResponse,
