@@ -342,8 +342,11 @@ const indexHtmlPath = path.join(staticDir, "index.html")
 // PR #529) restores about 2.8 KiB headroom. Binding, endorsing, changing and cancelling a
 // policy in the underwriter app, the policy's page and Preview's MTA and Cancel policy bring
 // it to 1,873.4 KiB (initial 311.2 KiB); 1,876 KiB (approved, 23 December 2026) restores
-// about 2.6 KiB headroom.
-const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1876
+// about 2.6 KiB headroom. What an MTA or a cancellation charges (the charge panel, its sums
+// and transaction_details' settings in the schema) and Declined and Not taken up bring it to
+// 1,882.2 KiB (initial 308.1 KiB); 1,884 KiB (approved, 24 December 2026) restores about
+// 1.8 KiB headroom.
+const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1884
 const DEFAULT_MAX_SINGLE_JS_GZIP_KIB = 650
 const DEFAULT_MAX_CHART_VENDOR_JS_GZIP_KIB = 205
 // Initial JS is ~240 KiB gzip after the version-control feature merged in. All
