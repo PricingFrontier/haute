@@ -7,7 +7,7 @@
  * are held to the cases in __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { entryType, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, sheetColumns, tableColumns, tableIndex, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
+import { entryType, fromInception, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, sheetColumns, tableColumns, tableIndex, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
 import { isLockedInput, isUntested, keptWhole, requestInputs, typedOn } from "./entryTyping"
 import { isDay } from "./isoDate"
 import {
@@ -910,22 +910,27 @@ export function appSetColumns(form: Pick<FormSpec, "schema"> | null, type: Trans
   return made
 }
 
-const lockedBySchema = new WeakMap<FormSchema, Partial<Record<TransactionType, ReadonlySet<string>>>>()
+const lockedBySchema = new WeakMap<FormSchema, Partial<Record<TransactionType | "inception", ReadonlySet<string>>>>()
 
 /**
- * The columns, by `columnKey`, whose cells take no typing on an entry of `type`: those the
- * app sets (`appSetColumns`) and those an MTA or a cancellation takes from the version it
- * changes (`isLockedInput`). The same set for the same schema and type.
+ * The columns, by `columnKey`, whose cells take no typing on the entry `values` are of: those
+ * the app sets (`appSetColumns`), those an MTA or a cancellation takes from the version it
+ * changes (`isLockedInput`), and the effective date of a cancellation from inception, which is
+ * the inception's. The same set for the same schema and kind of entry.
  */
-export function lockedColumns(form: Pick<FormSpec, "schema"> | null, type: TransactionType): ReadonlySet<string> {
+export function lockedColumns(form: Pick<FormSpec, "schema"> | null, values: RowsByTable): ReadonlySet<string> {
+  const type = transactionType(values)
   const appSet = appSetColumns(form, type)
   if (form === null || type === "new") return appSet
+  const undated = fromInception(values[QUOTE_DETAILS_NAME]?.[0] ?? {})
+  const kind = undated ? "inception" : type
   const held = lockedBySchema.get(form.schema) ?? {}
-  const made = held[type] ?? new Set([
+  const made = held[kind] ?? new Set([
     ...appSet,
     ...form.schema.tables.flatMap((table) => table.inputs.filter((column) => isLockedInput(table, column, type)).map((column) => columnKey(table.name, column.name))),
+    ...(undated ? [columnKey(QUOTE_DETAILS_NAME, QUOTE_DETAILS.effective_date)] : []),
   ])
-  lockedBySchema.set(form.schema, { ...held, [type]: made })
+  lockedBySchema.set(form.schema, { ...held, [kind]: made })
   return made
 }
 

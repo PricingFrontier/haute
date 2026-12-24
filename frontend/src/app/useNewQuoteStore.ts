@@ -6,7 +6,8 @@
  * current sheets, its reference blank, a renewal ticked as one, an alternative under its
  * source's reference, which takes no typing; MTA and Cancel policy from the policy's current
  * version, under its reference too, asking when the change takes effect, an MTA's rates,
- * its policy's inception's until another is picked, and why a policy is cancelled, over the
+ * its policy's inception's until another is picked, and whether a policy is cancelled from
+ * inception, why, what that is charged and whether its fees go back, over the
  * contents it was filled from, which the creation names; Save as new from the values on the open quote's
  * sheets. Renew asks first whether the renewal continues its source's reference, as its next term,
  * or takes a new one, and picks neither. The reference and the quote's name must be keyed, the name as it is never changed
@@ -20,15 +21,16 @@ import { create } from "zustand"
 import { createAppQuote, openAppQuote, type QuoteSource } from "../api/app"
 import { contentWithout, keyedWriteSettled, sendHeld, type KeyedHold } from "../api/keyedWrites"
 import { apiErrorCode, apiErrorRawDetail } from "../api/errors"
-import type { FormSpec } from "../api/types"
+import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import useToastStore from "../stores/useToastStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
-import { cellKey, cellProblem, newQuoteValues } from "../utils/sheetValues"
+import { cellKey, cellProblem, newQuoteValues, startingValue } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
 import { CHANGE_CHECKS, changePeriod, inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { detailTypedOn, isLockedInput } from "../utils/entryTyping"
-import { RATES_BASES, type TransactionType } from "../utils/quoteIdentity"
-import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
+import { AMOUNTS_NAME, fromInception, RATES_BASES, type TransactionType } from "../utils/quoteIdentity"
+import { isAmounts, REFUND_FEES } from "../utils/transactionAmounts"
+import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, withTyped, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
 import { nextBound, quoteKind, underSource, type Relation } from "./quoteActions"
 import {
@@ -77,6 +79,8 @@ export interface NewQuoteWindow {
   earliest: string | null
   /** The window's quote_details cells, by column name: the columns the underwriter types. */
   details: SampleRow
+  /** Its `transaction_amounts` cells, by column name: what a cancellation is charged and refunds; none on any other. */
+  amounts: SampleRow
   /** The values the creation is made over: a new quote's defaults, its source's values or the sheets'. */
   base: Values
   source: QuoteSource | null
@@ -118,7 +122,8 @@ interface NewQuoteState {
   setReference: (reference: string) => void
   /** Pick whether a renewal continues its source's reference. */
   setContinues: (continues: boolean) => void
-  setDetail: (columnId: string, value: SampleValue) => void
+  /** Type in a field of the window, by its table and its column (`withTyped`). */
+  setField: (tableId: string, columnId: string, value: SampleValue) => void
   /** Make the quote, once every field fits; with a field that does not, mark them all. */
   create: () => Promise<void>
   /** Send the kept creation again, exactly as it was. */
@@ -136,9 +141,11 @@ const askedFor = (name: string, kind: TransactionType): boolean => name === NAME
 
 /**
  * The window's fields for a `kind`: the reference, the quote_details column the release's
- * form names it (`referenceName`), keyed in the window alone, then the columns of
- * quote_details the underwriter types on one: those saying what a change is, then the others,
- * each in the table's order. The reference and what the window asks for are required.
+ * form names it (`referenceName`), keyed in the window alone, then the columns the underwriter
+ * types on one: those of quote_details saying what a change is, **Cancelled from inception**
+ * first, what a cancellation is charged and whether it refunds the fees, then the other columns
+ * of quote_details, each in the table's order. The reference and what the window asks for are
+ * required.
  */
 export function windowFields(form: FormSpec, kind: TransactionType): ShownField[] {
   const table = form.schema.tables.find((candidate) => candidate.name === QUOTE_DETAILS_NAME)
@@ -149,19 +156,38 @@ export function windowFields(form: FormSpec, kind: TransactionType): ShownField[
   const typed = table.inputs
     .filter((column) => !managed.has(column.name) && !isLockedInput(table, column, kind))
     .map((column) => (askedFor(column.name, kind) ? { ...column, required: true } : column))
-  const columns = [
-    ...(reference === undefined ? [] : [{ ...reference, required: true }]),
-    ...typed.filter((column) => detailTypedOn(column.name) !== null),
-    ...typed.filter((column) => detailTypedOn(column.name) === null),
+  const says = typed.filter((column) => detailTypedOn(column.name) !== null)
+  const inception = ({ name }: SchemaColumn) => name === QUOTE_DETAILS.cancelled_from_inception
+  const amounts = form.schema.tables.find(isAmounts)
+  const charged = amounts !== undefined && kind === "cancellation" ? amounts.inputs.filter((column) => column.charge?.on.includes(kind) || column.name === REFUND_FEES) : []
+  const fields = (of: SchemaTable, columns: SchemaColumn[]): ShownField[] => columns.map((column) => ({ key: columnKey(of.name, column.name), found: { table: of, column } }))
+  return [
+    ...fields(table, [...(reference === undefined ? [] : [{ ...reference, required: true }]), ...says.filter(inception), ...says.filter((column) => !inception(column))]),
+    ...(amounts === undefined ? [] : fields(amounts, charged)),
+    ...fields(table, typed.filter((column) => detailTypedOn(column.name) === null)),
   ]
-  return columns.map((column) => ({ key: columnKey(table.name, column.name), found: { table, column } }))
+}
+
+/** What a cancellation starts being charged, and its other amounts typed on one: their defaults. */
+function startingAmounts(kind: TransactionType): SampleRow {
+  const { form } = useAppStore.getState()
+  const table = form?.schema.tables.find(isAmounts)
+  if (table === undefined || kind !== "cancellation") return {}
+  return Object.fromEntries(table.inputs.flatMap((column) => {
+    const start = startingValue(table, column, kind)
+    return start === null ? [] : [[column.name, start]]
+  }))
 }
 
 /** The window is a renewal's that has not said which reference it goes under. */
 export const asksReference = (shown: Pick<NewQuoteWindow, "source" | "continues">): boolean => shown.source?.relation === "renewal" && shown.continues === null
 
-/** The days the window's change can take effect on; null for a quote of its own. */
-const windowPeriod = (shown: Pick<NewQuoteWindow, "kind" | "earliest" | "details">): Period | null => (shown.kind === "new" ? null : changePeriod(shown.details, shown.earliest))
+/** Whether the window cancels its policy from inception, whose date is then the inception's. */
+export const windowInception = (shown: Pick<NewQuoteWindow, "kind" | "details">): boolean => fromInception({ ...shown.details, [QUOTE_DETAILS.transaction_type]: shown.kind })
+
+/** The days the window's change can take effect on; null for a quote of its own, and for a cancellation from inception. */
+const windowPeriod = (shown: Pick<NewQuoteWindow, "kind" | "earliest" | "details">): Period | null =>
+  shown.kind === "new" || windowInception(shown) ? null : changePeriod(shown.details, shown.earliest)
 
 /**
  * What stops each of the `fields` of the window `shown` fitting, by `cellKey`: the reference's
@@ -170,19 +196,20 @@ const windowPeriod = (shown: Pick<NewQuoteWindow, "kind" | "earliest" | "details
  * it is required, which marking the quote final asks, checked whatever the sheets show and
  * whatever else is typed.
  */
-export function windowProblems(form: FormSpec, fields: readonly ShownField[], shown: Pick<NewQuoteWindow, "kind" | "earliest" | "reference" | "details">): Record<string, string> {
+export function windowProblems(form: FormSpec, fields: readonly ShownField[], shown: Pick<NewQuoteWindow, "kind" | "earliest" | "reference" | "details" | "amounts">): Record<string, string> {
   const problems: Record<string, string> = {}
   const named = referenceName(form)
   const period = windowPeriod(shown)
   for (const { found } of fields) {
     if (found === null) continue
     const { table, column } = found
-    const value = shown.details[column.name]
+    const details = table.name === QUOTE_DETAILS_NAME
+    const value = (details ? shown.details : shown.amounts)[column.name]
     const problem =
-      column.name === named
+      details && column.name === named
         ? referenceProblem(shown.reference, referenceWords(form))
-        : (cellProblem({ ...column, required: askedFor(column.name, shown.kind) }, value) ??
-          (period !== null && column.name === QUOTE_DETAILS.effective_date && typeof value === "string" && !inPeriod(value, period) ? periodText(period) : null))
+        : (cellProblem({ ...column, required: details && askedFor(column.name, shown.kind) }, value) ??
+          (period !== null && details && column.name === QUOTE_DETAILS.effective_date && typeof value === "string" && !inPeriod(value, period) ? periodText(period) : null))
     if (problem !== null) problems[cellKey(table.name, 0, column.name)] = problem
   }
   return problems
@@ -231,6 +258,7 @@ function opened(title: string, base: Values, source: QuoteSource | null, address
     kind: "new",
     earliest: null,
     details: typedDetails(base, "new"),
+    amounts: {},
     base,
     source,
     continues: null,
@@ -341,6 +369,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         kind: kept.kind,
         earliest: kept.earliest,
         details: typedDetails(kept.values, kept.kind),
+        amounts: kept.kind === "cancellation" ? (kept.values[AMOUNTS_NAME]?.[0] ?? {}) : {},
         kept,
       },
     })
@@ -391,6 +420,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             continueBlock: nextBound(quote),
             base,
             details: change === "mta" ? { ...details, [QUOTE_DETAILS.rates_basis]: RATES_BASES[0] } : details,
+            amounts: startingAmounts(kind),
             dropped,
           })
         },
@@ -425,9 +455,12 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
       update({ continues, reference, source: { ...shown.source, continues }, error: null, taken: null })
     },
 
-    setDetail: (columnId, value) => {
+    setField: (tableId, columnId, value) => {
       const { shown } = get()
-      if (shown?.status === "editing") update({ details: { ...shown.details, [columnId]: value } })
+      const { form } = useAppStore.getState()
+      if (shown?.status !== "editing" || form === null) return
+      const typed = withTyped(form.schema, { [QUOTE_DETAILS_NAME]: [shown.details], [AMOUNTS_NAME]: [shown.amounts] }, tableId, 0, columnId, value)
+      update({ details: typed[QUOTE_DETAILS_NAME]?.[0] ?? shown.details, amounts: typed[AMOUNTS_NAME]?.[0] ?? shown.amounts })
     },
 
     create: async () => {
@@ -446,8 +479,9 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         form_revision: revision,
         release: release.id,
         reference: shown.reference.trim(),
-        // The window's details are its base's own, as typed over.
-        values: { ...shown.base, [QUOTE_DETAILS_NAME]: [shown.details] },
+        // The window's details are its base's own, as typed over; what a cancellation is charged
+        // is none of its policy's.
+        values: { ...shown.base, [QUOTE_DETAILS_NAME]: [shown.details], ...(shown.kind === "cancellation" ? { [AMOUNTS_NAME]: [shown.amounts] } : {}) },
         source: shown.source,
         kind: shown.kind,
         earliest: shown.earliest,

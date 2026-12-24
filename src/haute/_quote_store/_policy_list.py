@@ -78,7 +78,10 @@ class PolicyRow:
     status: PolicyStatus
     #: The day its cancellation takes effect on, come or to come; None while none is actioned.
     cancelled_from: date | None
-    #: The day its next term, bound, begins; None while that is not bound.
+    #: That cancellation is from inception: its term was never in force, come or to come.
+    cancelled_from_inception: bool
+    #: The day its next term, bound and not cancelled from inception, begins; None while there
+    #: is none.
     renews_on: date | None
     #: Every entry is archived.
     archived: bool
@@ -135,6 +138,7 @@ def _entries(details: Table, reference: str, today: date, *of: ColumnElement[boo
             *(held[name] for name in _SEARCHED),
             held.inception_date,
             held.effective_date,
+            case((held.cancelled_from_inception == true(), 1), else_=0).label("from_inception"),
             held.source_option,
             func.coalesce(held.content_version, 0).label("contents"),
             func.coalesce(held.source_version, 0).label("source_contents"),
@@ -188,7 +192,10 @@ def _entries(details: Table, reference: str, today: date, *of: ColumnElement[boo
         ),
     )
     cancelled = and_(
-        two.stage == "actioned", two.kind == "cancellation", two.effective_date <= today
+        two.stage == "actioned",
+        two.kind == "cancellation",
+        # From inception it was never in force, whether or not that day has come.
+        or_(two.effective_date <= today, two.from_inception == 1),
     )
     return select(
         *two,
@@ -311,6 +318,10 @@ def _rows(
 def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
     leading = next(entry for entry in entries if entry.place == 1)
     cancels = leading.kind == "cancellation"
+    void = {e.term for e in entries if e.stage == "actioned" and e.from_inception}
+    later = [
+        e for e in entries if e.stage == "bound" and e.term > leading.term and e.term not in void
+    ]
     return PolicyRow(
         reference=leading.reference,
         title=entry_title(leading._mapping, f"{leading.reference}/{leading.option}"),
@@ -320,14 +331,8 @@ def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
         term=int(leading.term),
         status=leading.status,
         cancelled_from=leading.effective_date if cancels else None,
-        renews_on=next(
-            (
-                e.inception_date
-                for e in entries
-                if e.stage == "bound" and e.term == leading.term + 1
-            ),
-            None,
-        ),
+        cancelled_from_inception=cancels and bool(leading.from_inception),
+        renews_on=min(later, key=lambda e: e.term).inception_date if later else None,
         archived=bool(leading.archived),
         in_progress=[
             PolicyEntry(int(e.option), int(e.term), e.kind, int(e.number), e.stage, e.assignee)

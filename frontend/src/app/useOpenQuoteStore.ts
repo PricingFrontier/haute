@@ -65,6 +65,7 @@ import {
   sameQuote,
   savedAt,
   savedPrice,
+  withOtherRates,
   storeRefused,
   valuesKey,
   withAppDetails,
@@ -761,7 +762,10 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     if (form !== null && valuesKey(preview.quote) === valuesKey(sent)) {
       // Read only still, when someone else took the quote while the save was made; the
       // sections the underwriter opened and closed stay so.
-      preview.adopt(values, savedPrice(form, values, answer), readOnlyReason(get()) !== null)
+      const price = savedPrice(form, values, answer)
+      // What the other rates came to is still so unless the price moved as it was saved.
+      const shown = answer.moved || preview.price?.basis !== basisOf(form, preview.quote) ? null : preview.price
+      preview.adopt(values, withOtherRates(price, shown), readOnlyReason(get()) !== null)
     } else if (form !== null) {
       // Typed over since: what was typed stays, and the details the app set reach the sheets.
       takeAppDetails(form, values)

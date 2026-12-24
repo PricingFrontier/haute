@@ -14,6 +14,7 @@ import { useRequestKind } from "../hooks/useRequestKind"
 import useToastStore from "../stores/useToastStore"
 import { answer, under } from "../utils/answers"
 import { dayText } from "../utils/isoDate"
+import { fromInception } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
@@ -21,7 +22,7 @@ import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, isClose
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
-import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, ROW_ICON_BUTTON, StageChip, type MenuItem } from "./ui"
+import { BUTTON, FILL_STYLE, FROM_INCEPTION, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, ROW_ICON_BUTTON, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import { editQuote, openDraftKey } from "./useOpenQuoteStore"
@@ -160,7 +161,8 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
   const form = useAppStore((s) => s.form)
   const from = entries.find((entry) => entry.relation === "renewal" && entry.source_reference !== null && entry.source_reference !== policy.reference)?.source_reference ?? null
   const to = policy.renewed_to.filter((renewal) => entries.some((entry) => entry.option === renewal.source_option))
-  const dates = datesOf(standing(entries))
+  const stands = standing(entries)
+  const dates = datesOf(stands)
   const link = (reference: string) => (
     <a key={reference} href={policyPath(reference)} onClick={(event) => followLink(event, policyPath(reference))} className="font-mono text-[11px]" style={{ color: "var(--text-accent)" }}>
       {reference}
@@ -173,6 +175,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
           Term {term}
         </h3>
         {dates !== "" && <span style={MUTED}>{dates}</span>}
+        {stands.stage === "actioned" && fromInception(stands.details) && <span style={MUTED}>{FROM_INCEPTION}</span>}
         {from !== null && <span style={MUTED}>Renewed from {link(from)}</span>}
         {to.length > 0 && <span className="flex flex-wrap gap-x-1.5" style={MUTED}>Renewed to {to.map(({ reference }) => link(reference))}</span>}
       </div>

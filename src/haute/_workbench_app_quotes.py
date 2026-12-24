@@ -139,6 +139,8 @@ from haute.schemas import (
     WorkbenchAppQuoteStage,
     WorkbenchAppQuoteUndo,
     WorkbenchAppRelatedQuote,
+    WorkbenchAppSavedCharge,
+    WorkbenchAppTypedCharge,
     WorkbenchPricedTables,
     WorkbenchValues,
 )
@@ -246,6 +248,7 @@ def policy_model(row: PolicyRow) -> WorkbenchAppPolicyRow:
         term=row.term,
         status=row.status,
         cancelled_from=_iso(row.cancelled_from),
+        cancelled_from_inception=row.cancelled_from_inception,
         renews_on=_iso(row.renews_on),
         archived=row.archived,
         in_progress=[
@@ -522,6 +525,19 @@ async def _endorsement_warnings(app: QuoteApp, work: Endorsement) -> list[dict[s
     if problems:
         return problems
     return price_warnings(app.form, documents["stored"], documents["endorsed"], PRICE_TOLERANCE)
+
+
+def _saved_charge(charge: EntryCharge) -> WorkbenchAppSavedCharge:
+    """What a save worked out that the quote charges, as the history says it."""
+    return WorkbenchAppSavedCharge(
+        total=charge.total,
+        overrides=[
+            WorkbenchAppTypedCharge(field=line.field, charged=line.override)
+            for line in charge.lines
+            if line.override is not None
+        ],
+        reason=charge.reason,
+    )
 
 
 def _changed(form: FormSpec, change: Mapping[str, Any]) -> WorkbenchAppQuoteChanged:
@@ -1000,6 +1016,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     note=entry.note,
                     reason=entry.reason,
                     priced_release=entry.priced_release,
+                    charge=None if entry.charge is None else _saved_charge(entry.charge),
                     effective_date=_iso(entry.effective_date),
                     changes=[_changed(app.form, change) for change in entry.changes],
                     warnings=[WorkbenchAppEndorsementWarning(**each) for each in entry.warnings],

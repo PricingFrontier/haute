@@ -4,15 +4,15 @@
  * rules; why Apply is off; what was typed kept in this browser until it is applied or
  * discarded, and put back; and what one changed and was warned of, in words.
  */
-import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppEndorsementCheck, WorkbenchAppEndorsementWarning, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteEndorseRequest } from "../api/types"
+import type { FormSpec, SchemaTable, WorkbenchAppEndorsementCheck, WorkbenchAppEndorsementWarning, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteEndorseRequest } from "../api/types"
 import type { EndorsingSheets } from "../stores/useWorkbenchPreviewStore"
-import { formatValue } from "../utils/formatValue"
+import { bothTexts, cellPlace, columnLabel, columnOf, rowText, valueText } from "../utils/changeWords"
 import { inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { typedOn, VERSION_DETAILS } from "../utils/entryTyping"
-import { hasInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType } from "../utils/quoteIdentity"
-import { formattedNumber, indexKey, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, valuesIndex, withPresetRows } from "../utils/sheetValues"
+import { hasInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableIndex } from "../utils/quoteIdentity"
+import { indexKey, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, valuesIndex, withPresetRows } from "../utils/sheetValues"
 import { columnKey, enteredValue, lockedColumns, quoteIndexProblems, sheetVisibility } from "../utils/sheetVisibility"
-import { readableName, type SampleRow } from "../utils/workbenchForm"
+import type { SampleRow } from "../utils/workbenchForm"
 import { cellPlaces, readKept, valuesKey, type Values } from "./quoteValues"
 
 /** The endorsement being typed: the day it takes effect on, as entered, and the changes at quote it leaves out of date. */
@@ -51,7 +51,7 @@ export function endorsingSheets(form: FormSpec, opened: Values): EndorsingSheets
   const tables = new Map(form.schema.tables.map((table) => [table.name, { table, stored: storedRows(table, opened[table.name]) }]))
   return {
     locked: new Set([
-      ...lockedColumns(form, transactionType(opened)),
+      ...lockedColumns(form, opened),
       ...standing(form),
       // An index numbered or of values takes no typing anywhere.
       ...priced.flatMap((table) => (tableIndex(table)?.index === "typed" ? [columnKey(table.name, tableIndex(table)?.name ?? "")] : [])),
@@ -253,34 +253,6 @@ export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft)
 }
 
 // ── In words ─────────────────────────────────────────────────────────────
-
-/** The column `name` of `table` on `form`, or null for one it no longer has. */
-const columnOf = (form: FormSpec, table: string, name: string): SchemaColumn | null => {
-  const held = form.schema.tables.find((candidate) => candidate.name === table)
-  return held === undefined ? null : (tableColumns(held).find((candidate) => candidate.name === name) ?? null)
-}
-
-const columnLabel = (form: FormSpec, table: string, name: string): string => columnOf(form, table, name)?.label || readableName(name)
-
-/** A table, or its row `row`: `drivers row 2`. */
-const rowText = (table: string, row: string | null): string => (row === null ? table : `${table} row ${row}`)
-
-/** A cell: `policy · Age`, `drivers row 2 · Age`, as Validation names one. */
-const cellPlace = (form: FormSpec, table: string, row: string | null, column: string): string => `${rowText(table, row)} · ${columnLabel(form, table, column)}`
-
-/** A value in words, as `column` formats it. */
-function valueText(column: SchemaColumn | null, value: unknown): string {
-  if (value === null || value === undefined || value === "") return "blank"
-  if (typeof value === "boolean") return value ? "Yes" : "No"
-  const formatted = column === null ? null : formattedNumber(column, value)
-  return formatted ?? (typeof value === "string" ? value : formatValue(value))
-}
-
-/** Two values of `column` in words, each in full where its format shows them alike. */
-function bothTexts(column: SchemaColumn | null, before: unknown, after: unknown): [string, string] {
-  const [first, second] = [valueText(column, before), valueText(column, after)]
-  return first === second ? [valueText(null, String(before)), valueText(null, String(after))] : [first, second]
-}
 
 /** What an endorsement changed, in words: a cell with both its values, or a row with all it held. */
 export function changeText(form: FormSpec, changed: WorkbenchAppQuoteChanged): string {

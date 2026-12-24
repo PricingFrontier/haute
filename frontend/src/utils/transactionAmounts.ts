@@ -18,9 +18,9 @@ type Table = Pick<SchemaTable, "name" | "inputs" | "outputs">
 
 const OVERRIDE = "_override"
 const CHARGED = "_charged"
-const REFUND_FEES = "refund_fees"
+export const REFUND_FEES = "refund_fees"
 export const OVERRIDE_REASON = "override_reason"
-const TOTAL_CHARGED = `total${CHARGED}`
+export const TOTAL_CHARGED = `total${CHARGED}`
 /** The decimal places every amount is rounded to until the project gives `premium` others. */
 const AMOUNT_DECIMALS = 2
 

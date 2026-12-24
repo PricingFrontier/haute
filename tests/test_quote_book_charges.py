@@ -135,6 +135,21 @@ def test_an_amount_the_pipeline_leaves_empty_is_never_taken_for_none(
     assert _final(book, _saved(book, quote)).amounts_held
 
 
+def test_the_history_keeps_what_each_save_charged(book: QuoteBook, store: Target) -> None:
+    quote = _saved(book, _saved(book, make(book, values=TYPED)), premium=900.0)
+    quote = save(book, quote, values=TYPED, priced=False)
+    totals = [
+        None if entry.charge is None else entry.charge.total
+        for entry in book.activity("A-1", 1).entries
+    ]
+    # Made and saved unpriced last, neither worked out anything.
+    assert totals == [None, 1125.8, 1025.7, None]
+
+    # What another Haute kept in a shape this one does not read is left out, not refused.
+    store.script("UPDATE haute_activity SET charge = '{\"later\": 1}' WHERE charge IS NOT NULL;")
+    assert {entry.charge for entry in book.activity("A-1", 1).entries} == {None}
+
+
 def test_a_save_without_a_price_leaves_nothing_charged(book: QuoteBook, store: Target) -> None:
     quote = _saved(book, make(book, values=TYPED))
     assert quote.amounts_held
@@ -320,6 +335,51 @@ def test_an_mta_charges_the_difference_for_the_days_left_and_a_cancellation_what
     assert ended.priced_release is None and ended.amounts_held
     assert action(book, ended).stage == "actioned"
     assert _of(store, 1) == CHARGED and _of(store, 2)["premium"] == charged["premium"]
+
+
+def test_a_policy_cancelled_from_inception_costs_nothing_or_the_fees_it_keeps(
+    book: QuoteBook, store: Target
+) -> None:
+    """After an MTA and an amendment dated later, which no other change goes back before."""
+    dearer = {"premium": 1400.1, "levy": 70.2, "commission": 140.0, "survey": 30.0}
+    quote = _change(book, _bound(book))
+    mta = action(book, _price(book, quote, **dearer, amounts={"mta_fee": "25"}))
+    sheet = sheets(book, mta)
+    sheet["policy"][0]["address"] = "2 Low Rd"
+    amended = endorse(book, mta, sheet).quote
+    held = _of(store, 2)
+
+    def cancelled(**details: Any) -> Any:
+        source = Source("A-1", 2, "cancellation", amended.content_version)
+        return make(book, None, source=source, values=_sheets({}, **details))  # type: ignore[arg-type]
+
+    # The same day typed is refused, as is any before the amendment.
+    for day in ("2027-01-01", "2027-08-31"):
+        with pytest.raises(QuoteNotReadyError, match="must be from 1 September 2027"):
+            cancelled(effective_date=day)
+    ended = cancelled(cancelled_from_inception=True, effective_date="2027-10-01")
+    assert ended.details["effective_date"] == "2027-01-01"
+
+    def cost() -> float | None:
+        return sum(_of(store, option)["total"] or 0 for option in (1, 2, 3))
+
+    # What was charged once is kept: the inspection, the MTA's own fee and its survey.
+    assert cost() == pytest.approx(75.5 + 25 + 30)
+    refunding = _sheets({"refund_fees": True}, cancelled_from_inception=True, effective_date="")
+    ended = save(book, ended, values=refunding, priced=False)
+    assert cost() == pytest.approx(0)
+
+    ended = action(book, ended)
+    assert (ended.stage, ended.earliest) == ("actioned", "2027-01-01")
+    undone = book.undo("A-1", 3, operation=op(), actor=ANA, version=ended.version, reason="Mistake")
+    stands = book.get("A-1", 2)
+    assert (undone.stage, stands.current_option, stands.earliest) == ("quote", 2, "2027-09-01")
+    assert (_of(store, 2), stands.amounts_held) == (held, True)
+
+    # Unticked, it is any cancellation, dated after what was made before it.
+    with pytest.raises(QuoteNotReadyError, match="must be from 1 September 2027"):
+        dated = save(book, undone, values=_sheets({}, effective_date="2027-01-01"), priced=False)
+        action(book, dated)
 
 
 def test_an_mta_whose_old_details_cannot_be_priced_is_actioned_on_what_is_typed(

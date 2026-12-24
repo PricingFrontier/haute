@@ -54,6 +54,7 @@ from haute._workbench_form import (
     SchemaTable,
     TransactionType,
     entry_type,
+    from_inception,
     locked_inputs,
 )
 from haute._workbench_tables import allowed_values
@@ -171,6 +172,8 @@ def quote_checks(
     locked = locked_inputs(form.data_schema, entry)
     first, last = (_iso(details.get(name)) for name in POLICY_DATES)
     period = (max((day for day in (first, earliest) if day), default=None), last)
+    # From inception, the date is the app's to set, and before any change made since.
+    undated = from_inception(details)
     checks: list[Check] = []
     for table in form.data_schema.tables:
         held = list(rows.get(table.name, []))
@@ -186,6 +189,8 @@ def quote_checks(
             if entry == "cancellation" and not is_input:
                 continue
             for kind in own.get(column.name, ()):
+                if kind == "period" and undated:
+                    continue
                 value = tested[0].get(column.name)
                 within = period if kind == "period" else None
                 passed = in_period(_iso(value), period) if within else not _blank(value)

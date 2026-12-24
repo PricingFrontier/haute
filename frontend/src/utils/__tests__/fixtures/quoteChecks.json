@@ -6059,6 +6059,189 @@
       ]
     },
     {
+      "name": "a cancellation from inception goes back before the change it follows",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "cancellation",
+            "effective_date": "2026-01-01",
+            "cancellation_reason": "Sold",
+            "cancelled_from_inception": true
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
+      "earliest": "2026-06-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "policy_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "cancellation_fee_charged",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation dated on the inception without saying it is from inception is held to its period",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "cancellation",
+            "effective_date": "2026-01-01",
+            "cancellation_reason": "Sold",
+            "cancelled_from_inception": false
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
+      "earliest": "2026-06-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": false,
+          "rows": [],
+          "period": [
+            "2026-06-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "policy_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "cancellation_fee_charged",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
       "name": "a cancellation without a reason",
       "values": {
         "quote_details": [

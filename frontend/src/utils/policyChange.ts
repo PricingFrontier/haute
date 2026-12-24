@@ -16,16 +16,16 @@ import {
   pricedOutputs,
   QUOTE_DETAILS,
   QUOTE_DETAILS_NAME,
-  RATES_BASES,
   referenceName,
   transactionType,
+  type RatesBasis,
   type TransactionType,
 } from "./quoteIdentity"
 import { isUntyped, keptWhole, typedOn } from "./entryTyping"
 import { rowFilled, startingValue, withPresetRows } from "./sheetValues"
 import { columnKey, sheetVisibility } from "./sheetVisibility"
 import { isAmounts } from "./transactionAmounts"
-import type { SampleRow } from "./workbenchForm"
+import { withTyped, type SampleRow } from "./workbenchForm"
 import { holdsOutput } from "./workbenchTables"
 
 type PreviousVersion = NonNullable<FormSpec["previous"]>
@@ -41,10 +41,18 @@ type Row = Readonly<Record<string, unknown>>
 /** A request's rows of a table: one for a one-row table's object, none for a table it holds nothing of. */
 const requestRows = (part: unknown): readonly Row[] => (Array.isArray(part) ? (part as Row[]) : part === null || part === undefined ? [] : [part as Row])
 
-/** The first and last date a change of the quote may take effect on, as ISO dates. */
+/** The first and last date a change of the quote may take effect on, and its inception, which a cancellation from it takes effect on whatever was changed since, as ISO dates. */
 export interface ChangeDates {
   min: string
   max: string
+  inception: string
+}
+
+/** What a change of the sample is asked for as it is made: when it takes effect, or on a cancellation that it is from inception; and an MTA's rates. */
+export interface AskedOfChange {
+  effective: string
+  fromInception: boolean
+  rates: RatesBasis
 }
 
 /**
@@ -57,7 +65,8 @@ export function changeDates(price: Pick<PricedQuote, "sample">): ChangeDates | n
   if (transactionType({ [QUOTE_DETAILS_NAME]: [details] }) === "cancellation") return null
   const min = earliestChange(details)
   const max = details[QUOTE_DETAILS.expiry_date]
-  return typeof details[QUOTE_DETAILS.inception_date] === "string" && min !== null && typeof max === "string" ? { min, max } : null
+  const inception = details[QUOTE_DETAILS.inception_date]
+  return typeof inception === "string" && min !== null && typeof max === "string" ? { min, max, inception } : null
 }
 
 /** The earliest day the change `form`'s sample is can take effect on; null for a new quote's. */
@@ -94,18 +103,21 @@ function ownEntry({ lines, term }: EntryCharge, details: Row): EntryCharge["term
 }
 
 /**
- * `form` with its sample, which `price` is the price of, made an MTA or a cancellation from
- * the ISO date `effective`: its values as they are but for what says what the change is and
- * what it charges, which start as a new one's (`withStarting`), an MTA at inception's rates, and
- * the sample as priced the version it changes, in place of any it changed itself.
+ * `form` with its sample, which `price` is the price of, made an MTA or a cancellation as
+ * `asked`: its values as they are but for what says what the change is and what it charges,
+ * which start as a new one's (`withStarting`), or as ticking **Cancelled from inception** leaves
+ * them (`withTyped`), and the sample as priced the version it changes, in place of any it
+ * changed itself.
  */
-export function withPolicyChange(form: FormSpec, price: PricedQuote, change: PolicyChange, effective: string): FormSpec {
+export function withPolicyChange(form: FormSpec, price: PricedQuote, change: PolicyChange, { effective, fromInception, rates }: AskedOfChange): FormSpec {
   const own = withStarting(form, withoutCells(form, (table, name) => typedOn(table, name) !== null), change)
   const [details = {}, ...rest] = own[QUOTE_DETAILS_NAME] ?? []
   const row: SampleRow = { ...details, [QUOTE_DETAILS.transaction_type]: change, [QUOTE_DETAILS.effective_date]: effective }
-  if (change === "mta") row[QUOTE_DETAILS.rates_basis] = RATES_BASES[0]
+  if (change === "mta") row[QUOTE_DETAILS.rates_basis] = rates
   const sample = { ...own, [QUOTE_DETAILS_NAME]: [row, ...rest] }
-  return { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(form, price, change) }
+  const changed = { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(form, price, change) }
+  if (change !== "cancellation" || !fromInception) return changed
+  return { ...changed, sample: { ...changed.sample, ...withTyped(form.schema, changed.sample, QUOTE_DETAILS_NAME, 0, QUOTE_DETAILS.cancelled_from_inception, true) } }
 }
 
 /** `sample` with the defaults of what is typed of an entry's charges on one of `type`, which it holds nothing of. */

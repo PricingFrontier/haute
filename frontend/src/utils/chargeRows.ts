@@ -1,0 +1,77 @@
+/**
+ * What the charge panel of an MTA or a cancellation shows of `transaction_amounts` (specs/workbench):
+ * which of its fields have a line, in what order, which boxes each has, and how a cancellation says
+ * an amount. What an entry charges is stored as a charge, so what a cancellation gives back is below
+ * 0: its panel shows it as a refund, and turns the sign of a refund typed over to store it.
+ */
+import type { EntryCharge, SchemaColumn, SchemaTable } from "../api/types"
+import { isOutputColumn } from "./quoteIdentity"
+import { amountFields, amountTypedOn, isChargedOn, madeFor } from "./transactionAmounts"
+import { readTypedNumber, trimTyped } from "./typedNumbers"
+import type { PolicyChange } from "./policyChange"
+import type { SampleRow } from "./workbenchForm"
+
+/** What an entry charges for one field, as it was worked out. */
+export type ChargeLine = EntryCharge["lines"][number]
+
+/** A field's line on the panel. */
+export interface ChargeRow {
+  field: SchemaColumn
+  /** What was worked out for it; null before anything is. */
+  line: ChargeLine | null
+  /** It is typed on the entry, in a box of its own. */
+  own: boolean
+  /** What Haute works out for it takes an amount typed over. */
+  over: boolean
+}
+
+export interface ChargeRows {
+  /** The lines the total is made of: the fields over the term, then those charged once. */
+  counted: ChargeRow[]
+  /** Those outside the total, in the same order. */
+  outside: ChargeRow[]
+  /** An MTA's other fields charged once, each of which it can still give back or charge. */
+  more: SchemaColumn[]
+}
+
+const typedText = (row: SampleRow, name: string): boolean => {
+  const value = row[name]
+  return typeof value === "string" && trimTyped(value) !== ""
+}
+
+/**
+ * The lines of a `change` whose `transaction_amounts` `table` holds `typed`, charged as `charge`
+ * says (null before it is worked out): every field over the term, every one charged on the entry,
+ * any with an amount typed over it, those `added` to an MTA, and on a cancellation any the term
+ * was charged or whose refund is not known.
+ */
+export function chargeRows(table: SchemaTable, change: PolicyChange, charge: EntryCharge | null, typed: SampleRow, added: ReadonlySet<string>): ChargeRows {
+  const lines = new Map((charge?.lines ?? []).map((line) => [line.field, line]))
+  const rows: ChargeRow[] = []
+  const more: SchemaColumn[] = []
+  const fields = amountFields(table)
+  const inOrder = [...fields.filter(({ charge: how }) => how?.charged === "term"), ...fields.filter(({ charge: how }) => how?.charged === "once")]
+  for (const field of inOrder) {
+    const how = field.charge
+    if (how === null) continue
+    const line = lines.get(field.name) ?? null
+    const [override] = madeFor(field.name)
+    const own = !isOutputColumn(table, field) && isChargedOn(how, change)
+    const refundable = change === "cancellation" && line !== null && line.before !== 0
+    const over = (amountTypedOn(table, override)?.includes(change) ?? false) && (!own || (refundable && line.before !== null) || typedText(typed, override))
+    const shows = how.charged === "term" || isChargedOn(how, change) || typedText(typed, override) || added.has(field.name) || refundable
+    if (shows) rows.push({ field, line, own, over })
+    else if (change === "mta" && over) more.push(field)
+  }
+  const inTotal = ({ field }: ChargeRow) => field.charge?.in_total ?? true
+  return { counted: rows.filter(inTotal), outside: rows.filter((row) => !inTotal(row)), more }
+}
+
+/** An amount as a cancellation says it, a refund where it is stored as a charge, or the other way round. */
+export const turned = (amount: number | null): number | null => (amount === null || amount === 0 ? amount : -amount)
+
+/** A typed amount with its sign turned, as `turned` turns one; text that is no number as it is. */
+export function turnedText(text: string): string {
+  const number = readTypedNumber(text)
+  return number === null ? text : String(turned(number))
+}

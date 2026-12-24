@@ -23,6 +23,7 @@ import { relativeTime } from "../utils/relativeTime"
 import { transactionType } from "../utils/quoteIdentity"
 import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
+import ChargePanel from "../workbench/ChargePanel"
 import PageTabs from "../workbench/PageTabs"
 import SheetCanvas from "../workbench/SheetCanvas"
 import { checkedPrice, quoteChecks, type Period } from "../utils/quoteChecks"
@@ -246,6 +247,7 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
           <main className="relative flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Sheets">
             <QuoteLine />
             <QuoteNotices unkept={unkept} dirty={dirty} />
+            <ChargePanel />
             <div className="px-4 pt-2">
               <PageTabs />
             </div>

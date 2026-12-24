@@ -6,7 +6,8 @@
  * and the price beside them in its output table, each row under the quote's reference and
  * option; marked final, bound, the bind undone giving a reason, amended giving a reason and saved again, read again as a draft with
  * the new value and the activity of each step; bound again and renewed under its own reference,
- * its policy one row of the Quotes page and both terms on its own page; and a column added to the form, in its table
+ * its policy one row of the Quotes page and both terms on its own page; changed by an MTA and
+ * cancelled from inception, each charge typed over on its panel and kept; and a column added to the form, in its table
  * once the app starts again, the quote opening at its address.
  */
 import { writeFileSync } from "node:fs"
@@ -249,6 +250,65 @@ test.describe("the underwriter app's quotes", () => {
       await page.screenshot({ path: testInfo.outputPath("app-policies.png") })
       await row.getByRole("button", { name: `Open ${REFERENCE}` }).click()
       await expect(page.getByTestId("policy-head")).toBeVisible()
+    })
+
+    await test.step("the policy changed by an MTA charged for the days left, one amount typed over, then cancelled from inception, all it was charged refunded", async () => {
+      const panel = page.getByTestId("charge-panel")
+      const total = panel.getByTestId("charge-total")
+      const change = async (option: number, name: string) => {
+        await page.goto(`${app.url}/policies/${REFERENCE}`)
+        await page.getByRole("button", { name: `Actions for ${REFERENCE}/${option}` }).click()
+        await page.getByRole("menuitem", { name }).click()
+        return page.getByTestId("new-quote-window")
+      }
+      const saveAndAction = async () => {
+        await page.getByTestId("save-quote").click()
+        await expect(unsaved).toHaveCount(0)
+        await page.getByRole("button", { name: "Action", exact: true }).click()
+        await question.getByRole("button", { name: "Action" }).click()
+        await expect(page.getByTestId("notice-actioned")).toBeVisible()
+      }
+
+      const mta = await change(1, "MTA")
+      await mta.getByLabel("Effective date", { exact: true }).fill("2027-05-02")
+      await mta.getByRole("button", { name: "Create" }).click()
+      await expect(page.getByTestId("quote-reference")).toHaveText(`${REFERENCE}/3`)
+      await limit.fill("3500")
+      await limit.press("Enter")
+      // The difference of 100 for 183 of the policy's 365 days.
+      await expect(total).toHaveText("50.14", { timeout: 60_000 })
+      await page.screenshot({ path: testInfo.outputPath("app-mta.png") })
+      await panel.getByLabel("Full-term premium override").fill("40")
+      await panel.getByLabel("Full-term premium override").press("Enter")
+      await panel.getByLabel(/Override reason/).fill("Agreed with the broker")
+      await panel.getByLabel(/Override reason/).press("Enter")
+      await expect(total).toHaveText("40.00", { timeout: 60_000 })
+      await saveAndAction()
+
+      const cancel = await change(3, "Cancel policy")
+      await cancel.getByRole("checkbox", { name: "Cancelled from inception" }).check()
+      await expect(cancel.getByLabel("Effective date", { exact: true })).toHaveValue("2026-11-01")
+      await cancel.getByLabel(/Cancellation reason/).fill("Not wanted")
+      await cancel.getByRole("button", { name: "Create" }).click()
+      await expect(page.getByTestId("quote-reference")).toHaveText(`${REFERENCE}/4`)
+      await expect(total).toHaveText("290.00", { timeout: 60_000 })
+      await page.screenshot({ path: testInfo.outputPath("app-cancellation.png") })
+      // Its window's values are what it was made with, so only what it charges is new to save.
+      await panel.getByLabel("Full-term premium override").fill("290")
+      await panel.getByLabel("Full-term premium override").press("Enter")
+      await panel.getByLabel(/Override reason/).fill("In full")
+      await panel.getByLabel(/Override reason/).press("Enter")
+      await expect(total).toHaveText("290.00", { timeout: 60_000 })
+      await saveAndAction()
+
+      const { charged } = readStore({ charged: { sql: "SELECT quote_option, premium_override, premium_charged, total_charged FROM transaction_amounts WHERE quote_reference = ? AND quote_option <> 2 ORDER BY quote_option", params: [REFERENCE] } })
+      expect(charged).toEqual([
+        { quote_option: 1, premium_override: null, premium_charged: 250, total_charged: 250 },
+        { quote_option: 3, premium_override: 40, premium_charged: 40, total_charged: 40 },
+        { quote_option: 4, premium_override: -290, premium_charged: -290, total_charged: -290 },
+      ])
+      await page.goto(`${app.url}/policies/${REFERENCE}`)
+      await expect(page.getByTestId("term-1")).toContainText("Cancelled from inception")
     })
 
     const restarted = await test.step("a column added to the form refuses dev's quote, naming it, as the app starts again, its list still read and its table left as it was", async () => {

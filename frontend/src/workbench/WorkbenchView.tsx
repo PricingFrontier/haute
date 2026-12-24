@@ -10,6 +10,7 @@ import useWorkbenchStore from "../stores/useWorkbenchStore"
 import useWorkbenchTestQuotesStore from "../stores/useWorkbenchTestQuotesStore"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
 import { pricingBasis } from "../utils/workbenchForm"
+import ChargePanel from "./ChargePanel"
 import PageTabs from "./PageTabs"
 import PropertiesPanel from "./PropertiesPanel"
 import SchemaPane from "./SchemaPane"
@@ -120,6 +121,7 @@ export default function WorkbenchView({ onSave, onSaveShortcut, isInsideSubmodel
         )}
         {status === "ready" ? (
           <>
+            <ChargePanel />
             <div className="px-4 pt-2">
               <PageTabs />
             </div>

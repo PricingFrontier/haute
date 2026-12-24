@@ -218,6 +218,13 @@ export function savedPrice(form: FormSpec, values: Values, saved: SavedQuote): S
   return at === null ? null : { basis: basisOf(form, values), sample: saved.request, ...at }
 }
 
+/**
+ * `saved` with what an MTA would charge on the rates it is not at, as `shown`, the page's own
+ * pricing of the values saved, came to: a save prices none but its own.
+ */
+export const withOtherRates = (saved: SamplePrice | null, shown: SamplePrice | null): SamplePrice | null =>
+  saved?.charge && shown?.charge?.other && saved.charge.other === null ? { ...saved, charge: { ...saved.charge, other: shown.charge.other } } : saved
+
 // ── The quote store's refusals ───────────────────────────────────────────
 
 /** One way the store's database does not fit, as a refusal names it: its table, its column when it is one, and what is wrong. */

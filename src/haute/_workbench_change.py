@@ -61,7 +61,9 @@ from haute._workbench_form import (
     PreviousVersion,
     RatesBasis,
     TermEntry,
+    as_dated,
     entry_type,
+    from_inception,
     managed_details,
     rating_date,
     typed_on,
@@ -179,7 +181,7 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     if version is not None:
         # Every change takes these from the version it changes.
         held = version.inputs.get(QUOTE_DETAILS_NAME) or {}
-        details = {**details, **{name: held.get(name) for name in VERSION_DETAILS}}
+        details = as_dated({**details, **{name: held.get(name) for name in VERSION_DETAILS}})
     day = rating_date(details)
     given = details.get("rating_date")
     if given is not None and given != day:
@@ -279,7 +281,9 @@ def _dates(details: Mapping[str, Any], version: PreviousVersion) -> Dates | str:
     effective = days["effective_date"]
     if period.days < 1:
         return "the policy expires before it begins"
-    first = max(period.inception, version.earliest or period.inception)
+    # Cancelled from inception it goes back before every change made since, as no other does.
+    earliest = None if from_inception(details) else version.earliest
+    first = max(period.inception, earliest or period.inception)
     held = (first.isoformat(), period.expiry.isoformat())
     if not in_period(effective.isoformat(), held):
         return f"its effective date {period_text(held)}"

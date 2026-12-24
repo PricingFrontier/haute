@@ -228,7 +228,7 @@ export function useSampleValues(active = true): SheetValues {
   // What takes no typing on the sample as in the app: one set for the same schema and change.
   const type = transactionType(sample ?? NO_ROWS)
   const appSet = appSetColumns(form, type)
-  const locked = lockedColumns(form, type)
+  const locked = lockedColumns(form, sample ?? NO_ROWS)
   const shown = useMemo(() => (form === null ? NO_VISIBILITY : withPrice(form, form.sample, sheetVisibility(form, form.sample), price)), [form, price])
   const visibility = useSteadyVisibility(shown)
   const quoted = useQuoted(schema, visibility)
@@ -251,7 +251,7 @@ export function useSampleValues(active = true): SheetValues {
         if (!locked.has(columnKey(tableId, columnId))) change((spec) => withSampleCell(spec, tableId, row, columnId, value))
       },
       // Rows set whole, as an Import sets them, change no cell of one either.
-      setRows: (rowsByTable) => change((spec) => withSampleRows(spec, withLocked(spec.schema, spec.sample, rowsByTable, lockedColumns(spec, transactionType(spec.sample))))),
+      setRows: (rowsByTable) => change((spec) => withSampleRows(spec, withLocked(spec.schema, spec.sample, rowsByTable, lockedColumns(spec, spec.sample)))),
       price,
       basis,
       problems,
@@ -300,7 +300,7 @@ export function useQuoteValues(active = true): SheetValues {
   // What takes no typing on the quote by what it is: one set for the same schema and change.
   const type = transactionType(quote)
   const appSet = appSetColumns(form, type)
-  const locked = endorsing?.locked ?? lockedColumns(form, type)
+  const locked = endorsing?.locked ?? lockedColumns(form, quote)
   const fixedRows = endorsing?.fixedRows ?? NOTHING_LOCKED
   // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
   const typed = useMemo(() => !readOnly && form !== null && quoteEligible(form, quote, appSet), [readOnly, form, quote, appSet])

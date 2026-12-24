@@ -91,6 +91,7 @@ describe("QuotesPage", () => {
       page([
         policyRow({ reference: "to-come", status: "bound", cancelled_from: "2026-11-01", in_progress: [] }),
         policyRow({ reference: "cancelled", status: "cancelled", cancelled_from: "2026-11-01", renews_on: "2027-01-01", in_progress: [] }),
+        policyRow({ reference: "never-on", status: "cancelled", cancelled_from: "2026-11-01", cancelled_from_inception: true, in_progress: [] }),
         policyRow({ reference: "put-by", archived: true, in_progress: [] }),
       ]),
     )
@@ -99,6 +100,7 @@ describe("QuotesPage", () => {
     const said = async (reference: string) => (await screen.findByTestId(`policy-row-${reference}`)).querySelector("td:nth-child(6)")?.textContent
     expect(await said("to-come")).toBe(`Cancelled from ${dayText("2026-11-01")}`)
     expect(await said("cancelled")).toBe(`CancelledRenewed from ${dayText("2027-01-01")}`)
+    expect(await said("never-on")).toBe("Cancelled from inception")
     expect(await said("put-by")).toBe("DraftArchived")
   })
 

@@ -54,7 +54,7 @@ const superseded = () =>
     changed_at: "2026-10-12T10:05:00+00:00",
   })
 const activity = (actions: WorkbenchAppQuoteActivityResponse["entries"][number]["action"][]): WorkbenchAppQuoteActivityResponse => ({
-  entries: actions.map((action) => ({ action, actor: "ana@example.com", at: "2026-10-12T09:00:00+00:00", version: 1, assignee: null, note: null, reason: null, priced_release: null, effective_date: null, changes: [], warnings: [] })),
+  entries: actions.map((action) => ({ action, actor: "ana@example.com", at: "2026-10-12T09:00:00+00:00", version: 1, assignee: null, note: null, reason: null, priced_release: null, charge: null, effective_date: null, changes: [], warnings: [] })),
   source: null,
   derived: [],
 })
@@ -183,6 +183,22 @@ describe("useOpenQuoteStore", () => {
     expect(vi.mocked(saveAppQuote).mock.calls[0][2]).toMatchObject({ shown: {}, shown_charge: { premium_charged: -40, total_charged: -40 } })
     expect(store().savedAt).toEqual({ tables: {}, charge })
     expect(preview().price).toMatchObject({ tables: {}, charge })
+  })
+
+  it.each([
+    ["keeps what an MTA would charge on the other rates through a save, which prices none but its own", false, { rates_basis: "Effective date", total: 75, why: null }],
+    ["lets what the other rates came to go when the price moved as it was saved", true, null],
+  ])("%s", async (_what, moved, kept) => {
+    const values = { ...VALUES, quote_details: [{ transaction_type: "mta", rates_basis: "Inception" }] }
+    const other = { rates_basis: "Effective date" as const, total: 75, why: null }
+    vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({ priced_release: null }), { values, charge: null }))
+    vi.mocked(saveAppQuote).mockResolvedValue(answer(changeQuote({ version: 2 }), { values, charge: charging(60, "mta"), moved }))
+    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables: TABLES, sample: {}, charge: charging(60, "mta", { other }) })) })
+    await store().openQuote("ABC-1", 2, "edit")
+
+    await store().save()
+
+    expect(preview().price?.charge).toMatchObject({ total: 60, other: kept })
   })
 
   it("leaves values typed during a save on the sheets, unsaved", async () => {

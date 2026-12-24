@@ -330,6 +330,29 @@ class TestTheExamples:
         assert (answer.total, answer.reason) == (135, "Agreed with the broker")
         assert answer.other is not None and answer.other.total == 135
 
+    def test_cancelled_from_inception_the_policy_costs_the_fees_or_nothing(self) -> None:
+        """Dated by the tick, whatever date came with it, and before the MTA it cancels."""
+        change = worked(mta(FERRY, TUG, SECOND_TUG))
+        made = cancellation([BOUND, saved(2, CHANGED, change)], amounts={"cancellation_fee": 0})
+        made["haute_previous"]["earliest"] = CHANGED
+        made["quote_details"].update(cancelled_from_inception=True, effective_date="2026-11-01")
+        charged = 12700 + (change.charges.total or 0)
+
+        def refunded() -> float | None:
+            return worked(made).charges.total
+
+        assert entry_of(FORM, made).details["effective_date"] == "2026-01-01"
+        assert refunded() == pytest.approx(-charged + 100 + 25)
+        made["transaction_amounts"]["refund_fees"] = True
+        assert refunded() == pytest.approx(-charged)
+        assert worked(made).answer.days_left == 365
+
+        # The same day typed is as any other before the MTA.
+        made["quote_details"].update(cancelled_from_inception=False, effective_date="2026-01-01")
+        assert refunded() is None
+        [premium, *_] = worked(made).answer.lines
+        assert "must be from 8 August 2026" in (premium.why or "")
+
 
 class TestWhatCannotBeWorkedOut:
     def test_old_details_that_cannot_be_priced_say_why_and_the_mta_is_priced(self) -> None:

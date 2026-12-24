@@ -8,8 +8,13 @@ import { useState } from "react"
 import type { WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry } from "../api/types"
 import { halfWindowWidth, SidePanel } from "../haute-ui"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
+import { columnLabel, columnOf, valueText } from "../utils/changeWords"
+import { turned } from "../utils/chargeRows"
+import { AMOUNTS_NAME } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
+import { madeFor, TOTAL_CHARGED } from "../utils/transactionAmounts"
 import { changeText, warningTexts } from "./endorsing"
+import { quoteKind } from "./quoteActions"
 import { RELATION_TEXT as RELATION, activityText, fullTime } from "./quoteValues"
 import { followLink, quotePath } from "./route"
 import { BUTTON, Collapsible } from "./ui"
@@ -51,6 +56,27 @@ function NoteEditor({ quote }: { quote: WorkbenchAppQuote }) {
         </button>
       </div>
     </div>
+  )
+}
+
+/** What a save worked out that the quote charges in all, or a cancellation gives back, with each amount typed over and why. */
+function Charged({ entry, quote }: { entry: WorkbenchAppQuoteActivityEntry; quote: WorkbenchAppQuote }) {
+  const form = useAppStore((s) => s.form)
+  if (form === null || entry.charge === null) return null
+  const { total, overrides, reason } = entry.charge
+  const refunds = quoteKind(quote) === "cancellation"
+  const said = (name: string, amount: number | null) => valueText(columnOf(form, AMOUNTS_NAME, name), refunds ? turned(amount) : amount)
+  if (total === null && overrides.length === 0) return null
+  return (
+    <ul className="flex flex-col pl-2 text-[11px] break-words" style={{ color: "var(--text-secondary)" }} data-testid="saved-charge">
+      {total !== null && <li>{refunds && total <= 0 ? `Refunds ${said(TOTAL_CHARGED, total)}` : `Charges ${valueText(columnOf(form, AMOUNTS_NAME, TOTAL_CHARGED), total)}`}</li>}
+      {overrides.map(({ field, charged }) => (
+        <li key={field}>
+          {columnLabel(form, AMOUNTS_NAME, field)} typed over: {said(madeFor(field)[0], charged)}
+        </li>
+      ))}
+      {overrides.length > 0 && reason !== null && <li>{reason}</li>}
+    </ul>
   )
 }
 
@@ -141,6 +167,7 @@ export default function HistoryPanel() {
                       <span style={{ color: "var(--text-primary)" }}>
                         {entry.actor} {activityText(entry, quote, source)}
                       </span>
+                      <Charged entry={entry} quote={quote} />
                       <Endorsed entry={entry} />
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }} title={fullTime(entry.at)}>
                         {relativeTime(new Date(entry.at))}

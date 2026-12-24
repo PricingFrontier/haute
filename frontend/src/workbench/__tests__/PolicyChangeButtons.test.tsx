@@ -21,7 +21,7 @@ const cancel = () => screen.getByRole("button", { name: "Cancel policy" })
 const close = (what: string) => screen.getByRole("button", { name: `Close ${what}` })
 const changed = { ...form, ...fixture.changed } as unknown as FormSpec
 const cancelled = { ...changed, sample: { ...changed.sample, quote_details: [{ ...changed.sample.quote_details[0], transaction_type: "cancellation" }] } }
-const date = () => screen.getByLabelText<HTMLInputElement>("Effective date")
+const date = () => screen.getByLabelText<HTMLInputElement>("Effective date", { selector: "input[type=date]" })
 
 beforeEach(() => {
   useWorkbenchFormStore.setState({ form, status: "ready", undoStack: [], redoStack: [] })
@@ -103,9 +103,33 @@ describe("PolicyChangeButtons", () => {
     expect(useWorkbenchFormStore.getState().form).toBe(form)
 
     fireEvent.click(cancel())
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
     fireEvent.change(date(), { target: { value: "2026-12-31" } })
     fireEvent.click(screen.getByTestId("policy-change-apply"))
     expect(useWorkbenchFormStore.getState().form?.sample.quote_details[0]).toMatchObject({ transaction_type: "cancellation", effective_date: "2026-12-31" })
+  })
+
+  it("makes an MTA at the effective date's rates when they are picked", () => {
+    render(<PolicyChangeButtons disabled={false} />)
+    fireEvent.click(mta())
+    expect(screen.getByRole("radio", { name: "Inception" })).toBeChecked()
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("radio", { name: "Effective date" }))
+    fireEvent.change(date(), { target: { value: "2026-08-08" } })
+    fireEvent.click(screen.getByTestId("policy-change-apply"))
+
+    expect(useWorkbenchFormStore.getState().form?.sample.quote_details[0]).toMatchObject({ effective_date: "2026-08-08", rates_basis: "Effective date" })
+  })
+
+  it("cancels from inception with no date to type", () => {
+    render(<PolicyChangeButtons disabled={false} />)
+    fireEvent.click(cancel())
+    fireEvent.click(screen.getByRole("checkbox", { name: "Cancelled from inception" }))
+    expect(date()).toBeDisabled()
+    expect(date()).toHaveValue("2026-01-01")
+    fireEvent.click(screen.getByTestId("policy-change-apply"))
+
+    expect(useWorkbenchFormStore.getState().form?.sample.quote_details[0]).toMatchObject({ transaction_type: "cancellation", cancelled_from_inception: true, effective_date: "2026-01-01" })
   })
 
   it.each([

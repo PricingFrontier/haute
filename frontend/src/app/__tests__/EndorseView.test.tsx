@@ -302,7 +302,7 @@ describe("endorsing on the quote's page", () => {
   it("shows an endorsement in History: its date, its reason, what it changed and what it was warned of", async () => {
     vi.mocked(fetchAppQuoteActivity).mockResolvedValue({
       entries: [{
-        action: "endorsed", actor: "ana", at: "2026-10-12T12:00:00Z", version: 2, assignee: null, note: null, reason: "Broker asked", priced_release: null, effective_date: "2026-04-01",
+        action: "endorsed", actor: "ana", at: "2026-10-12T12:00:00Z", version: 2, assignee: null, note: null, reason: "Broker asked", priced_release: null, charge: null, effective_date: "2026-04-01",
         changes: [{ table: "policy", row: null, column: "state", before: "NY", after: "CA", added: null, removed: null }],
         warnings: CHECK.warnings,
       }],

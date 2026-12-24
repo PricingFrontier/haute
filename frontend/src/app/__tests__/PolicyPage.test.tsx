@@ -145,6 +145,20 @@ describe("PolicyPage", () => {
     expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dates(2029)}`)
   })
 
+  it("says a term is cancelled from inception once the cancellation is actioned, whatever is quoted of it", async () => {
+    const cancelling = (stage: "quote" | "actioned") => {
+      const quote = changeQuote({ option: 2, stage, current_option: stage === "actioned" ? 2 : 1 }, "cancellation")
+      return { ...quote, details: { ...quote.details, cancelled_from_inception: true, effective_date: "2026-01-01" } }
+    }
+    const quoted = await show(policyOf([BOUND, cancelling("quote")], { status: "bound" }))
+    expect(screen.getByTestId("term-1")).not.toHaveTextContent("Cancelled from inception")
+    quoted.unmount()
+
+    await show(policyOf([{ ...BOUND, current_option: 2 }, cancelling("actioned")], { status: "cancelled", cancelled_from: "2026-01-01", cancelled_from_inception: true, leads: 2 }))
+    expect(within(screen.getByTestId("term-1")).getByText("Cancelled from inception")).toBeInTheDocument()
+    expect(screen.getByTestId("status-cancelled")).toHaveTextContent("Cancelled from inception")
+  })
+
   it("links the policies a term was renewed from and to, each to its own page", async () => {
     const first = option({ stage: "bound", relation: "renewal", source_reference: "OLD 7", source_option: 1 })
     await show(policyOf([first], { renewed_to: [{ reference: "ABC-9", source_option: 1, archived: false }, { reference: "ABC-10", source_option: 1, archived: true }] }))

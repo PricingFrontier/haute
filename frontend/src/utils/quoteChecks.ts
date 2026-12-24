@@ -20,7 +20,7 @@
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
-import { earliestChange, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { earliestChange, fromInception, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
 import { amountFields, chargedAmounts, type ChargedAmounts, isAmounts, isChargedOn, madeFor, OVERRIDE_REASON, roundedAmount } from "./transactionAmounts"
 import { dayText } from "./isoDate"
@@ -164,6 +164,8 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
   const type = transactionType(values)
   const [details = {}] = values[QUOTE_DETAILS_NAME] ?? []
   const period = changePeriod(details, earliest)
+  // From inception, the date is the app's to set, and before any change made since.
+  const undated = fromInception(details)
   const rows = withPresetRows(form.schema, values)
   // The tables as a request holds them, the columns the sheets hide left out: a value typed
   // into a hidden column is stored nowhere, so it makes no row and fills none.
@@ -199,6 +201,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
       const output = isOutputColumn(table, column)
       if (output && type === "cancellation") continue
       for (const kind of own[column.name] ?? []) {
+        if (kind === "period" && undated) continue
         const check = { kind, table: table.name, column: column.name, rows: [] }
         if (kind === "period") checks.push({ ...check, passed: inPeriod(cellText(row, column.name), period), period })
         else checks.push({ ...check, passed: kind === "charged" ? (price?.charged[column.name] ?? null) !== null : cellText(row, column.name) !== null })

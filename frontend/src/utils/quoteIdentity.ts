@@ -160,6 +160,10 @@ export function ratingDate(details: Readonly<Record<string, unknown>>): string |
 export const entryType = (value: unknown): TransactionType | null =>
   value === undefined || value === null ? "new" : (TRANSACTION_TYPES.find((type) => type === value) ?? null)
 
+/** Whether the entry whose quote_details are `details` cancels its policy from inception, as though it had never begun: the one change dated before those already made (`from_inception`). */
+export const fromInception = (details: Readonly<Record<string, unknown>>): boolean =>
+  entryType(details[QUOTE_DETAILS.transaction_type]) === "cancellation" && details[QUOTE_DETAILS.cancelled_from_inception] === true
+
 /** What change `values`, a quote's rows by table, say it is; `new` where the cell says none of the three. */
 export const transactionType = (values: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>): TransactionType =>
   entryType(values[QUOTE_DETAILS_NAME]?.[0]?.[QUOTE_DETAILS.transaction_type]) ?? "new"

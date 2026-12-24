@@ -56,7 +56,7 @@ export const release: WorkbenchAppReleaseResponse = {
   environment: "test",
 }
 export const VALUES = { policy: [{ state: "NY" }] }
-export const TABLES = { premiums: [{ item: "Crane", premium: 120 }] }
+export const TABLES = { premiums: [{ item: "Crane", premium: 120 }], transaction_amounts: [{ premium: 120, policy_fee: 0 }] }
 
 /** What an entry of `kind` charges, `premium` alone, as the server answers it. */
 export const charging = (premium: number | null, kind: EntryCharge["kind"] = "new", overrides: Partial<EntryCharge> = {}): EntryCharge => ({
@@ -157,6 +157,7 @@ export function policyRow(overrides: Partial<WorkbenchAppPolicyRow> = {}): Workb
     term: 1,
     status: "draft",
     cancelled_from: null,
+    cancelled_from_inception: false,
     renews_on: null,
     archived: false,
     in_progress: [{ option: 1, term: 1, kind: "new", number: 1, stage: "draft", assignee: "ana@example.com" }],

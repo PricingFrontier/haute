@@ -960,7 +960,10 @@ class WorkbenchAppPolicyRow(BaseModel):
     status: WorkbenchAppPolicyStatus
     #: The day its cancellation takes effect on, come or to come; null while none is actioned.
     cancelled_from: str | None = None
-    #: The day its next term, bound, begins; null while that is not bound.
+    #: That cancellation is from inception: the term was never in force.
+    cancelled_from_inception: bool = False
+    #: The day its next term, bound and not cancelled from inception, begins; null while there
+    #: is none.
     renews_on: str | None = None
     #: Every entry of it is archived.
     archived: bool = False
@@ -1218,6 +1221,22 @@ class WorkbenchAppQuoteChangeResponse(BaseModel):
     quote: WorkbenchAppQuote
 
 
+class WorkbenchAppTypedCharge(BaseModel):
+    """What was typed over what a save worked out that the quote charges for one field."""
+
+    field: str
+    charged: float
+
+
+class WorkbenchAppSavedCharge(BaseModel):
+    """What a save worked out that the quote charges in all, null where that is not known, with
+    each amount typed over and why."""
+
+    total: float | None = None
+    overrides: list[WorkbenchAppTypedCharge] = Field(default_factory=list)
+    reason: str | None = None
+
+
 class WorkbenchAppQuoteActivityEntry(BaseModel):
     """One thing done to a quote: what, by whom and when, the version it left the quote at (the
     version exported for an export, none for a note), and what it carried."""
@@ -1246,6 +1265,8 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
     note: str | None = None
     reason: str | None = None
     priced_release: str | None = None
+    #: A save's: what it worked out that the quote charges; null when that was nothing.
+    charge: WorkbenchAppSavedCharge | None = None
     #: An endorsement's: the day it takes effect on, what it changed and what it was warned of.
     effective_date: str | None = None
     changes: list[WorkbenchAppQuoteChanged] = Field(default_factory=list)

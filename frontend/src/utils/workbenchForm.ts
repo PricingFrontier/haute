@@ -65,6 +65,7 @@ import {
   outputsAlone,
   ownInputs,
   ownOutputs,
+  QUOTE_DETAILS,
   QUOTE_DETAILS_AFTER_REFERENCE,
   QUOTE_DETAILS_NAME,
   QUOTE_OPTION,
@@ -87,11 +88,12 @@ import {
   isTyping,
   newQuoteValues,
   pricedRows,
+  startingValue,
   valuesIndex,
   type PricedRows,
   type RowsByTable,
 } from "./sheetValues"
-import { fieldNameProblem, isAmounts, isMadeColumn, isStandardField, madeFor, newCharge, PREMIUM, takesCharge, withMadeColumns } from "./transactionAmounts"
+import { fieldNameProblem, isAmounts, isMadeColumn, isStandardField, madeFor, newCharge, PREMIUM, REFUND_FEES, takesCharge, withMadeColumns } from "./transactionAmounts"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { keyCollisions } from "./workbenchTables"
 import {
@@ -2660,10 +2662,31 @@ export function withCell(rows: readonly SampleRow[], row: number, columnId: stri
   return next
 }
 
-/** The sample with one cell of a table's row set, empty rows added up to it. */
+/**
+ * The tables of `values`, a quote's rows, that typing `value` in a cell changes, as it leaves
+ * them. The cell's own; and, as a cancellation's **Cancelled from inception** is ticked or
+ * unticked, those of what that does once, each changeable after but the date while it is ticked:
+ * the effective date is the inception's, the fees are refunded and the cancellation's own are
+ * emptied, or the date is left to be typed, the fees kept and its own back at their defaults.
+ */
+export function withTyped(schema: FormSchema, values: Readonly<Record<string, readonly SampleRow[]>>, tableId: string, row: number, columnId: string, value: SampleValue): Record<string, SampleRow[]> {
+  const rows = withCell(values[tableId] ?? [], row, columnId, value)
+  const inception = tableId === QUOTE_DETAILS_NAME && columnId === QUOTE_DETAILS.cancelled_from_inception
+  const ticked = value === true
+  if (!inception || ticked === (values[tableId]?.[row]?.[columnId] === true)) return { [tableId]: rows }
+  const [details, ...rest] = rows
+  const dated = [{ ...details, [QUOTE_DETAILS.effective_date]: ticked ? (details[QUOTE_DETAILS.inception_date] ?? "") : "" }, ...rest]
+  const amounts = schema.tables.find(isAmounts)
+  if (amounts === undefined) return { [tableId]: dated }
+  const own = amounts.inputs.filter((column) => column.charge?.on.includes("cancellation"))
+  const fees = Object.fromEntries(own.map((column) => [column.name, ticked ? "" : (startingValue(amounts, column, "cancellation") ?? "")]))
+  return { [tableId]: dated, [amounts.name]: [{ ...values[amounts.name]?.[0], ...fees, [REFUND_FEES]: ticked }] }
+}
+
+/** The sample with one cell of a table's row typed, empty rows added up to it (`withTyped`). */
 export const withSampleCell = (spec: FormSpec, tableId: string, row: number, columnId: string, value: SampleValue): FormSpec =>
   edit(spec, (draft) => {
-    draft.sample[tableId] = withCell(draft.sample[tableId] ?? [], row, columnId, value)
+    Object.assign(draft.sample, withTyped(draft.schema, draft.sample, tableId, row, columnId, value))
   })
 
 /**

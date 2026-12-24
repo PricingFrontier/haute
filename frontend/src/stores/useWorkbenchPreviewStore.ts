@@ -15,7 +15,7 @@ import type { CellsExporter } from "../api/workbench"
 import type { RowsImporter } from "../api/workbenchImport"
 import { transactionType } from "../utils/quoteIdentity"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, withLocked } from "../utils/sheetVisibility"
-import { withCell, type SampleRow, type SampleValue } from "../utils/workbenchForm"
+import { withCell, withTyped, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 import useWorkbenchFormStore from "./useWorkbenchFormStore"
 import { pricingLoop } from "./pricingLoop"
 import useWorkbenchPricingStore, { type SamplePrice } from "./useWorkbenchPricingStore"
@@ -149,7 +149,7 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
   /** The columns whose cells take no typing in the quote as it is now. */
   const lockedNow = (): ReadonlySet<string> => {
     const { endorsing, quote } = get()
-    return endorsing?.locked ?? lockedColumns(useWorkbenchFormStore.getState().form, transactionType(quote))
+    return endorsing?.locked ?? lockedColumns(useWorkbenchFormStore.getState().form, quote)
   }
 
   return {
@@ -166,9 +166,10 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     setCell: (tableId, row, columnId, value) => {
       const { quote, readOnly, endorsing } = get()
       if (readOnly || lockedNow().has(columnKey(tableId, columnId))) return
-      const rows = withCell(quote[tableId] ?? [], row, columnId, value)
-      if (endorsing !== null && !endorsing.takesRows(tableId, rows)) return
-      set({ quote: { ...quote, [tableId]: rows } })
+      const { form } = useWorkbenchFormStore.getState()
+      const typed = form === null ? { [tableId]: withCell(quote[tableId] ?? [], row, columnId, value) } : withTyped(form.schema, quote, tableId, row, columnId, value)
+      if (endorsing !== null && !endorsing.takesRows(tableId, typed[tableId])) return
+      set({ quote: { ...quote, ...typed } })
       get().schedule()
     },
     setRows: (rowsByTable) => {

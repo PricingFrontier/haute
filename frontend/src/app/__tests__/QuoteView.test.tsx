@@ -27,8 +27,9 @@ import ToastContainer from "../../components/Toast"
 import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
+import useWorkbenchPricingStore from "../../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
-import { detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
+import { amountsTable, detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
 import NewQuoteWindow from "../NewQuoteWindow"
 import { draftKey, EDIT_RENEW_MS, writeDraft } from "../quoteValues"
 import QuoteView from "../QuoteView"
@@ -81,6 +82,7 @@ const entry = (action: WorkbenchAppQuoteActivityEntry["action"], actor: string, 
   note: null,
   reason: null,
   priced_release: null,
+  charge: null,
   effective_date: null,
   changes: [],
   warnings: [],
@@ -91,13 +93,14 @@ describe("QuoteView", () => {
   beforeEach(async () => {
     stubLayout()
     const sheets = sheetForm()
-    // Haute's quote_details first, as every release's form holds it.
-    const form = { ...sheets, schema: { tables: [detailsTable(), ...sheets.schema.tables] } }
+    // Haute's own tables first, as every release's form holds them.
+    const form = { ...sheets, schema: { tables: [detailsTable(), amountsTable(), ...sheets.schema.tables] } }
     useAppStore.setState({ release, form, revision: "rev-9", people: [], releaseChanged: false })
     useQuestionStore.setState({ question: null })
     useWorkbenchFormStore.setState({ form, status: "ready" })
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: true, pageId: null, zoom: 1, fitted: false, viewport: null, sheet: null })
     useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, earliest: null, exporter: null })
+    useWorkbenchPricingStore.setState({ quotePricer: null })
     useOpenQuoteStore.setState({ status: "idle", quote: null, base: null, pending: null, conflict: null, refusal: null, error: null, historyOpen: false, activity: null })
     useToastStore.setState({ toasts: [] })
     vi.mocked(fetchAppPeople).mockResolvedValue({ people: ["jo@example.com"] })
@@ -256,10 +259,15 @@ describe("QuoteView", () => {
 
   describe("on an MTA or a cancellation", () => {
     const MTA: QuoteRoute = { page: "quote", reference: "ABC-1", option: 2, mode: "edit" }
+    /** What the change charges, each of the form's amounts worked out. */
+    const worked = (kind: "mta" | "cancellation") => {
+      const [premium] = charging(50, kind).lines
+      return charging(50, kind, { lines: ["premium", "policy_fee", "mta_fee", "cancellation_fee"].map((field) => ({ ...premium, field, before: 0, charged: field === "premium" ? 50 : 0 })) })
+    }
     const held = (quote: WorkbenchAppQuote) => {
       const { inception_date, expiry_date, transaction_type, effective_date } = quote.details as Record<string, string>
       const asked: Record<string, string> = transaction_type === "cancellation" ? { cancellation_reason: "Sold" } : { rates_basis: "Inception" }
-      return answer(quote, { values: { ...VALUES, quote_details: [{ quote_reference: "ABC-1", quote_option: String(quote.option), inception_date, expiry_date, transaction_type, effective_date, ...asked }] } })
+      return answer(quote, { values: { ...VALUES, quote_details: [{ quote_reference: "ABC-1", quote_option: String(quote.option), inception_date, expiry_date, transaction_type, effective_date, ...asked }] }, charge: worked(transaction_type === "cancellation" ? "cancellation" : "mta") })
     }
 
     it("actions it once asked, in place of marking it final, and undoes it giving a reason", async () => {
@@ -290,10 +298,13 @@ describe("QuoteView", () => {
 
     it("asks to action a cancellation by the day it cancels from, off while its changes are unsaved, and saves nothing of it as new", async () => {
       vi.mocked(openAppQuote).mockResolvedValue(held(changeQuote({}, "cancellation")))
+      // What it charges is worked out as it opens, and again as it is typed.
+      useWorkbenchPricingStore.setState({ quotePricer: async () => ({ tables: {}, sample: {}, charge: worked("cancellation") }) })
       vi.mocked(saveAppQuote).mockRejectedValue(new ApiError("HTTP 409", 409, "moved", {}, { message: "ABC-1/2 has changed since you opened it.", error_code: "stale_quote", quote: changeQuote({ version: 2 }, "cancellation") }))
       await opened(MTA)
 
       expect(screen.getByTestId("change-cancellation")).toHaveTextContent("Cancellation")
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "Action" })).toBeEnabled())
       fireEvent.click(screen.getByRole("button", { name: "Action" }))
       expect(screen.getByTestId("question")).toHaveTextContent(`It cancels the policy from ${dayText("2026-08-08")}`)
       fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name: "Cancel" }))
@@ -889,6 +900,23 @@ describe("QuoteView", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Save note" }))
     await vi.waitFor(() => expect(changeAppQuote).toHaveBeenCalledWith("Q-000001", 1, "note", 3, { note: "Call the broker" }))
     expect(await within(panel).findByText(/By ana@example.com/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ["a quote", appQuote(), { total: 125.5, overrides: [], reason: null }, ["Charges 125.50"]],
+    ["an MTA with amounts typed over", changeQuote(), { total: -20, overrides: [{ field: "policy_fee", charged: -40 }], reason: "Agreed with the broker" }, ["Charges -20.00", "Policy fee typed over: -40.00", "Agreed with the broker"]],
+    ["a cancellation, by what goes back", changeQuote({}, "cancellation"), { total: -454.11, overrides: [{ field: "premium", charged: -480 }], reason: "Goodwill" }, ["Refunds 454.11", "Full-term premium typed over: 480.00", "Goodwill"]],
+    ["a cancellation with something to pay", changeQuote({}, "cancellation"), { total: 12, overrides: [], reason: null }, ["Charges 12.00"]],
+    ["a save that worked nothing out", appQuote(), { total: null, overrides: [], reason: null }, []],
+  ] as const)("says in the history what each save of %s charged", async (_what, quote, charge, said) => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer(quote))
+    const saved = entry("saved", "jo@example.com", { charge: { ...charge, overrides: [...charge.overrides] } })
+    vi.mocked(fetchAppQuoteActivity).mockResolvedValue({ entries: [saved], source: null, derived: [] })
+    await opened()
+
+    fireEvent.click(screen.getByRole("button", { name: "History" }))
+    const shown = await screen.findByTestId("activity-saved")
+    expect(within(shown).queryAllByRole("listitem").map((item) => item.textContent)).toEqual(said)
   })
 
   it("says why a quote could not be opened, with the way back", async () => {

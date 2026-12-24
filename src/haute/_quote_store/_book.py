@@ -139,6 +139,7 @@ from haute._workbench_form import (
     FormSpec,
     SchemaTable,
     TransactionType,
+    as_dated,
     column_label,
     details_columns,
     earliest_change,
@@ -469,6 +470,9 @@ class ActivityEntry:
     note: str | None = None
     reason: str | None = None
     priced_release: str | None = None
+    #: What a save worked out that the quote charges; None where that was nothing, and for one a
+    #: Haute that keeps none or another's made.
+    charge: EntryCharge | None = None
     #: An endorsement's: the day it takes effect on, what it changed and what it was warned of.
     effective_date: date | None = None
     changes: list[Change] = field(default_factory=list)
@@ -575,10 +579,12 @@ def without_app_details(values: Values, reference: str) -> Values:
 
 def as_written(values: Values, managed: Mapping[str, Any], form: FormSpec) -> Values:
     """*values* as a write keeps and prices them: the cells the app sets left out, whatever a
-    page sent, its *managed* details (:meth:`QuoteBook.managed`) set over the rest, and of what
-    *form*'s quote charges the cells typed on an entry of its type alone."""
+    page sent, its *managed* details (:meth:`QuoteBook.managed`) set over the rest, a cancellation
+    from inception dated as one (:func:`haute._workbench_form.as_dated`), and of what *form*'s
+    quote charges the cells typed on an entry of its type alone."""
     typed = without_app_details(values, form.reference)
-    written = with_details(typed, {**details_of(typed, form.reference), **managed}, form.reference)
+    details = as_dated({**details_of(typed, form.reference), **managed})
+    written = with_details(typed, details, form.reference)
     return _with_own_amounts(written, managed[TRANSACTION_TYPE], form)
 
 
@@ -1033,10 +1039,7 @@ class QuoteBook:
             .order_by(activity.c.activity_id.desc())
             .limit(1)
         ).scalar_one_or_none()
-        try:
-            return None if kept is None else EntryCharge.model_validate_json(kept)
-        except ValidationError:
-            return None
+        return _charge_kept(kept)
 
     def _check_tables(self, connection: Connection) -> None:
         """Refuse (:class:`QuoteStoreChangedError`) when a table whose rows carry kept values
@@ -1384,6 +1387,7 @@ class QuoteBook:
                     note=row.note,
                     reason=row.reason,
                     priced_release=row.priced_release,
+                    charge=_charge_kept(row.charge),
                     effective_date=row.effective_date,
                     **({} if row.changes is None else json.loads(row.changes)),
                 )
@@ -2913,6 +2917,15 @@ def _counting(worked: Worked | None, version: Any) -> dict[str, Any]:
 def _kept_charge(worked: Worked | None) -> str | None:
     """What was *worked* out as the history keeps it."""
     return None if worked is None else worked.answer.model_dump_json()
+
+
+def _charge_kept(kept: str | None) -> EntryCharge | None:
+    """What the history *kept* of a save's charges (:func:`_kept_charge`); None for none, and for
+    what another Haute kept that this one does not read."""
+    try:
+        return None if kept is None else EntryCharge.model_validate_json(kept)
+    except ValidationError:
+        return None
 
 
 class _NotMovedError(Exception):

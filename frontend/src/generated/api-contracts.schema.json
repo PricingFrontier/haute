@@ -30422,6 +30422,11 @@
           "default": null,
           "title": "Cancelled From"
         },
+        "cancelled_from_inception": {
+          "default": false,
+          "title": "Cancelled From Inception",
+          "type": "boolean"
+        },
         "entries": {
           "items": {
             "$ref": "#/$defs/WorkbenchAppPolicyQuote"
@@ -30533,6 +30538,7 @@
         "term",
         "status",
         "cancelled_from",
+        "cancelled_from_inception",
         "renews_on",
         "archived",
         "in_progress",
@@ -30576,6 +30582,11 @@
           ],
           "default": null,
           "title": "Cancelled From"
+        },
+        "cancelled_from_inception": {
+          "default": false,
+          "title": "Cancelled From Inception",
+          "type": "boolean"
         },
         "in_progress": {
           "items": {
@@ -30658,6 +30669,7 @@
         "term",
         "status",
         "cancelled_from",
+        "cancelled_from_inception",
         "renews_on",
         "archived",
         "in_progress",
@@ -31327,6 +31339,17 @@
           "title": "Changes",
           "type": "array"
         },
+        "charge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchAppSavedCharge"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "effective_date": {
           "anyOf": [
             {
@@ -31404,6 +31427,7 @@
         "note",
         "reason",
         "priced_release",
+        "charge",
         "effective_date",
         "changes",
         "warnings"
@@ -32480,6 +32504,68 @@
         "environment"
       ],
       "title": "WorkbenchAppReleaseResponse",
+      "type": "object"
+    },
+    "WorkbenchAppSavedCharge": {
+      "description": "What a save worked out that the quote charges in all, null where that is not known, with\neach amount typed over and why.",
+      "properties": {
+        "overrides": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppTypedCharge"
+          },
+          "title": "Overrides",
+          "type": "array"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total"
+        }
+      },
+      "required": [
+        "total",
+        "overrides",
+        "reason"
+      ],
+      "title": "WorkbenchAppSavedCharge",
+      "type": "object"
+    },
+    "WorkbenchAppTypedCharge": {
+      "description": "What was typed over what a save worked out that the quote charges for one field.",
+      "properties": {
+        "charged": {
+          "title": "Charged",
+          "type": "number"
+        },
+        "field": {
+          "title": "Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "charged"
+      ],
+      "title": "WorkbenchAppTypedCharge",
       "type": "object"
     },
     "WorkbenchAppWarnedRow": {

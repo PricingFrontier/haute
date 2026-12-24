@@ -912,6 +912,7 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
         **{"reference": "Q-000001", "title": "Fleet", "insured": "Acme", "broker": None},
         **{"inception_date": "2026-11-01", "status": "draft", "archived": False},
         **{"cancelled_from": None, "renews_on": None, "saved_at": mine["saved_at"], "term": 1},
+        "cancelled_from_inception": False,
         "in_progress": [
             {
                 **{"option": 1, "term": 1, "kind": "new", "number": 1, "stage": "draft"},
@@ -1137,6 +1138,51 @@ def _final(page: Page, **fields: Any) -> dict[str, Any]:
     assert final.status_code == 200, final.text
     quote: dict[str, Any] = final.json()["quote"]
     return quote
+
+
+def test_a_policy_cancelled_from_inception_is_listed_so_and_its_refund_is_in_the_history(
+    page: Page,
+) -> None:
+    bound = page.change(_final(page), "bind", operation=page.key()).json()["quote"]
+    [details] = POLICY_YEAR["quote_details"]
+    source = {"reference": bound["reference"], "option": 1, "content_version": 2}
+    typed = {
+        "policy_details": POLICY_YEAR["policy_details"],
+        "quote_details": [
+            {
+                "transaction_type": "cancellation",
+                **details,
+                # The inception, whatever date is sent.
+                "effective_date": "2027-02-01",
+                "cancelled_from_inception": True,
+                "cancellation_reason": "Not wanted",
+            }
+        ],
+        "transaction_amounts": [
+            {
+                "premium_override": "-450",
+                "refund_fees": True,
+                "override_reason": "Agreed with the broker",
+            }
+        ],
+    }
+    made = page.create(source={**source, "relation": "cancellation"}, reference=None, values=typed)
+    assert made.status_code == 200, made.text
+    quote = made.json()["quote"]
+    saved = page.save(quote, values=typed, shown={}).json()
+    actioned = page.change(saved["quote"], "action", operation=page.key())
+    [listed] = page.client.get("/api/app/policies", headers=ANA).json()["policies"]
+    charges = [entry["charge"] for entry in page.activity(quote)["entries"]]
+
+    assert quote["details"]["effective_date"] == details["inception_date"]
+    assert actioned.status_code == 200, actioned.text
+    assert (listed["status"], listed["cancelled_from_inception"]) == ("cancelled", True)
+    assert charges[-1] is None
+    assert charges[-2] == {
+        "total": -450.0,
+        "overrides": [{"field": "premium", "charged": -450.0}],
+        "reason": "Agreed with the broker",
+    }
 
 
 @pytest.mark.parametrize("outcome", ["declined", "not_taken_up"])

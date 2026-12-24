@@ -6911,6 +6911,7 @@ export interface WorkbenchAppPolicyRow {
   archived: boolean;
   broker: string | null;
   cancelled_from: string | null;
+  cancelled_from_inception: boolean;
   in_progress: WorkbenchAppPolicyEntry[];
   inception_date: string | null;
   insured: string | null;
@@ -6941,6 +6942,7 @@ export interface WorkbenchAppPolicyResponse {
   archived: boolean;
   broker: string | null;
   cancelled_from: string | null;
+  cancelled_from_inception: boolean;
   entries: WorkbenchAppPolicyQuote[];
   in_force: number | null;
   in_progress: WorkbenchAppPolicyEntry[];
@@ -7199,6 +7201,7 @@ export interface WorkbenchAppQuoteActivityEntry {
   assignee: string | null;
   at: string;
   changes: WorkbenchAppQuoteChanged[];
+  charge: WorkbenchAppSavedCharge | null;
   effective_date: string | null;
   note: string | null;
   priced_release: string | null;
@@ -7223,6 +7226,22 @@ export interface WorkbenchAppQuoteChanged {
   } | null;
   row: string | null;
   table: string;
+}
+/**
+ * What a save worked out that the quote charges in all, null where that is not known, with
+ * each amount typed over and why.
+ */
+export interface WorkbenchAppSavedCharge {
+  overrides: WorkbenchAppTypedCharge[];
+  reason: string | null;
+  total: number | null;
+}
+/**
+ * What was typed over what a save worked out that the quote charges for one field.
+ */
+export interface WorkbenchAppTypedCharge {
+  charged: number;
+  field: string;
 }
 /**
  * Everyone a quote is with, or was made, saved or changed by: those a quote can be

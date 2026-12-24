@@ -2,7 +2,7 @@
  * The New quote window (specs/workbench), over the page it was asked for from: the
  * reference, its source's and taking no typing for an alternative, an MTA or a cancellation, and
  * for a renewal which reference it goes under, asked first, then
- * the columns of quote_details the underwriter types on what is made, drawn as a Collection draws them, with Create and
+ * the columns the underwriter types on what is made, drawn as a Collection draws them, with Create and
  * Cancel; while its creation is unanswered it takes no typing, and with no answer it offers
  * Try again, sending what was sent, and Close, keeping it.
  */
@@ -13,7 +13,8 @@ import { ModalFormHeader } from "../components/ModalForm"
 import { NOTHING_LOCKED } from "../stores/useWorkbenchPreviewStore"
 import { cellKey } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
-import { COLLECTION_OPTIONS, QUOTE_DETAILS_NAME, referenceName, type SampleValue } from "../utils/workbenchForm"
+import { AMOUNTS_NAME } from "../utils/quoteIdentity"
+import { COLLECTION_OPTIONS, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, type SampleValue } from "../utils/workbenchForm"
 import { FieldBoxes } from "../workbench/sheet/FieldBoxes"
 import { NO_MARKS, fieldLabel } from "../workbench/sheet/fieldCells"
 import { sheetColours } from "../workbench/sheet/sheetColours"
@@ -21,7 +22,7 @@ import { NO_VISIBILITY, SheetValuesContext, type SheetValues } from "../workbenc
 import { underSource } from "./quoteActions"
 import { navigate, quotePath, useAppRoute } from "./route"
 import useAppStore from "./useAppStore"
-import useNewQuoteStore, { asksReference, windowBlock, windowFields, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
+import useNewQuoteStore, { asksReference, windowBlock, windowFields, windowInception, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
 
 const BUTTON = "px-3 py-1.5 text-[12px] font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 const QUIET_STYLE = { color: "var(--text-secondary)" }
@@ -47,7 +48,7 @@ export default function NewQuoteWindow() {
 function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   const setReference = useNewQuoteStore((s) => s.setReference)
   const setContinues = useNewQuoteStore((s) => s.setContinues)
-  const setDetail = useNewQuoteStore((s) => s.setDetail)
+  const setField = useNewQuoteStore((s) => s.setField)
   const create = useNewQuoteStore((s) => s.create)
   const tryAgain = useNewQuoteStore((s) => s.tryAgain)
   const close = useNewQuoteStore((s) => s.close)
@@ -56,13 +57,17 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   const fields = useMemo(() => windowFields(form, shown.kind), [form, shown.kind])
   // The quote_details column of the reference, as the release's form names it.
   const referenceColumn = referenceName(form)
-  // A reference that is its source's, which takes no typing.
-  const referenceLocked = useMemo<ReadonlySet<string>>(() => new Set([columnKey(QUOTE_DETAILS_NAME, referenceColumn)]), [referenceColumn])
   const problems = windowProblems(form, fields, shown)
   const fits = Object.keys(problems).length === 0
   const editing = shown.status === "editing"
   // A renewal's reference is keyed once it is to be a new one.
   const unpicked = asksReference(shown)
+  // The reference takes typing here, as it does nowhere else, unless it is its source's; and a
+  // cancellation from inception takes effect on that day.
+  const locked = new Set([
+    ...(underSource(shown.source) || unpicked ? [columnKey(QUOTE_DETAILS_NAME, referenceColumn)] : []),
+    ...(windowInception(shown) ? [columnKey(QUOTE_DETAILS_NAME, QUOTE_DETAILS.effective_date)] : []),
+  ])
   // A field being typed in holds what it has not committed yet: Create stays on while it is,
   // the press committing it first and then checking every field.
   const [typingIn, setTypingIn] = useState(false)
@@ -72,9 +77,9 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   // anything else that does not fit, at once.
   const marked = Object.fromEntries(Object.entries(problems).filter(([, problem]) => shown.checked || problem !== "Required"))
   const values: SheetValues = {
-    rows: { [QUOTE_DETAILS_NAME]: [{ ...shown.details, [referenceColumn]: shown.reference }] },
-    setCell: (_table: string, _row: number, columnId: string, value: SampleValue) =>
-      columnId === referenceColumn ? setReference(typeof value === "string" ? value : "") : setDetail(columnId, value),
+    rows: { [QUOTE_DETAILS_NAME]: [{ ...shown.details, [referenceColumn]: shown.reference }], [AMOUNTS_NAME]: [shown.amounts] },
+    setCell: (tableId: string, _row: number, columnId: string, value: SampleValue) =>
+      tableId === QUOTE_DETAILS_NAME && columnId === referenceColumn ? setReference(typeof value === "string" ? value : "") : setField(tableId, columnId, value),
     setRows: KEEP_ROWS,
     price: null,
     basis: "",
@@ -82,8 +87,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
     visibility: NO_VISIBILITY,
     quoted: form.schema,
     readOnly: !editing,
-    // The reference takes typing here, as it does nowhere else, unless it is its source's.
-    locked: underSource(shown.source) || unpicked ? referenceLocked : NOTHING_LOCKED,
+    locked,
     fixedRows: NOTHING_LOCKED,
     appSet: NOTHING_LOCKED,
     // A quote not made yet is exported nowhere.

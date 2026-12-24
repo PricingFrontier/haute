@@ -1811,6 +1811,23 @@ def rating_date(details: Mapping[str, Any]) -> str | None:
     return (day.isoformat() if isinstance(day, date) else day) or None
 
 
+def from_inception(details: Mapping[str, Any]) -> bool:
+    """Whether the entry whose ``quote_details`` are *details*, as the store, a sheet or a
+    request holds them, cancels its policy from inception, as though it had never begun: the one
+    change dated before those already made. The view holds the same: ``fromInception`` in
+    ``frontend/src/utils/quoteIdentity.ts``."""
+    cancellation = entry_type(details.get(TRANSACTION_TYPE)) == "cancellation"
+    return cancellation and details.get("cancelled_from_inception") is True
+
+
+def as_dated(details: Mapping[str, Any]) -> dict[str, Any]:
+    """*details*, an entry's ``quote_details``, taking effect on the inception date where it is a
+    cancellation from inception, whatever date came with it, so the two never disagree."""
+    if not from_inception(details):
+        return dict(details)
+    return {**details, "effective_date": details.get("inception_date")}
+
+
 def entry_type(value: object) -> TransactionType | None:
     """What *value*, a ``transaction_type`` as a request, a sheet or the store holds it, says
     an entry is: ``new`` when there is none, as on a quote from before the column, and None for
