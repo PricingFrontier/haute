@@ -97,7 +97,7 @@ def without_form_tables(graph: PipelineGraph) -> PipelineGraph:
 
 #: What a pipeline answers of Haute's ``transaction_details`` where what a quote charges is not
 #: what a test is about: no quote is marked final without it.
-AMOUNTS: dict[str, float] = {"premium": 500.0, "fee": 0.0}
+AMOUNTS: dict[str, float] = {"full_term_premium": 500.0, "fee": 0.0}
 
 
 def with_amounts(

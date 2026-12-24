@@ -4457,7 +4457,7 @@ table, second in every schema after `quote_details`, and a project's own table c
 
 | Field | Filled by | Charged | On |
 |---|---|---|---|
-| `premium`, the full-term premium | The pipeline | Pro rata | |
+| `full_term_premium` | The pipeline | Pro rata | |
 | `fee` | The pipeline on a new quote or a renewal; the underwriter on an MTA or a cancellation | Once | Every entry, each its own |
 
 A project adds fields of its own, such as a levy, an inspection fee or the broker's commission, to the
@@ -4471,7 +4471,7 @@ Decimal. An added one has these settings, which the two show fixed:
 | **In the total** | Off for an amount already inside another, as a commission is inside the premium: worked out and kept, and no part of what the customer pays | On |
 
 - **What goes where.** An amount refunded for unused days is Pro rata, a percentage of the
-  premium among them. An amount charged once is Once, and is never inside `premium`: a share of it
+  premium among them. An amount charged once is Once, and is never inside the premium: a share of it
   would be refunded with it.
 - **The full term** is the policy's own, inception to expiry, whether six months or eighteen.
 - **`fee` is an input the pipeline fills on a new quote or a renewal.** It is the one field with two
@@ -4484,7 +4484,7 @@ Decimal. An added one has these settings, which the two show fixed:
 - **`fee` holds two defaults**, `default_value` for an MTA and `cancellation_default` for a
   cancellation, as the two are seldom the same. No other column holds the second. Its Required and
   its range are one for both. A fee below 0 on an MTA gives money back, unless its range stops it.
-- **Decimal places.** `premium` holds the table's, 2 until changed, 0 included, and never none. Every
+- **Decimal places.** `full_term_premium` holds the table's, 2 until changed, 0 included, and never none. Every
   amount is rounded to it once, half away from zero, as it enters the table: an output by the
   Workbench Output as it fills it, a typed amount as it is read, a charge as it is worked out. So
   what the pipeline's answer shows, what a sum uses, what is stored and what a later change reads
@@ -4492,7 +4492,8 @@ Decimal. An added one has these settings, which the two show fixed:
 - **A name** is refused when it, or a column Haute makes from it, is one the table already has, and
   when the longest of those would pass the 63 characters a database keeps.
 
-*The columns Haute makes.* For a field `levy`, beside it:
+*The columns Haute makes.* For a field `levy`, beside it; for `full_term_premium`,
+`premium_override` and `premium_charged`, as what an entry charges is no full-term premium:
 
 | Column | Holds | Set by |
 |---|---|---|
@@ -4509,13 +4510,16 @@ table:
 | `total_charged` | The sum of `_charged` over the fields that count in the total | Haute |
 
 - They are made as the form loads, as the quote's identity is, and never written in the project's
-  files. The schema pane lists the fields alone, and each field's settings name the columns it has.
-  They are placed on sheets and exports as any column.
-- `premium` is headed **Full-term premium**, and any other by its name, until the project labels it.
+  files. They are placed on sheets and exports as any column.
+- The schema pane lists them in a group of their own after Outputs, **Added by Haute**: every
+  `_charged` first, the total last of them, then what the underwriter types. Each is locked, says
+  "charged on this transaction" or "typed by the underwriter", and shows where it is used. None has a
+  label, a rule, a grip or Remove. They count among the table's columns, and the search finds them.
+- `full_term_premium` is headed **Full-term premium**, and any other by its name, until the project labels it.
 - `schema/transaction_details.json` holds what the project sets on Haute's fields, and its own.
 
 *Filling it.* The table has outputs, so the Workbench Output has `transaction_details_output`. The
-frame connected to it holds `premium`, `fee` and each output the project adds, by name. What is
+frame connected to it holds `full_term_premium`, `fee` and each output the project adds, by name. What is
 typed of its charges is never sent to the pipeline: a request holds it under `transaction_details`
 beside the six columns saying what the entry is, and the Workbench Input's `transaction_details_input`
 holds those six alone. Haute reads the rest, and no node does.
@@ -4595,7 +4599,7 @@ effect, and never more than 1.
 
 *Worked examples.* A policy from 1 January to 31 December 2026 costs 12,000: a ferry for 8,000 and a
 tug for 4,000. From 8 August 146 of its 365 days are left. The effective date's rates are all 10%
-higher. `premium`:
+higher. The premium:
 
 | Change on 8 August | Rates | Old | New | Charged | Refund if cancelled that day |
 |---|---|---:|---:|---:|---:|
@@ -4668,9 +4672,9 @@ reads and no node does:
                "transaction_details": {"transaction_type": "new", "rating_date": "2026-01-01"},
                "policy": {"sum_insured": 400000}},
     "earliest": "2026-01-01",
-    "priced": {"premium": 12000},
-    "charges": [{"option": 1, "from": "2026-01-01", "counted": ["fee", "premium"],
-                 "amounts": {"premium": 12000, "fee": 100}}]
+    "priced": {"full_term_premium": 12000},
+    "charges": [{"option": 1, "from": "2026-01-01", "counted": ["fee", "full_term_premium"],
+                 "amounts": {"full_term_premium": 12000, "fee": 100}}]
   }
 }
 ```
@@ -4692,7 +4696,7 @@ reads and no node does:
 - **Old** is the same request with every input the version holds in place of the MTA's own, but what
   says what the change is: the identity, the six columns of `transaction_details` and what else Haute
   sets stay the MTA's. So a pipeline that adds an amount to
-  `premium` on every MTA adds it to both, and it is not charged.
+  `full_term_premium` on every MTA adds it to both, and it is not charged.
 
 *Once fields* are never a difference. An output charged on MTAs is what **new** came with. The
 `fee` a pipeline answers on an MTA is not read, so one that takes no notice of
@@ -4717,7 +4721,7 @@ the save says the price moved: that total is then cleared until the next one.
 | An app too busy to price | Refused to be tried again, as any pricing is |
 
 The MTA's outputs are those of **new** on the rates chosen, saved as the pipeline answered them. On
-the effective date's rates `premium` so holds 16,500: what the policy would cost sold that day.
+the effective date's rates `full_term_premium` so holds 16,500: what the policy would cost sold that day.
 
 #### A cancellation
 
@@ -4772,10 +4776,11 @@ sheet, stands what it charges. An analyst places nothing for it.
   An MTA has **Add a fee or
   refund**, which shows the other Once fields, so a survey fee can be given back or charged. A field
   outside the total is below it. So every amount that has to be typed before Action has a box.
-- **Insurance's own words** (asked for by the owner on 24 December 2026). `premium` is the full-term
-  premium wherever it is named, and an amount changed for the days left is charged pro rata. On a
+- **Insurance's own words** (asked for by the owner on 24 December 2026). The premium the pipeline
+  gives is `full_term_premium`, in the schema, the pipeline and the store alike, and an amount changed
+  for the days left is charged pro rata. On a
   cancellation the premium's line is **Return premium**, whatever its label, as what goes back is no
-  full-term premium. The schema says "full-term premium, charged pro rata" beside `premium`, and
+  full-term premium. The schema says "full-term premium, charged pro rata" beside it, and
   "full-term amount" beside a project's own.
 - **Signs.** A cancellation's boxes ask for the refund, and turn its sign to be stored. An MTA's ask
   for the charge.

@@ -29,7 +29,6 @@ from haute._workbench_amounts import (
     EFFECTIVE_RATES,
     ENTRY_NAMES,
     INCEPTION_RATES,
-    OVERRIDE,
     OVERRIDE_REASON,
     PREMIUM,
     REFUND_FEES,
@@ -38,6 +37,8 @@ from haute._workbench_amounts import (
     RatesBasis,
     TransactionType,
     charged_of,
+    override_of,
+    stem_of,
     unread_on,
 )
 from haute._workbench_charge import (
@@ -196,19 +197,19 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     fields, places = amount_fields(form)
     named = {each.name for each in fields}
 
-    def amounts(suffix: str) -> dict[str, float | None]:
+    def amounts(column_of: Callable[[str], str]) -> dict[str, float | None]:
         return {
             name: rounded_amount(value, places)
             for name in named
-            if (value := own.get(f"{name}{suffix}")) is not None
+            if (value := own.get(column_of(name))) is not None
         }
 
     return Entry(
         form=form,
         kind=kind,
         request=sent,
-        typed=amounts(""),
-        overrides=amounts(OVERRIDE),
+        typed=amounts(lambda name: name),
+        overrides=amounts(override_of),
         refund_fees=own.get(REFUND_FEES) is True,
         reason=own.get(OVERRIDE_REASON),
         version=version,
@@ -632,5 +633,6 @@ def _notices(entry: Entry, worked: Charges, old: Amounts, changed: list[ChangedI
 
 
 def _words(name: str) -> str:
-    """A field's name as a sentence says it: ``survey_fee`` as "survey fee"."""
-    return " ".join(name.split("_")).strip()
+    """What the field *name* charges, as a sentence says it: ``survey_fee`` as "survey fee", and
+    the full-term premium's as "premium", as the columns made for it are named."""
+    return " ".join(stem_of(name).split("_")).strip()

@@ -26,7 +26,7 @@ A change to the schema needs each environment's database changed too. When it ad
 Once staging is rolled out, the same run compares it with production on quotes your underwriters saved (`haute app impact`), for whoever approves production. It prices up to 100 of production's final and bound quotes and actioned MTAs and cancellations, newest first, on both apps, changing nothing, and keeps `impact_report.md` as the run's artifact: a file the run keeps, which you download from the run's page ([Releasing a change](#releasing-a-change) says where). The report lists:
 
 - the output fields only one release has, listed once;
-- for each output field both releases have, and each **_charged** amount ([The columns Haute makes](../building-the-workbench/schema.md#the-columns-haute-makes)), how many quotes it moved in, and its largest rise and fall;
+- for each output field both releases have, and each **_charged** amount ([The columns Haute adds](../building-the-workbench/schema.md#the-columns-haute-adds)), how many quotes it moved in, and its largest rise and fall;
 - each quote whose prices moved, with production's value, staging's and the change. A many-row table's rows are matched by the table's index in each release, even when the index has been renamed. If the index is of another kind (**Numbered**, **Typed** or **A row for each value**) or another type in the new release, the rows can't be matched, and the report lists the quote among those that no longer compare;
 - the quotes that no longer compare, those the new release refuses, and those production couldn't price.
 

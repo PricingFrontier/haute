@@ -104,7 +104,7 @@ Both are empty for a term with an entry whose amounts are missing or are of an e
 
 [`transaction_details`](../../building-the-workbench/schema.md#transaction-details) has two figures for each amount:
 
-- **premium** is the full-term premium of the policy as the quote or MTA leaves it. Adding these up counts the same cover more than once.
+- **full_term_premium** is what the policy costs from inception to expiry, as the quote or MTA leaves it. Adding these up counts the same cover more than once.
 - **premium_charged** is what that quote, MTA or cancellation charged, negative for a refund. Added up over the bound quote and its actioned changes, it is the policy's written premium. **total_charged** is the same with the fees.
 
 They count only while **charge_version** in `quote_details` equals **content_version**. The two differ when the quote was last saved without a price, or by a version of Haute from before the table. Every policy and change whose amounts don't count:

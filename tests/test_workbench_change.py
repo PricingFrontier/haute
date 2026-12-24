@@ -89,7 +89,7 @@ def rated(request: Mapping[str, Any]) -> dict[str, Any]:
     premium = round(worth * (1.1 if later else 1.0), 2)
     return {
         "transaction_details": {
-            "premium": premium,
+            "full_term_premium": premium,
             "fee": 100.0,
             "levy": round(premium * 0.05, 2),
         }
@@ -119,7 +119,7 @@ def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = 
             "vessels": [dict(vessel) for vessel in vessels],
         },
         "earliest": "2026-01-01",
-        "priced": {"premium": 12000, "levy": 600},
+        "priced": {"full_term_premium": 12000, "levy": 600},
         "charges": [BOUND] if charges is None else charges,
     }
 
@@ -127,8 +127,8 @@ def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = 
 BOUND = {
     "option": 1,
     "from": "2026-01-01",
-    "counted": ["fee", "levy", "premium"],
-    "amounts": {"premium": 12000, "fee": 100, "levy": 600},
+    "counted": ["fee", "levy", "full_term_premium"],
+    "amounts": {"full_term_premium": 12000, "fee": 100, "levy": 600},
 }
 
 
@@ -288,7 +288,7 @@ class TestTheExamples:
     ) -> None:
         answer = worked(mta(*vessels, basis=basis, amounts={"fee": 0})).answer
         premium = answer.lines[0]
-        assert (premium.field, premium.before, premium.after) == ("premium", old, new)
+        assert (premium.field, premium.before, premium.after) == ("full_term_premium", old, new)
         assert premium.charged == premium.worked_out == charge
         assert (answer.days, answer.days_left) == (365, 146)
         assert answer.other is not None
@@ -342,7 +342,7 @@ class TestTheExamples:
         entry = entry_of(FORM, request)
         priced = price_entry(entry, price, said)
         # Its answer is without it, so nothing it is kept or shown in holds it for the MTA's.
-        assert priced.document["transaction_details"].keys() == {"premium", "levy"}
+        assert priced.document["transaction_details"].keys() == {"full_term_premium", "levy"}
         assert fee_of(work_out(entry, priced).answer) == {
             "before": None,
             "after": 25,
@@ -367,7 +367,10 @@ class TestTheExamples:
         }
         answer = worked(mta(FERRY, TUG, basis="Effective date", amounts=typed)).answer
         lines = {line.field: line for line in answer.lines}
-        assert (lines["premium"].worked_out, lines["premium"].charged) == (0, 160)
+        assert (lines["full_term_premium"].worked_out, lines["full_term_premium"].charged) == (
+            0,
+            160,
+        )
         assert (lines["fee"].override, lines["fee"].charged) == (None, 25)
         assert (answer.total, answer.reason) == (185, "Agreed with the broker")
         assert answer.other is not None and answer.other.total == 185
@@ -580,7 +583,12 @@ class TestNotices:
     def test_old_details_that_now_price_otherwise_on_the_same_day_are_said(self) -> None:
         def dearer(request: Mapping[str, Any]) -> Mapping[str, Any]:
             answered = rated(request)["transaction_details"]
-            return {"transaction_details": {**answered, "premium": answered["premium"] + 150.5}}
+            return {
+                "transaction_details": {
+                    **answered,
+                    "full_term_premium": answered["full_term_premium"] + 150.5,
+                }
+            }
 
         said_of_old = (
             "The old details now price at 12,150.50, and were priced at 12,000. The charge may "

@@ -483,7 +483,7 @@ describe("conditionFault", () => {
     const charged = formOf([page("p", [])], [amounts])
     const above = (name: string) => conditionFault(charged, { table: "transaction_details", column: name, op: "above", values: ["0"], field: null, days: 0 })
 
-    expect([above("premium"), above("survey_fee")]).toEqual([null, null])
+    expect([above("full_term_premium"), above("survey_fee")]).toEqual([null, null])
     expect(above("fee")).toBe("tests fee, which the pipeline fills on a new quote")
     expect(above("fee_charged")).toBe("tests fee_charged, which Haute makes in transaction_details")
     expect(conditionInputs(amounts).map((each) => each.name)).not.toContain("fee")

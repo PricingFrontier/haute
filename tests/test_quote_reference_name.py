@@ -473,7 +473,7 @@ def test_two_releases_naming_the_reference_differently_share_every_field() -> No
     assert fields.added == ()
     assert fields.removed == ()
     assert {table.name: table.columns for table in fields.tables} == {
-        "transaction_details": ("premium", "fee"),
+        "transaction_details": ("full_term_premium", "fee"),
         "policy": ("premium",),
         "prices": ("total",),
     }

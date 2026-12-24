@@ -226,10 +226,10 @@ Two fields come next, each a Decimal:
 
 | Field | Charged | Filled by |
 |---|---|---|
-| **premium** | Pro rata | Your pipeline: the full-term premium, from inception to expiry, without fees |
+| **full_term_premium** | Pro rata | Your pipeline: what the policy costs from inception to expiry, without fees |
 | **fee** | Once | On a new quote or a renewal, your pipeline. On an MTA or a cancellation, the underwriter: the fee for making it |
 
-To show the premium on a sheet, use **premium** from this table rather than keep a second one in a table of your own.
+To show the premium on a sheet, use **full_term_premium** from this table rather than keep a second one in a table of your own.
 
 You can label the two, give them help and set how they show. Every amount in the table is rounded to the premium's decimal places.
 
@@ -242,30 +242,31 @@ A new quote needs a fee from your pipeline before it can be marked final. If you
 
 ### Adding an amount
 
-Press **Add column** under **Outputs** for an amount your pipeline works out, such as a levy, or under **Inputs** for one the underwriter types, such as an inspection fee. Its details hold these settings beside the usual ones:
+Press **Add amount** under **Outputs** for an amount your pipeline works out, such as a levy, or under **Inputs** for one the underwriter types, such as an inspection fee. Its details hold these settings beside the usual ones:
 
 | Setting | What it does |
 |---|---|
 | **Charged** | **Pro rata**: your pipeline gives the amount for the full term. An MTA charges the change in it for the days left, and a cancellation refunds the unused part. Outputs only. **Once**: charged whole, and kept or refunded whole. Beside **Once**, choose what it is charged on: new quotes and renewals, MTAs, both, or cancellations |
 | **In the total** | Whether it is part of what the customer pays. Untick it for an amount already inside another, such as a commission inside the premium |
-| **Columns** | The columns Haute makes for it (below) |
 
 A share of the premium, such as a tax or a levy, is **Pro rata**. A flat charge is **Once**.
 
 An output must hold a value on each quote it is charged on before the quote can be marked final. If there is none to charge, give 0. An amount the underwriter leaves empty counts as 0, unless you made it **Required**.
 
-### The columns Haute makes
+### The columns Haute adds
 
-For each field, such as `levy`, Haute adds two columns:
+The schema lists these under **Added by Haute**, below the outputs. They are locked, and each says who fills it: Haute, with what the transaction charges, or the underwriter, in the app.
+
+Each field, such as `levy`, has two:
 
 | Column | What it holds |
 |---|---|
 | **levy_charged** | What this quote, MTA or cancellation charges. A refund is negative |
 | **levy_override** | What the underwriter typed over the amount Haute worked out |
 
-So **premium** is the full-term premium, and **premium_charged** is the premium this one transaction charges: the full-term premium on a new quote, the additional or return premium on an MTA, and the return premium on a cancellation. Added up over the bound quote and its actioned changes, **premium_charged** is the policy's written premium.
+The full-term premium's are **premium_charged** and **premium_override**. **premium_charged** is the premium this one transaction charges: the full-term premium on a new quote, the additional or return premium on an MTA, and the return premium on a cancellation. Added up over the bound quote and its actioned changes, it is the policy's written premium.
 
-And once for the table:
+The table has one each of these:
 
 | Column | What it holds |
 |---|---|

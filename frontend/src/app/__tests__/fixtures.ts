@@ -56,16 +56,16 @@ export const release: WorkbenchAppReleaseResponse = {
   environment: "test",
 }
 export const VALUES = { policy: [{ state: "NY" }] }
-export const TABLES = { premiums: [{ item: "Crane", premium: 120 }], transaction_details: [{ premium: 120, fee: 0 }] }
+export const TABLES = { premiums: [{ item: "Crane", premium: 120 }], transaction_details: [{ full_term_premium: 120, fee: 0 }] }
 
-/** What an entry of `kind` charges, `premium` alone, as the server answers it. */
+/** What an entry of `kind` charges, `full_term_premium` alone, as the server answers it. */
 export const charging = (premium: number | null, kind: EntryCharge["kind"] = "new", overrides: Partial<EntryCharge> = {}): EntryCharge => ({
   kind,
   rates_basis: kind === "mta" ? "Inception" : null,
   rating_date: "2026-01-01",
   days: kind === "new" ? null : 365,
   days_left: kind === "new" ? null : 146,
-  lines: [{ field: "premium", before: null, after: premium, worked_out: premium, why: null, override: null, charged: premium, in_total: true }],
+  lines: [{ field: "full_term_premium", before: null, after: premium, worked_out: premium, why: null, override: null, charged: premium, in_total: true }],
   total: premium,
   reason: null,
   term: [],

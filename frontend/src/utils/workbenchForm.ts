@@ -861,7 +861,7 @@ const indexTakes = (column: SchemaColumn, patch: Partial<SchemaColumn>): boolean
  * a field alone, whose type is an amount's; how a field of Haute's is named and charged stays; another is named so that no column Haute makes for it is one the
  * table has (`fieldNameProblem`) and charged as its block lets it (`takesCharge`); one typed on
  * MTAs and cancellations alike alone has a default for each (`hasDefaultOnEach`); and the
- * decimal places are the table's, set on `premium` and never none.
+ * decimal places are the table's, set on the premium and never none.
  */
 function amountTakes(spec: FormSpec, table: SchemaTable, columnId: string, patch: Partial<SchemaColumn>): boolean {
   const { charge } = schemaColumnOf(table, columnId)

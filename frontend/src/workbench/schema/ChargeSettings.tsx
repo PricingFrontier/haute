@@ -1,8 +1,8 @@
-/** How a field of `transaction_details` is charged, among its details: pro rata or once, on what, and whether the total counts it, with the columns Haute makes for it (specs/workbench). */
+/** How a field of `transaction_details` is charged, among its details: pro rata or once, on what, and whether the total counts it (specs/workbench). */
 import type { SchemaColumn } from "../../api/types"
 import { COMPACT_FIELD_CLASS, ConfigCheckbox, INPUT_STYLE } from "../../components/form"
 import type { Block } from "../../utils/quoteIdentity"
-import { type Charge, madeFor, onceOn } from "../../utils/transactionAmounts"
+import { type Charge, onceOn } from "../../utils/transactionAmounts"
 import { chargedOn } from "./schemaText"
 
 export function ChargeSettings({ column, charge, block, fixed, set }: {
@@ -50,8 +50,6 @@ export function ChargeSettings({ column, charge, block, fixed, set }: {
       </div>
       <span style={{ color: "var(--text-muted)" }}>In the total</span>
       <ConfigCheckbox label={`${column.name} counts in the total`} labelHidden disabled={fixed} checked={charge.in_total} onChange={(in_total) => change({ in_total })} />
-      <span style={{ color: "var(--text-muted)" }}>Columns</span>
-      <span className="font-mono break-all">{madeFor(column.name).join(", ")}</span>
     </>
   )
 }

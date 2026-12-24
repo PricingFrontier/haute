@@ -25,16 +25,16 @@ function rows(change: PolicyChange, lines: ChargeLine[] | null, typed: SampleRow
   const said = ({ field, refund, own, over }: ChargeRow) => [field.name, ...(refund ? ["refunded"] : []), ...(own ? ["own"] : []), ...(over ? ["override"] : [])].join(" ")
   return { counted: counted.map(said), outside: outside.map(said), more: more.map((field) => field.name) }
 }
-const FIELDS = ["premium", "levy", "fee", "survey_fee", "visit_fee"]
+const FIELDS = ["full_term_premium", "levy", "fee", "survey_fee", "visit_fee"]
 const every = (given: Partial<ChargeLine>) => FIELDS.map((field) => line(field, given))
 
 describe("an MTA's lines", () => {
-  const usual = { counted: ["premium override", "fee own", "visit_fee own"], outside: ["levy override"], more: ["survey_fee"] }
+  const usual = { counted: ["full_term_premium override", "fee own", "visit_fee own"], outside: ["levy override"], more: ["survey_fee"] }
 
   it("are the fields over the term and those charged on it, the others added when asked for", () => {
     expect(rows("mta", null)).toEqual(usual)
     expect(rows("mta", every({ before: null }))).toEqual(usual)
-    expect(rows("mta", null, {}, ["survey_fee"])).toEqual({ ...usual, counted: ["premium override", "fee own", "survey_fee override", "visit_fee own"], more: [] })
+    expect(rows("mta", null, {}, ["survey_fee"])).toEqual({ ...usual, counted: ["full_term_premium override", "fee own", "survey_fee override", "visit_fee own"], more: [] })
   })
 
   it("keep one with an amount typed over it", () => {
@@ -45,12 +45,12 @@ describe("an MTA's lines", () => {
 
 describe("a cancellation's lines", () => {
   it("are the fields over the term, its own fee and each fee the term was charged", () => {
-    expect(rows("cancellation", every({}))).toEqual({ counted: ["premium override", "fee own"], outside: ["levy override"], more: [] })
+    expect(rows("cancellation", every({}))).toEqual({ counted: ["full_term_premium override", "fee own"], outside: ["levy override"], more: [] })
     expect(rows("cancellation", [...every({}).filter(({ field }) => field !== "survey_fee"), line("survey_fee", { before: 20 })]).counted).toContain("survey_fee override")
   })
 
   it("have what goes back of the fee under its own once the term was charged one, or a refund of it is typed", () => {
-    const both = ["premium override", "fee own", "fee refunded override"]
+    const both = ["full_term_premium override", "fee own", "fee refunded override"]
     expect(rows("cancellation", [line("fee", { before: 25 })]).counted).toEqual(both)
     expect(rows("cancellation", null, { fee_override: "-5" }).counted).toEqual(both)
   })

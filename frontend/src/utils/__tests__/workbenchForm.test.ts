@@ -300,7 +300,7 @@ describe("Haute's transaction_details", () => {
     const made = withMadeColumns(
       table(TRANSACTION_NAME, {
         inputs: [column("quote_reference"), column("quote_option", { type: "int" }), amount("fee", { on: ["new", "mta", "cancellation"] }), amount("survey_fee", { on: ["new"] })],
-        outputs: [amount("premium", { charged: "term" }), amount("levy", { charged: "term" })],
+        outputs: [amount("full_term_premium", { charged: "term" }), amount("levy", { charged: "term" })],
       }),
     )
     const details = table(QUOTE_DETAILS_NAME, { inputs: detailsColumns().map(([name, type]) => column(name, { type })) })
@@ -324,7 +324,7 @@ describe("Haute's transaction_details", () => {
   it("takes a new amount in either block, with the columns Haute makes for it, charged as its block starts one", () => {
     let spec = charging()
     for (const block of ["outputs", "outputs", "inputs"] as const) spec = addSchemaColumn(spec, TRANSACTION_NAME, block, createSchemaColumn(spec, TRANSACTION_NAME, block))
-    expect(held(spec, "outputs")).toEqual(["premium", "levy", "amount", "amount_2"])
+    expect(held(spec, "outputs")).toEqual(["full_term_premium", "levy", "amount", "amount_2"])
     expect(held(spec, "inputs").slice(0, 5)).toEqual(["quote_reference", "quote_option", "fee", "survey_fee", "amount_3"])
     expect(held(spec, "inputs")).toEqual(expect.arrayContaining(["amount_charged", "amount_2_override", "amount_3_charged"]))
     expect(held(spec, "inputs").slice(-3)).toEqual(["refund_fees", "override_reason", "total_charged"])
@@ -338,19 +338,19 @@ describe("Haute's transaction_details", () => {
   it("keeps Haute's fields as it charges them and at the head of their blocks, and lets the project label them", () => {
     const spec = charging()
     for (const patch of [{ name: "price" }, { charge: { charged: "once" as const, on: ["new" as const], in_total: true } }, { type: "int" as const }, { decimal_places: null }]) {
-      expect(updateSchemaColumn(spec, TRANSACTION_NAME, "premium", patch)).toBe(spec)
+      expect(updateSchemaColumn(spec, TRANSACTION_NAME, "full_term_premium", patch)).toBe(spec)
     }
-    expect(removeSchemaColumn(spec, TRANSACTION_NAME, "premium")).toBe(spec)
-    expect(moveSchemaColumn(spec, TRANSACTION_NAME, "premium", "outputs", 1)).toBe(spec)
+    expect(removeSchemaColumn(spec, TRANSACTION_NAME, "full_term_premium")).toBe(spec)
+    expect(moveSchemaColumn(spec, TRANSACTION_NAME, "full_term_premium", "outputs", 1)).toBe(spec)
     expect(moveSchemaColumn(spec, TRANSACTION_NAME, "levy", "outputs", 0)).toBe(spec)
     expect(moveSchemaColumn(spec, TRANSACTION_NAME, "levy", "inputs", 2)).toBe(spec)
-    expect(fieldColumn(updateSchemaColumn(spec, TRANSACTION_NAME, "premium", { label: "Annual premium" }), { table: TRANSACTION_NAME, column: "premium" })?.column.label).toBe("Annual premium")
+    expect(fieldColumn(updateSchemaColumn(spec, TRANSACTION_NAME, "full_term_premium", { label: "Annual premium" }), { table: TRANSACTION_NAME, column: "full_term_premium" })?.column.label).toBe("Annual premium")
   })
 
   it("rounds every amount to the places premium is given, and to no others", () => {
     const spec = charging()
     expect(updateSchemaColumn(spec, TRANSACTION_NAME, "levy", { decimal_places: 0 })).toBe(spec)
-    const whole = amountsOf(updateSchemaColumn(spec, TRANSACTION_NAME, "premium", { decimal_places: 0 }))
+    const whole = amountsOf(updateSchemaColumn(spec, TRANSACTION_NAME, "full_term_premium", { decimal_places: 0 }))
     expect(new Set([...whole.inputs, ...whole.outputs].filter((c) => c.type === "float").map((c) => c.decimal_places))).toEqual(new Set([0]))
   })
 
@@ -368,7 +368,7 @@ describe("Haute's transaction_details", () => {
   it("charges an amount moved to the other block as one there, where it could not stay as it was", () => {
     const spec = charging()
     const typed = moveSchemaColumn(spec, TRANSACTION_NAME, "levy", "inputs", held(spec, "inputs").length)
-    expect([held(typed, "outputs"), fields(typed)]).toEqual([["premium"], ["fee", "survey_fee", "levy", "premium"]])
+    expect([held(typed, "outputs"), fields(typed)]).toEqual([["full_term_premium"], ["fee", "survey_fee", "levy", "full_term_premium"]])
     expect(charge(typed, "levy")).toEqual({ charged: "once", on: ["new"], in_total: true })
     const ruled = updateSchemaColumn(spec, TRANSACTION_NAME, "survey_fee", { required: true, min: 0, placeholder: "0.00", default_value: "10" })
     const priced = moveSchemaColumn(ruled, TRANSACTION_NAME, "survey_fee", "outputs", 2)
@@ -413,7 +413,7 @@ describe("Haute's transaction_details", () => {
     expect(fieldUses(spec, TRANSACTION_NAME, "levy").map((w) => w.id)).toEqual(["w_0"])
     expect(columnUses(spec, TRANSACTION_NAME, "survey_fee").flatMap((use) => use.components.map((w) => w.id))).toEqual(["w_1"])
     const without = removeSchemaColumn(removeSchemaColumn(spec, TRANSACTION_NAME, "levy"), TRANSACTION_NAME, "survey_fee")
-    expect([shown(without), fields(without), without.sample[TRANSACTION_NAME]]).toEqual([["premium_charged"], ["fee", "premium"], [{}]])
+    expect([shown(without), fields(without), without.sample[TRANSACTION_NAME]]).toEqual([["premium_charged"], ["fee", "full_term_premium"], [{}]])
   })
 
   it("is filled by no Import, and gives a Workbench Input no port", () => {
@@ -1087,17 +1087,17 @@ describe("what the sheets show", () => {
 
   it("carries a rename of a field charged to what the version was priced at and each entry of its term charged, and nothing else to them", () => {
     const base = policyChange.form as unknown as FormSpec
-    const premium = base.schema.tables.find((each) => each.name === "transaction_details")!.outputs.find((each) => each.name === "premium")!
-    const entry = { option: 1, from: "2026-01-01", counted: ["fee", "premium", "survey_fee"], amounts: { premium: 1200, fee: 25, survey_fee: 5 } }
+    const premium = base.schema.tables.find((each) => each.name === "transaction_details")!.outputs.find((each) => each.name === "full_term_premium")!
+    const entry = { option: 1, from: "2026-01-01", counted: ["fee", "full_term_premium", "survey_fee"], amounts: { full_term_premium: 1200, fee: 25, survey_fee: 5 } }
     const earlier = { option: 2, from: "2026-09-09", counted: null, amounts: null }
-    const previous = { inputs: {}, earliest: "2026-01-01", priced: { premium: 1200, survey_fee: 5 }, charges: [entry, earlier] }
+    const previous = { inputs: {}, earliest: "2026-01-01", priced: { full_term_premium: 1200, survey_fee: 5 }, charges: [entry, earlier] }
     const spec = { ...addSchemaColumn(base, "transaction_details", "outputs", { ...premium, name: "survey_fee" }), previous }
 
     // The names a total was made of stay in order, as Haute keeps them; an entry of an earlier Haute's holds none.
     expect(updateSchemaColumn(spec, "transaction_details", "survey_fee", { name: "inspection_fee" }).previous).toEqual({
       ...previous,
-      priced: { premium: 1200, inspection_fee: 5 },
-      charges: [{ ...entry, counted: ["fee", "inspection_fee", "premium"], amounts: { premium: 1200, fee: 25, inspection_fee: 5 } }, earlier],
+      priced: { full_term_premium: 1200, inspection_fee: 5 },
+      charges: [{ ...entry, counted: ["fee", "full_term_premium", "inspection_fee"], amounts: { full_term_premium: 1200, fee: 25, inspection_fee: 5 } }, earlier],
     })
     // What was charged stays so with its field gone: a policy's history is not the form's.
     expect(removeSchemaColumn(spec, "transaction_details", "survey_fee").previous).toEqual(previous)

@@ -4,7 +4,8 @@
  * move within their block or into the other; keys keep
  * their canonical placement while shown once. Managed metadata is hidden, with its
  * database problems available in the table's details (specs/workbench). Haute's own tables
- * keep their names, rows and place, and `transaction_details` takes the project's own amounts.
+ * keep their names, rows and place, and `transaction_details` takes the project's own amounts,
+ * the columns Haute makes for them locked in a group after the two blocks.
  */
 import { ChevronDown, ChevronRight, Lock, Trash2 } from "lucide-react"
 import { useRef, useState, type DragEvent, type KeyboardEvent } from "react"
@@ -19,7 +20,7 @@ import useWorkbenchViewStore, { type SchemaDetails } from "../../stores/useWorkb
 import { keptWhole } from "../../utils/entryTyping"
 import { type Block, isQuoteKey } from "../../utils/quoteIdentity"
 import { columnKey } from "../../utils/sheetVisibility"
-import { isAmounts, isHauteColumn } from "../../utils/transactionAmounts"
+import { amountKind, isAmounts, isHauteColumn, isMadeColumn } from "../../utils/transactionAmounts"
 import { addSchemaColumn, buttonUses, createSchemaColumn, conditionUses, fieldUses, isQuoteDetails, keptUses, moveSchemaColumn, moveSchemaTable, nameTaken, removeSchemaTable, setSchemaTableRows, updateSchemaTable } from "../../utils/workbenchForm"
 import { DatabaseMark } from "../StoreCompare"
 import { TableDatabaseDetails } from "../ColumnDatabaseDetails"
@@ -145,8 +146,12 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
   const columns = BLOCKS.flatMap(({ block: own }) => table[own].map((column, at) => ({
     column, own, at,
     isKey: column.index !== null || isQuoteKey(table, column),
+    isMade: isMadeColumn(table, column),
   }))).filter(({ column }) => visible.has(column.name) && (matched === null || matched.has(column.name)))
   const keys = columns.filter(({ isKey }) => isKey)
+  // What each entry charges first, then what is typed over it.
+  const typedLast = ({ column }: (typeof columns)[number]) => Number(amountKind(table, column.name) === "typed")
+  const made = columns.filter(({ isMade }) => isMade).sort((a, b) => typedLast(a) - typedLast(b))
 
   const insertAt = (into: Block, at: number) => {
     const column = createSchemaColumn(currentForm(), table.name, into, at)
@@ -154,7 +159,7 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
     setAdded(columnKey(table.name, column.name))
   }
 
-  const renderColumn = ({ column, own, at, isKey }: (typeof columns)[number]) => (
+  const renderColumn = ({ column, own, at, isKey, isMade }: (typeof columns)[number]) => (
     <ColumnRow
       key={column.name}
       form={form}
@@ -173,7 +178,7 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
       locked={locked}
       readOnly={readOnly}
       filtering={filtering}
-      drag={columnsFixed || filtering || isKey || isHauteColumn(table, column.name) ? undefined : dragColumn(own, at)}
+      drag={columnsFixed || filtering || isKey || isMade || isHauteColumn(table, column.name) ? undefined : dragColumn(own, at)}
     />
   )
 
@@ -279,7 +284,7 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
             </div>
           )}
           {BLOCKS.map(({ block: own, title, color }) => {
-            const ordinary = columns.filter((entry) => entry.own === own && !entry.isKey)
+            const ordinary = columns.filter((entry) => entry.own === own && !entry.isKey && !entry.isMade)
             // quote_details holds inputs alone and is given no column; in Preview or while searched nothing is added.
             const adding = !columnsFixed && !filtering
             if (ordinary.length === 0 && !adding) return null
@@ -311,6 +316,12 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
               </div>
             )
           })}
+          {made.length > 0 && (
+            <div role="group" aria-label={`${table.name} Added by Haute`} className="flex flex-col gap-1">
+              <p className="px-1 text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>Added by Haute</p>
+              {made.map(renderColumn)}
+            </div>
+          )}
           {!filtering && <TableDatabaseDetails table={table} />}
           {locked && (
             <p className="px-1 text-[11px]" style={{ color: "var(--text-muted)" }}>

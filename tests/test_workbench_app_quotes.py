@@ -1181,7 +1181,7 @@ def test_a_policy_cancelled_from_inception_is_listed_so_and_its_refund_is_in_the
     assert charges[-1] is None
     assert charges[-2] == {
         "total": -450.0,
-        "overrides": [{"field": "premium", "charged": -450.0}],
+        "overrides": [{"field": "full_term_premium", "charged": -450.0}],
         "reason": "Agreed with the broker",
     }
 

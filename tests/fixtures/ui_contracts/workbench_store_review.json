@@ -763,7 +763,7 @@
           ],
           "outputs": [
             {
-              "name": "premium",
+              "name": "full_term_premium",
               "type": "float",
               "label": "Full-term premium",
               "group": "",
@@ -2414,7 +2414,7 @@
           "quotes": 0
         },
         {
-          "name": "premium",
+          "name": "full_term_premium",
           "kind": "float",
           "type": "DOUBLE",
           "nullable": true,

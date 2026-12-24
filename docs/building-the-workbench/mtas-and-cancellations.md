@@ -12,7 +12,7 @@ Every workbench has Haute's table [`transaction_details`](schema.md#transaction-
 
 | Column | What to give |
 |---|---|
-| `premium` | The full-term premium: what the policy costs from its inception to its expiry, without any fees |
+| `full_term_premium` | What the policy costs from its inception to its expiry, without any fees |
 | `fee` | The fee for a new quote or a renewal. Give 0 if you charge none |
 
 A new quote can't be marked final while either is empty, so a fee your pipeline failed to find is never taken for no fee.
@@ -94,7 +94,7 @@ df = df.join(
 
 ```python
 df = df.group_by("quote_reference", "quote_option").agg(
-    premium=(pl.col("hull_value") * pl.col("rate")).sum(),
+    full_term_premium=(pl.col("hull_value") * pl.col("rate")).sum(),
 )
 ```
 
@@ -108,7 +108,7 @@ df = df.join(
     validate="1:1",
 )
 df = df.with_columns(
-    levy=pl.col("premium") * 0.05,
+    levy=pl.col("full_term_premium") * 0.05,
     fee=pl.lit(100),
 )
 ```

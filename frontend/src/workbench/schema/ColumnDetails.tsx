@@ -26,7 +26,7 @@ const DECIMAL_PLACES = Array.from({ length: PIVOT_DECIMAL_PLACES_MAX + 1 }, (_, 
  * the allowed values that give its rows, and an Integer one other than numbered its format.
  * A quote_details column shows the rules it takes alone (`takesRule`), and so does an amount of
  * `transaction_details`, with how it is charged; the decimal places are the table's, chosen on
- * `premium`.
+ * the premium.
  * The boxes hold no hint text: the docs say what each is.
  */
 export function ColumnDetails({

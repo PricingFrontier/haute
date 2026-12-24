@@ -287,7 +287,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
     amounts, *filled = output_tables(spec)
     assert (amounts.port, [item.name for item in amounts.columns]) == (
         "transaction_details_output",
-        ["quote_reference", "quote_option", "premium", "fee"],
+        ["quote_reference", "quote_option", "full_term_premium", "fee"],
     )
     assert dumped(filled) == [
         {

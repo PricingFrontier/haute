@@ -61,7 +61,7 @@ CHARGED = "_charged"
 REFUND_FEES = "refund_fees"
 OVERRIDE_REASON = "override_reason"
 TOTAL_CHARGED = f"total{CHARGED}"
-#: The decimal places every amount is rounded to until the project gives ``premium`` others.
+#: The decimal places every amount is rounded to until the project gives the premium others.
 AMOUNT_DECIMALS = 2
 
 #: How a field's column is filled: by the underwriter, by the pipeline, or by Haute.
@@ -125,12 +125,21 @@ class StandardField:
     charge: Charge
     #: What heads it until the project labels it; empty for its name.
     label: str = ""
+    #: What the columns Haute makes for it are named by; empty for its name.
+    stem: str = ""
     #: The entries the pipeline fills it on, for an input that the underwriter types on the rest.
     priced_on: tuple[TransactionType, ...] = ()
 
 
 STANDARD_FIELDS: tuple[StandardField, ...] = (
-    StandardField("premium", True, Charge(charged="term"), label="Full-term premium"),
+    # What an entry charges of the premium is no full-term one: ``premium_charged``.
+    StandardField(
+        "full_term_premium",
+        True,
+        Charge(charged="term"),
+        label="Full-term premium",
+        stem="premium",
+    ),
     StandardField(
         "fee",
         False,
@@ -141,6 +150,7 @@ STANDARD_FIELDS: tuple[StandardField, ...] = (
 #: The field whose decimal places are the table's.
 PREMIUM = STANDARD_FIELDS[0].name
 _STANDARD: Mapping[str, StandardField] = {field.name: field for field in STANDARD_FIELDS}
+_STEMS: Mapping[str, str] = {field.name: field.stem for field in STANDARD_FIELDS if field.stem}
 #: The inputs a pipeline fills all the same, and on which entries. Its answer holds them beside
 #: the outputs, and what it gives one on any other entry is dropped (:func:`unread_on`), so a
 #: pipeline that takes no notice of what the entry is never charges a new quote's fee again.
@@ -151,19 +161,25 @@ PRICED_INPUTS: Mapping[str, tuple[TransactionType, ...]] = {
 #: What a made column takes from its field: how its numbers show.
 _SHOWN_AS = ("number_format", "use_grouping")
 #: What a project sets on any field, whichever block it is in; an input takes
-#: :data:`FIELD_TYPED` too. Its decimal places are the table's, set on ``premium`` alone.
+#: :data:`FIELD_TYPED` too. Its decimal places are the table's, set on :data:`PREMIUM` alone.
 FIELD_ANY = ("label", "group", "help", *_SHOWN_AS)
 FIELD_TYPED = ("placeholder", "required", "min", "max", "default_value", "cancellation_default")
 
 
+def stem_of(name: str) -> str:
+    """What the columns made for the field *name* are named by: its own name, but for the
+    full-term premium, whose are ``premium_override`` and ``premium_charged``."""
+    return _STEMS.get(name, name)
+
+
 def override_of(name: str) -> str:
     """The column typed over what the field *name* charges."""
-    return f"{name}{OVERRIDE}"
+    return f"{stem_of(name)}{OVERRIDE}"
 
 
 def charged_of(name: str) -> str:
     """The column holding what the field *name* charges."""
-    return f"{name}{CHARGED}"
+    return f"{stem_of(name)}{CHARGED}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,9 +239,9 @@ def amount_kind(name: str, fields: Mapping[str, bool]) -> AmountKind | None:
         return "typed"
     if name == TOTAL_CHARGED:
         return "worked_out"
-    if name.endswith(OVERRIDE) and name.removesuffix(OVERRIDE) in fields:
+    if any(name == override_of(field) for field in fields):
         return "typed"
-    if name.endswith(CHARGED) and name.removesuffix(CHARGED) in fields:
+    if any(name == charged_of(field) for field in fields):
         return "worked_out"
     return None
 
@@ -243,7 +259,7 @@ def amount_typed_on(name: str, fields: Mapping[str, Charge]) -> frozenset[Transa
         return frozenset({"mta", "cancellation"})
     if not name.endswith(OVERRIDE):
         return frozenset()
-    own = fields.get(name.removesuffix(OVERRIDE))
+    own = next((charge for field, charge in fields.items() if name == override_of(field)), None)
     if own is not None and {"mta", "cancellation"} & {*own.on}:
         return frozenset({"cancellation"})
     return frozenset({"mta", "cancellation"})
@@ -304,7 +320,7 @@ def raw_amounts(table: Mapping[str, Any] | None, reference: str) -> dict[str, An
     file holds of it, None for one from before the table: the columns saying what an entry is
     first, as the project has them, then Haute's fields first in each block,
     then the project's own in their order, and after the inputs the columns Haute makes. Every
-    amount has the decimal places of ``premium``. A column that is no field and that Haute does
+    amount has the decimal places of the premium. A column that is no field and that Haute does
     not make stays where it is, for the form's check to refuse; None when *table* is too
     misshapen to read. The quote's identity, under *reference*, is the form's to give and is not
     here."""

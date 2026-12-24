@@ -39,7 +39,7 @@ const charge = (kind: "mta" | "cancellation", given: Partial<EntryCharge>): Entr
 const MTA_CHARGE = charge("mta", {
   lines: [
     line("fee", { before: null, after: 25, charged: 25, worked_out: 25 }),
-    line("premium", { before: 1000, after: 1200, worked_out: 100.82, charged: 100.82 }),
+    line("full_term_premium", { before: 1000, after: 1200, worked_out: 100.82, charged: 100.82 }),
     line("survey_fee"),
     line("levy", { before: 10, after: 12, worked_out: 1.01, charged: 1.01, in_total: false }),
   ],
@@ -55,7 +55,7 @@ const MTA_CHARGE = charge("mta", {
 const CANCELLATION_CHARGE = charge("cancellation", {
   lines: [
     line("fee", { before: 40, after: 50, worked_out: -40, charged: 10 }),
-    line("premium", { before: 1000, worked_out: -504.11, charged: -504.11 }),
+    line("full_term_premium", { before: 1000, worked_out: -504.11, charged: -504.11 }),
     line("survey_fee", { worked_out: 0 }),
     line("levy", { before: 10, worked_out: -5.04, charged: -5.04, in_total: false }),
   ],
@@ -107,10 +107,10 @@ describe("ChargePanel", () => {
       opened(MTA, MTA_CHARGE)
 
       // Pro rata first, then charged once: the new quote's alone are to be added.
-      expect(shownLines()).toEqual(["premium", "fee", "levy"])
+      expect(shownLines()).toEqual(["full_term_premium", "fee", "levy"])
       expect(screen.getAllByRole("columnheader").map((head) => head.textContent)).toEqual(["", "Full term before", "Full term after", "Charged", "Override"])
       expect(screen.getByRole("rowheader", { name: "Full-term premium" })).toBeInTheDocument()
-      expect(cells("premium")).toEqual(["1,000.00", "1,200.00", "100.82"])
+      expect(cells("full_term_premium")).toEqual(["1,000.00", "1,200.00", "100.82"])
       expect(cells("fee")).toEqual(["", "", "25.00"])
       expect(cells("levy")).toEqual(["10.00", "12.00", "1.01"])
       expect(screen.getByTestId("charge-total")).toHaveTextContent("125.82")
@@ -134,7 +134,7 @@ describe("ChargePanel", () => {
 
       expect(transaction()).toMatchObject({ fee: "30", premium_override: "90", override_reason: "Agreed with the broker", rates_basis: "Effective date" })
       // What was worked out is for the values before.
-      expect(screen.getByTestId("charged-premium")).toHaveStyle({ opacity: "0.5" })
+      expect(screen.getByTestId("charged-full_term_premium")).toHaveStyle({ opacity: "0.5" })
     })
 
     it("adds a line for a fee charged once before, to charge more of or give back", () => {
@@ -146,20 +146,20 @@ describe("ChargePanel", () => {
       key("Survey fee override", "-40")
 
       expect(transaction()).toMatchObject({ survey_fee_override: "-40" })
-      expect(shownLines()).toEqual(["premium", "fee", "survey_fee", "levy"])
+      expect(shownLines()).toEqual(["full_term_premium", "fee", "survey_fee", "levy"])
     })
 
     it("says why an amount or the other rates could not be worked out, until it is typed over", () => {
-      const unknown = line("premium", { before: null, after: 1200, why: "ABC-1/1 has no premium kept", charged: null })
+      const unknown = line("full_term_premium", { before: null, after: 1200, why: "ABC-1/1 has no premium kept", charged: null })
       const other = { rates_basis: "Effective date" as const, total: null, why: "The pipeline gave no premium" }
       const view = opened(MTA, { ...MTA_CHARGE, lines: [unknown], total: null, other })
-      expect(screen.getByTestId("charge-premium")).toHaveTextContent("Could not be worked out: ABC-1/1 has no premium kept")
+      expect(screen.getByTestId("charge-full_term_premium")).toHaveTextContent("Could not be worked out: ABC-1/1 has no premium kept")
       expect(screen.getByText("The pipeline gave no premium")).toBeInTheDocument()
       expect(screen.getByTestId("charge-total")).toHaveTextContent("—")
       view.unmount()
 
       opened(MTA, { ...MTA_CHARGE, lines: [{ ...unknown, override: 60, charged: 60 }], total: 60 }, { premium_override: "60", override_reason: "Agreed" })
-      expect(screen.getByTestId("charge-premium")).not.toHaveTextContent("Could not be worked out")
+      expect(screen.getByTestId("charge-full_term_premium")).not.toHaveTextContent("Could not be worked out")
     })
   })
 
@@ -167,8 +167,8 @@ describe("ChargePanel", () => {
     it("shows what was charged and what goes back, its own fee on a line apart from the fees it refunds", () => {
       opened(CANCELLATION, CANCELLATION_CHARGE)
 
-      expect(shownLines()).toEqual(["premium", "fee", "fee-refunded", "levy"])
-      expect(cells("premium")).toEqual(["1,000.00", "504.11"])
+      expect(shownLines()).toEqual(["full_term_premium", "fee", "fee-refunded", "levy"])
+      expect(cells("full_term_premium")).toEqual(["1,000.00", "504.11"])
       expect([cells("fee"), cells("fee-refunded")]).toEqual([["", "-50.00"], ["40.00", "40.00"]])
       expect(screen.getAllByRole("columnheader").map((head) => head.textContent)).toEqual(["", "Charged so far", "Refund", "Override"])
       expect(screen.getByRole("rowheader", { name: "Return premium" })).toBeInTheDocument()

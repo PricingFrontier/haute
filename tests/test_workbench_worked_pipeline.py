@@ -16,6 +16,7 @@ import pytest
 from haute import _workbench_test_quotes as test_quotes
 from haute._project_context import current_project
 from haute._typed_numbers import read_typed_number
+from haute._workbench_amounts import charged_of
 from haute._workbench_app import ResolvedRelease, resolve_release
 from haute.errors import DeployError
 from tests._project import use_project
@@ -236,11 +237,7 @@ def _version(vessels: list[dict[str, Any]], *entries: dict[str, Any]) -> dict[st
     starts = [YEAR["inception_date"], *(FROM_8_AUGUST["effective_date"] for _ in entries[1:])]
     charges = []
     for option, (entry, start) in enumerate(zip(entries, starts, strict=True), 1):
-        amounts = {
-            name.removesuffix("_charged"): amount
-            for name, amount in entry.items()
-            if name != "total_charged"
-        }
+        amounts = {name: entry[charged_of(name)] for name in ("full_term_premium", "levy", "fee")}
         counted = sorted(name for name, amount in amounts.items() if amount)
         charges.append({"option": option, "from": start, "counted": counted, "amounts": amounts})
     return {
@@ -299,7 +296,7 @@ def test_a_join_to_something_worked_out_inside_it_is_refused_by_the_build(
 ) -> None:
     inside = CODE["amounts"].replace(
         "    total_premium,\n",
-        '    total_premium.select("quote_reference", "quote_option", "premium"),\n',
+        '    total_premium.select("quote_reference", "quote_option", "full_term_premium"),\n',
     )
     assert inside != CODE["amounts"]
     monkeypatch.setitem(CODE, "amounts", inside)

@@ -4535,7 +4535,7 @@
           ],
           "outputs": [
             {
-              "name": "premium",
+              "name": "full_term_premium",
               "type": "float",
               "label": "Full-term premium",
               "group": "",
@@ -4843,7 +4843,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -4909,7 +4909,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -4986,7 +4986,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -5052,7 +5052,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -5130,7 +5130,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -5196,7 +5196,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -5274,7 +5274,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -5340,7 +5340,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -5418,7 +5418,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -5484,7 +5484,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -5562,7 +5562,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -5628,7 +5628,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -5699,7 +5699,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -5765,7 +5765,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -6286,7 +6286,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
+            "full_term_premium": 120.0,
             "fee": 20.0
           }
         ]
@@ -6318,7 +6318,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -6394,7 +6394,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
+            "full_term_premium": 120.0,
             "fee": 900.0
           }
         ]
@@ -6426,7 +6426,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -6502,7 +6502,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 0.0,
+            "full_term_premium": 0.0,
             "fee": null
           }
         ]
@@ -6534,7 +6534,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -6637,7 +6637,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": false,
           "rows": []
         },
@@ -6715,7 +6715,7 @@
         ],
         "transaction_details": [
           {
-            "premium": null
+            "full_term_premium": null
           }
         ]
       },
@@ -6781,7 +6781,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": false,
           "rows": []
         },
@@ -6860,7 +6860,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -6926,7 +6926,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -7005,7 +7005,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -7071,7 +7071,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -7148,7 +7148,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -7214,7 +7214,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -7292,7 +7292,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -7358,7 +7358,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -7488,7 +7488,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": false,
           "rows": []
         },
@@ -7567,7 +7567,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -7640,7 +7640,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -7720,7 +7720,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -7793,7 +7793,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },
@@ -7873,7 +7873,7 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0
+            "full_term_premium": 120.0
           }
         ]
       },
@@ -7946,7 +7946,7 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "full_term_premium",
           "passed": true,
           "rows": []
         },

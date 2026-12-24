@@ -496,7 +496,9 @@ def test_a_quote_is_priced_through_the_releases_pipeline(release: Any) -> None:
     }
     # Its pipeline fills no transaction_details, so what it charges is not known.
     assert (answered["charge"]["kind"], answered["charge"]["total"]) == ("new", None)
-    [premium] = [line for line in answered["charge"]["lines"] if line["field"] == "premium"]
+    [premium] = [
+        line for line in answered["charge"]["lines"] if line["field"] == "full_term_premium"
+    ]
     assert premium["why"]
 
 

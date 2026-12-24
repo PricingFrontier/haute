@@ -50,9 +50,9 @@ describe("withPolicyChange", () => {
   })
 
   it("holds an output the pipeline gave no number for as empty", () => {
-    const tables = { ...price.tables, transaction_details: [{ premium: { __haute_type__: "non_finite_float", value: "nan" } }] }
+    const tables = { ...price.tables, transaction_details: [{ full_term_premium: { __haute_type__: "non_finite_float", value: "nan" } }] }
 
-    expect(withPolicyChange(form, { ...price, tables }, "mta", on("2026-08-08")).previous?.priced).toEqual({ premium: null })
+    expect(withPolicyChange(form, { ...price, tables }, "mta", on("2026-08-08")).previous?.priced).toEqual({ full_term_premium: null })
   })
 
   it("starts a change with the defaults of what it is charged alone", () => {

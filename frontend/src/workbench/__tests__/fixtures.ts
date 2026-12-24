@@ -124,7 +124,7 @@ export const amountsTable = ({ inputs = [], outputs = [] }: Partial<Pick<SchemaT
         amountColumn("fee", { on: ["new", "mta", "cancellation"] }),
         ...inputs,
       ],
-      outputs: [amountColumn("premium", { charged: "term" }), ...outputs],
+      outputs: [amountColumn("full_term_premium", { charged: "term" }), ...outputs],
     }),
   )
 

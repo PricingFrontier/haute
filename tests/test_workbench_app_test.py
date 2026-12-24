@@ -139,13 +139,13 @@ def _changing(spec: FormSpec) -> dict[str, Any]:
     changed["haute_previous"] = {
         "inputs": {"quote_details": period, "policy": {"limit": 1}},
         "earliest": "2026-01-01",
-        "priced": {"premium": 100.0},
+        "priced": {"full_term_premium": 100.0},
         "charges": [
             {
                 "option": 1,
                 "from": "2026-01-01",
-                "counted": ["premium"],
-                "amounts": {"premium": 100.0, "fee": 0.0},
+                "counted": ["full_term_premium"],
+                "amounts": {"full_term_premium": 100.0, "fee": 0.0},
             }
         ],
     }

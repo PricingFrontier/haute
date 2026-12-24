@@ -96,7 +96,9 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
   const keyColumn = identity || column.index !== null
   // An amount of transaction_details, which is a Decimal, and a column of Haute's own there, which stays.
   const amount = column.charge !== null
-  const standard = isHauteColumn(table, column.name)
+  // One Haute makes beside the amounts, which takes no label or rule either.
+  const made = isMadeColumn(table, column)
+  const standard = isHauteColumn(table, column.name) || made
   // Its type stays, and it stays: in quote_details, the quote's identity, a column of Haute's, and in Preview.
   const fixed = locked || readOnly || identity || standard
   // The quote's reference is named once, in quote_details: its name there takes typing while
@@ -104,7 +106,7 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
   const reference = locked && column.name === tableReference(table)
   const nameFixed = fixed && !(reference && !readOnly)
   const summary = columnSummary(table, column)
-  // The columns Haute makes for a table's amounts, after them, are no rows here.
+  // The columns Haute makes for a table's amounts, after them, are rows of a group of their own.
   const length = table[block].filter((other) => !isMadeColumn(table, other)).length
   // The index is an Integer or Text alone.
   const typeOptions = column.index === null ? COLUMN_TYPE_OPTIONS : INDEX_TYPE_OPTIONS
@@ -198,8 +200,8 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
           className={`${COMPACT_FIELD_CLASS} ${COLUMN_NAME_WIDTH} font-mono`}
           style={{ ...(nameFixed && (identity || locked || standard) ? LOCKED_FIELD_STYLE : INPUT_STYLE), border: keyColumn ? KEY_BORDER : INPUT_STYLE.border }}
         />
-        {identity ? (
-          // The quote's identity has no label or rules to open.
+        {identity || made ? (
+          // The quote's identity, and a column Haute makes, has no label or rules to open.
           <span className="size-5 shrink-0" aria-hidden="true" />
         ) : (
           <IconButton
@@ -246,7 +248,7 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
         )}
       </div>
       {details === "database" && <ColumnDatabaseDetails table={table} column={column} readOnly={readOnly} />}
-      {details === "config" && !identity && <ColumnDetails table={table} column={column} managed={managed} readOnly={readOnly} set={set} />}
+      {details === "config" && !identity && !made && <ColumnDetails table={table} column={column} managed={managed} readOnly={readOnly} set={set} />}
       {details === "uses" && <ColumnUses form={form} table={table} column={column} />}
     </div>
   )

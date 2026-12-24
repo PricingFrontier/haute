@@ -37,7 +37,7 @@ const amounts = (inputs: SchemaColumn[] = [], outputs: SchemaColumn[] = [], prem
     name: TRANSACTION_NAME,
     rows: "one",
     inputs: [...[...identityColumns(DEFAULT_REFERENCE), ...ENTRY_COLUMNS].map(([name, type]) => blankColumn(name, type)), amount("fee", { on: ["new", "mta", "cancellation"] }), ...inputs],
-    outputs: [amount("premium", { charged: "term" }, premium), ...outputs],
+    outputs: [amount("full_term_premium", { charged: "term" }, premium), ...outputs],
   })
 
 const given = amounts(
@@ -57,7 +57,7 @@ describe("the columns of transaction_details", () => {
     expect(madeFor("levy")).toEqual(["levy_override", "levy_charged"])
   })
 
-  it("round to one number of places, premium's, and each shows as its field does", () => {
+  it("round to one number of places, the premium's, and each shows as its field does", () => {
     const shown = [...given.inputs, ...given.outputs].filter((column) => column.type === "float")
     expect(new Set(shown.map((column) => column.decimal_places))).toEqual(new Set([examples.table.decimal_places]))
     for (const [name, format] of Object.entries(examples.table.shown_as)) expect(held(given, name)?.number_format).toBe(format)
@@ -71,8 +71,8 @@ describe("the columns of transaction_details", () => {
   })
 
   it("head the premium with Haute's label until it has one", () => {
-    expect(held(amounts(), "premium")?.label).toBe("Full-term premium")
-    expect(held(amounts([], [], { label: "Annual premium" }), "premium")?.label).toBe("Annual premium")
+    expect(held(amounts(), "full_term_premium")?.label).toBe("Full-term premium")
+    expect(held(amounts([], [], { label: "Annual premium" }), "full_term_premium")?.label).toBe("Annual premium")
   })
 
   it("are filled by the underwriter, the pipeline or Haute, each typed on its own entries", () => {
@@ -85,11 +85,11 @@ describe("the columns of transaction_details", () => {
     expect(names(given.inputs.filter((column) => isMadeColumn(given, column)))).toEqual(examples.table.inputs.slice(9))
     expect([...given.inputs, ...given.outputs].filter((column) => isStandardField(given, column.name)).map((column) => column.name)).toEqual([
       "fee",
-      "premium",
+      "full_term_premium",
     ])
     // A project's own table may hold columns of these names: they are its own.
     const other = { ...given, name: "premiums" }
-    expect([isAmounts(other), isStandardField(other, "premium"), isMadeColumn(other, { name: "premium_charged" })]).toEqual([false, false, false])
+    expect([isAmounts(other), isStandardField(other, "full_term_premium"), isMadeColumn(other, { name: "premium_charged" })]).toEqual([false, false, false])
   })
 })
 

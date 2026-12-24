@@ -1156,7 +1156,7 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
 
     halved = (500.0, 250.0)
     assert moves("Q-000001/1") == {
-        "transaction_details.premium": halved,
+        "transaction_details.full_term_premium": halved,
         "pricing_output.premium": halved,
         "transaction_details.premium_charged": halved,
         "transaction_details.total_charged": halved,
@@ -1165,7 +1165,7 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
     # An MTA of 1,600 for 1,000 with 245 of 365 days left: each app prices both for itself.
     charged = (round(300 * 245 / 365, 2), round(150 * 245 / 365, 2))
     assert moves("Q-000003/2") == {
-        "transaction_details.premium": (800.0, 400.0),
+        "transaction_details.full_term_premium": (800.0, 400.0),
         "pricing_output.premium": (800.0, 400.0),
         "transaction_details.premium_charged": charged,
         "transaction_details.total_charged": charged,

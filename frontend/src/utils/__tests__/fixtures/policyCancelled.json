@@ -95,7 +95,7 @@
           ],
           "outputs": [
             {
-              "name": "premium",
+              "name": "full_term_premium",
               "type": "float",
               "label": "Full-term premium",
               "group": "",
@@ -331,7 +331,7 @@
       "items": [{"row_number": 1, "value": 10.0, "alarmed": false}, {"row_number": 3, "value": 30.0, "alarmed": true}]
     },
     "tables": {
-      "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "fee": 0.0}],
+      "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "full_term_premium": 100.0, "fee": 0.0}],
       "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100}]
     },
     "charge": {
@@ -341,7 +341,7 @@
       "days": null,
       "days_left": null,
       "lines": [
-        {"field": "premium", "before": null, "after": 100.0, "worked_out": 100.0, "why": null, "override": null, "charged": 100.0, "in_total": true},
+        {"field": "full_term_premium", "before": null, "after": 100.0, "worked_out": 100.0, "why": null, "override": null, "charged": 100.0, "in_total": true},
         {"field": "fee", "before": null, "after": 0.0, "worked_out": 0.0, "why": null, "override": null, "charged": 0.0, "in_total": true}
       ],
       "total": 100.0,
@@ -376,8 +376,8 @@
         {
           "option": 1,
           "from": "2026-01-01",
-          "counted": ["premium"],
-          "amounts": {"premium": 100.0, "fee": 0.0}
+          "counted": ["full_term_premium"],
+          "amounts": {"full_term_premium": 100.0, "fee": 0.0}
         }
       ]
     }

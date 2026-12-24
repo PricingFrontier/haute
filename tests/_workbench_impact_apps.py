@@ -95,7 +95,7 @@ def amounts_code(premium: str, fee: str = "0.0") -> str:
     return (
         "df = policy_details_input.join(transaction_details_input, "
         "on=['quote_reference', 'quote_option'], how='left', validate='1:1').select("
-        f"premium={premium}, fee=pl.lit({fee}))"
+        f"full_term_premium={premium}, fee=pl.lit({fee}))"
     )
 
 

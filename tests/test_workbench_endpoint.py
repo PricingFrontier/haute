@@ -46,7 +46,7 @@ QUOTE: dict[str, Any] = {
 NEW = {
     "input": {**QUOTE, "transaction_details": {"placing_fee": 40.0}},
     "expected": {
-        "transaction_details": {"premium": 1200.01, "fee": 25.0},
+        "transaction_details": {"full_term_premium": 1200.01, "fee": 25.0},
         "haute_charge": {"premium_charged": 1200.01, "total_charged": 1265.01},
     },
 }
@@ -102,7 +102,7 @@ def test_an_endpoint_answers_the_outputs_of_transaction_details_rounded_as_money
     amounts = _answer(resolved, QUOTE)["transaction_details"]
 
     own = {"quote_reference": "Q-1", "quote_option": 1}
-    assert amounts == {**own, "premium": 1200.01, "fee": 25.0}
+    assert amounts == {**own, "full_term_premium": 1200.01, "fee": 25.0}
 
 
 @pytest.mark.parametrize(
@@ -161,7 +161,7 @@ def test_a_file_is_read_as_an_endpoint_is_sent_it(tmp_path: Path) -> None:
 
     [case] = mixed
     assert (left_out, case.input) == (1, QUOTE)
-    assert case.expected == {"transaction_details": {"premium": 1200.01, "fee": 25.0}}
+    assert case.expected == {"transaction_details": {"full_term_premium": 1200.01, "fee": 25.0}}
     assert validators.test_quote_requests(folder) == ([QUOTE, other["input"]], 1)
 
 
@@ -193,7 +193,7 @@ def test_a_smoke_sends_the_new_quotes_alone(
     ws = MagicMock()
     ws.serving_endpoints.get.return_value = _ready_endpoint_mock()
     ws.serving_endpoints.query.return_value = MagicMock(
-        predictions=[{"transaction_details": {"premium": 1200.01, "fee": 25.0}}]
+        predictions=[{"transaction_details": {"full_term_premium": 1200.01, "fee": 25.0}}]
     )
 
     with patch("databricks.sdk.WorkspaceClient", return_value=ws), patch("time.sleep"):

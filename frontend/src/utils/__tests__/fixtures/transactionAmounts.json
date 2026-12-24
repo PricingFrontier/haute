@@ -53,7 +53,7 @@
           }
         },
         {
-          "name": "premium",
+          "name": "full_term_premium",
           "decimal_places": 0,
           "number_format": "currency_gbp"
         }
@@ -88,7 +88,7 @@
       "total_charged"
     ],
     "outputs": [
-      "premium",
+      "full_term_premium",
       "levy",
       "commission",
       "option"
@@ -100,7 +100,7 @@
       "levy_charged": "general"
     },
     "kinds": {
-      "premium": "priced",
+      "full_term_premium": "priced",
       "levy": "priced",
       "option": "priced",
       "fee": "typed",
@@ -136,7 +136,7 @@
       "cancellation_reason": [
         "cancellation"
       ],
-      "premium": [],
+      "full_term_premium": [],
       "option": [],
       "premium_charged": [],
       "total_charged": [],
@@ -203,14 +203,19 @@
       "taken": "transaction_details already has a column named fee"
     },
     {
-      "name": "premium",
+      "name": "full_term_premium",
       "beside": [],
-      "taken": "transaction_details already has a column named premium"
+      "taken": "transaction_details already has a column named full_term_premium"
     },
     {
-      "name": "Premium",
+      "name": "Full_Term_Premium",
       "beside": [],
-      "taken": "transaction_details already has a column named premium"
+      "taken": "transaction_details already has a column named full_term_premium"
+    },
+    {
+      "name": "premium",
+      "beside": [],
+      "taken": "Haute makes premium_override for a field named premium, and transaction_details already has premium_override"
     },
     {
       "name": "premium_charged",

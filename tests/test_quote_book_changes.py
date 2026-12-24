@@ -773,29 +773,29 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
         (row["row_number"], row["reg"], row["mileage"]) for row in section["inputs"]["vehicles"]
     ] == [(1, "AB12 CDE", None), (3, "XY34 ZZZ", 9007199254740993)]
     # What it was priced at, and what each entry of its term charged, from the day it did.
-    new = {"premium": 500.0, "fee": 0.0}
+    new = {"full_term_premium": 500.0, "fee": 0.0}
     first = {
         "option": 1,
         "from": POLICY_YEAR["inception_date"],
-        "counted": ["premium"],
+        "counted": ["full_term_premium"],
         "amounts": new,
     }
     assert section["earliest"] == POLICY_YEAR["inception_date"]
-    assert section["priced"] == {"premium": 500.0}
+    assert section["priced"] == {"full_term_premium": 500.0}
     assert section["charges"] == [first]
     assert PreviousVersion.model_validate(section).charges is not None
 
     # A change of a change is priced on that change, and follows what both charged.
-    dearer = {"transaction_details": {"premium": 700.0}}
+    dearer = {"transaction_details": {"full_term_premium": 700.0}}
     done = action(book, save_change(book, made, document={**document(), **dearer}))
     change(book, done, effective_date="2027-04-01")
     later = book.previous("A-1", 3)
     assert later["inputs"]["policy"]["drivers"] == 3
-    assert (later["earliest"], later["priced"]) == (MIDYEAR, {"premium": 700.0})
-    charged = {**new, "premium": round(200.0 * 306 / 365, 2)}
+    assert (later["earliest"], later["priced"]) == (MIDYEAR, {"full_term_premium": 700.0})
+    charged = {**new, "full_term_premium": round(200.0 * 306 / 365, 2)}
     assert later["charges"] == [
         first,
-        {"option": 2, "from": MIDYEAR, "counted": ["premium"], "amounts": charged},
+        {"option": 2, "from": MIDYEAR, "counted": ["full_term_premium"], "amounts": charged},
     ]
     with pytest.raises(QuoteStoreError, match="A-1/1 changes no policy"):
         book.previous("A-1", 1)

@@ -262,7 +262,7 @@ describe("QuoteView", () => {
     /** What the change charges, each of the form's amounts worked out. */
     const worked = (kind: "mta" | "cancellation") => {
       const [premium] = charging(50, kind).lines
-      return charging(50, kind, { lines: ["premium", "fee"].map((field) => ({ ...premium, field, before: 0, charged: field === "premium" ? 50 : 0 })) })
+      return charging(50, kind, { lines: ["full_term_premium", "fee"].map((field) => ({ ...premium, field, before: 0, charged: field === "full_term_premium" ? 50 : 0 })) })
     }
     const held = (quote: WorkbenchAppQuote) => {
       const { inception_date, expiry_date, transaction_type, effective_date } = quote.details as Record<string, string>
@@ -904,8 +904,8 @@ describe("QuoteView", () => {
 
   it.each([
     ["a quote", appQuote(), { total: 125.5, overrides: [], reason: null }, ["Charges 125.50"]],
-    ["an MTA with amounts typed over", changeQuote(), { total: -20, overrides: [{ field: "premium", charged: -40 }], reason: "Agreed with the broker" }, ["Charges -20.00", "Full-term premium typed over: -40.00", "Agreed with the broker"]],
-    ["a cancellation, by what goes back", changeQuote({}, "cancellation"), { total: -454.11, overrides: [{ field: "premium", charged: -480 }], reason: "Goodwill" }, ["Refunds 454.11", "Full-term premium typed over: 480.00", "Goodwill"]],
+    ["an MTA with amounts typed over", changeQuote(), { total: -20, overrides: [{ field: "full_term_premium", charged: -40 }], reason: "Agreed with the broker" }, ["Charges -20.00", "Full-term premium typed over: -40.00", "Agreed with the broker"]],
+    ["a cancellation, by what goes back", changeQuote({}, "cancellation"), { total: -454.11, overrides: [{ field: "full_term_premium", charged: -480 }], reason: "Goodwill" }, ["Refunds 454.11", "Full-term premium typed over: 480.00", "Goodwill"]],
     ["a cancellation with something to pay", changeQuote({}, "cancellation"), { total: 12, overrides: [], reason: null }, ["Charges 12.00"]],
     ["a save that worked nothing out", appQuote(), { total: null, overrides: [], reason: null }, []],
   ] as const)("says in the history what each save of %s charged", async (_what, quote, charge, said) => {

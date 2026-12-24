@@ -21,7 +21,7 @@ const checked = fixture.form as unknown as FormSpec
 // Haute's own tables first, as every form holds them.
 const form: FormSpec = { ...checked, schema: { tables: [detailsTable(), amountsTable(), ...checked.schema.tables] } }
 const TYPED = { region: "south", agreed: true }
-const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }], transaction_details: [{ premium: 250, fee: 0 }] }, charge: null }) as unknown as SamplePrice
+const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }], transaction_details: [{ full_term_premium: 250, fee: 0 }] }, charge: null }) as unknown as SamplePrice
 /** The values typed, with the cell saying `said`, the opposite of what the checks come to. */
 const values = (age: string, said: boolean) => ({ policy: [{ ...TYPED, age }], quote_details: [{ quote_name: "Fleet", validation_passed: said }] })
 const KEY = columnKey("quote_details", "validation_passed")
@@ -56,7 +56,7 @@ describe("validation_passed on the sheets", () => {
     ["what is typed on an MTA, whatever the pipeline gives", { transaction_type: "mta", fee: "9" }, "9", "9"],
   ])("shows the fee as %s", (_what, entry, priced, unpriced) => {
     const sample = { ...values("40", true), transaction_details: [entry] }
-    const tables = { ...price(true).tables, transaction_details: [{ premium: 250, ...(entry.transaction_type === "new" ? { fee: 40 } : {}) }] }
+    const tables = { ...price(true).tables, transaction_details: [{ full_term_premium: 250, ...(entry.transaction_type === "new" ? { fee: 40 } : {}) }] }
     useWorkbenchFormStore.setState({ form: { ...form, sample }, status: "ready" })
     const { result } = renderHook(() => useSampleValues())
     const fee = () => result.current.rows.transaction_details[0].fee

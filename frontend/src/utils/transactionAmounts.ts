@@ -23,11 +23,11 @@ const CHARGED = "_charged"
 export const REFUND_FEES = "refund_fees"
 export const OVERRIDE_REASON = "override_reason"
 export const TOTAL_CHARGED = `total${CHARGED}`
-/** The decimal places every amount is rounded to until the project gives `premium` others. */
+/** The decimal places every amount is rounded to until the project gives the premium others. */
 const AMOUNT_DECIMALS = 2
 
 /** The field whose decimal places are the table's (`PREMIUM`). */
-export const PREMIUM = "premium"
+export const PREMIUM = "full_term_premium"
 /** What heads the premium until the project labels it, as the server's `StandardField` does. */
 const PREMIUM_LABEL = "Full-term premium"
 /** The fields every form's table holds, whose settings are Haute's (`STANDARD_FIELDS`). */
@@ -57,8 +57,11 @@ export const isPricedInput = (table: Pick<SchemaTable, "name">, name: string): b
 /** Whether a field charged as `charge` says is typed on MTAs and on cancellations alike, so holds a default for each (`Charge.default_on_each`). */
 export const hasDefaultOnEach = (charge: SchemaColumn["charge"]): boolean => charge !== null && charge.on.includes("mta") && charge.on.includes("cancellation")
 
-/** The two columns Haute makes for the field `name`: the one typed over what it charges, and what it charges. */
-export const madeFor = (name: string): readonly [override: string, charged: string] => [`${name}${OVERRIDE}`, `${name}${CHARGED}`]
+/** The two columns Haute makes for the field `name`: the one typed over what it charges, and what it charges. The full-term premium's are `premium_override` and `premium_charged`, as neither is a full-term one (`stem_of`). */
+export function madeFor(name: string): readonly [override: string, charged: string] {
+  const stem = name === PREMIUM ? "premium" : name
+  return [`${stem}${OVERRIDE}`, `${stem}${CHARGED}`]
+}
 
 /** What an entry charges by the columns of `transaction_details` that hold it, each null where it cannot be worked out (`charged_amounts`). */
 export type ChargedAmounts = Readonly<Record<string, number | null>>
@@ -165,9 +168,9 @@ export const takesCharge = (block: Block, charge: Charge): boolean =>
 
 /**
  * The `transaction_details` `table` with the columns saying what an entry is first, and those
- * Haute makes for its fields as they are now after them among its inputs, and every amount with the decimal places of `premium`, as the
+ * Haute makes for its fields as they are now after them among its inputs, and every amount with the decimal places of the premium, as the
  * server makes them as a form loads (`raw_amounts`). A made column shows its numbers as its
- * field does, and the total as `premium` does.
+ * field does, and the total as the premium does.
  */
 export function withMadeColumns(table: SchemaTable): SchemaTable {
   const decimals = table.outputs.find((column) => column.name === PREMIUM)?.decimal_places ?? AMOUNT_DECIMALS

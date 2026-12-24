@@ -185,7 +185,7 @@ def test_an_output_that_differs_is_warned_of_and_kept_as_agreed_once_confirmed(
         (one["table"], one["column"], one["rows"][0]["stored"], one["rows"][0]["endorsed"])
         for one in warned["check"]["warnings"]
     ] == [
-        ("transaction_details", "premium", 500.0, 600.0),
+        ("transaction_details", "full_term_premium", 500.0, 600.0),
         ("pricing_output", "premium", 500.0, 600.0),
         ("pricing_output", "note", None, " referred"),
     ]
@@ -383,7 +383,8 @@ def test_a_new_quotes_fee_is_compared_as_the_pipelines_and_an_mtas_as_nobodys() 
 
     def warned(kind: TransactionType, fee: float) -> list[Any]:
         stored, endorsed = (
-            {"transaction_details": {"premium": 100.0, "fee": each}} for each in (25.0, fee)
+            {"transaction_details": {"full_term_premium": 100.0, "fee": each}}
+            for each in (25.0, fee)
         )
         found = price_warnings(form, kind, stored, endorsed, 1e-9)
         return [(one["table"], one["column"], one["rows"]) for one in found]

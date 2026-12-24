@@ -423,7 +423,7 @@ def test_a_column_the_form_dropped_is_a_removed_field(project: Path) -> None:
 def _charging(project: Path, premium: float = 500.0) -> None:
     """The project's pipeline filling ``transaction_details``, whatever it prices, with *premium*
     and no fee."""
-    code = f"df = policy_input.select(premium=pl.lit({premium}), fee=pl.lit(0.0))"
+    code = f"df = policy_input.select(full_term_premium=pl.lit({premium}), fee=pl.lit(0.0))"
     _write(with_amounts(_priced(), "workbench_input", "policy_input", code=code), project, "main")
 
 
@@ -447,7 +447,9 @@ def test_what_a_quote_charges_is_kept_and_one_that_moved_or_is_gone_is_named(
         table = {"table": "transaction_details", "row": None}
         return {**table, "column": column, "before": 500.0, "after": 600.0}
 
-    assert run["moves"] == [move(name) for name in ("premium", "premium_charged", "total_charged")]
+    assert run["moves"] == [
+        move(name) for name in ("full_term_premium", "premium_charged", "total_charged")
+    ]
     assert _accept(http, run).status_code == 200
     [row] = _rows(project)
     assert row["expected"]["haute_charge"]["total_charged"] == 600.0
@@ -481,8 +483,8 @@ def test_a_change_dated_a_day_it_cannot_take_effect_on_fails_saying_so(project: 
             {
                 "option": 1,
                 "from": "2026-01-01",
-                "counted": ["premium"],
-                "amounts": {"premium": 500.0},
+                "counted": ["full_term_premium"],
+                "amounts": {"full_term_premium": 500.0},
             }
         ],
     }

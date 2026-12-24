@@ -20,7 +20,7 @@ const AMOUNTS: SchemaTable = withMadeColumns({
     { ...blankColumn("fee", "float"), charge: { charged: "once", on: ["new", "mta", "cancellation"], in_total: true } },
     { ...blankColumn("survey_fee", "float"), charge: { charged: "once", on: ["new"], in_total: true } },
   ],
-  outputs: [{ ...blankColumn("premium", "float"), charge: { charged: "term", on: [], in_total: true } }],
+  outputs: [{ ...blankColumn("full_term_premium", "float"), charge: { charged: "term", on: [], in_total: true } }],
 })
 const ENTRIES: readonly TransactionType[] = ["new", "mta", "cancellation"]
 const held = (table: SchemaTable, test: (name: string) => boolean) => table.inputs.map((column) => column.name).filter(test)
@@ -38,7 +38,7 @@ describe("typedOn", () => {
     expect(untyped("new")).toEqual(["effective_date", "rates_basis", "cancelled_from_inception", "cancellation_reason", "fee", "premium_override", "fee_override", "survey_fee_override", "refund_fees", "override_reason"])
     expect(untyped("mta")).toEqual(["cancelled_from_inception", "cancellation_reason", "survey_fee", "fee_override", "refund_fees"])
     expect(untyped("cancellation")).toEqual(["rates_basis", "survey_fee"])
-    expect(ENTRIES.map((type) => isUntyped(AMOUNTS, "premium", type))).toEqual([false, false, false])
+    expect(ENTRIES.map((type) => isUntyped(AMOUNTS, "full_term_premium", type))).toEqual([false, false, false])
   })
 })
 
@@ -94,6 +94,6 @@ describe("takesRule", () => {
     const rules = ["required", "min", "max", "options", "options_source", "default_value"] as const
     const taken = (name: string) => rules.filter((rule) => takesRule(AMOUNTS, { name }, rule))
     expect(taken("fee")).toEqual(["required", "min", "max", "default_value"])
-    expect(taken("premium")).toEqual([])
+    expect(taken("full_term_premium")).toEqual([])
   })
 })

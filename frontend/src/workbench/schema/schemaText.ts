@@ -5,7 +5,7 @@ import { INPUT_STYLE } from "../../components/form"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, tableColumns, type TransactionType } from "../../utils/quoteIdentity"
 import { formattedNumber } from "../../utils/sheetValues"
-import { type Charge, isMadeColumn, PREMIUM } from "../../utils/transactionAmounts"
+import { amountKind, type Charge, isMadeColumn, PREMIUM } from "../../utils/transactionAmounts"
 import { columnDefaults } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 
@@ -32,11 +32,10 @@ const SHOWN_MANAGED: ReadonlySet<string> = new Set([ENTRY_DETAILS.transaction_ty
 
 /**
  * Schema rows users need to build the form, the quote's reference and option among them; the
- * rest of the managed quote metadata stays in storage, and the columns Haute makes for a field
- * of `transaction_details` are named in its details.
+ * rest of the managed quote metadata stays in storage.
  */
 export const schemaColumns = (table: SchemaTable): SchemaColumn[] => tableColumns(table).filter((column) =>
-  (!isManagedDetail(table, column) || isQuoteKey(table, column) || SHOWN_MANAGED.has(column.name)) && !isMadeColumn(table, column),
+  !isManagedDetail(table, column) || isQuoteKey(table, column) || SHOWN_MANAGED.has(column.name),
 )
 
 /** The box a column's type marker sits in. */
@@ -118,9 +117,11 @@ const chargeParts = (name: string, charge: Charge): string[] => [
  * A column in a few words, shown under its name, "" when there is nothing to say: how an amount
  * is charged, then an input's
  * rules, or whether an output is required or a validation, an index of values' values among a table of
- * outputs alone's outputs too, then, for any column, a number column's format.
+ * outputs alone's outputs too, then, for any column, a number column's format. One Haute makes
+ * says who fills it alone, as it shows as its field does.
  */
 export function columnSummary(table: SchemaTable, column: SchemaColumn): string {
+  if (isMadeColumn(table, column)) return amountKind(table, column.name) === "worked_out" ? "charged on this transaction" : "typed by the underwriter"
   const parts = isOutputColumn(table, column) && column.index === null ? (column.validation ? ["validation"] : column.required ? ["required"] : []) : rulesParts(table, column)
   // Every amount rounds as the premium does, which says it once.
   const format = formatSummary(column.charge === null || column.name === PREMIUM ? column : { ...column, decimal_places: null })

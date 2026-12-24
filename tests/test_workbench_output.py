@@ -1088,7 +1088,7 @@ def test_an_amount_is_rounded_as_it_enters_the_table_half_away_from_zero(
     graph = with_amounts(_priced(), "workbench_input", "policy_input")
     nodes = {node.id: node.data.config for node in graph.nodes}
     # Each a half to two places as it is written, and under one as a binary float holds it.
-    nodes["amounts"]["code"] = "df = policy_input.select(premium=1.005, fee=-2.675)"
+    nodes["amounts"]["code"] = "df = policy_input.select(full_term_premium=1.005, fee=-2.675)"
     [amounts, *_] = nodes["workbench_output"]["tables"]
     for column in amounts["columns"]:
         if column["decimal_places"] is not None:
@@ -1096,8 +1096,8 @@ def test_an_amount_is_rounded_as_it_enters_the_table_half_away_from_zero(
 
     tables = _tables(graph)
 
-    [row] = tables["transaction_details_output"].select("premium", "fee").to_dicts()
-    assert row == {"premium": premium, "fee": fee}
+    [row] = tables["transaction_details_output"].select("full_term_premium", "fee").to_dicts()
+    assert row == {"full_term_premium": premium, "fee": fee}
     # No other table's numbers are touched.
     assert tables["item_prices_output"]["premium"].to_list() == [20.0, 60.0]
 

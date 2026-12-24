@@ -19,6 +19,7 @@ from haute._workbench_amounts import (
     amount_kind,
     charge_problem,
     field_name_problem,
+    made_columns,
     unread_on,
 )
 from haute._workbench_charge import rounded_amount
@@ -104,7 +105,10 @@ def test_the_table_holds_its_fields_and_the_columns_haute_makes() -> None:
     decimals = {c.decimal_places for c in table.columns[2:] if c.type == "float"}
     assert decimals == {TABLE["decimal_places"]}
     assert {name: held[name].number_format for name in TABLE["shown_as"]} == TABLE["shown_as"]
-    assert (held["premium"].label, held["levy"].label) == ("Full-term premium", "Fire levy")
+    assert (held["full_term_premium"].label, held["levy"].label) == (
+        "Full-term premium",
+        "Fire levy",
+    )
     assert (held["refund_fees"].type, held["override_reason"].type) == ("bool", "str")
 
 
@@ -192,10 +196,17 @@ def refusal(given: dict[str, Any], *others: dict[str, Any]) -> str:
             {"inputs": [{"name": "notice", "charge": {"charged": "once"}}]},
             "notice is charged once, so it says on what",
         ),
-        ({"inputs": [{"name": "premium"}]}, "premium is Haute's, one of its outputs"),
         (
-            {"outputs": [{"name": "premium", "charge": {"charged": "once", "on": ["new"]}}]},
-            "premium is Haute's, and how it is charged is not changed",
+            {"inputs": [{"name": "full_term_premium"}]},
+            "full_term_premium is Haute's, one of its outputs",
+        ),
+        (
+            {
+                "outputs": [
+                    {"name": "full_term_premium", "charge": {"charged": "once", "on": ["new"]}}
+                ]
+            },
+            "full_term_premium is Haute's, and how it is charged is not changed",
         ),
         ({"outputs": [LEVY | {"required": True, "min": 1}]}, "levy takes no required, min"),
         ({"inputs": [{"name": "fee", "options": ["25"]}]}, "fee takes no options"),
@@ -215,6 +226,16 @@ def test_what_is_no_field_is_refused(given: dict[str, Any], said: str) -> None:
     assert said in refusal(given)
 
 
+def test_what_a_field_charges_is_found_by_the_columns_made_for_it() -> None:
+    """The full-term premium's are the premium's, as what an entry charges is no full-term one."""
+    made = [column.name for column in made_columns(["full_term_premium", "levy"])]
+    assert made[:4] == ["premium_override", "premium_charged", "levy_override", "levy_charged"]
+    fields = dict.fromkeys(("full_term_premium", "levy"), True)
+    kinds = [amount_kind(name, fields) for name in ("full_term_premium", *made[:4])]
+    assert kinds == ["priced", "typed", "worked_out", "typed", "worked_out"]
+    assert amount_kind("full_term_premium_charged", fields) is None
+
+
 def test_a_field_named_as_the_quotes_identity_is_refused_not_dropped() -> None:
     levy = LEVY | {"name": "quote_option"}
     assert "already has a column named quote_option" in refusal({"outputs": [levy]})
@@ -227,7 +248,7 @@ def test_only_a_field_of_the_table_says_how_it_is_charged() -> None:
 
 @pytest.mark.parametrize("case", EXAMPLES["names"], ids=lambda case: case["name"][:30])
 def test_a_fields_name_leaves_every_column_its_own(case: dict[str, Any]) -> None:
-    standard = ["premium", "fee"]
+    standard = ["full_term_premium", "fee"]
     problem = field_name_problem(case["name"], [*standard, *case["beside"]], IDENTITY, 63)
     assert problem == case["taken"]
 
@@ -466,7 +487,9 @@ def test_no_condition_tests_the_fee_which_the_pipeline_fills_after_what_shows_is
         condition = Condition(table=TRANSACTION_NAME, column=column, op="above", values=["0"])
         return condition_fits(EXAMPLE, condition)
 
-    assert [fits(name) for name in ("inspection_fee", "premium", "fee", "fee_charged")] == [
+    assert [
+        fits(name) for name in ("inspection_fee", "full_term_premium", "fee", "fee_charged")
+    ] == [
         True,
         True,
         False,
@@ -491,7 +514,7 @@ def test_the_file_holds_what_the_project_sets_and_its_own_fields_alone(tmp_path:
             {"name": "short_notice_fee", "charge": {"charged": "once", "on": ["cancellation"]}},
         ],
         "outputs": [
-            {"name": "premium", "number_format": "currency_gbp", "decimal_places": 0},
+            {"name": "full_term_premium", "number_format": "currency_gbp", "decimal_places": 0},
             {"name": "levy", "label": "Fire levy", "charge": {"charged": "term"}},
             {"name": "commission", "charge": {"charged": "term", "in_total": False}},
             {"name": "option", "charge": {"charged": "once", "on": ["mta"]}},
@@ -522,10 +545,19 @@ def test_a_project_from_before_the_table_takes_it_and_is_written_with_it(tmp_pat
     ("held", "said"),
     [
         ({"outputs": [{"name": "levy"}]}, "levy does not say how it is charged"),
-        ({"outputs": [{"name": "premium", "charge": {"charged": "term"}}]}, "premium is Haute's"),
-        ({"inputs": [{"name": "premium"}]}, "premium is Haute's, one of the outputs"),
+        (
+            {"outputs": [{"name": "full_term_premium", "charge": {"charged": "term"}}]},
+            "full_term_premium is Haute's",
+        ),
+        (
+            {"inputs": [{"name": "full_term_premium"}]},
+            "full_term_premium is Haute's, one of the outputs",
+        ),
         ({"outputs": [LEVY | {"required": True}]}, "levy is an output and holds required"),
-        ({"outputs": [LEVY | {"decimal_places": 3}]}, "decimal_places, which premium gives"),
+        (
+            {"outputs": [LEVY | {"decimal_places": 3}]},
+            "decimal_places, which full_term_premium gives",
+        ),
         ({"outputs": [LEVY, LEVY]}, "a field is given twice"),
         ({"outputs": [LEVY | {"type": "float"}]}, "outputs.0.type"),
     ],

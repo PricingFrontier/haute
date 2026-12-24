@@ -34,8 +34,9 @@ NEW = {"quote_details": [YEAR], "fleet": FLEET, "voyages": [{"days": "10"}, {}, 
 AMOUNTS = (
     "df = fleet_input.join(transaction_details_input, on=['quote_reference', 'quote_option'], "
     "how='left', validate='1:1').select("
-    "premium=pl.col('worth') * 1.2 * pl.when(pl.col('rating_date') >= pl.date(2026, 7, 1))"
-    ".then(1.1).otherwise(1.0), fee=pl.lit(25.0))"
+    "full_term_premium=pl.col('worth') * 1.2 * "
+    "pl.when(pl.col('rating_date') >= pl.date(2026, 7, 1)).then(1.1).otherwise(1.0), "
+    "fee=pl.lit(25.0))"
 )
 #: In place of a tenth dearer, no rates from July.
 LATE = ".then(pl.lit('dear')).otherwise(pl.lit('1')).cast(pl.Float64)"
@@ -133,13 +134,13 @@ BOUND = {
         "voyages": [{"row_number": 1, "days": 10}, {"row_number": 3, "days": 30}],
     },
     "earliest": "2026-01-01",
-    "priced": {"premium": 1200.0},
+    "priced": {"full_term_premium": 1200.0},
     "charges": [
         {
             "option": 1,
             "from": "2026-01-01",
-            "counted": ["fee", "premium"],
-            "amounts": {"premium": 1200.0, "fee": 25.0},
+            "counted": ["fee", "full_term_premium"],
+            "amounts": {"full_term_premium": 1200.0, "fee": 25.0},
         }
     ],
 }
@@ -172,7 +173,9 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
     assert answer["tables"]["fleet"] == [{**stand_in, "factor": str(2**53 + 1)}]
     # A row the pipeline gave nothing for is left out, as a deployed pipeline's answer is.
     assert answer["tables"]["voyages"] == [{**stand_in, "row_number": 1, "voyage_premium": 20.0}]
-    assert answer["tables"]["transaction_details"] == [{**stand_in, "premium": 1200.0, "fee": 25.0}]
+    assert answer["tables"]["transaction_details"] == [
+        {**stand_in, "full_term_premium": 1200.0, "fee": 25.0}
+    ]
     assert (answer["charge"]["kind"], answer["charge"]["total"]) == ("new", 1225.0)
 
 
@@ -181,7 +184,7 @@ def test_an_mta_is_charged_for_what_it_changes_and_compared_on_the_other_rates()
     answer = _priced(_changed(fee="10"))
 
     # 146 of 365 days left: 2,400 less 1,200 on both days' rates, and a tenth more on its own.
-    premium = _line(answer, "premium")
+    premium = _line(answer, "full_term_premium")
     assert (premium["before"], premium["after"], premium["charged"]) == (1200.0, 2400.0, 480.0)
     assert (answer["charge"]["total"], answer["charge"]["days_left"]) == (490.0, 146)
     assert answer["charge"]["other"] == {
@@ -191,22 +194,22 @@ def test_an_mta_is_charged_for_what_it_changes_and_compared_on_the_other_rates()
     }
     assert [each["column"] for each in answer["charge"]["changed"]] == ["worth"]
     # The tables are the MTA's own, for the full term.
-    assert answer["tables"]["transaction_details"][0]["premium"] == 2400.0
+    assert answer["tables"]["transaction_details"][0]["full_term_premium"] == 2400.0
 
 
 @pytest.mark.usefixtures("project")
 def test_the_two_prices_are_rounded_before_they_are_compared() -> None:
     """100.004 and 100.006 are 100.00 and 100.01, a penny apart, as they show and are kept."""
     amounts = (
-        "df = fleet_input.select(premium=pl.when(pl.col('worth') > 1000).then(100.006)"
+        "df = fleet_input.select(full_term_premium=pl.when(pl.col('worth') > 1000).then(100.006)"
         ".otherwise(100.004), fee=pl.lit(0.0))"
     )
 
     answer = _priced(_changed(effective_date=YEAR["inception_date"]), pipeline(amounts=amounts))
 
-    premium = _line(answer, "premium")
+    premium = _line(answer, "full_term_premium")
     assert (premium["before"], premium["after"], premium["charged"]) == (100.0, 100.01, 0.01)
-    assert answer["tables"]["transaction_details"][0]["premium"] == 100.01
+    assert answer["tables"]["transaction_details"][0]["full_term_premium"] == 100.01
 
 
 @pytest.mark.usefixtures("project")
@@ -233,8 +236,8 @@ def test_old_details_and_other_rates_that_cannot_be_priced_say_why_beside_the_pr
     small = "pl.when(pl.col('worth') == 1000).then(pl.lit('small')).otherwise(pl.lit('1.2'))"
     unpriced = AMOUNTS.replace("* 1.2", f"* {small}.cast(pl.Float64)")
     answer = _priced(_changed(), pipeline(amounts=unpriced))
-    assert answer["tables"]["transaction_details"][0]["premium"] == 2400.0
-    premium = _line(answer, "premium")
+    assert answer["tables"]["transaction_details"][0]["full_term_premium"] == 2400.0
+    premium = _line(answer, "full_term_premium")
     assert premium["charged"] is None and "small" in premium["why"]
     assert answer["charge"]["total"] is None
 
@@ -320,7 +323,7 @@ def test_a_whole_number_of_the_version_a_browser_would_round_is_priced_as_itself
         pipeline(amounts=by_a_unit),
     )
 
-    premium = _line(answer, "premium")
+    premium = _line(answer, "full_term_premium")
     assert (premium["before"], premium["after"], premium["charged"]) == (1.0, 6.0, 2.0)
 
 

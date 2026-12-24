@@ -75,7 +75,7 @@ def _charged(form: FormSpec, tables: Mapping[str, Any]) -> tuple[dict[str, Any],
     sample = previewed_quote(form)
 
     def price(request: Mapping[str, Any]) -> dict[str, Any]:
-        amounts = {"premium": request["policy"]["limit"] * 1.2, "fee": 25.0}
+        amounts = {"full_term_premium": request["policy"]["limit"] * 1.2, "fee": 25.0}
         return {"transaction_details": amounts}
 
     entry = entry_of(form, with_stand_in(input_tables(form), sample))
