@@ -11,7 +11,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from haute._workbench_amounts import Charge
+from haute._workbench_amounts import Charge, TransactionType, priced_on
 from haute._workbench_charge import (
     AmountField,
     Amounts,
@@ -28,14 +28,21 @@ from tests._property_budget import pr_budget
 TERM = Charge(charged="term")
 YEAR = Period(date(2026, 1, 1), date(2026, 12, 31))
 CHANGED = date(2026, 8, 8)
-PREMIUM = AmountField("premium", TERM, True)
-POLICY_FEE = AmountField("policy_fee", Charge(charged="once", on=["new"]), True)
-MTA_FEE = AmountField("mta_fee", Charge(charged="once", on=["mta"]), False)
-CANCELLATION_FEE = AmountField(
-    "cancellation_fee", Charge(charged="once", on=["cancellation"]), False
-)
-LEVY = AmountField("levy", TERM, True)
-STANDARD = [PREMIUM, POLICY_FEE, MTA_FEE, CANCELLATION_FEE]
+EVERY: list[TransactionType] = ["new", "mta", "cancellation"]
+
+
+def amount(name: str, charge: Charge, *, output: bool = True) -> AmountField:
+    return AmountField(name, charge, priced_on(name, charge, output=output))
+
+
+def once(name: str, on: list[TransactionType], *, output: bool = True) -> AmountField:
+    return amount(name, Charge(charged="once", on=on), output=output)
+
+
+PREMIUM = amount("premium", TERM)
+FEE = once("fee", EVERY, output=False)
+LEVY = amount("levy", TERM)
+STANDARD = [PREMIUM, FEE]
 FIELDS = [*STANDARD, LEVY]
 
 
@@ -107,40 +114,51 @@ def test_a_change_charges_and_leaves_to_refund_what_the_specification_says(
 
 
 def test_a_policy_with_fees_and_a_levy_charges_what_the_specification_says() -> None:
-    bound = new_quote({"premium": 12000, "levy": 600, "policy_fee": 100})
-    assert (bound.total, bound.counted) == (12700, ("levy", "policy_fee", "premium"))
-    # A pipeline that takes no notice of what the entry is answers its policy fee again.
+    bound = new_quote({"premium": 12000, "levy": 600, "fee": 100})
+    assert (bound.total, bound.counted) == (12700, ("fee", "levy", "premium"))
     change = mta(
-        {"premium": 15000, "levy": 750, "policy_fee": 100, "mta_fee": 25},
-        {"premium": 12000, "levy": 600, "policy_fee": 100},
+        {"premium": 15000, "levy": 750, "fee": 25}, {"premium": 12000, "levy": 600, "fee": 100}
     )
-    assert charged(change) == {
-        "premium": 1200,
-        "policy_fee": 0,
-        "mta_fee": 25,
-        "cancellation_fee": 0,
-        "levy": 60,
-    }
-    assert (change.total, change.counted) == (1285, ("levy", "mta_fee", "premium"))
+    assert charged(change) == {"premium": 1200, "fee": 25, "levy": 60}
+    assert (change.total, change.counted) == (1285, ("fee", "levy", "premium"))
 
     term = [term_charge(bound, YEAR.inception), term_charge(change, CHANGED, "ABC-1/2")]
-    kept = cancellation(term, {"cancellation_fee": 50})
-    assert charged(kept) == {
-        "premium": -6000,
-        "policy_fee": 0,
-        "mta_fee": 0,
-        "cancellation_fee": 50,
-        "levy": -300,
-    }
+    kept = cancellation(term, {"fee": 50})
+    assert charged(kept) == {"premium": -6000, "fee": 50, "levy": -300}
     assert kept.total == -6250
-    refunded = cancellation(term, {"cancellation_fee": 50}, refund_fees=True)
-    assert (charged(refunded)["policy_fee"], charged(refunded)["mta_fee"]) == (-100, -25)
-    assert refunded.total == -6375
+    # Its own fee charged, and the policy's and the MTA's given back.
+    refunded = cancellation(term, {"fee": 50}, refund_fees=True)
+    assert (charged(refunded)["fee"], refunded.total) == (-75, -6375)
     inception = cancellation(term, on=YEAR.inception, refund_fees=True)
-    assert (charged(inception)["premium"], charged(inception)["levy"]) == (-13200, -660)
+    assert charged(inception) == {"premium": -13200, "fee": -125, "levy": -660}
     assert inception.total == -13985
-    # Each fee refunded but one the underwriter keeps by typing 0 over it.
-    assert cancellation(term, refund_fees=True, overrides={"mta_fee": 0}).total == -6400
+
+
+def test_what_is_typed_over_a_cancellations_fee_is_what_it_gives_back_beside_its_own() -> None:
+    bound = new_quote({"premium": 12000, "fee": 100}, STANDARD)
+    term = [term_charge(bound, YEAR.inception)]
+
+    def fee(typed: float | None, **given: object) -> tuple[float | None, ...]:
+        worked = cancellation(term, {"fee": 50}, fields=STANDARD, overrides={"fee": typed}, **given)
+        [line] = [line for line in worked.lines if line.name == "fee"]
+        return line.own, line.worked_out, line.override, line.charged
+
+    assert fee(None, refund_fees=True) == (50, -100, None, -50)
+    assert fee(-30, refund_fees=True) == (50, -100, -30, 20)
+    assert fee(0, refund_fees=True) == (50, -100, 0, 50)
+    assert fee(-30) == (50, 0, -30, 20)
+    # A cancellation's own fee is charged to the penny, like any sum.
+    odd = cancellation(term, {"fee": 0.3}, fields=STANDARD, overrides={"fee": -0.1})
+    assert charged(odd)["fee"] == 0.2
+
+
+def test_a_fee_below_nothing_on_an_mta_gives_money_back_and_a_refund_takes_that_off() -> None:
+    bound = new_quote({"premium": 12000, "fee": 100}, STANDARD)
+    change = mta({"premium": 12000, "fee": -30}, {"premium": 12000}, fields=STANDARD)
+    assert (charged(change)["fee"], change.total) == (-30, -30)
+    term = [term_charge(bound, YEAR.inception), term_charge(change, CHANGED, "ABC-1/2")]
+    ended = cancellation(term, fields=STANDARD, refund_fees=True)
+    assert charged(ended)["fee"] == -70
 
 
 def test_each_charge_is_refunded_by_its_own_days_left() -> None:
@@ -213,8 +231,8 @@ class TestRounding:
 
     def test_a_sum_a_binary_float_gets_wrong_is_right(self) -> None:
         assert 0.1 + 0.2 != 0.3
-        assert new_quote({"premium": 0.1, "levy": 0.2, "policy_fee": 0}).total == 0.3
-        prices = {"premium": 100.01, "levy": 0, "policy_fee": 0}
+        assert new_quote({"premium": 0.1, "levy": 0.2, "fee": 0}).total == 0.3
+        prices = {"premium": 100.01, "levy": 0, "fee": 0}
         old = {"premium": 100.0, "levy": 0}
         assert mta(prices, old, on=YEAR.inception).total == 0.01
 
@@ -274,7 +292,7 @@ class TestRounding:
 
 class TestFields:
     def test_a_field_outside_the_total_is_charged_and_refunded_and_no_part_of_it(self) -> None:
-        commission = AmountField("commission", Charge(charged="term", in_total=False), True)
+        commission = amount("commission", Charge(charged="term", in_total=False))
         fields = [PREMIUM, commission]
         bound = new_quote({"premium": 100, "commission": 20}, fields)
         assert (charged(bound)["commission"], bound.total, bound.counted) == (20, 100, ("premium",))
@@ -283,7 +301,7 @@ class TestFields:
         assert (charged(cancelled)["commission"], cancelled.total) == (-20, -100)
 
     def test_an_mta_fee_the_pipeline_works_out_is_what_the_new_version_came_with(self) -> None:
-        fee = AmountField("change_fee", Charge(charged="once", on=["mta"]), True)
+        fee = once("change_fee", ["mta"])
         fields = [PREMIUM, fee]
         assert charged(new_quote({"premium": 100}, fields)) == {"premium": 100, "change_fee": 0}
         same = {"premium": 100, "change_fee": 30}
@@ -296,29 +314,34 @@ class TestFields:
     def test_a_typed_field_left_empty_is_nothing_and_an_output_left_empty_is_unworked_out(
         self,
     ) -> None:
-        priced = {"premium": 100, "levy": 5, "policy_fee": 0}
-        assert charged(mta(priced, priced))["mta_fee"] == 0
+        priced = {"premium": 100, "levy": 5, "fee": 0}
         empty = new_quote({"premium": 100, "levy": None})
+        # The fee is the pipeline's on a new quote, and typed on any other entry.
         assert [(line.name, line.why) for line in empty.lines if line.charged is None] == [
-            ("policy_fee", "the pipeline gave it no value"),
+            ("fee", "the pipeline gave it no value"),
             ("levy", "the pipeline gave it no value"),
         ]
         assert empty.total is None
+        untyped = {"premium": 100, "levy": 5}
+        assert charged(mta(untyped, priced))["fee"] == 0
+        term = [term_charge(new_quote(priced), YEAR.inception)]
+        assert charged(cancellation(term))["fee"] == 0
         # An output not charged on the entry is not read, so its being empty says nothing.
-        assert charged(mta({"premium": 100, "levy": 5}, priced))["policy_fee"] == 0
+        survey = [*FIELDS, once("survey", ["new"])]
+        assert charged(mta(untyped, priced, fields=survey))["survey"] == 0
         assert new_quote({**priced, "premium": math.nan}).total is None
 
     def test_an_old_version_that_cannot_be_priced_leaves_each_field_over_the_term_to_be_typed(
         self,
     ) -> None:
         change = Change("mta", Dates(YEAR, CHANGED), old_failed="the rate table has no 2025 rates")
-        amounts = {"premium": 100, "levy": 5, "mta_fee": 25}
+        amounts = {"premium": 100, "levy": 5, "fee": 25}
         worked = charges(FIELDS, 2, amounts, change=change)
         assert {line.name: line.why for line in worked.lines if line.why} == {
             "premium": "the rate table has no 2025 rates",
             "levy": "the rate table has no 2025 rates",
         }
-        assert (charged(worked)["mta_fee"], worked.total) == (25, None)
+        assert (charged(worked)["fee"], worked.total) == (25, None)
         typed = charges(FIELDS, 2, amounts, change=change, overrides={"premium": 60, "levy": 3})
         assert typed.total == 88
         # One old amount empty stops its own field alone.
@@ -328,14 +351,14 @@ class TestFields:
     def test_a_change_with_no_day_to_take_effect_leaves_what_the_days_say_to_be_typed(self) -> None:
         undated = "it has no effective date"
         change = Change("mta", undated, old={"premium": 80, "levy": 4})
-        worked = charges(FIELDS, 2, {"premium": 100, "levy": 5, "mta_fee": 25}, change=change)
+        worked = charges(FIELDS, 2, {"premium": 100, "levy": 5, "fee": 25}, change=change)
         assert {line.name for line in worked.lines if line.why == undated} == {"premium", "levy"}
-        assert charged(worked)["mta_fee"] == 25
-        term = [term_charge(new_quote({"premium": 100, "levy": 5, "policy_fee": 10}), CHANGED)]
+        assert charged(worked)["fee"] == 25
+        term = [term_charge(new_quote({"premium": 100, "levy": 5, "fee": 10}), CHANGED)]
         cancelled = Change("cancellation", undated, term)
-        worked = charges(FIELDS, 2, {"cancellation_fee": 50}, change=cancelled)
+        worked = charges(FIELDS, 2, {"fee": 50}, change=cancelled)
         assert {line.name for line in worked.lines if line.why == undated} == {"premium", "levy"}
-        assert (charged(worked)["policy_fee"], charged(worked)["cancellation_fee"]) == (0, 50)
+        assert charged(worked)["fee"] == 50
 
     def test_an_override_of_nothing_is_a_charge_of_nothing(self) -> None:
         change = mta({"premium": 200}, {"premium": 100}, fields=[PREMIUM], overrides={"premium": 0})
@@ -343,9 +366,7 @@ class TestFields:
 
 
 class TestChargesThatCannotBeUsed:
-    BOUND = TermCharge(
-        "ABC-1/1", YEAR.inception, ("policy_fee", "premium"), {"premium": 100, "policy_fee": 20}
-    )
+    BOUND = TermCharge("ABC-1/1", YEAR.inception, ("fee", "premium"), {"premium": 100, "fee": 20})
 
     def why(self, fields: list[AmountField], *term: TermCharge, **given: object) -> set[str | None]:
         lines = cancellation(list(term), fields=fields, refund_fees=True).lines
@@ -354,31 +375,30 @@ class TestChargesThatCannotBeUsed:
     def test_an_entry_holding_no_amounts_that_count_leaves_every_refund_to_be_typed(self) -> None:
         before = TermCharge("ABC-1/1", YEAR.inception, None)
         after = TermCharge("ABC-1/2", CHANGED, ("premium",), {"premium": 10})
-        worked = cancellation([before, after], {"cancellation_fee": 50})
+        notice = once("notice", ["cancellation"], output=False)
+        fields = [*FIELDS, notice]
+        own = {"fee": 50, "notice": 5}
+        worked = cancellation([before, after], own, fields=fields)
         assert {line.name: line.why for line in worked.lines} == {
             **dict.fromkeys(
-                ("premium", "policy_fee", "mta_fee", "levy"),
-                "ABC-1/1 holds no amounts, so type each refund",
+                ("premium", "fee", "levy"), "ABC-1/1 holds no amounts, so type each refund"
             ),
-            # Its own fee is no refund, and is what is typed.
-            "cancellation_fee": None,
+            # What is charged on cancellations alone is no refund, and is what is typed.
+            "notice": None,
         }
         assert worked.total is None
-        typed = {"premium": -40, "policy_fee": 0, "mta_fee": 0, "levy": 0}
-        fee = {"cancellation_fee": 50}
-        assert cancellation([before, after], fee, overrides=typed).total == 10
+        typed = {"premium": -40, "fee": 0, "levy": 0}
+        assert cancellation([before, after], own, fields=fields, overrides=typed).total == 15
 
     def test_one_charged_on_fields_that_have_changed_since_does_too(self) -> None:
         changed = "ABC-1/1 was charged on fields that have changed since, so type each refund"
         assert self.why(STANDARD, self.BOUND) == {None}
         # Added since, it counts as 0.
         assert self.why(FIELDS, self.BOUND) == {None}
-        removed = [PREMIUM, CANCELLATION_FEE]
-        assert self.why(removed, self.BOUND) == {changed, None}
-        outside = AmountField(
-            "policy_fee", Charge(charged="once", on=["new"], in_total=False), True
-        )
-        moved = AmountField("policy_fee", Charge(charged="once", on=["cancellation"]), False)
+        notice = once("notice", ["cancellation"], output=False)
+        assert self.why([PREMIUM, notice], self.BOUND) == {changed, None}
+        outside = amount("fee", Charge(charged="once", on=["new"], in_total=False))
+        moved = once("fee", ["cancellation"], output=False)
         for each in (outside, moved):
             assert changed in self.why([PREMIUM, each], self.BOUND)
 
@@ -389,15 +409,15 @@ class TestChargesThatCannotBeUsed:
         bound = TermCharge(
             "ABC-1/1", YEAR.inception, ("premium",), {"premium": 100, "commission": 20}
         )
-        counted = [PREMIUM, AmountField("commission", TERM, True)]
+        counted = [PREMIUM, amount("commission", TERM)]
         assert cancellation([bound], fields=counted).total is None
         # A fee of 20 out of the total and a commission of 20 in leave its sum as it was.
-        fee = AmountField("policy_fee", Charge(charged="once", on=["new"], in_total=False), True)
+        fee = amount("fee", Charge(charged="once", on=["new"], in_total=False))
         both = TermCharge(
             "ABC-1/1",
             YEAR.inception,
-            ("policy_fee", "premium"),
-            {"premium": 100, "commission": 20, "policy_fee": 20},
+            ("fee", "premium"),
+            {"premium": 100, "commission": 20, "fee": 20},
         )
         assert cancellation([both], fields=[*counted, fee]).total is None
 
@@ -405,7 +425,7 @@ class TestChargesThatCannotBeUsed:
         bound = TermCharge(
             "ABC-1/1", YEAR.inception, ("premium", "survey"), {"premium": 100, "survey": 20}
         )
-        survey = AmountField("survey", Charge(charged="once", on=["cancellation"]), False)
+        survey = once("survey", ["cancellation"], output=False)
         typed = {"survey": -20, "premium": -40}
         assert cancellation([bound], fields=[PREMIUM, survey]).total is None
         assert cancellation([bound], fields=[PREMIUM, survey], overrides=typed).total == -60

@@ -52,7 +52,7 @@ const form: FormSpec = {
         name: "policy",
         rows: "one",
         outputs: [],
-        inputs: [{ name: "limit", type: "str", label: "", required: false, min: null, max: null, options: [], options_source: null, validation: false, validation_message: "", index: null, help: "", placeholder: "", group: "", default_value: "", number_format: "general", decimal_places: null, use_grouping: true, charge: null }],
+        inputs: [{ name: "limit", type: "str", label: "", required: false, min: null, max: null, options: [], options_source: null, validation: false, validation_message: "", index: null, help: "", placeholder: "", group: "", default_value: "", cancellation_default: "", number_format: "general", decimal_places: null, use_grouping: true, charge: null }],
       },
     ],
   },

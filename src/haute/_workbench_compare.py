@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from haute._workbench_amounts import TRANSACTION_NAME
+from haute._workbench_amounts import PRICED_INPUTS, TRANSACTION_NAME
 from haute._workbench_form import identity_names, raw_reference
 
 #: A number has moved when it differs from the value before by more than this part of it: a
@@ -114,6 +114,9 @@ def _output_tables(form: Mapping[str, Any]) -> dict[str, _FormTable]:
         inputs = [each for each in table.get("inputs") or [] if isinstance(each, Mapping)]
         outputs = [each for each in table.get("outputs") or [] if isinstance(each, Mapping)]
         own_outputs = [each for each in outputs if each.get("name") not in identity]
+        if table.get("name") == TRANSACTION_NAME:
+            # The answer holds what the pipeline fills of its inputs too.
+            own_outputs += [each for each in inputs if each.get("name") in PRICED_INPUTS]
         if not own_outputs:
             continue
         many = table.get("rows", "one") == "many"

@@ -340,6 +340,7 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
         "help": "",
         "placeholder": "",
         "default_value": "",
+        "cancellation_default": "",
         "number_format": "general",
         "decimal_places": None,
         "use_grouping": True,

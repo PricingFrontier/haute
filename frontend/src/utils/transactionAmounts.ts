@@ -1,8 +1,10 @@
 /**
  * What each entry of the quotes charges, as every form's `transaction_details` holds it
  * (specs/workbench): Haute's own one-row table, after the columns saying what the entry is
- * (`ENTRY_COLUMNS`) a field for each amount and the columns Haute makes beside them. Each field says how it is charged (`Charge`), an output priced by the
- * pipeline or an input typed by the underwriter; four are Haute's. For each, Haute makes
+ * (`ENTRY_COLUMNS`) a field for each amount and the columns Haute makes beside them. Each field
+ * says how it is charged (`Charge`), an output priced by the pipeline or an input typed by the
+ * underwriter; two are Haute's, the premium and the fee, which the pipeline fills on a new quote
+ * though it is an input (`isPricedOn`). For each, Haute makes
  * `<field>_override`, typed over what it worked out, and `<field>_charged`, what the entry
  * charges; and once in the table `refund_fees`, `override_reason` and `total_charged`. The
  * server's rules are `src/haute/_workbench_amounts.py`, held to one set of examples with these
@@ -29,7 +31,9 @@ export const PREMIUM = "premium"
 /** What heads the premium until the project labels it, as the server's `StandardField` does. */
 const PREMIUM_LABEL = "Full-term premium"
 /** The fields every form's table holds, whose settings are Haute's (`STANDARD_FIELDS`). */
-const STANDARD_FIELDS: ReadonlySet<string> = new Set([PREMIUM, "policy_fee", "mta_fee", "cancellation_fee"])
+const STANDARD_FIELDS: ReadonlySet<string> = new Set([PREMIUM, "fee"])
+/** The inputs the pipeline fills all the same, each on the entries here, and the underwriter types on the rest (`PRICED_INPUTS`). */
+const PRICED_INPUTS: Readonly<Record<string, readonly TransactionType[]>> = { fee: ["new"] }
 
 /** Whether `table` is Haute's own table of what each entry is and charges. */
 export const isAmounts = (table: Pick<SchemaTable, "name">): boolean => table.name === TRANSACTION_NAME
@@ -42,6 +46,16 @@ export const isHauteColumn = (table: Pick<SchemaTable, "name">, name: string): b
 
 /** The fields of `table`, its inputs then its outputs, each saying how it is charged; none for any other table. */
 export const amountFields = (table: Table): SchemaColumn[] => tableColumns(table).filter((column) => column.charge !== null)
+
+/** Whether the pipeline fills the field `column` of `table` on an entry of `type`: an output it is charged on, or one of `PRICED_INPUTS` (`priced_on`). */
+export const isPricedOn = (table: Table, column: SchemaColumn, type: TransactionType): boolean =>
+  column.charge !== null && isChargedOn(column.charge, type) && (isOutputColumn(table, column) || (isAmounts(table) && PRICED_INPUTS[column.name]?.includes(type) === true))
+
+/** Whether the column `name` of `table` is an input the pipeline fills on some entry (`priced_inputs`). */
+export const isPricedInput = (table: Pick<SchemaTable, "name">, name: string): boolean => isAmounts(table) && name in PRICED_INPUTS
+
+/** Whether a field charged as `charge` says is typed on MTAs and on cancellations alike, so holds a default for each (`Charge.default_on_each`). */
+export const hasDefaultOnEach = (charge: SchemaColumn["charge"]): boolean => charge !== null && charge.on.includes("mta") && charge.on.includes("cancellation")
 
 /** The two columns Haute makes for the field `name`: the one typed over what it charges, and what it charges. */
 export const madeFor = (name: string): readonly [override: string, charged: string] => [`${name}${OVERRIDE}`, `${name}${CHARGED}`]
@@ -86,8 +100,8 @@ export function amountKind(table: Table, name: string): AmountKind | null {
 /**
  * The entries an underwriter types the column `name` of the `transaction_details` `table` on;
  * none for one the pipeline or Haute fills, and null for one that is none of its. A field typed
- * on an MTA has its own box there, and one charged on cancellations is no charge of an MTA's, so
- * the override of either is typed on a cancellation alone (`amount_typed_on`).
+ * on an MTA has its own box there, and one charged on cancellations alone is no charge of an
+ * MTA's, so the override of either is typed on a cancellation alone (`amount_typed_on`).
  */
 export function amountTypedOn(table: Table, name: string): readonly TransactionType[] | null {
   const kind = amountKind(table, name)
@@ -95,7 +109,7 @@ export function amountTypedOn(table: Table, name: string): readonly TransactionT
   if (name === REFUND_FEES) return ["cancellation"]
   const typed = amountFields(table).filter((field) => !isOutputColumn(table, field))
   const own = typed.find((field) => field.name === name)
-  if (own !== undefined) return own.charge?.on ?? []
+  if (own !== undefined) return (own.charge?.on ?? []).filter((entry) => !isPricedOn(table, own, entry))
   const over = typed.find((field) => madeFor(field.name)[0] === name)
   return over?.charge?.on.some((entry) => entry !== "new") ? ["cancellation"] : ["mta", "cancellation"]
 }

@@ -9,7 +9,7 @@
  */
 import type { SchemaColumn, SchemaTable } from "../api/types"
 import { TRANSACTION_NAME, type EntryDetailName, isEntryDetail, isManagedDetail, QUOTE_DETAILS, QUOTE_DETAILS_NAME, type TransactionType } from "./quoteIdentity"
-import { amountKind, amountTypedOn, isMadeColumn } from "./transactionAmounts"
+import { amountKind, amountTypedOn, isMadeColumn, isPricedInput } from "./transactionAmounts"
 
 type Table = Pick<SchemaTable, "name" | "inputs" | "outputs">
 type Named = Pick<SchemaColumn, "name">
@@ -73,10 +73,11 @@ export const isWorkedOut = (table: Table, column: Named): boolean =>
 
 /**
  * Whether no condition tests `column` of `table` or tests against it: one Haute works out,
- * which would change what the next check of the same values reads were it to decide what shows,
- * or one it makes in `transaction_details` beside its fields (`_untested`).
+ * which would change what the next check of the same values reads were it to decide what shows;
+ * the fee, which the pipeline fills on a new quote, and the price decides nothing that shows
+ * before it; or one it makes in `transaction_details` beside its fields (`_untested`).
  */
-export const isUntested = (table: Table, column: Named): boolean => isWorkedOut(table, column) || isMadeColumn(table, column)
+export const isUntested = (table: Table, column: Named): boolean => isWorkedOut(table, column) || isPricedInput(table, column.name) || isMadeColumn(table, column)
 
 /** Whether the table `name` is one of Haute's, which a quote holds whole whatever its sheets hide (`kept_whole`). */
 export const keptWhole = (name: string): boolean => name === QUOTE_DETAILS_NAME || name === TRANSACTION_NAME

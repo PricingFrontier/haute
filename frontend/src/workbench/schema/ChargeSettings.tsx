@@ -40,7 +40,7 @@ export function ChargeSettings({ column, charge, block, fixed, set }: {
             className={COMPACT_FIELD_CLASS}
             style={INPUT_STYLE}
           >
-            {choices.map((on) => (
+            {(fixed ? [charge.on] : choices).map((on) => (
               <option key={on.join()} value={on.join()}>
                 {chargedOn(on)}
               </option>

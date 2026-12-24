@@ -1080,15 +1080,15 @@ _FAILURES: dict[str, tuple[Callable[[PipelineGraph], None], str]] = {
 
 
 @pytest.mark.parametrize(
-    ("places", "premium", "policy_fee"), [(2, 1.01, -2.68), (0, 1.0, -3.0), (3, 1.005, -2.675)]
+    ("places", "premium", "fee"), [(2, 1.01, -2.68), (0, 1.0, -3.0), (3, 1.005, -2.675)]
 )
 def test_an_amount_is_rounded_as_it_enters_the_table_half_away_from_zero(
-    places: int, premium: float, policy_fee: float
+    places: int, premium: float, fee: float
 ) -> None:
     graph = with_amounts(_priced(), "workbench_input", "policy_input")
     nodes = {node.id: node.data.config for node in graph.nodes}
     # Each a half to two places as it is written, and under one as a binary float holds it.
-    nodes["amounts"]["code"] = "df = policy_input.select(premium=1.005, policy_fee=-2.675)"
+    nodes["amounts"]["code"] = "df = policy_input.select(premium=1.005, fee=-2.675)"
     [amounts, *_] = nodes["workbench_output"]["tables"]
     for column in amounts["columns"]:
         if column["decimal_places"] is not None:
@@ -1096,8 +1096,8 @@ def test_an_amount_is_rounded_as_it_enters_the_table_half_away_from_zero(
 
     tables = _tables(graph)
 
-    [row] = tables["transaction_details_output"].select("premium", "policy_fee").to_dicts()
-    assert row == {"premium": premium, "policy_fee": policy_fee}
+    [row] = tables["transaction_details_output"].select("premium", "fee").to_dicts()
+    assert row == {"premium": premium, "fee": fee}
     # No other table's numbers are touched.
     assert tables["item_prices_output"]["premium"].to_list() == [20.0, 60.0]
 

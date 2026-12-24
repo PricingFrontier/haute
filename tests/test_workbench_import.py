@@ -744,7 +744,7 @@ def test_no_import_fills_what_a_quote_charges_or_what_says_what_a_change_is() ->
         )
     ]
     spec = FormSpec.model_validate(data)
-    given = b"mta_fee,insured,effective_date,cancellation_reason\n25,Acme,2027-03-01,Sold\n"
+    given = b"fee,insured,effective_date,cancellation_reason\n25,Acme,2027-03-01,Sold\n"
 
     with pytest.raises(ImportRefusedError, match="fills transaction_details, which no Import"):
         run_import(spec, "w_in", {}, source=_no_source, upload=given)

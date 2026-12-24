@@ -544,11 +544,11 @@ def test_what_a_quote_charges_is_no_endorsements_to_change(book: QuoteBook, stor
     typed = {
         **VALUES,
         "quote_details": [AS_AN_MTA],
-        "transaction_details": [{"mta_fee": "25", "override_reason": "Agreed"}],
+        "transaction_details": [{"fee": "25", "override_reason": "Agreed"}],
     }
     quote = action(book, save(book, made, values=typed, document=DOCUMENT))
-    held = "SELECT mta_fee, premium_override FROM transaction_details WHERE quote_option = 2"
-    for changed in ({"mta_fee": "30"}, {"premium_override": "0"}, {"override_reason": ""}):
+    held = "SELECT fee, premium_override FROM transaction_details WHERE quote_option = 2"
+    for changed in ({"fee": "30"}, {"premium_override": "0"}, {"override_reason": ""}):
         values = sheets(book, quote)
         values["policy"][0]["address"] = "2 Low Rd"
         values["transaction_details"][0].update(changed)
@@ -557,7 +557,7 @@ def test_what_a_quote_charges_is_no_endorsements_to_change(book: QuoteBook, stor
     # Sent as they are, or what nobody types there, they stand.
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
-    values["transaction_details"][0].update(mta_fee="25.00", total_charged="1")
+    values["transaction_details"][0].update(fee="25.00", total_charged="1")
     after = endorse(book, quote, values).quote
     assert sql(store, held) == [(25.0, None)]
     [change_kept] = book.activity("A-1", 2).entries[-1].changes

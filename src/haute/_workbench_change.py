@@ -38,6 +38,7 @@ from haute._workbench_amounts import (
     RatesBasis,
     TransactionType,
     charged_of,
+    unread_on,
 )
 from haute._workbench_charge import (
     Amounts,
@@ -343,7 +344,7 @@ def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
     busy, when the whole can be asked for again."""
     if entry.kind == "cancellation":
         return Priced({})
-    document = price(entry.request)
+    document = filled_on(entry.kind, price(entry.request))
     if entry.kind == "new" or isinstance(entry.dates, str):
         return Priced(document)
     try:
@@ -353,6 +354,15 @@ def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
     except Exception as exc:
         return Priced(document, Old(failed=said(exc)))
     return Priced(document, Old(_outputs(answered)))
+
+
+def filled_on(kind: TransactionType, document: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A pipeline's *document* without what it gives the columns of ``transaction_details`` it
+    does not fill on an entry of *kind* (:func:`haute._workbench_amounts.unread_on`)."""
+    part, unread = document.get(TRANSACTION_NAME), unread_on(kind)
+    if not isinstance(part, Mapping) or not unread & part.keys():
+        return document
+    return {**document, TRANSACTION_NAME: {n: v for n, v in part.items() if n not in unread}}
 
 
 class OtherRates(BaseModel):
@@ -409,10 +419,13 @@ class ChargeLine(BaseModel):
     before: float | None
     #: What the entry itself was priced at or had typed; None where it has no amount of its own.
     after: float | None
-    #: What Haute works out, or why it cannot.
+    #: What Haute works out, or why it cannot: on a cancellation, what it refunds.
     worked_out: float | None
     why: str | None
+    #: What is typed over what was worked out.
     override: float | None
+    #: What the entry charges: what was worked out, or typed over it, and on a cancellation
+    #: ``after``, its own amount, beside that.
     charged: float | None
     in_total: bool
 
@@ -453,7 +466,7 @@ class Worked:
 def work_out(entry: Entry, priced: Priced, other: OtherRates | None = None) -> Worked:
     """What *entry*, *priced*, charges, beside what it would on the *other* rates."""
     worked = _charges(entry, priced)
-    own = {**entry.typed, **_outputs(priced.document)}
+    own = _own_amounts(entry, priced)
     old = {} if priced.old is None else priced.old.amounts
     term = (entry.version.charges if entry.version is not None else None) or []
     fields, _ = amount_fields(entry.form)
@@ -502,9 +515,19 @@ def charged_amounts(answer: EntryCharge) -> dict[str, float | None]:
     }
 
 
+def _own_amounts(entry: Entry, priced: Priced) -> dict[str, float | None]:
+    """The amount of its own each field of *entry* has: what the pipeline gave one it fills on
+    such an entry, and what the underwriter typed of any other."""
+    answered = _outputs(priced.document)
+    return {
+        each.name: (answered if entry.kind in each.priced else entry.typed).get(each.name)
+        for each in amount_fields(entry.form)[0]
+    }
+
+
 def _charges(entry: Entry, priced: Priced) -> Charges:
     fields, places = amount_fields(entry.form)
-    amounts = {**entry.typed, **_outputs(priced.document)}
+    amounts = _own_amounts(entry, priced)
     if entry.version is None:
         return charges(fields, places, amounts)
     change = Change(
@@ -599,9 +622,9 @@ def _notices(entry: Entry, worked: Charges, old: Amounts, changed: list[ChangedI
         notices.extend(
             f"This refunds more {_words(line.name)} than was charged."
             for line in worked.lines
-            if line.charged is not None
-            and line.charged < 0
-            and _sum(term, line.name) + Fraction(repr(line.charged)) < 0
+            if line.settled is not None
+            and line.settled < 0
+            and _sum(term, line.name) + Fraction(repr(line.settled)) < 0
         )
     if entry.kind == "cancellation" and (worked.total or 0) > 0:
         notices.append("This cancellation charges the customer.")
@@ -609,5 +632,5 @@ def _notices(entry: Entry, worked: Charges, old: Amounts, changed: list[ChangedI
 
 
 def _words(name: str) -> str:
-    """A field's name as a sentence says it: ``policy_fee`` as "policy fee"."""
+    """A field's name as a sentence says it: ``survey_fee`` as "survey fee"."""
     return " ".join(name.split("_")).strip()

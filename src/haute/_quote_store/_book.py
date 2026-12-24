@@ -945,9 +945,9 @@ class QuoteBook:
         }
         counts = any(each["option"] == source.option and "amounts" in each for each in entries)
         if kind == "mta" and counts:
-            fields, _ = amount_fields(self._form)
             amounts = next(iter(rows[TRANSACTION_NAME]), {})
-            held["priced"] = {each.name: amounts.get(each.name) for each in fields if each.output}
+            priced = _amounts_table(self._form).priced_outputs
+            held["priced"] = {column.name: amounts.get(column.name) for column in priced}
         return held
 
     def _term_charges(

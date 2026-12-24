@@ -104,7 +104,8 @@ def endorsed(
     after = {name: list(held) for name, held in rows.items()}
     writes: dict[str, TableWrites] = {}
     for table in form.data_schema.tables:
-        if not table.has_inputs:
+        # What the entry is and what it charges stay as they are, whichever sheets show them.
+        if not table.has_inputs or table.name == TRANSACTION_NAME:
             continue
         name = table.name
         held, now = rows.get(name, []), typed[name]

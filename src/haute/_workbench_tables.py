@@ -473,7 +473,11 @@ def _output_side(table: SchemaTable) -> WorkbenchTable:
         side="output",
         port=f"{table.name}_output",
         rows=table.rows,
-        columns=[*identity, *carried, *(_column(table, column) for column in table.own_outputs)],
+        columns=[
+            *identity,
+            *carried,
+            *(_column(table, column) for column in (*table.own_outputs, *table.priced_inputs())),
+        ],
         key=None if index is None else index.name,
         index_kind=index.index if alone and index is not None else None,
         index_values=index_values(index) if alone and index is not None else [],
@@ -1200,18 +1204,23 @@ def starting_value(
     table: SchemaTable, column: SchemaColumn, kind: TransactionType = "new"
 ) -> str | bool | None:
     """What a new entry of *kind* starts *column* with: its default, in a one-row input table,
-    as if typed; None for none, for any other table's column, which takes none, and for one
-    typed on other entries alone (:func:`haute._workbench_form.typed_on`), as an MTA's fee is on
-    a new quote (``startingValue`` in the view)."""
+    as if typed, a cancellation's own for one typed on MTAs too. None for none, for any other
+    table's column, which takes none, and for one typed on other entries alone
+    (:func:`haute._workbench_form.typed_on`), as the fee is on a new quote (``startingValue`` in
+    the view)."""
     entries = typed_on(table, column.name)
+    on_each = column.charge is not None and column.charge.default_on_each
+    start = (
+        column.cancellation_default if on_each and kind == "cancellation" else column.default_value
+    )
     if (
         not table.is_output(column.name)
         and (entries is None or kind in entries)
         and table.rows == "one"
         and not column.index
-        and _filled(column.default_value)
+        and _filled(start)
     ):
-        return column.default_value
+        return start
     return None
 
 

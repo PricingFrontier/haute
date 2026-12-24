@@ -73,6 +73,8 @@ PLACEMENT = frozenset({"x", "y", "w", "h"})
 #: What a component's file never holds: its id, the editor's; its name, its file's; and
 #: where it sits, its sheet's.
 NOT_IN_COMPONENT_FILE = PLACEMENT | {"id", "name"}
+#: The settings a field of ``transaction_details`` alone has.
+AMOUNT_ALONE = frozenset({"charge", "cancellation_default"})
 #: The settings an output column cannot have: the rules of what is typed into it. Required
 #: is not among them: marking a quote final needs a value in an output column as in an input.
 INPUT_ONLY = (
@@ -403,14 +405,14 @@ else:
     ColumnFile = _derived(
         "ColumnFile",
         SchemaColumn,
-        drop=frozenset({"charge"}),
+        drop=AMOUNT_ALONE,
         replace={"name": (Name, ...)},
         required=frozenset({"type"}),
     )
     QuoteDetailsColumnFile = _derived(
         "QuoteDetailsColumnFile",
         SchemaColumn,
-        drop=frozenset({"id", "type", "index", "charge"}),
+        drop=frozenset({"id", "type", "index"}) | AMOUNT_ALONE,
         replace={"name": (Name, ...)},
     )
     #: A field of ``transaction_details``, always a Decimal.

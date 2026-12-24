@@ -66,6 +66,7 @@ from haute._workbench_config import WorkbenchConfig
 if TYPE_CHECKING:
     from haute._workbench_params import ParamValues
 from haute._workbench_folder_files import (
+    AMOUNT_ALONE,
     COMPONENT,
     COMPONENT_FILES,
     DETAILS_ANY,
@@ -483,7 +484,7 @@ def _table_file_model(table: SchemaTable, problems: list[str]) -> TableFile:
     defaults; one set is a problem."""
     inputs: list[dict[str, Any]] = []
     for column in table.own_inputs:
-        data = column.model_dump(mode="json", exclude={"charge"})
+        data = column.model_dump(mode="json", exclude={*AMOUNT_ALONE})
         if column.options_source is not None:
             # Its values are its params file's, read with the form (READ-25): only the
             # reference is written.
@@ -491,7 +492,7 @@ def _table_file_model(table: SchemaTable, problems: list[str]) -> TableFile:
         inputs.append(data)
     outputs: list[dict[str, Any]] = []
     for column in table.own_outputs:
-        data = column.model_dump(mode="json", exclude={"charge"})
+        data = column.model_dump(mode="json", exclude={*AMOUNT_ALONE})
         # A table of outputs alone's index of values holds its allowed values as an input
         # does, written as its params file's reference alone.
         held = INDEX_VALUES_SETTINGS if column.index == "values" else ()

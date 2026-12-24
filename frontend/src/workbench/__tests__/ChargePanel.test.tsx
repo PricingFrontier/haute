@@ -38,9 +38,8 @@ const charge = (kind: "mta" | "cancellation", given: Partial<EntryCharge>): Entr
 })
 const MTA_CHARGE = charge("mta", {
   lines: [
-    line("mta_fee", { charged: 25, worked_out: 25 }),
+    line("fee", { before: null, after: 25, charged: 25, worked_out: 25 }),
     line("premium", { before: 1000, after: 1200, worked_out: 100.82, charged: 100.82 }),
-    line("policy_fee"),
     line("survey_fee"),
     line("levy", { before: 10, after: 12, worked_out: 1.01, charged: 1.01, in_total: false }),
   ],
@@ -52,15 +51,15 @@ const MTA_CHARGE = charge("mta", {
   ],
   notices: ["The survey fee charged is not the pipeline's."],
 })
+/** Charging a fee of 50, and giving back the 40 charged at the start. */
 const CANCELLATION_CHARGE = charge("cancellation", {
   lines: [
-    line("cancellation_fee", { charged: 50, worked_out: 50 }),
+    line("fee", { before: 40, after: 50, worked_out: -40, charged: 10 }),
     line("premium", { before: 1000, worked_out: -504.11, charged: -504.11 }),
-    line("policy_fee", { before: 40 }),
-    line("survey_fee", { before: 0 }),
+    line("survey_fee", { worked_out: 0 }),
     line("levy", { before: 10, worked_out: -5.04, charged: -5.04, in_total: false }),
   ],
-  total: -454.11,
+  total: -494.11,
 })
 
 const initial = { form: useWorkbenchFormStore.getState(), preview: useWorkbenchPreviewStore.getState(), pricing: useWorkbenchPricingStore.getState(), view: useWorkbenchViewStore.getState() }
@@ -108,9 +107,9 @@ describe("ChargePanel", () => {
       opened(MTA, MTA_CHARGE)
 
       // Over the term first, then charged once: the new quote's alone are to be added.
-      expect(shownLines()).toEqual(["premium", "mta_fee", "levy"])
+      expect(shownLines()).toEqual(["premium", "fee", "levy"])
       expect(cells("premium")).toEqual(["1,000.00", "1,200.00", "100.82"])
-      expect(cells("mta_fee")).toEqual(["", "", "25.00"])
+      expect(cells("fee")).toEqual(["", "", "25.00"])
       expect(cells("levy")).toEqual(["10.00", "12.00", "1.01"])
       expect(screen.getByTestId("charge-total")).toHaveTextContent("125.82")
       expect(screen.getByRole("radio", { name: /^Inception/ })).toBeChecked()
@@ -126,12 +125,12 @@ describe("ChargePanel", () => {
       opened(MTA, MTA_CHARGE)
       expect(screen.queryByLabelText(/Override reason/)).toBeNull()
 
-      key("Mta fee", "30")
+      key("Fee", "30")
       key("Full-term premium override", "90")
       key("Override reason", "Agreed with the broker")
       fireEvent.click(screen.getByRole("radio", { name: /^Effective date/ }))
 
-      expect(transaction()).toMatchObject({ mta_fee: "30", premium_override: "90", override_reason: "Agreed with the broker", rates_basis: "Effective date" })
+      expect(transaction()).toMatchObject({ fee: "30", premium_override: "90", override_reason: "Agreed with the broker", rates_basis: "Effective date" })
       // What was worked out is for the values before.
       expect(screen.getByTestId("charged-premium")).toHaveStyle({ opacity: "0.5" })
     })
@@ -139,13 +138,13 @@ describe("ChargePanel", () => {
     it("adds a line for a fee charged once before, to charge more of or give back", () => {
       opened(MTA, MTA_CHARGE)
       const add = screen.getByRole("combobox", { name: "Add a fee or refund" })
-      expect(within(add).getAllByRole("option").map((option) => option.textContent)).toEqual(["Add a fee or refund", "Survey fee", "Policy fee"])
+      expect(within(add).getAllByRole("option").map((option) => option.textContent)).toEqual(["Add a fee or refund", "Survey fee"])
 
-      fireEvent.change(add, { target: { value: "policy_fee" } })
-      key("Policy fee override", "-40")
+      fireEvent.change(add, { target: { value: "survey_fee" } })
+      key("Survey fee override", "-40")
 
-      expect(transaction()).toMatchObject({ policy_fee_override: "-40" })
-      expect(shownLines()).toEqual(["premium", "mta_fee", "policy_fee", "levy"])
+      expect(transaction()).toMatchObject({ survey_fee_override: "-40" })
+      expect(shownLines()).toEqual(["premium", "fee", "survey_fee", "levy"])
     })
 
     it("says why an amount or the other rates could not be worked out, until it is typed over", () => {
@@ -163,14 +162,15 @@ describe("ChargePanel", () => {
   })
 
   describe("on a cancellation", () => {
-    it("shows what was charged and what goes back, with every fee the term was charged", () => {
+    it("shows what was charged and what goes back, its own fee on a line apart from the fees it refunds", () => {
       opened(CANCELLATION, CANCELLATION_CHARGE)
 
-      expect(shownLines()).toEqual(["premium", "cancellation_fee", "policy_fee", "levy"])
+      expect(shownLines()).toEqual(["premium", "fee", "fee-refunded", "levy"])
       expect(cells("premium")).toEqual(["1,000.00", "504.11"])
-      expect(cells("policy_fee")).toEqual(["40.00", "0.00"])
+      expect([cells("fee"), cells("fee-refunded")]).toEqual([["", "-50.00"], ["40.00", "40.00"]])
+      expect(screen.getByRole("rowheader", { name: "Fee refunded" })).toBeInTheDocument()
       expect(screen.getByRole("rowheader", { name: "Total refunded" })).toBeInTheDocument()
-      expect(screen.getByTestId("charge-total")).toHaveTextContent("454.11")
+      expect(screen.getByTestId("charge-total")).toHaveTextContent("494.11")
       expect(screen.queryByRole("combobox", { name: "Add a fee or refund" })).toBeNull()
       expect(screen.queryByRole("radiogroup")).toBeNull()
     })
@@ -184,25 +184,35 @@ describe("ChargePanel", () => {
     it("asks for a refund typed over, keeping it as a charge below 0, and for its own fee as a charge", () => {
       opened(CANCELLATION, CANCELLATION_CHARGE)
       key("Full-term premium override", "480")
-      key("Cancellation fee", "35")
+      key("Fee", "35")
+      key("Fee override", "20")
 
-      expect(transaction()).toMatchObject({ premium_override: "-480", cancellation_fee: "35" })
+      expect(transaction()).toMatchObject({ premium_override: "-480", fee: "35", fee_override: "-20" })
       expect(screen.getByLabelText("Full-term premium override")).toHaveValue("480.00")
     })
 
+    it("says why the fees refunded could not be worked out on their own line, its own fee being known", () => {
+      const unknown = line("fee", { before: null, after: 50, why: "ABC-1/1 holds no amounts, so type each refund", charged: null })
+      opened(CANCELLATION, { ...CANCELLATION_CHARGE, lines: [unknown], total: null })
+
+      expect([cells("fee"), cells("fee-refunded")]).toEqual([["", "-50.00"], ["—", "—"]])
+      expect(screen.getByTestId("charge-fee-refunded")).toHaveTextContent("Could not be worked out: ABC-1/1 holds no amounts")
+      expect(screen.getByTestId("charge-fee")).not.toHaveTextContent("Could not be worked out")
+    })
+
     it("takes effect on the inception while it is cancelled from it, its fees refunded and its own emptied, once", () => {
-      opened(CANCELLATION, CANCELLATION_CHARGE, { cancellation_fee: "35" })
+      opened(CANCELLATION, CANCELLATION_CHARGE, { fee: "35" })
       fireEvent.click(screen.getByRole("checkbox", { name: "Cancelled from inception" }))
 
-      expect(transaction()).toEqual({ ...CANCELLATION, cancelled_from_inception: true, effective_date: "2026-01-01", cancellation_fee: "", refund_fees: true })
+      expect(transaction()).toEqual({ ...CANCELLATION, cancelled_from_inception: true, effective_date: "2026-01-01", fee: "", refund_fees: true })
       expect(screen.getByLabelText("Effective date")).toBeDisabled()
       // Each is changeable after.
       fireEvent.click(screen.getByRole("checkbox", { name: "Refund fees" }))
-      key("Cancellation fee", "10")
-      expect(transaction()).toMatchObject({ cancellation_fee: "10", refund_fees: false })
+      key("Fee", "10")
+      expect(transaction()).toMatchObject({ fee: "10", refund_fees: false })
 
       fireEvent.click(screen.getByRole("checkbox", { name: "Cancelled from inception" }))
-      expect(transaction()).toEqual({ ...CANCELLATION, cancelled_from_inception: false, effective_date: "", cancellation_fee: "", refund_fees: false })
+      expect(transaction()).toEqual({ ...CANCELLATION, cancelled_from_inception: false, effective_date: "", fee: "", refund_fees: false })
       expect(screen.getByLabelText("Effective date")).toBeEnabled()
     })
   })
@@ -216,19 +226,19 @@ describe("ChargePanel", () => {
   })
 
   it("is the sample's in Preview, each edit one undo step", () => {
-    const sample = { quote_details: [DATES], transaction_details: [{ ...CANCELLATION, cancellation_fee: "35" }] }
+    const sample = { quote_details: [DATES], transaction_details: [{ ...CANCELLATION, fee: "35" }] }
     const spec = { ...form, sample }
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: false })
     useWorkbenchFormStore.setState({ form: spec })
     useWorkbenchPricingStore.setState({ price: { basis: previewBasis(spec), sample: {}, tables: {}, charge: CANCELLATION_CHARGE } as unknown as SamplePrice })
     render(<ChargePanel />)
-    expect(screen.getByTestId("charge-total")).toHaveTextContent("454.11")
+    expect(screen.getByTestId("charge-total")).toHaveTextContent("494.11")
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Cancelled from inception" }))
     const typed = useWorkbenchFormStore.getState()
     expect(typed.form?.sample).toEqual({
       quote_details: [DATES],
-      transaction_details: [{ ...CANCELLATION, cancelled_from_inception: true, effective_date: "2026-01-01", cancellation_fee: "", refund_fees: true }],
+      transaction_details: [{ ...CANCELLATION, cancelled_from_inception: true, effective_date: "2026-01-01", fee: "", refund_fees: true }],
     })
     expect(typed.undoStack).toEqual([spec])
   })

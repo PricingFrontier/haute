@@ -24,16 +24,18 @@ from haute._json_values import JsonValueError, json_value
 from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
-from haute._workbench_amounts import TOTAL_CHARGED, TRANSACTION_NAME, charged_of
+from haute._workbench_amounts import TOTAL_CHARGED, TRANSACTION_NAME, charged_of, unread_on
 from haute._workbench_charge import Charges
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
+    TRANSACTION_TYPE,
     Cell,
     FormSpec,
     SchemaColumn,
     SchemaTable,
     cancels,
+    entry_type,
     identity_names,
     kept_whole,
     worked_out,
@@ -346,6 +348,7 @@ def with_outputs(
     or one key on two rows, is refused with nothing written: a pricing that passed
     ``output_misfit`` never gives one."""
     sides = {table.name: table for table in output_tables(form)}
+    unread = _unread(rows)
     given: dict[str, Rows] = dict(rows)
     for table in form.data_schema.tables:
         if not (table.has_inputs and table.has_outputs):
@@ -355,6 +358,8 @@ def with_outputs(
         aside = identity_names(form.reference)
         filled = [column.name for column in side.columns if column.name not in aside]
         filled = [name for name in filled if name != side.key]
+        if table.name == TRANSACTION_NAME:
+            filled = [name for name in filled if name not in unread]
         part = None if document is None else document.get(table.name)
         held = [dict(row) for row in given.get(table.name, [])]
         if side.key is None:
@@ -380,6 +385,13 @@ def with_outputs(
             row.update({name: _finite(record.get(name)) for name in filled})
         given[table.name] = held
     return given
+
+
+def _unread(rows: Mapping[str, Rows]) -> frozenset[str]:
+    """The columns of ``transaction_details`` the pipeline fills on some entries and not on the
+    one *rows* are (:func:`haute._workbench_amounts.unread_on`)."""
+    transaction = next(iter(rows.get(TRANSACTION_NAME) or ()), {})
+    return unread_on(entry_type(transaction.get(TRANSACTION_TYPE)) or "new")
 
 
 def without_charges(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Rows]:
@@ -417,8 +429,10 @@ def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
     """The outputs held in *rows* (by table name) rendered as the pricing rendered them:
     each output table's rows by name, pruned and JSON-safe. An input table gives its output
     side's columns of each stored row holding an output value, a one-row table its one
-    row's; a table of outputs alone its rows in its index's order, the index among them."""
+    row's; a table of outputs alone its rows in its index's order, the index among them. An
+    amount typed on the entry, where the pipeline fills it on others, is no output of it."""
     sides = {table.name: table for table in output_tables(form)}
+    unread = _unread(rows)
     document: dict[str, Any] = {}
     for table in form.data_schema.tables:
         if not table.has_outputs:
@@ -431,6 +445,8 @@ def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
         if table.has_inputs:
             side = sides[table.name]
             names = [column.name for column in side.columns]
+            if table.name == TRANSACTION_NAME:
+                names = [name for name in names if name not in unread]
             outputs = [column.name for column in table.own_outputs]
             if table.rows == "many":
                 held = [row for row in held if any(holds_output(row.get(n)) for n in outputs)]
@@ -472,13 +488,18 @@ def _row_cells(
     whole: bool = False,
 ) -> dict[str, Cell]:
     """*row*'s cells, its *kept* values in its kept field; with *whole*, as a cancellation's
-    say, an unticked box is a cell of its own, told from one holding nothing."""
+    say, an unticked box is a cell of its own, told from one holding nothing. An amount the
+    pipeline filled is no cell, though an input holds it: it is read among its outputs."""
     details = table.name == QUOTE_DETAILS_NAME
     # The identity a table of the form's leads with is no cell of its sheet.
     identity = {column.name for column in table.inputs[: len(table.inputs) - len(table.own_inputs)]}
+    kind = entry_type(row.get(TRANSACTION_TYPE)) or "new"
+    priced = {column.name for column in table.priced_inputs(kind)}
     cells: dict[str, Cell] = {}
     for column in table.inputs:
         if column.index == "numbered" or (not details and column.name in identity):
+            continue
+        if column.name in priced:
             continue
         value = row.get(column.name)
         cell = False if whole and value is False else sheet_cell(column, value)

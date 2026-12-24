@@ -1448,7 +1448,7 @@ def test_the_containers_quote_route_reads_the_request_as_sent(project: Path) -> 
                     {"transaction_details": {"transaction_type": "mta"}},
                     {"transaction_details": {"transaction_type": "cancellation"}},
                     {"haute_previous": {}},
-                    {"transaction_details": {"mta_fee": 25}},
+                    {"transaction_details": {"fee": 25}},
                 )
             ]
             # Rows whose outputs could not be put back on them: one holding no key, and two
@@ -1503,7 +1503,7 @@ def test_the_containers_quote_route_reads_the_request_as_sent(project: Path) -> 
             "transaction_details.transaction_type is 'mta'",
             "transaction_details.transaction_type is 'cancellation'",
             "haute_previous is given",
-            "transaction_details.mta_fee is given",
+            "transaction_details.fee is given",
         ),
         strict=True,
     ):

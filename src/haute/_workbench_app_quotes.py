@@ -524,7 +524,8 @@ async def _endorsement_warnings(app: QuoteApp, work: Endorsement) -> list[dict[s
             problems.append(unpriced(which, str(refused)))
     if problems:
         return problems
-    return price_warnings(app.form, documents["stored"], documents["endorsed"], PRICE_TOLERANCE)
+    stored, endorsed = documents["stored"], documents["endorsed"]
+    return price_warnings(app.form, work.quote.kind, stored, endorsed, PRICE_TOLERANCE)
 
 
 def _saved_charge(charge: EntryCharge) -> WorkbenchAppSavedCharge:

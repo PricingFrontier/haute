@@ -6454,6 +6454,7 @@ export interface SchemaTable {
   rows: 'one' | 'many';
 }
 export interface SchemaColumn {
+  cancellation_default: string | boolean;
   charge: Charge | null;
   decimal_places: number | null;
   default_value: string | boolean;
@@ -7042,9 +7043,9 @@ export interface WorkbenchAppQuoteResponse {
   };
 }
 /**
- * An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
- * with who marked it final, bound or actioned it, closed it or archived it and when. Times are
- * ISO 8601, in UTC.
+ * An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row
+ * and what kind of entry it is, with who marked it final, bound or actioned it, closed it or
+ * archived it and when. Times are ISO 8601, in UTC.
  */
 export interface WorkbenchAppQuote {
   amounts_held: boolean;

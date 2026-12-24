@@ -195,7 +195,7 @@ A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellatio
 1. On the policy's page, choose **MTA** or **Cancel policy** in **Actions** on the row the policy now stands at: the bound quote or, once it has been changed, its latest actioned MTA.
 2. Key the **Effective date**, any day from the policy's inception to its expiry. After an MTA or an amendment, the next change can't be dated before it.
     - An MTA also asks for its **Rates basis**, which day's rates to price it on.
-    - A cancellation needs its **Cancellation reason**, and can take a **Cancellation fee**. Tick **Cancelled from inception** for a policy that should never have begun: it needs no date.
+    - A cancellation needs its **Cancellation reason**, and can take a **Fee**. Tick **Cancelled from inception** for a policy that should never have begun: it needs no date.
 3. **Create** makes the change the policy's next option (`ABC-1/2` from `ABC-1/1`), at the stage **Quote**, and opens it.
 4. For an MTA, type what changes. [What it charges](#what-it-charges) shows above the sheets as you type. **Save** keeps it, as it does a quote.
 5. When the insured agrees, press **Action**. The change becomes **Actioned**, and the policy now stands as it says.
@@ -220,14 +220,15 @@ A panel above the sheets of an MTA or a cancellation shows what it charges, line
 - **Rates basis** has **Inception**, the rates the policy was sold on, and **Effective date**, the rates on the day of the change. Each shows its total, so you can see both before you choose.
 - Each line shows the amount for the full term **Before** and **After** the change, and what is **Charged** for the days left.
 - Type the MTA's own fee on its line.
-- **Add a fee or refund** adds a line for another fee, such as the policy fee, to charge it again or give some of it back.
+- **Add a fee or refund** adds a line for another fee the policy was charged, such as a survey fee, to charge it again or give some of it back.
 - **What changed** lists everything that differs from the policy as it was.
 
 **On a cancellation:**
 
 - Each line shows what has been **Charged so far** and the **Refund**.
+- **Fee** is what the cancellation itself charges: type it on its line. **Fee refunded** is what goes back of the fees charged before it.
 - Fees are kept unless you tick **Refund fees**, which refunds them all. To refund only some, type each one's refund.
-- **Cancelled from inception** refunds everything. It ticks **Refund fees** and clears the cancellation fee, and you can change either after.
+- **Cancelled from inception** refunds everything. It ticks **Refund fees** and clears the cancellation's own fee, and you can change either after.
 
 **To charge or refund a different amount,** type it under **Override** on its line, and say why. On a cancellation, type what goes back to the customer. Clear it to go back to the amount worked out.
 

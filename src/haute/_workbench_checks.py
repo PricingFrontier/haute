@@ -11,8 +11,10 @@ gives one to a column of another type, text is read as the number it is, as the 
 a typed cell, and a value that is no number is within no range. The rules of an input the
 sheets hide for the quote's values are not checked: nobody could put it right. An output's
 are always checked, as the pipeline fills it whatever the sheets show. An output of
-``transaction_details`` is Required on the entries it is charged on and no other, so an amount
-the pipeline failed to work out is never taken for none.
+``transaction_details`` is Required on the entries it is charged on and no other, and so is the
+fee on a new quote, which the pipeline fills there though it is an input
+(``haute._workbench_amounts.PRICED_INPUTS``), so an amount the pipeline failed to work out is
+never taken for none. The fee's own rules are those of what is typed, on an MTA or a cancellation.
 
 An MTA and a cancellation have checks of their own, made whatever the sheets hide: Required on
 the effective date, an MTA's rates and a cancellation's reason; the period, that the effective
@@ -44,6 +46,7 @@ from haute._workbench_amounts import (
     TRANSACTION_NAME,
     charged_of,
     override_of,
+    priced_on,
 )
 from haute._workbench_form import (
     POLICY_DATES,
@@ -95,16 +98,16 @@ def _blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _kinds(column: SchemaColumn, *, hidden: bool = False, charged: bool = False) -> list[CheckKind]:
+def _kinds(column: SchemaColumn, *, hidden: bool = False, priced: bool = False) -> list[CheckKind]:
     """The checks *column* gives, in their order: none of an index, which is always filled,
-    and none of the rules of an input the sheets hide. One *charged* is an amount the pipeline
-    fills on an entry it is charged on, which is Required."""
+    and none of the rules of an input the sheets hide. One *priced* is an amount the pipeline
+    fills on the entry, which is Required whatever hides it."""
     if column.index is not None:
         return []
     kinds: list[CheckKind] = []
+    if priced or (column.required and not hidden):
+        kinds.append("required")
     if not hidden:
-        if column.required or charged:
-            kinds.append("required")
         if column.min is not None or column.max is not None:
             kinds.append("range")
         if column.options:
@@ -197,9 +200,10 @@ def quote_checks(
                 checks.append(Check(kind, table.name, column.name, passed, period=within))
             named = (table.name, column.name)
             off = is_input and (named in hidden or named in locked)
-            charge = None if is_input else column.charge
-            charged = charge is not None and charge.on_entry(entry)
-            for kind in _kinds(column, hidden=off, charged=charged):
+            priced = column.charge is not None and entry in priced_on(
+                column.name, column.charge, output=not is_input
+            )
+            for kind in _kinds(column, hidden=off, priced=priced):
                 failing = [row for row in tested if not _passes(kind, column, row.get(column.name))]
                 checks.append(
                     Check(

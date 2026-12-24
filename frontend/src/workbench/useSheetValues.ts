@@ -30,8 +30,9 @@ import { ENTRY_DETAILS, entryDetails, TRANSACTION_NAME, QUOTE_DETAILS, QUOTE_DET
 import { sampleEarliest } from "../utils/policyChange"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
-import { amountKind, chargedAmounts, isAmounts } from "../utils/transactionAmounts"
+import { amountKind, chargedAmounts, isAmounts, isPricedInput, isPricedOn } from "../utils/transactionAmounts"
 import { withSampleCell, withSampleRows, type SampleRow, type SampleValue } from "../utils/workbenchForm"
+import { holdsOutput } from "../utils/workbenchTables"
 
 export interface SheetValues {
   rows: RowsByTable
@@ -147,8 +148,10 @@ function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
  * `rows` with the cells Haute works out from `values` and the price they were given, whatever
  * each held: quote_details' validation_passed, ticked while every check passes (`quoteChecks`,
  * which Validation reads too, with the earliest day a change can take effect on); and in
- * `transaction_details` its rating_date (`ratingDate`) and what the entry charges
- * (`chargedAmounts`), empty where that is not known. A quote held to reading with no charge worked out shows what it was kept with.
+ * `transaction_details` its rating_date (`ratingDate`), what the entry charges
+ * (`chargedAmounts`) and what the pipeline fills though it is an input (`isPricedInput`), empty
+ * where that is not known. A quote held to reading with no charge worked out shows what it was
+ * kept with.
  */
 function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null, earliest: string | null, readOnly: boolean): RowsByTable {
   const passed = quoteChecks(form, values, checkedPrice(price), earliest).every((check) => check.passed)
@@ -159,7 +162,13 @@ function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, p
   const charge = price?.charge ?? null
   if (table === undefined || (charge === null && readOnly)) return settled
   const amounts = chargedAmounts(charge)
-  const charged = table.inputs.filter(({ name }) => amountKind(table, name) === "worked_out").map(({ name }) => [name, String(amounts[name] ?? "")])
+  const [answered = {}] = price?.tables[TRANSACTION_NAME] ?? []
+  const type = transactionType(values)
+  const charged = table.inputs.flatMap((column): [string, string][] => {
+    const { name } = column
+    if (amountKind(table, name) === "worked_out") return [[name, String(amounts[name] ?? "")]]
+    return isPricedInput(table, name) && isPricedOn(table, column, type) ? [[name, holdsOutput(answered[name]) ? String(answered[name]) : ""]] : []
+  })
   return { ...settled, [TRANSACTION_NAME]: [{ ...transaction, ...Object.fromEntries(charged) }] }
 }
 

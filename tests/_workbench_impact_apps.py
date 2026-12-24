@@ -89,13 +89,13 @@ STAGING_FORM = form_of(
 STAGING_CODE = "df = policy_details_input.select(premium=pl.col('exposure') / 4, fee=pl.lit(25.0))"
 
 
-def amounts_code(premium: str, policy_fee: str = "0.0") -> str:
+def amounts_code(premium: str, fee: str = "0.0") -> str:
     """What fills ``transaction_details`` with a *premium* of a column of the policy's, for a
     pipeline that also reads the day whose rates price it."""
     return (
         "df = policy_details_input.join(transaction_details_input, "
         "on=['quote_reference', 'quote_option'], how='left', validate='1:1').select("
-        f"premium={premium}, policy_fee=pl.lit({policy_fee}))"
+        f"premium={premium}, fee=pl.lit({fee}))"
     )
 
 

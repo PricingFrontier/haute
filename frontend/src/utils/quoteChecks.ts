@@ -11,7 +11,7 @@
  * of a many-row table names its rows by their index. An empty value passes a range and
  * allowed values. The rules of an input the sheets hide for the values are not checked;
  * an output's always are, and one of `transaction_details` is Required on the entries it is
- * charged on and no other. An MTA and a cancellation have checks of their own, made whatever
+ * charged on and no other, as the fee is on a new quote, which the pipeline fills there. An MTA and a cancellation have checks of their own, made whatever
  * the sheets hide: that its effective date, an MTA's rates and a cancellation's reason hold a
  * value, that the date is in the period a change can take effect in, that what it charges for
  * each field it can is known, and that anything typed over has its reason. The rules of an input
@@ -22,7 +22,7 @@ import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
 import { earliestChange, ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
-import { amountFields, chargedAmounts, type ChargedAmounts, isAmounts, isChargedOn, madeFor, OVERRIDE_REASON, roundedAmount } from "./transactionAmounts"
+import { amountFields, chargedAmounts, type ChargedAmounts, isAmounts, isChargedOn, isPricedOn, madeFor, OVERRIDE_REASON, roundedAmount } from "./transactionAmounts"
 import { dayText } from "./isoDate"
 import { KEPT_KEY, rowFilled, typedIndexValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"
@@ -57,14 +57,14 @@ export interface QuoteCheck {
 
 /**
  * The checks a column gives, in their order (`_kinds`): none of an index, and none of the rules
- * of an input the sheets hide. One `charged` is an amount the pipeline fills on an entry it is
- * charged on, which is Required.
+ * of an input the sheets hide. One `priced` is an amount the pipeline fills on the entry, which
+ * is Required whatever hides it.
  */
-function kinds(column: SchemaColumn, hidden: boolean, charged: boolean): CheckKind[] {
+function kinds(column: SchemaColumn, hidden: boolean, priced: boolean): CheckKind[] {
   if (column.index !== null) return []
   const given: CheckKind[] = []
+  if (priced || (column.required && !hidden)) given.push("required")
   if (!hidden) {
-    if (column.required || charged) given.push("required")
     if (column.min !== null || column.max !== null) given.push("range")
     if (column.options.length > 0) given.push("allowed")
   }
@@ -206,9 +206,9 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
         else checks.push({ ...check, passed: kind === "charged" ? (price?.charged[column.name] ?? null) !== null : cellText(row, column.name) !== null })
       }
       const off = !output && (hidden.has(columnKey(table.name, column.name)) || isLockedInput(table, column, type))
-      const charged = output && column.charge !== null && isChargedOn(column.charge, type)
-      for (const kind of kinds(column, off, charged)) {
-        const failing = held.filter((row) => !(output ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, table, column, row.typed[column.name], row.filled)))
+      const priced = isPricedOn(table, column, type)
+      for (const kind of kinds(column, off, priced)) {
+        const failing = held.filter((row) => !(output || priced ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, table, column, row.typed[column.name], row.filled)))
         checks.push({ kind, table: table.name, column: column.name, passed: failing.length === 0, rows: table.rows === "many" ? failing.map((row) => row.name) : [] })
       }
     }

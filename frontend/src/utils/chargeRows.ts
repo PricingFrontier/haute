@@ -1,7 +1,8 @@
 /**
  * What the charge panel of an MTA or a cancellation shows of `transaction_details` (specs/workbench):
- * which of its fields have a line, in what order, which boxes each has, and how a cancellation says
- * an amount. What an entry charges is stored as a charge, so what a cancellation gives back is below
+ * which of its fields have a line, in what order, which box each has, and how a cancellation says
+ * an amount. A cancellation charges a fee of its own beside what it gives back of the term's, so
+ * the two have a line each. What an entry charges is stored as a charge, so what a cancellation gives back is below
  * 0: its panel shows it as a refund, and turns the sign of a refund typed over to store it.
  */
 import type { EntryCharge, SchemaColumn, SchemaTable } from "../api/types"
@@ -14,11 +15,13 @@ import type { SampleRow } from "./workbenchForm"
 /** What an entry charges for one field, as it was worked out. */
 export type ChargeLine = EntryCharge["lines"][number]
 
-/** A field's line on the panel. */
+/** A field's line on the panel, or one of a cancellation's two for a field it charges of its own. */
 export interface ChargeRow {
   field: SchemaColumn
   /** What was worked out for it; null before anything is. */
   line: ChargeLine | null
+  /** It says what the cancellation gives back of the field, under the line of what it charges. */
+  refund: boolean
   /** It is typed on the entry, in a box of its own. */
   own: boolean
   /** What Haute works out for it takes an amount typed over. */
@@ -42,8 +45,8 @@ const typedText = (row: SampleRow, name: string): boolean => {
 /**
  * The lines of a `change` whose `transaction_details` `table` holds `typed`, charged as `charge`
  * says (null before it is worked out): every field over the term, every one charged on the entry,
- * any with an amount typed over it, those `added` to an MTA, and on a cancellation any the term
- * was charged or whose refund is not known.
+ * any with an amount typed over it, those `added` to an MTA, and on a cancellation what is given
+ * back of any the term was charged or whose refund is not known.
  */
 export function chargeRows(table: SchemaTable, change: PolicyChange, charge: EntryCharge | null, typed: SampleRow, added: ReadonlySet<string>): ChargeRows {
   const lines = new Map((charge?.lines ?? []).map((line) => [line.field, line]))
@@ -58,11 +61,12 @@ export function chargeRows(table: SchemaTable, change: PolicyChange, charge: Ent
     const [override] = madeFor(field.name)
     const own = !isOutputColumn(table, field) && isChargedOn(how, change)
     // One whose refund could not be worked out needs its box even where the term was charged none.
-    const refundable = change === "cancellation" && line !== null && (line.before !== 0 || line.why !== null)
-    const over = (amountTypedOn(table, override)?.includes(change) ?? false) && (!own || (refundable && line.before !== null) || typedText(typed, override))
-    const shows = how.charged === "term" || isChargedOn(how, change) || typedText(typed, override) || added.has(field.name) || refundable
-    if (shows) rows.push({ field, line, own, over })
-    else if (change === "mta" && over) more.push(field)
+    const given = typedText(typed, override) || (change === "cancellation" && line !== null && (line.why !== null || (line.before ?? 0) !== 0))
+    if (own) rows.push({ field, line, refund: false, own, over: false })
+    const over = amountTypedOn(table, override)?.includes(change) ?? false
+    const shows = given || (!own && (isChargedOn(how, change) || how.charged === "term" || added.has(field.name)))
+    if (shows && !(own && !over)) rows.push({ field, line, refund: own, own: false, over })
+    else if (change === "mta" && !own && over) more.push(field)
   }
   const inTotal = ({ field }: ChargeRow) => field.charge?.in_total ?? true
   return { counted: rows.filter(inTotal), outside: rows.filter((row) => !inTotal(row)), more }

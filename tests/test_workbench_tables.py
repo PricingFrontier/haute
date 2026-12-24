@@ -208,9 +208,9 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
 
     # A request holds what is typed of its charges, which the pipeline does not read.
     assert (amounts.name, amounts.port) == ("transaction_details", "transaction_details_input")
-    assert "mta_fee" in [each.name for each in amounts.columns]
+    assert "fee" in [each.name for each in amounts.columns]
     read = next(each for each in pipeline_tables(spec) if each.name == "transaction_details")
-    assert "mta_fee" not in [each.name for each in read.columns]
+    assert "fee" not in [each.name for each in read.columns]
     # quote_details' only side is its input side, quote_details_input.
     assert (details.name, details.side, details.port) == (
         "quote_details",
@@ -287,7 +287,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
     amounts, *filled = output_tables(spec)
     assert (amounts.port, [item.name for item in amounts.columns]) == (
         "transaction_details_output",
-        ["quote_reference", "quote_option", "premium", "policy_fee"],
+        ["quote_reference", "quote_option", "premium", "fee"],
     )
     assert dumped(filled) == [
         {

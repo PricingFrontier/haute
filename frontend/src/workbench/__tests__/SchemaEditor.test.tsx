@@ -58,6 +58,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -237,9 +238,9 @@ describe("SchemaEditor", () => {
       load(form(detailsTable(), amountsTable({ outputs: [LEVY] }), POLICY))
       render(<SchemaEditor />)
       const shown = within(tableNamed("transaction_details"))
-      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee"])
-      expect(blockNames("transaction_details", "Outputs")).toEqual(["premium", "policy_fee", "levy"])
-      expect(shown.getByText("13 cols")).toBeInTheDocument()
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "fee"])
+      expect(blockNames("transaction_details", "Outputs")).toEqual(["premium", "levy"])
+      expect(shown.getByText("11 cols")).toBeInTheDocument()
 
       expect(tableNameField("transaction_details")).toHaveAttribute("readonly")
       expect(shown.getByRole("combobox", { name: "Rows of transaction_details" })).toBeDisabled()
@@ -263,7 +264,7 @@ describe("SchemaEditor", () => {
       expect(summary("levy")).toBe("over the term")
       expect(summary("commission")).toBe("over the term · outside the total")
       expect(summary("survey_fee")).toBe("once, on new quotes, renewals and MTAs")
-      expect(summary("cancellation_fee")).toBe("once, on cancellations")
+      expect(summary("fee")).toBe("once, on new quotes, renewals, MTAs and cancellations")
     })
 
     it("adds an amount with the next name free, and one after it on Enter", () => {
@@ -275,11 +276,11 @@ describe("SchemaEditor", () => {
       expect(chargeOf("amount")).toEqual({ charged: "term", on: [], in_total: true })
       fireEvent.keyDown(screen.getByDisplayValue("amount"), { key: "Enter" })
       fireEvent.click(inputs)
-      expect(blockNames("transaction_details", "Outputs")).toEqual(["premium", "policy_fee", "amount", "amount_2"])
-      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee", "amount_3"])
+      expect(blockNames("transaction_details", "Outputs")).toEqual(["premium", "amount", "amount_2"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "fee", "amount_3"])
       // The last typed amount adds the next on Enter, though Haute's columns follow it in the table.
       fireEvent.keyDown(screen.getByDisplayValue("amount_3"), { key: "Enter" })
-      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee", "amount_3", "amount_4"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "fee", "amount_3", "amount_4"])
     })
 
     it("charges an output over the term or once, on what is chosen, in the total or outside it", () => {
@@ -309,10 +310,12 @@ describe("SchemaEditor", () => {
       expect(within(screen.getByRole("combobox", { name: "How survey_fee is charged" })).getAllByRole("option").map((option) => option.textContent)).toEqual(["Once"])
       fireEvent.change(screen.getByRole("combobox", { name: "What survey_fee is charged on" }), { target: { value: "cancellation" } })
       expect(chargeOf("survey_fee")).toEqual({ charged: "once", on: ["cancellation"], in_total: true })
-      openRules("cancellation_fee")
-      expect(screen.getByRole("combobox", { name: "How cancellation_fee is charged" })).toBeDisabled()
-      expect(screen.getByRole("combobox", { name: "What cancellation_fee is charged on" })).toHaveValue("cancellation")
-      expect(screen.getByRole("checkbox", { name: "cancellation_fee counts in the total" })).toBeDisabled()
+      openRules("fee")
+      expect(screen.getByRole("combobox", { name: "How fee is charged" })).toBeDisabled()
+      const on = screen.getByRole("combobox", { name: "What fee is charged on" })
+      expect(on).toBeDisabled()
+      expect(within(on).getAllByRole("option").map((option) => option.textContent)).toEqual(["New quotes, renewals, MTAs and cancellations"])
+      expect(screen.getByRole("checkbox", { name: "fee counts in the total" })).toBeDisabled()
     })
 
     it("gives a typed amount an input's rules and one the pipeline fills none, and the premium alone the decimal places", () => {
@@ -322,15 +325,27 @@ describe("SchemaEditor", () => {
         openRules(name)
         const row = within(screen.getByTestId(`schema-column-${name}`))
         const places = row.queryByRole("combobox", { name: `Decimal places of ${name}` }) === null ? [] : ["Decimals"]
-        return [...["Default", "Placeholder", "Required", "Range", "Allowed"].filter((rule) => row.queryByText(rule) !== null), ...places]
+        return [...["Default", "MTA default", "Cancellation default", "Placeholder", "Required", "Range", "Allowed"].filter((rule) => row.queryByText(rule) !== null), ...places]
       }
-      expect(rulesOf("mta_fee")).toEqual(["Default", "Placeholder", "Required", "Range"])
+      expect(rulesOf("fee")).toEqual(["MTA default", "Cancellation default", "Placeholder", "Required", "Range"])
       expect(rulesOf("levy")).toEqual([])
       expect(rulesOf("premium")).toEqual(["Decimals"])
       const places = screen.getByRole("combobox", { name: "Decimal places of premium" })
       expect(within(places).queryByRole("option", { name: "Auto decimals" })).toBeNull()
       fireEvent.change(places, { target: { value: "0" } })
       expect(new Set([...amounts().inputs, ...amounts().outputs].filter((each) => each.type === "float").map((each) => each.decimal_places))).toEqual(new Set([0]))
+    })
+
+    it("holds the fee's default for MTAs and for cancellations, each held to its rules", () => {
+      load(form(detailsTable(), amountsTable()))
+      render(<SchemaEditor />)
+      openRules("fee")
+      commit(screen.getByRole("textbox", { name: "MTA default of fee" }), "25")
+      commit(screen.getByRole("textbox", { name: "Cancellation default of fee" }), "a lot")
+
+      expect(amounts().inputs.find((each) => each.name === "fee")).toMatchObject({ default_value: "25", cancellation_default: "a lot" })
+      expect(screen.getByTestId("schema-column-fee-summary")).toHaveTextContent("once, on new quotes, renewals, MTAs and cancellations · MTA default 25.00 · cancellation default a lot")
+      expect(screen.getByText('Column "fee" in Table "transaction_details" has a cancellation default its rules refuse: Not a number')).toBeInTheDocument()
     })
 
     it("renames an amount with what Haute makes for it, and says why it cannot have a name", () => {
@@ -352,13 +367,13 @@ describe("SchemaEditor", () => {
       load(spec)
       render(<SchemaEditor />)
       dragOnto(columnGrip("levy")!, headingOf("transaction_details", "Inputs"))
-      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee", "levy"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "fee", "levy"])
       expect(chargeOf("levy")).toEqual({ charged: "once", on: ["new"], in_total: true })
       fireEvent.click(screen.getByRole("button", { name: "Remove column levy" }))
       expect(asked()?.title).toBe("Remove column levy?")
       await answerQuestion("confirm")
       expect(current().pages[0].sections[0].widgets.flatMap((widget) => ("fields" in widget ? widget.fields : []))).toEqual([])
-      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "mta_fee", "cancellation_fee"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "fee"])
     })
   })
 

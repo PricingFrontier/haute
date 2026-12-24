@@ -25,6 +25,7 @@ const column = (name: string, type: SchemaColumn["type"]): SchemaColumn => ({
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,

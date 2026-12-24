@@ -15,15 +15,18 @@ from pydantic import ValidationError
 from haute._workbench_amounts import (
     TRANSACTION_NAME,
     Charge,
+    TransactionType,
     amount_kind,
     charge_problem,
     field_name_problem,
+    unread_on,
 )
 from haute._workbench_charge import rounded_amount
 from haute._workbench_config import WorkbenchConfig
 from haute._workbench_folder import folder_files, form_from_files
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
+    Condition,
     FormSpec,
     SchemaTable,
     WorkbenchFormError,
@@ -45,6 +48,7 @@ from haute._workbench_tables import (
     starting_value,
     stored_quote,
 )
+from haute._workbench_visibility import condition_fits
 from tests._workbench_helpers import tables_form
 
 FIXTURE = (
@@ -64,6 +68,7 @@ ENTRY = [
     "cancellation_reason",
 ]
 LEVY = {"name": "levy", "charge": {"charged": "term"}}
+SURVEY = {"name": "survey_fee", "charge": {"charged": "once", "on": ["new"]}}
 
 
 def form_with(given: dict[str, Any] | None, *others: dict[str, Any]) -> FormSpec:
@@ -176,12 +181,16 @@ def refusal(given: dict[str, Any], *others: dict[str, Any]) -> str:
         ({"outputs": [LEVY | {"type": "int"}]}, "levy is an amount, so it is a Decimal"),
         ({"inputs": [LEVY]}, "levy is typed, so it is charged once"),
         (
-            {"outputs": [{"name": "fee", "charge": {"charged": "once", "on": ["cancellation"]}}]},
-            "fee is an output, and no pipeline runs on a cancellation",
+            {
+                "outputs": [
+                    {"name": "notice", "charge": {"charged": "once", "on": ["cancellation"]}}
+                ]
+            },
+            "notice is an output, and no pipeline runs on a cancellation",
         ),
         (
-            {"inputs": [{"name": "fee", "charge": {"charged": "once"}}]},
-            "fee is charged once, so it says on what",
+            {"inputs": [{"name": "notice", "charge": {"charged": "once"}}]},
+            "notice is charged once, so it says on what",
         ),
         ({"inputs": [{"name": "premium"}]}, "premium is Haute's, one of its outputs"),
         (
@@ -189,7 +198,17 @@ def refusal(given: dict[str, Any], *others: dict[str, Any]) -> str:
             "premium is Haute's, and how it is charged is not changed",
         ),
         ({"outputs": [LEVY | {"required": True, "min": 1}]}, "levy takes no required, min"),
-        ({"inputs": [{"name": "mta_fee", "options": ["25"]}]}, "mta_fee takes no options"),
+        ({"inputs": [{"name": "fee", "options": ["25"]}]}, "fee takes no options"),
+        ({"outputs": [{"name": "fee"}]}, "fee is Haute's, one of its inputs"),
+        (
+            {"inputs": [SURVEY | {"cancellation_default": "50"}]},
+            "survey_fee holds a default for cancellations, which only a field of "
+            "transaction_details typed on MTAs too takes",
+        ),
+        (
+            {"outputs": [LEVY | {"cancellation_default": "50"}]},
+            "levy holds a default for cancellations",
+        ),
     ],
 )
 def test_what_is_no_field_is_refused(given: dict[str, Any], said: str) -> None:
@@ -208,7 +227,7 @@ def test_only_a_field_of_the_table_says_how_it_is_charged() -> None:
 
 @pytest.mark.parametrize("case", EXAMPLES["names"], ids=lambda case: case["name"][:30])
 def test_a_fields_name_leaves_every_column_its_own(case: dict[str, Any]) -> None:
-    standard = ["premium", "policy_fee", "mta_fee", "cancellation_fee"]
+    standard = ["premium", "fee"]
     problem = field_name_problem(case["name"], [*standard, *case["beside"]], IDENTITY, 63)
     assert problem == case["taken"]
 
@@ -343,11 +362,12 @@ def test_the_pipeline_reads_what_the_entry_is_and_fills_the_outputs() -> None:
     assert [column.name for column in read.columns] == [*IDENTITY, *ENTRY]
     [outputs] = port_tables(output_tables(EXAMPLE))
     assert outputs.port == "transaction_details_output"
-    assert [column.name for column in outputs.columns] == [*IDENTITY, *TABLE["outputs"]]
+    # The pipeline fills the fee too, on a new quote.
+    assert [column.name for column in outputs.columns] == [*IDENTITY, *TABLE["outputs"], "fee"]
 
 
 def test_a_request_holds_what_is_typed_and_none_of_what_haute_works_out() -> None:
-    typed = {"mta_fee": "25", "premium_override": "160", "override_reason": "Agreed"}
+    typed = {"fee": "25", "premium_override": "160", "override_reason": "Agreed"}
     values = {
         TRANSACTION_NAME: [
             {
@@ -358,7 +378,7 @@ def test_a_request_holds_what_is_typed_and_none_of_what_haute_works_out() -> Non
     }
     asked = {
         **{"transaction_type": "mta", "effective_date": "2027-03-01"},
-        **{"mta_fee": 25, "premium_override": 160, "override_reason": "Agreed"},
+        **{"fee": 25, "premium_override": 160, "override_reason": "Agreed"},
     }
     assert quote_request(EXAMPLE, values)[TRANSACTION_NAME] == asked
     # An Export writes them all, as the quote's own.
@@ -372,7 +392,7 @@ def test_an_amount_is_rounded_by_the_number_it_is_written_as(case: dict[str, Any
 
 
 def test_a_typed_amount_is_rounded_as_it_is_read_and_no_other_number() -> None:
-    typed = {"mta_fee": "£1,000.005", "premium_override": "-0.005", "override_reason": "0.005"}
+    typed = {"fee": "£1,000.005", "premium_override": "-0.005", "override_reason": "0.005"}
     values = {"transaction_details": [{"transaction_type": "mta", **typed}]}
 
     request = quote_request(tables_form([]), values)
@@ -380,7 +400,7 @@ def test_a_typed_amount_is_rounded_as_it_is_read_and_no_other_number() -> None:
     # Under one place each way as binary floats, and text is what was typed.
     assert request["transaction_details"] == {
         "transaction_type": "mta",
-        "mta_fee": 1000.01,
+        "fee": 1000.01,
         "premium_override": -0.01,
         "override_reason": "0.005",
     }
@@ -389,7 +409,7 @@ def test_a_typed_amount_is_rounded_as_it_is_read_and_no_other_number() -> None:
 def test_a_request_holds_nothing_typed_on_another_entry() -> None:
     """Its cells are empty there, a box among them: only on a cancellation is Refund fees one
     left unticked, which is not to refund them."""
-    typed = {name: "10" for name in TABLE["typed_on"] if name.endswith(("_fee", "_override"))}
+    typed = {name: "10" for name in TABLE["typed_on"] if name.endswith(("fee", "_override"))}
     says = {
         "effective_date": "2027-03-01",
         "rates_basis": "Inception",
@@ -408,16 +428,50 @@ def test_a_request_holds_nothing_typed_on_another_entry() -> None:
         assert request[QUOTE_DETAILS_NAME]["insured"] == "Acme"
 
 
-def test_a_new_quote_starts_with_the_defaults_of_what_it_is_charged() -> None:
+def test_each_entry_starts_with_the_defaults_of_what_is_typed_on_it() -> None:
+    """The fee's an MTA's and a cancellation's own; a new quote's is the pipeline's."""
+    alone = {"charged": "once", "on": ["cancellation"]}
     fields = [
-        {"name": "mta_fee", "default_value": "25"},
-        {"name": "survey_fee", "default_value": "40", "charge": {"charged": "once", "on": ["new"]}},
+        {"name": "fee", "default_value": "25", "cancellation_default": "50"},
+        SURVEY | {"default_value": "40"},
+        {"name": "notice_fee", "default_value": "5", "charge": alone},
     ]
     table = amounts_of(form_with({"inputs": fields}))
-    starts = {c.name: starting_value(table, c) for c in table.columns}
-    assert {name: start for name, start in starts.items() if start is not None} == {
-        "survey_fee": "40"
-    }
+
+    def starts(kind: TransactionType) -> dict[str, Any]:
+        held = {column.name: starting_value(table, column, kind) for column in table.columns}
+        return {name: start for name, start in held.items() if start is not None}
+
+    assert starts("new") == {"survey_fee": "40"}
+    assert starts("mta") == {"fee": "25"}
+    assert starts("cancellation") == {"fee": "50", "notice_fee": "5"}
+
+
+def test_only_a_field_typed_on_mtas_and_cancellations_holds_a_default_for_each() -> None:
+    age = {"name": "age", "type": "int", "cancellation_default": "50"}
+    own = {"name": "policy", "rows": "one", "inputs": [age]}
+    assert "policy.age holds a default for cancellations" in refusal({}, own)
+
+
+def test_the_pipeline_fills_the_fee_on_a_new_quote_and_no_other_input() -> None:
+    table = amounts_of(EXAMPLE)
+    assert [column.name for column in table.priced_inputs()] == ["fee"]
+    assert [column.name for column in table.priced_inputs("new")] == ["fee"]
+    assert table.priced_inputs("mta") == table.priced_inputs("cancellation") == []
+    assert (unread_on("new"), unread_on("mta")) == (frozenset(), {"fee"})
+
+
+def test_no_condition_tests_the_fee_which_the_pipeline_fills_after_what_shows_is_decided() -> None:
+    def fits(column: str) -> bool:
+        condition = Condition(table=TRANSACTION_NAME, column=column, op="above", values=["0"])
+        return condition_fits(EXAMPLE, condition)
+
+    assert [fits(name) for name in ("inspection_fee", "premium", "fee", "fee_charged")] == [
+        True,
+        True,
+        False,
+        False,
+    ]
 
 
 # ── The project's file ────────────────────────────────────────────────────────
@@ -432,7 +486,7 @@ def test_the_file_holds_what_the_project_sets_and_its_own_fields_alone(tmp_path:
     assert json.loads(files["form.json"])["schema"] == [QUOTE_DETAILS_NAME, TRANSACTION_NAME]
     assert json.loads(files["schema/transaction_details.json"]) == {
         "inputs": [
-            {"name": "mta_fee", "default_value": "25"},
+            {"name": "fee", "default_value": "25", "cancellation_default": "50"},
             {"name": "inspection_fee", "charge": {"charged": "once", "on": ["new", "mta"]}},
             {"name": "short_notice_fee", "charge": {"charged": "once", "on": ["cancellation"]}},
         ],

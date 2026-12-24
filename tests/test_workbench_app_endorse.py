@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 import haute._workbench_app
 from haute._project_context import current_project
 from haute._quote_store import StoreLocation, store_url
+from haute._workbench_amounts import TransactionType
 from haute._workbench_app import create_app
 from haute._workbench_app_endorse import WARNED_ROWS, Confirmations, price_warnings
 from haute._workbench_form import FormSpec
@@ -358,7 +359,7 @@ def test_rows_are_compared_by_their_index_and_the_first_of_many_shown() -> None:
         "layers": [*_layers(1.0, 3.0), *_layers(*[5.0] * 32, placed=False)[2:]],
     }
 
-    premium, placed = price_warnings(form, stored, endorsed, 1e-9)
+    premium, placed = price_warnings(form, "new", stored, endorsed, 1e-9)
 
     assert (premium["column"], len(premium["rows"]), premium["more"]) == (
         "layer_premium",
@@ -372,9 +373,24 @@ def test_rows_are_compared_by_their_index_and_the_first_of_many_shown() -> None:
     assert (placed["kind"], placed["rows"][0]["row"]) == ("validation", "3")
     # One failing already is no news, and a number a browser would round is sent as text.
     stored["layers"] = _layers(1.0, 2.0, placed=False)
-    assert [one["column"] for one in price_warnings(form, stored, endorsed, 1e-9)] == [
+    assert [one["column"] for one in price_warnings(form, "new", stored, endorsed, 1e-9)] == [
         "layer_premium"
     ]
+
+
+def test_a_new_quotes_fee_is_compared_as_the_pipelines_and_an_mtas_as_nobodys() -> None:
+    form = _priced_form()
+
+    def warned(kind: TransactionType, fee: float) -> list[Any]:
+        stored, endorsed = (
+            {"transaction_details": {"premium": 100.0, "fee": each}} for each in (25.0, fee)
+        )
+        found = price_warnings(form, kind, stored, endorsed, 1e-9)
+        return [(one["table"], one["column"], one["rows"]) for one in found]
+
+    rows = [{"row": None, "stored": 25.0, "endorsed": 40.0}]
+    assert warned("new", 40.0) == [("transaction_details", "fee", rows)]
+    assert warned("new", 25.0) == warned("mta", 40.0) == []
 
 
 def test_a_confirmation_is_of_one_endorsement_and_one_app() -> None:

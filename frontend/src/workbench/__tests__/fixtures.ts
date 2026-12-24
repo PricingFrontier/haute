@@ -84,6 +84,7 @@ export const column = (name: string, overrides: Partial<SchemaColumn> = {}): Sch
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -120,11 +121,10 @@ export const amountsTable = ({ inputs = [], outputs = [] }: Partial<Pick<SchemaT
       inputs: [
         ...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => column(name, { type })),
         ...ENTRY_COLUMNS.map(([name, type]) => column(name, { type, options: name === ENTRY_DETAILS.rates_basis ? [...RATES_BASES] : [] })),
-        amountColumn("mta_fee", { on: ["mta"] }),
-        amountColumn("cancellation_fee", { on: ["cancellation"] }),
+        amountColumn("fee", { on: ["new", "mta", "cancellation"] }),
         ...inputs,
       ],
-      outputs: [amountColumn("premium", { charged: "term" }), amountColumn("policy_fee", { on: ["new"] }), ...outputs],
+      outputs: [amountColumn("premium", { charged: "term" }), ...outputs],
     }),
   )
 

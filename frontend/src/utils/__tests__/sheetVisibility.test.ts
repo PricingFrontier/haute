@@ -9,6 +9,7 @@ import fixture from "./fixtures/sheetVisibility.json"
 import typedQuotes from "./fixtures/typedQuotes.json"
 import type { Condition, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../../api/types"
 import type { RowsByTable } from "../sheetValues"
+import { amountColumn, amountsTable } from "../../workbench/__tests__/fixtures"
 import { BLANK_THEME, COLLECTION_OPTIONS, createWidget, PLAIN_COLUMN_LOOK } from "../workbenchForm"
 import {
   CONDITION_TESTS,
@@ -116,6 +117,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -474,6 +476,17 @@ describe("conditionFault", () => {
     // The editor offers it for neither.
     expect(conditionInputs(details).map((each) => each.name)).toEqual(["quote_name", "is_renewal"])
     expect(testFields(detailed.schema, "quote_details", details.inputs[1])).toEqual([])
+  })
+
+  it("refuses a test of the fee, which the pipeline fills on a new quote, and of what Haute makes in transaction_details", () => {
+    const amounts = amountsTable({ inputs: [amountColumn("survey_fee", { on: ["new"] })] })
+    const charged = formOf([page("p", [])], [amounts])
+    const above = (name: string) => conditionFault(charged, { table: "transaction_details", column: name, op: "above", values: ["0"], field: null, days: 0 })
+
+    expect([above("premium"), above("survey_fee")]).toEqual([null, null])
+    expect(above("fee")).toBe("tests fee, which the pipeline fills on a new quote")
+    expect(above("fee_charged")).toBe("tests fee_charged, which Haute makes in transaction_details")
+    expect(conditionInputs(amounts).map((each) => each.name)).not.toContain("fee")
   })
 
   it("names the first fault: the column, the test, the number of values, then each value", () => {

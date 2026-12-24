@@ -95,7 +95,7 @@ import {
   type PricedRows,
   type RowsByTable,
 } from "./sheetValues"
-import { fieldNameProblem, isAmounts, isHauteColumn, isMadeColumn, isStandardField, madeFor, newCharge, PREMIUM, REFUND_FEES, takesCharge, withMadeColumns } from "./transactionAmounts"
+import { fieldNameProblem, hasDefaultOnEach, isAmounts, isHauteColumn, isMadeColumn, isStandardField, madeFor, newCharge, PREMIUM, REFUND_FEES, takesCharge, withMadeColumns } from "./transactionAmounts"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { keyCollisions } from "./workbenchTables"
 import {
@@ -859,7 +859,8 @@ const indexTakes = (column: SchemaColumn, patch: Partial<SchemaColumn>): boolean
  * Whether the column `columnId` of `transaction_details` may take `patch`, as the server's
  * `_check_amounts` holds it: one saying what an entry is keeps its name and type; of the others
  * a field alone, whose type is an amount's; how a field of Haute's is named and charged stays; another is named so that no column Haute makes for it is one the
- * table has (`fieldNameProblem`) and charged as its block lets it (`takesCharge`); and the
+ * table has (`fieldNameProblem`) and charged as its block lets it (`takesCharge`); one typed on
+ * MTAs and cancellations alike alone has a default for each (`hasDefaultOnEach`); and the
  * decimal places are the table's, set on `premium` and never none.
  */
 function amountTakes(spec: FormSpec, table: SchemaTable, columnId: string, patch: Partial<SchemaColumn>): boolean {
@@ -867,6 +868,7 @@ function amountTakes(spec: FormSpec, table: SchemaTable, columnId: string, patch
   if (charge === null && isEntryDetail(columnId)) return (["name", "type", "charge", "index"] as const).every((key) => patch[key] === undefined)
   if (charge === null || patch.type !== undefined || patch.charge === null) return false
   if (patch.decimal_places !== undefined && (columnId !== PREMIUM || patch.decimal_places === null)) return false
+  if (filled(patch.cancellation_default) && !hasDefaultOnEach(charge)) return false
   if (isStandardField(table, columnId)) return patch.name === undefined && patch.charge === undefined
   if (patch.charge !== undefined && !takesCharge(isOutputColumn(table, columnId) ? "outputs" : "inputs", patch.charge)) return false
   return (
@@ -3628,20 +3630,30 @@ export function schemaProblems(spec: FormSpec, reservedLabels: ReadonlySet<strin
           problems.push({ tableId: table.name, message: `${columnName} allows "${bad}", which isn't ${kind}` })
         }
       }
-      const refused = table.rows === "one" ? defaultProblem(column) : null
-      if (refused !== null) problems.push({ tableId: table.name, message: `${columnName} has a default its rules refuse: ${refused}` })
+      for (const [setting, , said] of table.rows === "one" ? columnDefaults(column) : []) {
+        const refused = defaultProblem(column, column[setting])
+        if (refused !== null) problems.push({ tableId: table.name, message: `${columnName} has ${said.startsWith("M") ? "an" : "a"} ${said} its rules refuse: ${refused}` })
+      }
     }
   })
   return problems
 }
 
+/** A setting holding what a column starts with, and what it is called: alone, and in a sentence. */
+type ColumnDefault = readonly [setting: "default_value" | "cancellation_default", name: string, said: string]
+
+/** The defaults a one-row input `column` holds: one for MTAs and one for cancellations where it is typed on both. */
+export const columnDefaults = ({ charge }: SchemaColumn): readonly ColumnDefault[] =>
+  hasDefaultOnEach(charge)
+    ? [["default_value", "MTA default", "MTA default"], ["cancellation_default", "Cancellation default", "cancellation default"]]
+    : [["default_value", "Default", "default"]]
+
 /**
- * What its rules refuse in a one-row input column's default, or null: a tick box starts
- * ticked or not and any other column with text, which must pass its rules as a cell typed
- * into must (`cellProblem`).
+ * What its rules refuse in `value`, a default of a one-row input `column`, or null: a tick box
+ * starts ticked or not and any other column with text, which must pass its rules as a cell
+ * typed into must (`cellProblem`).
  */
-function defaultProblem(column: SchemaColumn): string | null {
-  const value = column.default_value
+function defaultProblem(column: SchemaColumn, value: SampleValue): string | null {
   if (!filled(value)) return null
   if ((column.type === "bool") !== (value === true)) return column.type === "bool" ? "Not a tick" : "Not text"
   return cellProblem(column, value)

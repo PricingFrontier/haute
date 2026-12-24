@@ -37,7 +37,7 @@ CODE = "df = policy_details_input.select(premium=pl.col('exposure') / 2)"
 RATED = amounts_code(
     "pl.col('exposure') / 2 * pl.when(pl.col('rating_date') >= pl.date(2027, 1, 1))"
     ".then(1.1).otherwise(1.0)",
-    policy_fee="20.0",
+    fee="20.0",
 )
 YEAR = {"inception_date": "2026-11-01", "expiry_date": "2027-10-31"}
 #: What is left of it from 1 March 2027.
@@ -48,8 +48,9 @@ POLICY = {"state": "NY", "exposure": "1000", "mileage": str(MILEAGE)}
 VALUES = {"quote_details": [{**DETAILS, **YEAR}], "policy_details": [POLICY]}
 
 
-def shown(premium: float) -> dict[str, Any]:
-    amounts = {"premium": premium, "policy_fee": 20.0}
+def shown(premium: float, **fee: float) -> dict[str, Any]:
+    """What a pricing at *premium* answers, with a new quote's *fee*, which no other has."""
+    amounts = {"premium": premium, **fee}
     return {"pricing_output": [{"premium": premium}], "transaction_details": [amounts]}
 
 
@@ -66,8 +67,7 @@ def as_shown(answer: dict[str, Any]) -> dict[str, float | None]:
 
 def charging(**amounts: float) -> Any:
     """What an entry charging *amounts* and nothing else answers."""
-    fields = ("mta_fee", "cancellation_fee", "premium", "policy_fee")
-    held = {**dict.fromkeys(fields, 0.0), **amounts}
+    held = {"premium": 0.0, "fee": 0.0, **amounts}
     return {**held, "total": pytest.approx(sum(amounts.values()))}
 
 
@@ -104,7 +104,7 @@ def _ok(answer: Any) -> Any:
 
 def _bound(page: Page) -> dict[str, Any]:
     made = _ok(page.create(values=VALUES))["quote"]
-    saved = _ok(page.save(made, values=VALUES, shown=shown(500.0)))["quote"]
+    saved = _ok(page.save(made, values=VALUES, shown=shown(500.0, fee=20.0)))["quote"]
     final = _ok(page.change(saved, "final"))["quote"]
     quote: dict[str, Any] = _ok(page.change(final, "bind", operation=page.key()))["quote"]
     return quote
@@ -179,19 +179,20 @@ def test_an_mta_is_made_priced_saved_and_actioned_on_the_version_it_changes(page
 
 def test_an_mta_at_its_own_days_rates_with_a_fee_and_an_amount_typed_over(page: Page) -> None:
     made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
-    typed = {"mta_fee": "25", "policy_fee_override": "-5", "override_reason": "Agreed"}
+    typed = {"fee": "25", "premium_override": "200", "override_reason": "Agreed"}
     values = changed(rates_basis="Effective date", **typed)
 
     priced = _ok(_price(page, values, entry=_entry(made)))
     saved = _ok(page.save(made, values=values, shown=priced["tables"]))
 
-    charged = charging(premium=round(330 * LEFT, 2), mta_fee=25.0, policy_fee=-5.0)
-    assert _charged(priced) == _charged(saved) == charged
+    # The pipeline's fee of 20 is a new quote's.
+    assert _charged(priced) == _charged(saved) == charging(premium=200.0, fee=25.0)
+    assert priced["charge"]["lines"][0]["worked_out"] == round(330 * LEFT, 2)
     # What prices it says whose rates.
     assert priced["request"]["transaction_details"]["rating_date"] == "2027-03-01"
-    assert saved["values"]["transaction_details"][0]["mta_fee"] == "25"
+    assert saved["values"]["transaction_details"][0]["fee"] == "25"
     # The other rates are charged with the same typed amounts.
-    assert priced["charge"]["other"]["total"] == round(round(300 * LEFT, 2) + 20, 2)
+    assert priced["charge"]["other"]["total"] == 225.0
     assert priced["charge"]["reason"] == "Agreed"
 
 
@@ -223,14 +224,15 @@ def test_a_cancellation_refunds_what_is_unused_with_no_pipeline_and_no_price(
 
     # Whatever its sheets send, but for its date, its reason and what it charges.
     ends = {"effective_date": "2027-04-01", "cancellation_reason": "Sold"}
-    sent = {"transaction_details": [{**ends, "cancellation_fee": "25", "refund_fees": True}]}
+    sent = {"transaction_details": [{**ends, "fee": "25", "refund_fees": True}]}
     priced = _ok(_price(page, sent, entry=_entry(made)))
     saved = _ok(page.save(made, values=sent, shown=None))
 
     assert priced["tables"] == {}
     assert priced["request"]["policy_details"]["exposure"] == 1000.0
     assert priced["request"]["transaction_details"]["transaction_type"] == "cancellation"
-    later = charging(premium=-round(500 * 214 / 365, 2), policy_fee=-20.0, cancellation_fee=25.0)
+    # Its own fee of 25, and the policy's 20 back.
+    later = charging(premium=-round(500 * 214 / 365, 2), fee=25.0 - 20.0)
     assert _charged(priced) == _charged(saved) == later
     assert saved["values"]["policy_details"][0]["exposure"] == "1000"
     assert (saved["quote"]["priced_release"], saved["moved"]) == (None, False)
@@ -397,7 +399,7 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
         "exposure": 1000.0,
         "mileage": MILEAGE,
     }
-    assert previous["priced"] == {"premium": 500.0, "policy_fee": 20.0}
+    assert previous["priced"] == {"premium": 500.0}
     [term] = previous["charges"]
     assert (term["option"], term["from"], term["amounts"]["premium"]) == (
         1,
@@ -450,7 +452,7 @@ def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_p
     with client_of(before, store) as client:
         page = Page(client)
         made = _ok(page.create(values={**VALUES, "covers": held}))["quote"]
-        saved = page.save(made, values={**VALUES, "covers": held}, shown=shown(500.0))
+        saved = page.save(made, values={**VALUES, "covers": held}, shown=shown(500.0, fee=20.0))
         final = _ok(page.change(_ok(saved)["quote"], "final"))["quote"]
         bound = _ok(page.change(final, "bind", operation=page.key()))["quote"]
         mta = _ok(_change(page, bound, sheets, "mta"))["quote"]

@@ -171,7 +171,7 @@ describe("NewQuoteWindow", () => {
     const HELD = { quote_reference: "ABC-1", quote_option: "1", quote_name: "Fleet", insured: "Acme", ...DATES }
     const labels = () => within(windowShown()).getAllByTestId(/^label-(?:quote_details|transaction_details):/).map((label) => label.dataset.testid?.split(":")[1])
     /** What a cancellation's fee is until another is typed. */
-    const FEE = { cancellation_fee: { default_value: "35" } }
+    const FEE = { fee: { default_value: "25", cancellation_default: "35" } }
     const policy = (details: Record<string, string | boolean> = HELD, quote: Parameters<typeof answer>[0] = {}, dropped: string[] = [], transaction: Record<string, string> = { transaction_type: "new" }) =>
       vi.mocked(openAppQuote).mockResolvedValue(
         answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01", content_version: 3, version: 7, ...quote }, { values: { policy: [{ state: "NY" }], quote_details: [details], transaction_details: [transaction] }, dropped }),
@@ -224,8 +224,8 @@ describe("NewQuoteWindow", () => {
       await open("cancellation")
 
       expect(screen.getByRole("dialog", { name: "Cancel policy ABC-1/1" })).toBeInTheDocument()
-      expect(labels()).toEqual(["cancelled_from_inception", "effective_date", "cancellation_reason", "cancellation_fee", "refund_fees"])
-      expect(field("Cancellation fee")).toHaveValue("35.00")
+      expect(labels()).toEqual(["cancelled_from_inception", "effective_date", "cancellation_reason", "fee", "refund_fees"])
+      expect(field("Fee")).toHaveValue("35.00")
       key("Effective date", "2026-08-08")
       expect(create()).toHaveAttribute("title", "Cancellation reason: Required")
       fireEvent.change(field("Cancellation reason"), { target: { value: "Sold" } })
@@ -236,7 +236,7 @@ describe("NewQuoteWindow", () => {
       const [body, source] = vi.mocked(createAppQuote).mock.calls[0]
       expect(source).toMatchObject({ relation: "cancellation", content_version: 3 })
       expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES }])
-      expect(body.values.transaction_details).toEqual([{ effective_date: "2026-08-08", cancellation_reason: "Sold", cancellation_fee: "35" }])
+      expect(body.values.transaction_details).toEqual([{ effective_date: "2026-08-08", cancellation_reason: "Sold", fee: "35" }])
     })
 
     it("cancels from inception with no date to type, the fees going back and its own at none, until they are changed", async () => {
@@ -252,10 +252,10 @@ describe("NewQuoteWindow", () => {
       expect(field("Effective date")).toBeDisabled()
       expect(field("Effective date")).toHaveValue(DATES.inception_date)
       expect(field("Refund fees")).toBeChecked()
-      expect(field("Cancellation fee")).toHaveValue("")
+      expect(field("Fee")).toHaveValue("")
       fireEvent.click(field("Cancelled from inception"))
       expect(field("Effective date")).toHaveValue("")
-      expect(field("Cancellation fee")).toHaveValue("35.00")
+      expect(field("Fee")).toHaveValue("35.00")
       expect(field("Refund fees")).not.toBeChecked()
 
       fireEvent.click(field("Cancelled from inception"))
@@ -263,7 +263,7 @@ describe("NewQuoteWindow", () => {
       fireEvent.click(create())
       await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
       const { values } = vi.mocked(createAppQuote).mock.calls[0][0]
-      expect(values.transaction_details).toEqual([{ cancelled_from_inception: true, effective_date: DATES.inception_date, cancellation_reason: "Not wanted", cancellation_fee: "", refund_fees: true }])
+      expect(values.transaction_details).toEqual([{ cancelled_from_inception: true, effective_date: DATES.inception_date, cancellation_reason: "Not wanted", fee: "", refund_fees: true }])
     })
 
     it("dates an MTA of an MTA afresh, no earlier than the one before it, and keeps an alternative's date", async () => {

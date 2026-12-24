@@ -75,7 +75,7 @@ def _charged(form: FormSpec, tables: Mapping[str, Any]) -> tuple[dict[str, Any],
     sample = previewed_quote(form)
 
     def price(request: Mapping[str, Any]) -> dict[str, Any]:
-        amounts = {"premium": request["policy"]["limit"] * 1.2, "policy_fee": 25.0}
+        amounts = {"premium": request["policy"]["limit"] * 1.2, "fee": 25.0}
         return {"transaction_details": amounts}
 
     entry = entry_of(form, with_stand_in(input_tables(form), sample))
@@ -312,11 +312,11 @@ def test_a_node_reads_a_changes_own_details_on_its_rating_date_and_none_of_its_v
     assert (entry["transaction_type"], entry["rating_date"]) == ("mta", "2026-01-01")
 
     # A charge typed on it is in the sample, and in no frame.
-    typed = {**CHANGE, "rates_basis": "Effective date", "mta_fee": "25"}
+    typed = {**CHANGE, "rates_basis": "Effective date", "fee": "25"}
     own = {"values": {**SAMPLE, "transaction_details": [typed]}}
     [entry] = _preview("transaction_details_input", {**own, "previous": PREVIOUS})
     assert entry["rating_date"] == "2026-08-08"
-    assert "mta_fee" not in entry
+    assert "fee" not in entry
     # A cancellation is previewed for the full term, as a new quote on its details would be.
     ends = {"transaction_type": "cancellation", "effective_date": "2026-08-08"}
     cancelled = {"values": {**NEW, "transaction_details": [ends]}, "previous": PREVIOUS}

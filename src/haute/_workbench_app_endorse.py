@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from haute._json_safe import to_json_safe
-from haute._workbench_form import FormSpec, SchemaColumn, SchemaTable
+from haute._workbench_form import FormSpec, SchemaColumn, SchemaTable, TransactionType
 from haute.deploy._validators import response_changes
 
 #: The rows a warning of a many-row table's column shows, the first of them; it counts the rest.
@@ -35,18 +35,23 @@ def unpriced(which: str, problem: str) -> dict[str, Any]:
 
 
 def price_warnings(
-    form: FormSpec, stored: Mapping[str, Any], endorsed: Mapping[str, Any], tolerance: float
+    form: FormSpec,
+    kind: TransactionType,
+    stored: Mapping[str, Any],
+    endorsed: Mapping[str, Any],
+    tolerance: float,
 ) -> list[dict[str, Any]]:
-    """Where the document priced as a quote is *endorsed* differs from the one priced as it is
-    *stored*, in the form's order: an output but a validation, by each row whose values differ by
-    more than *tolerance*; and a validation that every row passes as stored, by each row that
-    fails it as endorsed."""
+    """Where the document priced as a quote, an entry of *kind*, is *endorsed* differs from the
+    one priced as it is *stored*, in the form's order: an output but a validation, or an input
+    the pipeline fills on such an entry, by each row whose values differ by more than
+    *tolerance*; and a validation that every row passes as stored, by each row that fails it as
+    endorsed."""
     warnings: list[dict[str, Any]] = []
     for table in form.data_schema.tables:
         if not table.has_outputs:
             continue
         before, after = _by_row(table, stored), _by_row(table, endorsed)
-        for column in table.priced_outputs:
+        for column in (*table.priced_outputs, *table.priced_inputs(kind)):
             if column.validation:
                 differing = _failing(column, before, after)
             else:

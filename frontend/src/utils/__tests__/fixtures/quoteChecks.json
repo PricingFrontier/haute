@@ -33,6 +33,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -54,6 +55,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -78,6 +80,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -99,6 +102,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -120,6 +124,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -144,6 +149,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -165,6 +171,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -186,6 +193,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -209,6 +217,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -230,6 +239,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -257,6 +267,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -278,6 +289,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -299,6 +311,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -320,6 +333,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -341,6 +355,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -362,6 +377,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -385,6 +401,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -406,6 +423,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -434,6 +452,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -455,6 +474,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -476,6 +496,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -497,6 +518,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -524,6 +546,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -545,6 +568,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -572,6 +596,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -593,6 +618,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -621,6 +647,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -642,6 +669,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -663,6 +691,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -684,6 +713,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3771,6 +3801,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3792,6 +3823,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3813,6 +3845,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3834,6 +3867,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3855,6 +3889,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3876,6 +3911,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3897,6 +3933,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3918,6 +3955,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3939,6 +3977,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3960,6 +3999,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -3981,6 +4021,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4002,6 +4043,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4023,6 +4065,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4044,6 +4087,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4065,6 +4109,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4086,6 +4131,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4107,6 +4153,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4135,6 +4182,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4156,6 +4204,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4177,6 +4226,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4198,6 +4248,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4222,6 +4273,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4243,6 +4295,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4264,6 +4317,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4288,13 +4342,14 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
               "charge": null
             },
             {
-              "name": "mta_fee",
+              "name": "fee",
               "type": "float",
               "label": "",
               "group": "",
@@ -4309,39 +4364,15 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
               "use_grouping": true,
               "charge": {
                 "charged": "once",
                 "on": [
-                  "mta"
-                ],
-                "in_total": true
-              }
-            },
-            {
-              "name": "cancellation_fee",
-              "type": "float",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": 2,
-              "use_grouping": true,
-              "charge": {
-                "charged": "once",
-                "on": [
+                  "new",
+                  "mta",
                   "cancellation"
                 ],
                 "in_total": true
@@ -4363,6 +4394,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
               "use_grouping": true,
@@ -4384,13 +4416,14 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
               "use_grouping": true,
               "charge": null
             },
             {
-              "name": "policy_fee_override",
+              "name": "fee_override",
               "type": "float",
               "label": "",
               "group": "",
@@ -4405,13 +4438,14 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
               "use_grouping": true,
               "charge": null
             },
             {
-              "name": "policy_fee_charged",
+              "name": "fee_charged",
               "type": "float",
               "label": "",
               "group": "",
@@ -4426,90 +4460,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
-              "number_format": "general",
-              "decimal_places": 2,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "mta_fee_override",
-              "type": "float",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": 2,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "mta_fee_charged",
-              "type": "float",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": 2,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "cancellation_fee_override",
-              "type": "float",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": 2,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "cancellation_fee_charged",
-              "type": "float",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
               "use_grouping": true,
@@ -4531,6 +4482,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4552,6 +4504,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4573,6 +4526,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
               "use_grouping": true,
@@ -4596,39 +4550,13 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
               "use_grouping": true,
               "charge": {
                 "charged": "term",
                 "on": [],
-                "in_total": true
-              }
-            },
-            {
-              "name": "policy_fee",
-              "type": "float",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "number_format": "general",
-              "decimal_places": 2,
-              "use_grouping": true,
-              "charge": {
-                "charged": "once",
-                "on": [
-                  "new"
-                ],
                 "in_total": true
               }
             }
@@ -4654,6 +4582,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4675,6 +4604,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4696,6 +4626,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4717,6 +4648,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4740,6 +4672,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4767,6 +4700,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4788,6 +4722,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4809,6 +4744,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4830,6 +4766,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true,
@@ -4906,16 +4843,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -4954,7 +4888,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -4968,7 +4902,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5052,16 +4986,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -5100,7 +5031,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -5114,7 +5045,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5199,16 +5130,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-06-01",
       "expected": [
@@ -5247,7 +5175,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -5261,7 +5189,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5346,16 +5274,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-06-01",
       "expected": [
@@ -5394,7 +5319,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -5408,7 +5333,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5493,16 +5418,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-06-01",
       "expected": [
@@ -5541,7 +5463,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -5555,7 +5477,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5640,16 +5562,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": null,
       "expected": [
@@ -5688,7 +5607,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -5702,7 +5621,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5780,16 +5699,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": null,
       "expected": [
@@ -5828,7 +5744,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -5842,7 +5758,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5922,9 +5838,7 @@
       "tables": null,
       "charged": {
         "premium_charged": -39.73,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -5961,6 +5875,13 @@
           "rows": []
         },
         {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "charged",
           "table": "transaction_details",
           "column": "premium_charged",
@@ -5970,21 +5891,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "policy_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "mta_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "cancellation_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         }
@@ -6022,9 +5929,7 @@
       "tables": null,
       "charged": {
         "premium_charged": -39.73,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -6061,6 +5966,13 @@
           "rows": []
         },
         {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "charged",
           "table": "transaction_details",
           "column": "premium_charged",
@@ -6070,21 +5982,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "policy_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "mta_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "cancellation_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         }
@@ -6123,9 +6021,7 @@
       "tables": null,
       "charged": {
         "premium_charged": -39.73,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-06-01",
       "expected": [
@@ -6151,6 +6047,13 @@
           "rows": []
         },
         {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "charged",
           "table": "transaction_details",
           "column": "premium_charged",
@@ -6160,21 +6063,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "policy_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "mta_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "cancellation_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         }
@@ -6213,9 +6102,7 @@
       "tables": null,
       "charged": {
         "premium_charged": -39.73,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-06-01",
       "expected": [
@@ -6252,6 +6139,13 @@
           "rows": []
         },
         {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "charged",
           "table": "transaction_details",
           "column": "premium_charged",
@@ -6261,21 +6155,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "policy_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "mta_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "cancellation_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         }
@@ -6312,9 +6192,7 @@
       "tables": null,
       "charged": {
         "premium_charged": -39.73,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -6351,6 +6229,13 @@
           "rows": []
         },
         {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "charged",
           "table": "transaction_details",
           "column": "premium_charged",
@@ -6360,21 +6245,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "policy_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "mta_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "cancellation_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         }
@@ -6416,7 +6287,7 @@
         "transaction_details": [
           {
             "premium": 120.0,
-            "policy_fee": 20.0
+            "fee": 20.0
           }
         ]
       },
@@ -6440,14 +6311,14 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "policy_fee",
+          "column": "premium",
           "passed": true,
           "rows": []
         },
@@ -6489,7 +6360,115 @@
       ]
     },
     {
-      "name": "a new quote needs every amount the pipeline charges it, none of a fee being 0",
+      "name": "a new quote's fee is the pipeline's, held to none of the rules of what is typed",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "new"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "premium": 120.0,
+            "fee": 900.0
+          }
+        ]
+      },
+      "charged": null,
+      "earliest": "2026-06-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "quote_name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "inception_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a new quote needs every amount the pipeline charges it, its fee among them, none being 0",
       "values": {
         "quote_details": [
           {
@@ -6524,7 +6503,7 @@
         "transaction_details": [
           {
             "premium": 0.0,
-            "policy_fee": null
+            "fee": null
           }
         ]
       },
@@ -6548,15 +6527,15 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
-          "passed": true,
+          "column": "fee",
+          "passed": false,
           "rows": []
         },
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "policy_fee",
-          "passed": false,
+          "column": "premium",
+          "passed": true,
           "rows": []
         },
         {
@@ -6597,7 +6576,7 @@
       ]
     },
     {
-      "name": "a new quote whose pipeline fills no amounts, and what is typed on an MTA held to no rule",
+      "name": "a new quote whose pipeline fills no amounts, and what is typed as an MTA's fee held to no rule",
       "values": {
         "quote_details": [
           {
@@ -6609,7 +6588,7 @@
         "transaction_details": [
           {
             "transaction_type": "new",
-            "mta_fee": "900"
+            "fee": "900"
           }
         ],
         "policy": [
@@ -6651,14 +6630,14 @@
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "premium",
+          "column": "fee",
           "passed": false,
           "rows": []
         },
         {
           "kind": "required",
           "table": "transaction_details",
-          "column": "policy_fee",
+          "column": "premium",
           "passed": false,
           "rows": []
         },
@@ -6700,7 +6679,7 @@
       ]
     },
     {
-      "name": "an MTA needs its premium, and takes no notice of a policy fee",
+      "name": "an MTA needs its premium, and none of the fee the pipeline fills on a new quote",
       "values": {
         "quote_details": [
           {
@@ -6736,16 +6715,13 @@
         ],
         "transaction_details": [
           {
-            "premium": null,
-            "policy_fee": 20.0
+            "premium": null
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -6784,7 +6760,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -6798,7 +6774,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -6861,7 +6837,7 @@
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
             "rates_basis": "Inception",
-            "mta_fee": "25.004"
+            "fee": "25.004"
           }
         ],
         "policy": [
@@ -6884,16 +6860,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -6932,7 +6905,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -6946,7 +6919,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -7009,7 +6982,7 @@
             "transaction_type": "mta",
             "effective_date": "2026-08-08",
             "rates_basis": "Inception",
-            "mta_fee": "0.004"
+            "fee": "0.004"
           }
         ],
         "policy": [
@@ -7032,16 +7005,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -7080,7 +7050,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": false,
           "rows": []
         },
@@ -7094,7 +7064,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -7178,16 +7148,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 8.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -7226,7 +7193,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -7240,7 +7207,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -7325,16 +7292,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": null,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -7373,7 +7337,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -7387,7 +7351,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -7503,7 +7467,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -7517,7 +7481,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": false,
           "rows": []
         },
@@ -7603,16 +7567,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 10.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -7651,7 +7612,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -7665,7 +7626,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -7759,16 +7720,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 0.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -7807,7 +7765,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -7821,7 +7779,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -7915,16 +7873,13 @@
         ],
         "transaction_details": [
           {
-            "premium": 120.0,
-            "policy_fee": null
+            "premium": 120.0
           }
         ]
       },
       "charged": {
         "premium_charged": 10.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -7963,7 +7918,7 @@
         {
           "kind": "range",
           "table": "transaction_details",
-          "column": "mta_fee",
+          "column": "fee",
           "passed": true,
           "rows": []
         },
@@ -7977,7 +7932,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "mta_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },
@@ -8064,9 +8019,7 @@
       "tables": null,
       "charged": {
         "premium_charged": null,
-        "policy_fee_charged": null,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0
+        "fee_charged": null
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -8103,6 +8056,13 @@
           "rows": []
         },
         {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "charged",
           "table": "transaction_details",
           "column": "premium_charged",
@@ -8112,22 +8072,8 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "policy_fee_charged",
+          "column": "fee_charged",
           "passed": false,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "mta_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "cancellation_fee_charged",
-          "passed": true,
           "rows": []
         }
       ]
@@ -8147,9 +8093,9 @@
             "transaction_type": "cancellation",
             "effective_date": "2026-12-31",
             "cancellation_reason": "Sold",
-            "cancellation_fee": "50",
             "premium_override": "-30",
-            "override_reason": "Agreed"
+            "override_reason": "Agreed",
+            "fee": "20"
           }
         ],
         "policy": [
@@ -8167,9 +8113,7 @@
       "tables": null,
       "charged": {
         "premium_charged": -30.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 50.0
+        "fee_charged": 20.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -8206,6 +8150,13 @@
           "rows": []
         },
         {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "charged",
           "table": "transaction_details",
           "column": "premium_charged",
@@ -8215,21 +8166,7 @@
         {
           "kind": "charged",
           "table": "transaction_details",
-          "column": "policy_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "mta_fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "cancellation_fee_charged",
+          "column": "fee_charged",
           "passed": true,
           "rows": []
         },

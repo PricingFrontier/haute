@@ -9,6 +9,7 @@ import type { FormSchema, SchemaColumn, SchemaTable } from "../api/types"
 import { formatPivotNumber } from "../panels/explore/pivotNumberFormat"
 import type { SampleRow, SampleValue } from "./workbenchForm"
 import { typedOn } from "./entryTyping"
+import { hasDefaultOnEach } from "./transactionAmounts"
 import { indexTextLimit, keyText, listed } from "./indexText"
 import { isDay } from "./isoDate"
 import { hasInputs, isOutputColumn, tableIndex, type TransactionType } from "./quoteIdentity"
@@ -102,14 +103,14 @@ const quotedRows = (table: SchemaTable, rows: RowsByTable): readonly SampleRow[]
 
 /**
  * What an entry of `type`, a new quote unless said, starts a column with: its default, for an
- * input of a one-row table, as if typed; null for none, for any other column, which takes
- * none, and for one typed on other entries alone (`typedOn`), as an MTA's fee is
- * (`starting_value`).
+ * input of a one-row table, as if typed, a cancellation's own for one typed on MTAs too; null
+ * for none, for any other column, which takes none, and for one typed on other entries alone
+ * (`typedOn`), as the fee is (`starting_value`).
  */
-export const startingValue = (table: SchemaTable, column: SchemaColumn, type: TransactionType = "new"): SampleValue | null =>
-  !isOutputColumn(table, column) && table.rows === "one" && !column.index && filled(column.default_value) && (typedOn(table, column.name)?.includes(type) ?? true)
-    ? column.default_value
-    : null
+export function startingValue(table: SchemaTable, column: SchemaColumn, type: TransactionType = "new"): SampleValue | null {
+  const start = type === "cancellation" && hasDefaultOnEach(column.charge) ? column.cancellation_default : column.default_value
+  return !isOutputColumn(table, column) && table.rows === "one" && !column.index && filled(start) && (typedOn(table, column.name)?.includes(type) ?? true) ? start : null
+}
 
 const startingValues = new WeakMap<FormSchema, RowsByTable>()
 

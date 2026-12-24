@@ -165,7 +165,8 @@ def test_the_old_name_is_a_column_of_a_tables_own_once_the_reference_is_renamed(
         "Valid_Until",
         "transaction_type",
         "Effective_Date",
-        "mta_fee",
+        "fee",
+        "Fee_Charged",
         "total_charged",
     ],
 )
@@ -472,7 +473,7 @@ def test_two_releases_naming_the_reference_differently_share_every_field() -> No
     assert fields.added == ()
     assert fields.removed == ()
     assert {table.name: table.columns for table in fields.tables} == {
-        "transaction_details": ("premium", "policy_fee"),
+        "transaction_details": ("premium", "fee"),
         "policy": ("premium",),
         "prices": ("total",),
     }

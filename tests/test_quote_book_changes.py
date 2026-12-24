@@ -200,12 +200,9 @@ def test_a_cancellation_holds_what_its_version_does_but_its_date_and_reason(
 
 #: Something typed under every column of ``transaction_details``, and what no page works out.
 AMOUNTS = {
-    "mta_fee": "25",
-    "cancellation_fee": "40",
+    "fee": "25",
     "premium_override": "160",
-    "policy_fee_override": "0",
-    "mta_fee_override": "-25",
-    "cancellation_fee_override": "15",
+    "fee_override": "-15",
     "refund_fees": True,
     "override_reason": "Agreed",
     "premium_charged": "9999",
@@ -234,19 +231,19 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
     quote = save(book, make(book, values=typed), values=typed)
     release = {"version": quote.version, "actor": ANA, "release": RELEASE}
     bound = bind(book, book.finalise("A-1", 1, **release))
-    # What it charges is worked out from its price, whatever the page sent.
-    new = {"premium_charged": 500.0, "total_charged": 500.0}
+    # What it charges is worked out from its price, and its fee is the price's, whatever the page
+    # sent.
+    new = {"fee": 0.0, "premium_charged": 500.0, "total_charged": 500.0}
     assert _amounts(store, 1) == new
 
     mta = change(book, bound)
     mta = save_change(book, mta, values=_charging(change_values(), AMOUNTS))
     amounts = {
-        "mta_fee": 25.0,
+        "fee": 25.0,
         "premium_override": 160.0,
-        "policy_fee_override": 0.0,
         "override_reason": "Agreed",
         "premium_charged": 160.0,
-        "total_charged": 160.0 + 0.0 + 25.0,
+        "total_charged": 160.0 + 25.0,
     }
     assert _amounts(store, 2) == amounts
     # A cancellation holds its version's inputs, but what it charges is its own, worked out as
@@ -261,12 +258,10 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
         priced=False,
     )
     assert _amounts(store, 3) == {
-        **{name: cell for name, cell in amounts.items() if name != "mta_fee"},
-        "cancellation_fee": 40.0,
-        "mta_fee_override": -25.0,
-        "cancellation_fee_override": 15.0,
+        **amounts,
+        "fee_override": -15.0,
         "refund_fees": True,
-        "total_charged": 160.0 + 0.0 - 25.0 + 15.0,
+        "total_charged": 160.0 + 25.0 - 15.0,
     }
     # The entries before it charge what they did.
     assert (_amounts(store, 1), _amounts(store, 2)) == (new, amounts)
@@ -778,7 +773,7 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
         (row["row_number"], row["reg"], row["mileage"]) for row in section["inputs"]["vehicles"]
     ] == [(1, "AB12 CDE", None), (3, "XY34 ZZZ", 9007199254740993)]
     # What it was priced at, and what each entry of its term charged, from the day it did.
-    new = {"premium": 500.0, "policy_fee": 0.0, "mta_fee": 0.0, "cancellation_fee": 0.0}
+    new = {"premium": 500.0, "fee": 0.0}
     first = {
         "option": 1,
         "from": POLICY_YEAR["inception_date"],
@@ -786,20 +781,17 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
         "amounts": new,
     }
     assert section["earliest"] == POLICY_YEAR["inception_date"]
-    assert section["priced"] == {"premium": 500.0, "policy_fee": 0.0}
+    assert section["priced"] == {"premium": 500.0}
     assert section["charges"] == [first]
     assert PreviousVersion.model_validate(section).charges is not None
 
     # A change of a change is priced on that change, and follows what both charged.
-    dearer = {"transaction_details": {"premium": 700.0, "policy_fee": None}}
+    dearer = {"transaction_details": {"premium": 700.0}}
     done = action(book, save_change(book, made, document={**document(), **dearer}))
     change(book, done, effective_date="2027-04-01")
     later = book.previous("A-1", 3)
     assert later["inputs"]["policy"]["drivers"] == 3
-    assert (later["earliest"], later["priced"]) == (
-        MIDYEAR,
-        {"premium": 700.0, "policy_fee": None},
-    )
+    assert (later["earliest"], later["priced"]) == (MIDYEAR, {"premium": 700.0})
     charged = {**new, "premium": round(200.0 * 306 / 365, 2)}
     assert later["charges"] == [
         first,

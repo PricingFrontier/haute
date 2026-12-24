@@ -21,7 +21,7 @@ const checked = fixture.form as unknown as FormSpec
 // Haute's own tables first, as every form holds them.
 const form: FormSpec = { ...checked, schema: { tables: [detailsTable(), amountsTable(), ...checked.schema.tables] } }
 const TYPED = { region: "south", agreed: true }
-const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }], transaction_details: [{ premium: 250, policy_fee: 0 }] }, charge: null }) as unknown as SamplePrice
+const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }], transaction_details: [{ premium: 250, fee: 0 }] }, charge: null }) as unknown as SamplePrice
 /** The values typed, with the cell saying `said`, the opposite of what the checks come to. */
 const values = (age: string, said: boolean) => ({ policy: [{ ...TYPED, age }], quote_details: [{ quote_name: "Fleet", validation_passed: said }] })
 const KEY = columnKey("quote_details", "validation_passed")
@@ -49,6 +49,22 @@ describe("validation_passed on the sheets", () => {
     expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "PREVIEW", quote_option: "1" })
     expect(result.current.rows.transaction_details[0]).toMatchObject({ transaction_type: "new", rating_date: "" })
     expect(result.current.locked.has(KEY)).toBe(true)
+  })
+
+  it.each([
+    ["the pipeline's on a new quote, empty until it is priced", { transaction_type: "new", fee: "9" }, "40", ""],
+    ["what is typed on an MTA, whatever the pipeline gives", { transaction_type: "mta", fee: "9" }, "9", "9"],
+  ])("shows the fee as %s", (_what, entry, priced, unpriced) => {
+    const sample = { ...values("40", true), transaction_details: [entry] }
+    const tables = { ...price(true).tables, transaction_details: [{ premium: 250, ...(entry.transaction_type === "new" ? { fee: 40 } : {}) }] }
+    useWorkbenchFormStore.setState({ form: { ...form, sample }, status: "ready" })
+    const { result } = renderHook(() => useSampleValues())
+    const fee = () => result.current.rows.transaction_details[0].fee
+    expect(fee()).toBe(unpriced)
+
+    act(() => useWorkbenchPricingStore.setState({ price: { ...price(true), tables } }))
+    expect(fee()).toBe(priced)
+    expect(result.current.locked.has(columnKey("transaction_details", "fee"))).toBe(entry.transaction_type === "new")
   })
 
   it("locks in Preview every column the app locks, typing into one changing nothing", () => {

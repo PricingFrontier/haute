@@ -64,6 +64,7 @@ from haute._workbench_amounts import (
     charge_problem,
     field_name_problem,
     made_columns,
+    priced_on,
     raw_amounts,
     standard_field,
 )
@@ -985,6 +986,9 @@ class SchemaColumn(_Strict):
     #: What a new quote starts with in it, as if typed: text, or a tick; empty, or an
     #: unticked box, for none. Only a one-row input table's columns start a quote with one.
     default_value: Cell = ""
+    #: What a cancellation starts with in a field of ``transaction_details`` typed on MTAs too,
+    #: whose ``default_value`` is an MTA's; no other column holds one.
+    cancellation_default: Cell = ""
     # How a number shows wherever the sheets show it, as an Explore pivot's values show:
     # a percent is the value times 100, a currency's sign before it. ``general`` with no
     # decimal places leaves an input as typed and an output as the data preview shows a
@@ -1058,6 +1062,18 @@ class SchemaTable(_Strict):
         the columns that say how they are charged. None in any other table."""
         return {c.name: c for c in (*self.outputs, *self.inputs) if c.charge is not None}
 
+    def priced_inputs(self, kind: TransactionType | None = None) -> list[SchemaColumn]:
+        """Its inputs that pricing fills all the same on an entry of *kind*, or on any while None,
+        which its answer holds beside the outputs
+        (:data:`haute._workbench_amounts.PRICED_INPUTS`)."""
+        return [
+            column
+            for column in self.inputs
+            if column.charge is not None
+            and (on := priced_on(column.name, column.charge, output=False))
+            and (kind is None or kind in on)
+        ]
+
     @property
     def index(self) -> SchemaColumn | None:
         """Its index, the column keying its rows within a quote, which every many-row table
@@ -1099,14 +1115,21 @@ class SchemaTable(_Strict):
 
     @model_validator(mode="after")
     def _check_charges(self) -> SchemaTable:
-        """Only a field of Haute's ``transaction_details`` says how it is charged."""
-        if self.name != TRANSACTION_NAME:
-            for column in self.columns:
-                if column.charge is not None:
-                    raise ValueError(
-                        f"{self.name}.{column.name} says how it is charged, which only a field "
-                        f"of {TRANSACTION_NAME} does"
-                    )
+        """Only a field of Haute's ``transaction_details`` says how it is charged, and only one
+        typed on MTAs and on cancellations alike holds a default of its own for each."""
+        for column in self.columns:
+            if self.name != TRANSACTION_NAME and column.charge is not None:
+                raise ValueError(
+                    f"{self.name}.{column.name} says how it is charged, which only a field "
+                    f"of {TRANSACTION_NAME} does"
+                )
+            if column.cancellation_default not in ("", False) and not (
+                column.charge is not None and column.charge.default_on_each
+            ):
+                raise ValueError(
+                    f"{self.name}.{column.name} holds a default for cancellations, which only a "
+                    f"field of {TRANSACTION_NAME} typed on MTAs too takes"
+                )
         return self
 
     @model_validator(mode="after")
@@ -2049,6 +2072,7 @@ def _check_amounts(table: SchemaTable, reference: str) -> None:
             "min": column.min is not None,
             "max": column.max is not None,
             "default_value": column.default_value not in ("", False),
+            "cancellation_default": column.cancellation_default not in ("", False),
         }
         refused = [key for key in FIELD_TYPED if output and given[key]]
         if column.options or column.options_source is not None:

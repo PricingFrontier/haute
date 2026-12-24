@@ -23,8 +23,9 @@
           }
         },
         {
-          "name": "mta_fee",
-          "default_value": "25"
+          "name": "fee",
+          "default_value": "25",
+          "cancellation_default": "50"
         }
       ],
       "outputs": [
@@ -65,24 +66,19 @@
       "rating_date",
       "cancelled_from_inception",
       "cancellation_reason",
-      "mta_fee",
-      "cancellation_fee",
+      "fee",
       "inspection_fee",
       "short_notice_fee",
       "premium_override",
       "premium_charged",
-      "policy_fee_override",
-      "policy_fee_charged",
       "levy_override",
       "levy_charged",
       "commission_override",
       "commission_charged",
       "option_override",
       "option_charged",
-      "mta_fee_override",
-      "mta_fee_charged",
-      "cancellation_fee_override",
-      "cancellation_fee_charged",
+      "fee_override",
+      "fee_charged",
       "inspection_fee_override",
       "inspection_fee_charged",
       "short_notice_fee_override",
@@ -93,7 +89,6 @@
     ],
     "outputs": [
       "premium",
-      "policy_fee",
       "levy",
       "commission",
       "option"
@@ -108,7 +103,7 @@
       "premium": "priced",
       "levy": "priced",
       "option": "priced",
-      "mta_fee": "typed",
+      "fee": "typed",
       "inspection_fee": "typed",
       "premium_override": "typed",
       "option_override": "typed",
@@ -145,10 +140,8 @@
       "option": [],
       "premium_charged": [],
       "total_charged": [],
-      "mta_fee": [
-        "mta"
-      ],
-      "cancellation_fee": [
+      "fee": [
+        "mta",
         "cancellation"
       ],
       "inspection_fee": [
@@ -162,10 +155,6 @@
         "mta",
         "cancellation"
       ],
-      "policy_fee_override": [
-        "mta",
-        "cancellation"
-      ],
       "levy_override": [
         "mta",
         "cancellation"
@@ -174,13 +163,10 @@
         "mta",
         "cancellation"
       ],
-      "mta_fee_override": [
+      "fee_override": [
         "cancellation"
       ],
       "inspection_fee_override": [
-        "cancellation"
-      ],
-      "cancellation_fee_override": [
         "cancellation"
       ],
       "short_notice_fee_override": [
@@ -210,6 +196,11 @@
       "name": "levy",
       "beside": [],
       "taken": null
+    },
+    {
+      "name": "fee",
+      "beside": [],
+      "taken": "transaction_details already has a column named fee"
     },
     {
       "name": "premium",

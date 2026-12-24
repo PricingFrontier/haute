@@ -423,7 +423,7 @@ def test_a_column_the_form_dropped_is_a_removed_field(project: Path) -> None:
 def _charging(project: Path, premium: float = 500.0) -> None:
     """The project's pipeline filling ``transaction_details``, whatever it prices, with *premium*
     and no fee."""
-    code = f"df = policy_input.select(premium=pl.lit({premium}), policy_fee=pl.lit(0.0))"
+    code = f"df = policy_input.select(premium=pl.lit({premium}), fee=pl.lit(0.0))"
     _write(with_amounts(_priced(), "workbench_input", "policy_input", code=code), project, "main")
 
 
@@ -436,9 +436,7 @@ def test_what_a_quote_charges_is_kept_and_one_that_moved_or_is_gone_is_named(
     charged = _rows(project)[0]["expected"]["haute_charge"]
     assert charged == {
         "premium_charged": 500.0,
-        "policy_fee_charged": 0.0,
-        "mta_fee_charged": 0.0,
-        "cancellation_fee_charged": 0.0,
+        "fee_charged": 0.0,
         "total_charged": 500.0,
     }
 

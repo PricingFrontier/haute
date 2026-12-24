@@ -14,6 +14,7 @@ from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import ExecutionProfile
 from haute._workbench_change import (
     EarlierVersionError,
+    EntryCharge,
     Worked,
     charged_amounts,
     compare_rates,
@@ -82,14 +83,14 @@ CHANGED = "2026-08-08"
 
 def rated(request: Mapping[str, Any]) -> dict[str, Any]:
     """The premium by what each vessel is worth, dearer by a tenth from July, a levy of 5% of
-    it, and a policy fee of 100 whatever is priced."""
+    it, and a fee of 100 whatever is priced: only a new quote's is read."""
     later = request["transaction_details"]["rating_date"] >= "2026-07-01"
     worth = sum(vessel["worth"] for vessel in request.get("vessels", []))
     premium = round(worth * (1.1 if later else 1.0), 2)
     return {
         "transaction_details": {
             "premium": premium,
-            "policy_fee": 100.0,
+            "fee": 100.0,
             "levy": round(premium * 0.05, 2),
         }
     }
@@ -118,7 +119,7 @@ def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = 
             "vessels": [dict(vessel) for vessel in vessels],
         },
         "earliest": "2026-01-01",
-        "priced": {"premium": 12000, "policy_fee": 100, "levy": 600},
+        "priced": {"premium": 12000, "levy": 600},
         "charges": [BOUND] if charges is None else charges,
     }
 
@@ -126,8 +127,8 @@ def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = 
 BOUND = {
     "option": 1,
     "from": "2026-01-01",
-    "counted": ["levy", "policy_fee", "premium"],
-    "amounts": {"premium": 12000, "policy_fee": 100, "levy": 600, "mta_fee": 0},
+    "counted": ["fee", "levy", "premium"],
+    "amounts": {"premium": 12000, "fee": 100, "levy": 600},
 }
 
 
@@ -145,7 +146,7 @@ def mta(
             "transaction_type": "mta",
             "rates_basis": basis,
             **({} if on is None else {"effective_date": on}),
-            "mta_fee": 25,
+            "fee": 25,
             **(amounts or {}),
         },
         "vessels": [dict(vessel) for vessel in vessels],
@@ -164,7 +165,7 @@ def cancellation(
         "transaction_details": {
             "transaction_type": "cancellation",
             "effective_date": on,
-            "cancellation_fee": 50,
+            "fee": 50,
             **(amounts or {}),
         },
         "haute_previous": given,
@@ -180,6 +181,12 @@ def worked(
     entry = entry_of(FORM, request)
     priced = price_entry(entry, price, said)
     return work_out(entry, priced, compare_rates(entry, price, said) if compared else None)
+
+
+def fee_of(answer: EntryCharge) -> dict[str, float | None]:
+    """The line of *answer* for the fee: what each of its columns shows."""
+    [line] = [line for line in answer.lines if line.field == "fee"]
+    return {name: getattr(line, name) for name in ("before", "after", "worked_out", "charged")}
 
 
 def saved(option: int, on: str, result: Worked) -> dict[str, Any]:
@@ -279,7 +286,7 @@ class TestTheExamples:
     def test_an_mta_charges_the_difference_for_the_days_left_on_either_rates(
         self, vessels: Any, basis: str, old: float, new: float, charge: float, other: float
     ) -> None:
-        answer = worked(mta(*vessels, basis=basis, amounts={"mta_fee": 0})).answer
+        answer = worked(mta(*vessels, basis=basis, amounts={"fee": 0})).answer
         premium = answer.lines[0]
         assert (premium.field, premium.before, premium.after) == ("premium", old, new)
         assert premium.charged == premium.worked_out == charge
@@ -294,53 +301,81 @@ class TestTheExamples:
         new = worked({**quote, "vessels": [FERRY, TUG]})
         assert charged_amounts(new.answer) == {
             "premium_charged": 12000,
-            "policy_fee_charged": 100,
+            "fee_charged": 100,
             "levy_charged": 600,
-            "mta_fee_charged": 0,
-            "cancellation_fee_charged": 0,
             "total_charged": 12700,
         }
         bound = saved(1, "2026-01-01", new)
         change = worked(mta(FERRY, TUG, SECOND_TUG, previous=version(FERRY, TUG, charges=[bound])))
-        # The pipeline answers its policy fee on an MTA too, and it is not charged again.
+        # The pipeline answers its fee of 100 on an MTA too, and it is not charged again.
         assert charged_amounts(change.answer) == {
             "premium_charged": 1200,
-            "policy_fee_charged": 0,
+            "fee_charged": 25,
             "levy_charged": 60,
-            "mta_fee_charged": 25,
-            "cancellation_fee_charged": 0,
             "total_charged": 1285,
         }
         term = [bound, saved(2, CHANGED, change)]
         kept = worked(cancellation(term)).answer
         assert (kept.lines[0].before, kept.lines[0].charged, kept.total) == (13200, -6000, -6250)
+        assert fee_of(kept) == {"before": 125, "after": 50, "worked_out": 0, "charged": 50}
         refunded = worked(cancellation(term, amounts={"refund_fees": True})).answer
+        assert fee_of(refunded) == {"before": 125, "after": 50, "worked_out": -125, "charged": -75}
         assert refunded.total == -6375
-        whole = {"refund_fees": True, "cancellation_fee": None}
-        assert worked(cancellation(term, on="2026-01-01", amounts=whole)).answer.total == -13985
+        whole = {"refund_fees": True, "fee": None}
+        never = worked(cancellation(term, on="2026-01-01", amounts=whole)).answer
+        assert fee_of(never) == {"before": 125, "after": None, "worked_out": -125, "charged": -125}
+        assert never.total == -13985
+
+    @pytest.mark.parametrize("answered", [{"fee": 100.0}, {"fee": None}, {}])
+    def test_the_pipelines_fee_is_read_on_a_new_quote_alone(self, answered: Any) -> None:
+        def price(request: Mapping[str, Any]) -> dict[str, Any]:
+            amounts = {**rated(request)["transaction_details"], **answered}
+            return {
+                "transaction_details": {
+                    name: held
+                    for name, held in amounts.items()
+                    if name in answered or name != "fee"
+                }
+            }
+
+        request = mta(FERRY, TUG, SECOND_TUG)
+        entry = entry_of(FORM, request)
+        priced = price_entry(entry, price, said)
+        # Its answer is without it, so nothing it is kept or shown in holds it for the MTA's.
+        assert priced.document["transaction_details"].keys() == {"premium", "levy"}
+        assert fee_of(work_out(entry, priced).answer) == {
+            "before": None,
+            "after": 25,
+            "worked_out": 25,
+            "charged": 25,
+        }
+        quote = {"quote_details": {"quote_reference": "ABC-1", "quote_option": 1, **YEAR}}
+        new = worked({**quote, "vessels": [FERRY, TUG]}, price).answer
+        assert (fee_of(new)["charged"], new.total) == (
+            (100, 12700) if answered.get("fee") else (None, None)
+        )
 
     def test_what_is_typed_over_is_charged_with_its_reason_and_an_mta_types_its_own_fee(
         self,
     ) -> None:
         typed = {
             "premium_override": 160.004,
-            "policy_fee_override": -50,
             # Typed in its own box on an MTA, so nothing is typed over it.
-            "mta_fee_override": 999,
+            "fee_override": 999,
             "refund_fees": True,
             "override_reason": "Agreed with the broker",
         }
         answer = worked(mta(FERRY, TUG, basis="Effective date", amounts=typed)).answer
         lines = {line.field: line for line in answer.lines}
         assert (lines["premium"].worked_out, lines["premium"].charged) == (0, 160)
-        assert (lines["policy_fee"].charged, lines["mta_fee"].charged) == (-50, 25)
-        assert (answer.total, answer.reason) == (135, "Agreed with the broker")
-        assert answer.other is not None and answer.other.total == 135
+        assert (lines["fee"].override, lines["fee"].charged) == (None, 25)
+        assert (answer.total, answer.reason) == (185, "Agreed with the broker")
+        assert answer.other is not None and answer.other.total == 185
 
     def test_cancelled_from_inception_the_policy_costs_the_fees_or_nothing(self) -> None:
         """Dated by the tick, whatever date came with it, and before the MTA it cancels."""
         change = worked(mta(FERRY, TUG, SECOND_TUG))
-        made = cancellation([BOUND, saved(2, CHANGED, change)], amounts={"cancellation_fee": 0})
+        made = cancellation([BOUND, saved(2, CHANGED, change)], amounts={"fee": 0})
         made["haute_previous"]["earliest"] = CHANGED
         made["transaction_details"].update(
             cancelled_from_inception=True, effective_date="2026-11-01"
@@ -458,8 +493,8 @@ class TestWhatIsRefused:
                 r"haute_previous.charges\[0\].from: ",
             ),
             (
-                {"transaction_details": {"transaction_type": "mta", "mta_fee": "x"}},
-                "transaction_details.mta_fee is 'x', not",
+                {"transaction_details": {"transaction_type": "mta", "fee": "x"}},
+                "transaction_details.fee is 'x', not",
             ),
             (
                 {"transaction_details": [], "haute_previous": None},
@@ -567,11 +602,16 @@ class TestNotices:
     def test_a_refund_of_more_than_was_charged_and_a_cancellation_that_charges_are_said(
         self,
     ) -> None:
-        typed = {"premium_override": -12000.01, "policy_fee_override": -100}
+        typed = {"premium_override": -12000.01, "fee": -100}
         assert worked(mta(FERRY, TUG, amounts=typed)).answer.notices == [
             "This refunds more premium than was charged."
         ]
-        costly = cancellation([BOUND], amounts={"cancellation_fee": 9000})
+        # What a cancellation gives back of the fees, whatever it charges of its own.
+        more = {"fee_override": -100.01, "fee": 50}
+        assert worked(cancellation([BOUND], amounts=more)).answer.notices == [
+            "This refunds more fee than was charged."
+        ]
+        costly = cancellation([BOUND], amounts={"fee": 9000})
         assert worked(costly).answer.notices == ["This cancellation charges the customer."]
 
 

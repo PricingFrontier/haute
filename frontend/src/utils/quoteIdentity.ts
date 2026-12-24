@@ -256,6 +256,7 @@ export const blankColumn = (name: string, type: SchemaColumn["type"]): SchemaCol
   help: "",
   placeholder: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,

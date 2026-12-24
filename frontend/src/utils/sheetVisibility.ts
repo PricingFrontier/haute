@@ -23,6 +23,7 @@ import {
   withPresetRows,
   type RowsByTable,
 } from "./sheetValues"
+import { isPricedInput } from "./transactionAmounts"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 
 export type ConditionTest = Condition["op"]
@@ -220,7 +221,7 @@ export const conditionInputs = (table: SchemaTable): SchemaColumn[] => typedInpu
 
 /** What a condition cannot test in `column` of `table`, one of Haute's (`isUntested`). */
 const untestedAs = (table: SchemaTable, column: SchemaColumn): string =>
-  table.name === QUOTE_DETAILS_NAME ? `${column.name}, which the checks work out from what shows` : `${column.name}, which Haute makes in ${table.name}`
+  `${column.name}, which ${table.name === QUOTE_DETAILS_NAME ? "the checks work out from what shows" : isPricedInput(table, column.name) ? "the pipeline fills on a new quote" : `Haute makes in ${table.name}`}`
 
 /**
  * What stops a condition holding as written, or null when it fits: a clause completing a

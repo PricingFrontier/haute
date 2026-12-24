@@ -13,9 +13,11 @@ Every workbench has Haute's table [`transaction_details`](schema.md#transaction-
 | Column | What to give |
 |---|---|
 | `premium` | What the policy costs for its full term, from its inception to its expiry, without any fees |
-| `policy_fee` | The fee for a new quote or a renewal. Give 0 if you charge none |
+| `fee` | The fee for a new quote or a renewal. Give 0 if you charge none |
 
-A quote can't be marked final while either is empty, so a fee your pipeline failed to find is never taken for no fee.
+A new quote can't be marked final while either is empty, so a fee your pipeline failed to find is never taken for no fee.
+
+The underwriter types the fee of an MTA or a cancellation. Your pipeline can go on giving `fee` on an MTA: Haute doesn't read it there.
 
 - **Never cut the premium down for part of a term.** Haute does that. If the pipeline does it too, the charge is cut twice.
 - **Never put a fee in the premium.** Part of it would be refunded with the premium. A fee for making an MTA would also be missed, as Haute charges only what the MTA changes.
@@ -24,18 +26,19 @@ A quote can't be marked final while either is empty, so a fee your pipeline fail
 
 | | Premium | Fees |
 |---|---|---|
-| **New quote or renewal** | The full term | The policy fee |
-| **MTA** | The full-term premium after the change less the one before it, for the days left | The MTA fee, typed by the underwriter |
-| **Cancellation** | Refunds the unused part of everything charged so far | The cancellation fee, typed by the underwriter. Fees already charged are kept unless the underwriter chooses to refund them |
+| **New quote or renewal** | The full term | The fee your pipeline gives |
+| **MTA** | The full-term premium after the change less the one before it, for the days left | Its own fee, typed by the underwriter |
+| **Cancellation** | Refunds the unused part of everything charged so far | Its own fee, typed by the underwriter. Fees already charged are kept unless the underwriter chooses to refund them |
 
 - The first and last days of the policy both count.
 - For an MTA, Haute runs your pipeline twice on the same day's rates: once on the policy as it was, and once as it is now. The two differ only by what the underwriter changed.
 - For a cancellation it doesn't run your pipeline. The refund comes from what the policy was charged.
 - The underwriter can type over any amount, giving a reason.
+- To start the underwriter off with your standard fees, set the fee's [defaults](schema.md#what-it-charges): one for MTAs and one for cancellations.
 
 ## The example
 
-A policy covers a list of vessels. It carries a policy fee of 100 and a levy of 5% of the premium.
+A policy covers a list of vessels. It carries a fee of 100 and a levy of 5% of the premium.
 
 ### The schema
 
@@ -52,7 +55,7 @@ A policy covers a list of vessels. It carries a policy fee of 100 and a levy of 
 | `vessels_to_rate` | [Transform](../building-models/nodes/transform.md) | `vessels_input`, `rates_in_force` | Puts the name of the rates on each vessel |
 | `vessel_rate` | [Rating Step](../building-models/nodes/rating-step.md) | `vessels_to_rate` | Looks up each vessel's rate |
 | `total_premium` | Transform | `vessel_rate` | Adds up the vessels' premiums |
-| `amounts` | Transform | `quote_details_input`, `total_premium` | Gives the premium, the levy and the policy fee |
+| `amounts` | Transform | `quote_details_input`, `total_premium` | Gives the premium, the levy and the fee |
 
 `amounts` connects to the **transaction_details_output** input of the Workbench Output.
 
@@ -106,7 +109,7 @@ df = df.join(
 )
 df = df.with_columns(
     levy=pl.col("premium") * 0.05,
-    policy_fee=pl.lit(100),
+    fee=pl.lit(100),
 )
 ```
 
@@ -124,9 +127,9 @@ The policy runs from 1 January to 31 December 2026 and covers two vessels:
 | Kittiwake | Ferry | 800,000 |
 | Razorbill | Tug | 200,000 |
 
-An MTA from 8 August, with 146 of the 365 days left, adds a tug worth 150,000. The underwriter types an MTA fee of 25:
+An MTA from 8 August, with 146 of the 365 days left, adds a tug worth 150,000. The underwriter types a fee of 25:
 
-| Entry | Rates | Premium | Levy | Fees | Total |
+| Entry | Rates | Premium | Levy | Fee | Total |
 |---|---|---:|---:|---:|---:|
 | New quote | Inception | 12,000 | 600 | 100 | 12,700 |
 | MTA | Inception | 1,200 | 60 | 25 | 1,285 |
@@ -136,11 +139,13 @@ The tug adds 3,000 to the full-term premium on the January rates, and 146/365 of
 
 If the policy is then cancelled, after the MTA on the inception rates:
 
-| Cancellation | Premium | Levy | Fees | Total |
+| Cancellation | Premium | Levy | Fee | Total |
 |---|---:|---:|---:|---:|
 | From 8 August, with a fee of 50 | -6,000 | -300 | 50 | -6,250 |
 | The same, refunding the fees | -6,000 | -300 | -75 | -6,375 |
-| From inception, refunding the fees, with no cancellation fee | -13,200 | -660 | -125 | -13,985 |
+| From inception, refunding the fees, with no fee of its own | -13,200 | -660 | -125 | -13,985 |
+
+Refunding the fees gives back the 100 and the 25, less the cancellation's own 50: 75 in all.
 
 To try it, type the policy into [Preview](preview.md#an-mta-or-a-cancellation) and press **MTA** or **Cancel policy**. Keep a few as [test quotes](preview.md#test-quotes), so a later change to the pipeline shows on them.
 
@@ -164,7 +169,7 @@ Add any other amount as a field of `transaction_details` ([Transaction details](
 |---|---|---|---|
 | A levy, or anything else that is a share of the premium | Outputs | **Over the term** | Ticked |
 | The broker's commission, when it is already inside the premium | Outputs | **Over the term** | Not ticked. It is worked out and kept, and isn't added to what the customer pays |
-| An MTA fee your pipeline works out | Outputs | **Once**, on **MTAs** | Ticked. Leave **mta_fee** empty |
+| An MTA fee your pipeline works out | Outputs | **Once**, on **MTAs** | Ticked. Leave **fee** empty on an MTA |
 
 Your pipeline can fill a **Once** output on every quote. Haute reads it only on the entries it is charged on.
 

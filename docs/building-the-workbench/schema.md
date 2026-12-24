@@ -221,18 +221,23 @@ The pipeline receives the six as `transaction_details_input`, whatever the sheet
 
 ### What it charges
 
-Four fields come next, each a Decimal:
+Two fields come next, each a Decimal:
 
-| Field | Filled by | Charged | On |
-|---|---|---|---|
-| **premium** | Your pipeline: the full-term premium, without fees | Over the term | |
-| **policy_fee** | Your pipeline | Once | New quotes and renewals |
-| **mta_fee** | The underwriter | Once | MTAs |
-| **cancellation_fee** | The underwriter | Once | Cancellations |
+| Field | Charged | Filled by |
+|---|---|---|
+| **premium** | Over the term | Your pipeline: the full-term premium, without fees |
+| **fee** | Once | On a new quote or a renewal, your pipeline. On an MTA or a cancellation, the underwriter: the fee for making it |
 
 To show the premium on a sheet, use **premium** from this table rather than keep a second one in a table of your own.
 
-You can label the four, give them help and set the premium's format and decimal places. Every amount in the table is rounded to the premium's decimal places. **mta_fee** and **cancellation_fee** also take a range, **Required** and a default, which is your standard fee.
+You can label the two, give them help and set how they show. Every amount in the table is rounded to the premium's decimal places.
+
+**fee** also takes these, for the fees the underwriter types:
+
+- **MTA default** and **Cancellation default**: your standard fee for each. The underwriter can change it.
+- A **Range** and **Required**, which hold on MTAs and cancellations alike.
+
+A new quote needs a fee from your pipeline before it can be marked final. If you charge none, give 0.
 
 ### Adding an amount
 
@@ -265,7 +270,7 @@ And once for the table:
 | **refund_fees** | Whether a cancellation refunds the fees charged |
 | **override_reason** | Why an amount was typed over |
 
-You can put any of them on a sheet or in an Export, as other columns, but a **Show when** can't test one. You don't need to for underwriters to use them: the app shows them [above the sheets](underwriter-app.md#what-it-charges).
+You can put any of them on a sheet or in an Export, as other columns, but a **Show when** can't test one, nor **fee**, which your pipeline fills on a new quote. You don't need to for underwriters to use them: the app shows them [above the sheets](underwriter-app.md#what-it-charges).
 
 ### Changing a field while policies run
 

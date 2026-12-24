@@ -3,8 +3,9 @@
 A new quote or a renewal charges what it is priced at. An MTA charges the difference between
 the version it changes and itself, each priced for the full term, for the days left, and its
 own fees whole. A cancellation refunds of each of the term's charges the share of its own days
-that is still unused, and the fees where they are refunded. What is typed over any of them is
-what it charges. A charge is signed: a refund is a negative one.
+that is still unused, and the fees where they are refunded, and charges its own fees beside
+them. What is typed over an amount worked out is charged in its place. A charge is signed: a refund
+is a negative one.
 
 Every amount here is already rounded, as it entered ``transaction_details``
 (:func:`rounded_amount`); a sum is made on exact fractions of the numbers as they are written,
@@ -27,6 +28,7 @@ from haute._workbench_amounts import (
     TRANSACTION_NAME,
     Charge,
     TransactionType,
+    priced_on,
 )
 from haute._workbench_form import FormSpec
 
@@ -58,9 +60,9 @@ class AmountField:
 
     name: str
     charge: Charge
-    #: Whether the pipeline prices it, which must have given it a value, rather than the
-    #: underwriter, whose empty box is 0.
-    output: bool
+    #: The entries the pipeline prices it on, where it must have given it a value; on the rest
+    #: it is charged on the underwriter types it, and an empty box is 0.
+    priced: frozenset[TransactionType]
 
 
 def amount_fields(form: FormSpec) -> tuple[list[AmountField], int]:
@@ -68,7 +70,9 @@ def amount_fields(form: FormSpec) -> tuple[list[AmountField], int]:
     every amount in it."""
     table = next(table for table in form.data_schema.tables if table.name == TRANSACTION_NAME)
     fields = [
-        AmountField(name, column.charge, table.is_output(name))
+        AmountField(
+            name, column.charge, priced_on(name, column.charge, output=table.is_output(name))
+        )
         for name, column in table.amounts.items()
         if column.charge is not None
     ]
@@ -145,17 +149,29 @@ class Line:
     """What an entry charges for one field."""
 
     name: str
-    #: What Haute works out, and why it cannot; exactly one of them is None.
+    #: What Haute works out, and why it cannot; exactly one of them is None. A cancellation's is
+    #: what it refunds of the term's charges.
     worked_out: float | None
     why: str | None
     #: What is typed over it, None for nothing.
     override: float | None
     in_total: bool
+    places: int
+    #: What a cancellation charges of its own for the field, beside what it refunds.
+    own: float = 0.0
+
+    @property
+    def settled(self) -> float | None:
+        """What was worked out, or typed over it; None while it is neither."""
+        return self.worked_out if self.override is None else self.override
 
     @property
     def charged(self) -> float | None:
-        """What the entry charges for the field; None while it is neither worked out nor typed."""
-        return self.worked_out if self.override is None else self.override
+        """What the entry charges for the field; None while :attr:`settled` is."""
+        settled = self.settled
+        if settled is None or not self.own:
+            return settled
+        return _rounded(_exact(settled) + _exact(self.own), self.places)
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,13 +222,16 @@ def charges(
     for each in fields:
         worked: float | None
         why: str | None
+        own = 0.0
         if change is None:
             worked, why = _own(each, amounts, "new")
         elif change.kind == "mta":
             worked, why = _changed(each, amounts, change, places)
         else:
-            worked, why = _refunded(each, amounts, change, unusable, places)
-        lines.append(Line(each.name, worked, why, over.get(each.name), each.charge.in_total))
+            worked, why = _refunded(each, change, unusable, places)
+            own = _own(each, amounts, "cancellation")[0] or 0.0
+        typed = over.get(each.name)
+        lines.append(Line(each.name, worked, why, typed, each.charge.in_total, places, own))
     return Charges(tuple(lines), places)
 
 
@@ -232,7 +251,7 @@ def _own(each: AmountField, amounts: Amounts, kind: TransactionType) -> _Worked:
     if not each.charge.on_entry(kind):
         return 0.0, None
     if amount is None:
-        return (None, "the pipeline gave it no value") if each.output else (0.0, None)
+        return (None, "the pipeline gave it no value") if kind in each.priced else (0.0, None)
     return amount, None
 
 
@@ -252,14 +271,12 @@ def _changed(each: AmountField, amounts: Amounts, change: Change, places: int) -
     return _rounded((_exact(new) - _exact(old)) * left, places), None
 
 
-def _refunded(
-    each: AmountField, amounts: Amounts, change: Change, unusable: str | None, places: int
-) -> _Worked:
-    """What a cancellation charges for a field: its own, for one charged on cancellations; else
-    what goes back of the term's charges, the unused share of each for one over the term, and
-    for one charged once all of them where the fees are refunded and none where they are not."""
-    if each.charge.on_entry("cancellation"):
-        return _own(each, amounts, "cancellation")
+def _refunded(each: AmountField, change: Change, unusable: str | None, places: int) -> _Worked:
+    """What a cancellation gives back of what the term was charged for a field, as a charge: the
+    unused share of each for one over the term, and for one charged once all of them where the
+    fees are refunded and none where they are not."""
+    if not each.charge.refundable:
+        return 0.0, None
     if unusable is not None:
         return None, unusable
     once = each.charge.charged == "once"
@@ -293,11 +310,7 @@ def _unusable(fields: Sequence[AmountField], change: Change | None) -> str | Non
     every entry's can."""
     if change is None or change.kind != "cancellation":
         return None
-    counting = [
-        each.name
-        for each in fields
-        if each.charge.in_total and not each.charge.on_entry("cancellation")
-    ]
+    counting = [each.name for each in fields if each.charge.in_total and each.charge.refundable]
     for entry in change.term:
         if entry.counted is None:
             return f"{entry.label} holds no amounts, so type each refund"

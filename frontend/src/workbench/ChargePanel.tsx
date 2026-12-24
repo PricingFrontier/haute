@@ -168,11 +168,11 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
           </thead>
           <tbody>
             {counted.map((row) => (
-              <Line key={row.field.name} row={row} {...lineProps} />
+              <Line key={rowKey(row)} row={row} {...lineProps} />
             ))}
             <Total charge={charge} table={amounts} refunds={refunds} stale={stale} />
             {outside.map((row) => (
-              <Line key={row.field.name} row={row} {...lineProps} />
+              <Line key={rowKey(row)} row={row} {...lineProps} />
             ))}
           </tbody>
         </table>
@@ -256,38 +256,39 @@ function Rates({
   )
 }
 
-/** A field's line: what it was, what it is, what it comes to, and its boxes; and why it could not be worked out while nothing is typed over it. */
+/** A line's name among the others: its field's, and which of the field's two it is. */
+const rowKey = ({ field, refund }: ChargeRow): string => (refund ? `${field.name}-refunded` : field.name)
+
+/** A field's line: what it was, what it is, what it comes to, and its box; and why it could not be worked out while nothing is typed over it. */
 function Line({ row, table, refunds, stale, box }: { row: ChargeRow; table: SchemaTable; refunds: boolean; stale: boolean; box: (found: Fillable, options?: { label?: string; refund?: boolean }) => ReactNode }) {
   const { field, line, own, over } = row
   const found = { table, column: field }
   const label = fieldLabel(found)
   const term = field.charge?.charged === "term"
-  const comes = line === null ? null : refunds ? turned(line.charged) : line.charged
+  // A cancellation's own fee has a line apart from what it gives back.
+  const comes = line === null ? null : own ? (line.after ?? 0) : (line.override ?? line.worked_out)
   const dim = { opacity: stale ? 0.5 : 1 }
   return (
-    <tr data-testid={`charge-${field.name}`} style={{ borderTop: "1px solid var(--border)" }}>
+    <tr data-testid={`charge-${rowKey(row)}`} style={{ borderTop: "1px solid var(--border)" }}>
       <th scope="row" className="py-1 pr-2 text-left font-normal">
-        {label}
-        {line !== null && line.why !== null && line.override === null && (
+        {row.refund ? `${label} refunded` : label}
+        {!own && line !== null && line.why !== null && line.override === null && (
           <span className="block text-[11px]" style={{ ...WARNING, ...dim }}>
             Could not be worked out: {line.why}
           </span>
         )}
       </th>
-      {(refunds ? [line?.before ?? null] : term ? [line?.before ?? null, line?.after ?? null] : [undefined, undefined]).map((amount, at) => (
+      {(refunds ? [own ? undefined : (line?.before ?? null)] : term ? [line?.before ?? null, line?.after ?? null] : [undefined, undefined]).map((amount, at) => (
         <td key={at} className={AMOUNT} style={{ color: "var(--text-secondary)", ...dim }}>
           {amount === undefined ? "" : shown(amount, found)}
         </td>
       ))}
-      <td className={AMOUNT} style={dim} data-testid={`charged-${field.name}`}>
-        {shown(comes, found)}
+      <td className={AMOUNT} style={dim} data-testid={`charged-${rowKey(row)}`}>
+        {shown(refunds ? turned(comes) : comes, found)}
       </td>
       <td className="py-0.5 pl-2">
-        <div className="flex items-center gap-1.5">
-          {own && box(fieldOf(table, field.name))}
-          {own && over && <span style={MUTED}>Refund</span>}
-          {over && box(fieldOf(table, madeFor(field.name)[0]), { label: `${label} override`, refund: refunds })}
-        </div>
+        {own && box(fieldOf(table, field.name))}
+        {over && box(fieldOf(table, madeFor(field.name)[0]), { label: `${label} override`, refund: refunds })}
       </td>
     </tr>
   )

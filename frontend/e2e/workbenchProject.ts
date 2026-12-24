@@ -129,7 +129,7 @@ export async function buildWorkbenchPipeline(page: Page): Promise<void> {
             label: "amounts",
             description: "",
             nodeType: "polars",
-            config: { code: "df = premium.with_columns(policy_fee=pl.lit(0.0))" },
+            config: { code: "df = premium.with_columns(fee=pl.lit(0.0))" },
           },
         },
         {

@@ -117,7 +117,7 @@ For example:
 ```json
 [
   {
-    "transaction_details": { "quote_reference": "Q-000123", "quote_option": 2, "premium": 1300.0, "policy_fee": 25.0 },
+    "transaction_details": { "quote_reference": "Q-000123", "quote_option": 2, "premium": 1300.0, "fee": 25.0 },
     "layers": [
       { "quote_reference": "Q-000123", "quote_option": 2, "layer": 1, "premium": 800.0 },
       { "quote_reference": "Q-000123", "quote_option": 2, "layer": 2, "premium": 500.0 }

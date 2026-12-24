@@ -192,10 +192,10 @@ def test_a_period_is_said_by_its_days(period: Any, text: str) -> None:
 
 
 def test_what_could_not_be_worked_out_says_what_to_type() -> None:
-    check = Check("charged", TRANSACTION_NAME, "policy_fee_charged", False)
+    check = Check("charged", TRANSACTION_NAME, "fee_charged", False)
 
     assert check_text(CHANGE_FORM, check) == (
-        "its policy fee could not be worked out: type what it charges"
+        "its fee could not be worked out: type what it charges"
     )
 
 

@@ -649,8 +649,10 @@ def _typed_value(
     outputs: Mapping[str, Any],
 ) -> Any:
     """*column*'s value in a row of *table*, an input's from *inputs* and an output's from
-    *outputs*, typed by the column; a value not of its type refused, naming it."""
-    if table.is_output(column.name):
+    *outputs*, typed by the column, as is an input's the pipeline filled, which only its answer
+    holds; a value not of its type refused, naming it."""
+    priced = {each.name for each in table.priced_inputs()} & outputs.keys()
+    if table.is_output(column.name) or column.name in priced:
         held = outputs.get(column.name)
         if column.type == "int" and isinstance(held, str) and _WHOLE_TEXT.fullmatch(held):
             # A whole number past what JSON holds exactly, as the wire carries it.

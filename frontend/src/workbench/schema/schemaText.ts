@@ -6,6 +6,7 @@ import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, tableColumns, type TransactionType } from "../../utils/quoteIdentity"
 import { formattedNumber } from "../../utils/sheetValues"
 import { type Charge, isMadeColumn, PREMIUM } from "../../utils/transactionAmounts"
+import { columnDefaults } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 
 /** A number format's name in a column's summary: as Format names it, a currency by its sign and code. */
@@ -90,10 +91,10 @@ function rulesParts(table: SchemaTable, column: SchemaColumn): string[] {
     parts.push(`${column.min === null ? "…" : shown(column, column.min)} to ${column.max === null ? "…" : shown(column, column.max)}`)
   }
   // A default fills a one-row table's new quote; the index takes none.
-  if (table.rows === "one" && !column.index) {
-    const value = column.default_value
-    if (value === true) parts.push("default ticked")
-    else if (value !== false && value !== "") parts.push(`default ${isNumeric(column.type) ? shown(column, value) : value}`)
+  for (const [setting, , said] of table.rows === "one" && !column.index ? columnDefaults(column) : []) {
+    const value = column[setting]
+    if (value === true) parts.push(`${said} ticked`)
+    else if (value !== false && value !== "") parts.push(`${said} ${isNumeric(column.type) ? shown(column, value) : value}`)
   }
   if (column.type !== "bool" && column.type !== "date" && column.options.length > 0) {
     const values = `${column.options.length} ${column.options.length === 1 ? "value" : "values"}`
@@ -105,7 +106,7 @@ function rulesParts(table: SchemaTable, column: SchemaColumn): string[] {
 
 /** What a `once` field is charged on, in words. */
 export const chargedOn = (on: readonly TransactionType[]): string =>
-  ({ new: "New quotes and renewals", mta: "MTAs", "new,mta": "New quotes, renewals and MTAs", cancellation: "Cancellations" })[on.join()] ?? on.join(", ")
+  ({ new: "New quotes and renewals", mta: "MTAs", "new,mta": "New quotes, renewals and MTAs", cancellation: "Cancellations", "new,mta,cancellation": "New quotes, renewals, MTAs and cancellations" })[on.join()] ?? on.join(", ")
 
 /** How a field of `transaction_details` is charged, in a few words. */
 const chargeParts = (charge: Charge): string[] => [

@@ -1,5 +1,5 @@
 /** A schema column's details: its label, help, rules, format, allowed values and default (specs/workbench). */
-import { useId } from "react"
+import { Fragment, useId } from "react"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
 import { COMPACT_FIELD_CLASS, CommittedTextField, ConfigCheckbox, INPUT_STYLE, NumberField } from "../../components/form"
 import { takesRule } from "../../utils/entryTyping"
@@ -7,6 +7,7 @@ import { isOutputColumn, tableColumns } from "../../utils/quoteIdentity"
 import { PIVOT_DECIMAL_PLACES_MAX, PIVOT_NUMBER_FORMATS } from "../../panels/explore/pivotConfig"
 import { NUMBER_FORMAT_LABELS } from "../../panels/explore/pivotNumberFormat"
 import { isStandardField, PREMIUM } from "../../utils/transactionAmounts"
+import { columnDefaults } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 import { AllowedField } from "./AllowedField"
 import { ChargeSettings } from "./ChargeSettings"
@@ -148,12 +149,15 @@ export function ColumnDetails({
           </div>
         </>
       )}
-      {input && table.rows === "one" && takesRule(table, column, "default_value") && (
-        <>
-          <span style={{ color: "var(--text-muted)" }}>Default</span>
-          <DefaultField column={column} set={set} />
-        </>
-      )}
+      {input &&
+        table.rows === "one" &&
+        takesRule(table, column, "default_value") &&
+        columnDefaults(column).map(([setting, name]) => (
+          <Fragment key={setting}>
+            <span style={{ color: "var(--text-muted)" }}>{name}</span>
+            <DefaultField column={column} setting={setting} name={name} set={set} />
+          </Fragment>
+        ))}
       {placeholder && (
         <>
           <span style={{ color: "var(--text-muted)" }}>Placeholder</span>

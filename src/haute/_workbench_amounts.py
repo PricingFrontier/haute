@@ -4,9 +4,10 @@ it charges (specs/workbench).
 Haute's own one-row table, second in every form after ``quote_details``. The columns saying what
 the entry is lead it (:data:`ENTRY_COLUMNS`), each what Haute makes it but for what a project may
 set on ``quote_details``' too. Then a *field* for each amount, and the columns Haute makes beside
-them. Four fields are Haute's, the premium and the
-three fees, and a project adds its own, each saying how it is charged (:class:`Charge`): an
-output, which the pipeline prices, or an input, which the underwriter types. For each field
+them. Two fields are Haute's, the premium and the fee, and a project adds its own, each saying
+how it is charged (:class:`Charge`): an output, which the pipeline prices, or an input, which the
+underwriter types. The fee is an input the pipeline fills on a new quote or a renewal alone
+(:data:`PRICED_INPUTS`), as each kind of entry has a fee of its own. For each field
 Haute makes ``<field>_override``, typed over what it worked out, and ``<field>_charged``, what
 this entry charges; and once in the table ``refund_fees``, ``override_reason`` and
 ``total_charged``. They are made as a form loads (:func:`raw_amounts`) and written in no file of
@@ -87,14 +88,26 @@ class Charge(BaseModel):
     def _in_order(cls, on: list[TransactionType]) -> list[TransactionType]:
         return [kind for kind in TRANSACTION_TYPES if kind in on]
 
+    @property
+    def refundable(self) -> bool:
+        """Whether an entry a cancellation can follow charges it, so there is any of it to refund:
+        true of all but a field charged on cancellations alone."""
+        return self.charged == "term" or any(kind != "cancellation" for kind in self.on)
+
+    @property
+    def default_on_each(self) -> bool:
+        """Whether an underwriter types it on MTAs and on cancellations alike, so it holds a
+        default for each."""
+        return {"mta", "cancellation"} <= {*self.on}
+
     def on_entry(self, kind: TransactionType) -> bool:
         """Whether an entry of *kind* charges it an amount of its own. A cancellation refunds a
         ``term`` field, which is no amount of its own."""
         return kind != "cancellation" if self.charged == "term" else kind in self.on
 
 
-#: What a ``once`` field can be charged on: new quotes, renewals among them, MTAs or both; or,
-#: for one the underwriter types alone, cancellations, as no pipeline runs on one.
+#: What a project's ``once`` field can be charged on: new quotes, renewals among them, MTAs or
+#: both; or, for one the underwriter types alone, cancellations, as no pipeline runs on one.
 ONCE_ON: tuple[tuple[TransactionType, ...], ...] = (
     ("new",),
     ("mta",),
@@ -112,24 +125,35 @@ class StandardField:
     charge: Charge
     #: What heads it until the project labels it; empty for its name.
     label: str = ""
+    #: The entries the pipeline fills it on, for an input that the underwriter types on the rest.
+    priced_on: tuple[TransactionType, ...] = ()
 
 
 STANDARD_FIELDS: tuple[StandardField, ...] = (
     StandardField("premium", True, Charge(charged="term"), label="Full-term premium"),
-    StandardField("policy_fee", True, Charge(charged="once", on=["new"])),
-    StandardField("mta_fee", False, Charge(charged="once", on=["mta"])),
-    StandardField("cancellation_fee", False, Charge(charged="once", on=["cancellation"])),
+    StandardField(
+        "fee",
+        False,
+        Charge(charged="once", on=["new", "mta", "cancellation"]),
+        priced_on=("new",),
+    ),
 )
 #: The field whose decimal places are the table's.
 PREMIUM = STANDARD_FIELDS[0].name
 _STANDARD: Mapping[str, StandardField] = {field.name: field for field in STANDARD_FIELDS}
+#: The inputs a pipeline fills all the same, and on which entries. Its answer holds them beside
+#: the outputs, and what it gives one on any other entry is dropped (:func:`unread_on`), so a
+#: pipeline that takes no notice of what the entry is never charges a new quote's fee again.
+PRICED_INPUTS: Mapping[str, tuple[TransactionType, ...]] = {
+    field.name: field.priced_on for field in STANDARD_FIELDS if field.priced_on
+}
 
 #: What a made column takes from its field: how its numbers show.
 _SHOWN_AS = ("number_format", "use_grouping")
 #: What a project sets on any field, whichever block it is in; an input takes
 #: :data:`FIELD_TYPED` too. Its decimal places are the table's, set on ``premium`` alone.
 FIELD_ANY = ("label", "group", "help", *_SHOWN_AS)
-FIELD_TYPED = ("placeholder", "required", "min", "max", "default_value")
+FIELD_TYPED = ("placeholder", "required", "min", "max", "default_value", "cancellation_default")
 
 
 def override_of(name: str) -> str:
@@ -174,6 +198,22 @@ HAUTE_NAMES: frozenset[str] = frozenset(
 )
 
 
+def priced_on(name: str, charge: Charge, *, output: bool) -> frozenset[TransactionType]:
+    """The entries the pipeline fills the field *name* on, charged as *charge* says: an *output*,
+    each it is charged on; an input, those of :data:`PRICED_INPUTS`."""
+    return frozenset(
+        kind
+        for kind in TRANSACTION_TYPES
+        if charge.on_entry(kind) and (output or kind in PRICED_INPUTS.get(name, ()))
+    )
+
+
+def unread_on(kind: TransactionType) -> frozenset[str]:
+    """The inputs a pipeline's answer holds that it does not fill on an entry of *kind*: what the
+    answer gives them there is dropped, as the underwriter types them."""
+    return frozenset(name for name, on in PRICED_INPUTS.items() if kind not in on)
+
+
 def amount_kind(name: str, fields: Mapping[str, bool]) -> AmountKind | None:
     """How the column *name* of a table of *fields*, each saying whether it is an output, is
     filled; None for the quote's identity, and any other column that is none of the table's."""
@@ -193,10 +233,10 @@ def amount_kind(name: str, fields: Mapping[str, bool]) -> AmountKind | None:
 def amount_typed_on(name: str, fields: Mapping[str, Charge]) -> frozenset[TransactionType]:
     """The entries an underwriter types the column *name* on, in a table whose typed fields are
     *fields*, each with how it is charged; none for a column the pipeline or Haute fills. A
-    field typed on an MTA has its own box there, and one charged on cancellations is no charge
-    of an MTA's, so the override of either is typed on a cancellation alone."""
+    field typed on an MTA has its own box there, and one charged on cancellations alone is no
+    charge of an MTA's, so the override of either is typed on a cancellation alone."""
     if name in fields:
-        return frozenset(fields[name].on)
+        return frozenset(fields[name].on) - priced_on(name, fields[name], output=False)
     if name == REFUND_FEES:
         return frozenset({"cancellation"})
     if name == OVERRIDE_REASON:
