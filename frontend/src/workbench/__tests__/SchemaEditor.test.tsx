@@ -260,9 +260,9 @@ describe("SchemaEditor", () => {
       render(<SchemaEditor />)
       const summary = (name: string) => screen.getByTestId(`schema-column-${name}-summary`).textContent
       // The premium alone says how many places every amount rounds to.
-      expect(summary("premium")).toBe("over the term · General, 2 decimals")
-      expect(summary("levy")).toBe("over the term")
-      expect(summary("commission")).toBe("over the term · outside the total")
+      expect(summary("premium")).toBe("full-term premium, charged pro rata · General, 2 decimals")
+      expect(summary("levy")).toBe("full-term amount, charged pro rata")
+      expect(summary("commission")).toBe("full-term amount, charged pro rata · outside the total")
       expect(summary("survey_fee")).toBe("once, on new quotes, renewals and MTAs")
       expect(summary("fee")).toBe("once, on new quotes, renewals, MTAs and cancellations")
     })
@@ -283,12 +283,13 @@ describe("SchemaEditor", () => {
       expect(blockNames("transaction_details", "Inputs")).toEqual([...ENTRY, "fee", "amount_3", "amount_4"])
     })
 
-    it("charges an output over the term or once, on what is chosen, in the total or outside it", () => {
+    it("charges an output pro rata or once, on what is chosen, in the total or outside it", () => {
       load(form(detailsTable(), amountsTable({ outputs: [LEVY] })))
       render(<SchemaEditor />)
       openRules("levy")
       const row = within(screen.getByTestId("schema-column-levy"))
       const how = row.getByRole("combobox", { name: "How levy is charged" })
+      expect(how).toHaveDisplayValue("Pro rata")
       expect(row.queryByRole("combobox", { name: "What levy is charged on" })).toBeNull()
       expect(row.getByText("levy_override, levy_charged")).toBeInTheDocument()
 

@@ -293,7 +293,7 @@
         "charged": "term"
       },
       "output": false,
-      "problem": "is typed, so it is charged once: only an output is charged over the term"
+      "problem": "is typed, so it is charged once: only an output is charged pro rata"
     },
     {
       "charge": {
@@ -303,7 +303,7 @@
         ]
       },
       "output": true,
-      "problem": "is charged over the term, on every entry: it names none"
+      "problem": "is charged pro rata, on every entry: it names none"
     },
     {
       "charge": {

@@ -4457,7 +4457,7 @@ table, second in every schema after `quote_details`, and a project's own table c
 
 | Field | Filled by | Charged | On |
 |---|---|---|---|
-| `premium` | The pipeline | Over the term | |
+| `premium`, the full-term premium | The pipeline | Pro rata | |
 | `fee` | The pipeline on a new quote or a renewal; the underwriter on an MTA or a cancellation | Once | Every entry, each its own |
 
 A project adds fields of its own, such as a levy, an inspection fee or the broker's commission, to the
@@ -4466,11 +4466,11 @@ Decimal. An added one has these settings, which the two show fixed:
 
 | Setting | Choices | A new field starts with |
 |---|---|---|
-| **Charged** | **Over the term**: changed and refunded for the days left. An output only. **Once**: charged whole, and kept or refunded whole | Over the term for an output, Once for an input |
+| **Charged** | **Pro rata**: given for the full term, and changed and refunded for the days left. An output only. **Once**: charged whole, and kept or refunded whole | Pro rata for an output, Once for an input |
 | **On** | Which entries a Once field is charged on: New quotes and renewals, MTAs, or both; or, for an input, Cancellations alone. An output has no Cancellations, as no pipeline runs on one | New quotes and renewals |
 | **In the total** | Off for an amount already inside another, as a commission is inside the premium: worked out and kept, and no part of what the customer pays | On |
 
-- **What goes where.** An amount refunded for unused days is Over the term, a percentage of the
+- **What goes where.** An amount refunded for unused days is Pro rata, a percentage of the
   premium among them. An amount charged once is Once, and is never inside `premium`: a share of it
   would be refunded with it.
 - **The full term** is the policy's own, inception to expiry, whether six months or eighteen.
@@ -4541,7 +4541,7 @@ out of the form, so they are carried with the row through a save, as any column 
 
 | Empty | Means |
 |---|---|
-| An output, on an entry it is charged on, Over the term ones on every entry but a cancellation; and `fee` on a new quote or a renewal | It is Required: the quote prices and saves as a draft, and Mark final and Action are stopped. A pipeline with no fee answers 0 |
+| An output, on an entry it is charged on, Pro rata ones on every entry but a cancellation; and `fee` on a new quote or a renewal | It is Required: the quote prices and saves as a draft, and Mark final and Action are stopped. A pipeline with no fee answers 0 |
 | An output, on any other entry | Nothing: it is not read |
 | A typed field | 0, unless the project made it Required |
 | `_charged`, on an entry whose amounts count | 0: the field was added since |
@@ -4559,7 +4559,7 @@ A charge is signed: a refund is a negative one.
 | old, new | What the pipeline prices the version being changed, and the MTA, at for the full term |
 | the term's charges | What each bound and actioned entry of the term charged, to the version being changed |
 
-| | An Over the term field | A Once field |
+| | A Pro rata field | A Once field |
 |---|---|---|
 | New quote, renewal | The amount | The amount, if it is charged on one; else 0 |
 | MTA | (new − old) × days left ÷ days | The amount **new** came with, or typed, if it is charged on one; else 0 |
@@ -4590,7 +4590,7 @@ effect, and never more than 1.
   the term has charges that cannot be used, no refund is worked out for any field, saying which entry
   and why, and the underwriter types each: "ABC-1/1 holds no amounts, so type each refund", or "ABC-1/1
   was charged on fields that have changed since, so type each refund".
-- **Once or Over the term** is by the field's setting on the day of the cancellation. Neither refunds
+- **Once or Pro rata** is by the field's setting on the day of the cancellation. Neither refunds
   more than was charged.
 
 *Worked examples.* A policy from 1 January to 31 December 2026 costs 12,000: a ferry for 8,000 and a
@@ -4608,7 +4608,7 @@ higher. `premium`:
 | The same | Effective date | 13,200 | 13,200 | 0 | 4,800 |
 | The same, 160 typed over it | Effective date | 13,200 | 13,200 | 160 | 4,960 |
 
-With a fee of 100 on the new quote and of 25 on the MTA, and an added levy of 5% of the premium, Over the term, and
+With a fee of 100 on the new quote and of 25 on the MTA, and an added levy of 5% of the premium, Pro rata, and
 the second tug added on inception rates:
 
 | Entry | `premium_charged` | `levy_charged` | `fee_charged` | `total_charged` |
@@ -4712,7 +4712,7 @@ the save says the price moved: that total is then cleared until the next one.
 |---|---|
 | New, on the rates chosen | The MTA is not priced, refused as any quote is, naming why |
 | New, with an output it is charged for empty | It is priced, and Haute works out no charge for that field. The output is Required, so Action is stopped, with an override or without |
-| Old, on the rates chosen, or an Over the term amount of it is empty | It is priced, and Haute works out no charge for those fields, saying why. The underwriter can type each |
+| Old, on the rates chosen, or a Pro rata amount of it is empty | It is priced, and Haute works out no charge for those fields, saying why. The underwriter can type each |
 | Either, on the other rates, or no time is left for them | That choice shows why in place of its total |
 | An app too busy to price | Refused to be tried again, as any pricing is |
 
@@ -4758,13 +4758,13 @@ sheet, stands what it charges. An analyst places nothing for it.
 |---|---|
 | Effective date | Cancelled from inception |
 | Rates: Inception and Effective date, each with its total | Effective date and reason |
-| A line for each field: before, after, charged, override | Refund fees |
+| A line for each field: full term before, full term after, charged, override | Refund fees |
 | Total | A line for each field: charged so far, refund, override |
 | The reason, once anything is typed over | Total refunded, or to pay |
 | What changed, folded, with how many | The reason, once anything is typed over |
 | Notices | Notices |
 
-- **A line** shows for every Over the term field, every Once field charged on the entry, and on a
+- **A line** shows for every Pro rata field, every Once field charged on the entry, and on a
   cancellation every Once field the term was charged or whose refund could not be worked out. A field
   typed on the entry has its own box in place of an override. On a cancellation what goes back of
   such a field is a second line, named as **Fee refunded** is, with what the term was charged, the
@@ -4772,6 +4772,11 @@ sheet, stands what it charges. An analyst places nothing for it.
   An MTA has **Add a fee or
   refund**, which shows the other Once fields, so a survey fee can be given back or charged. A field
   outside the total is below it. So every amount that has to be typed before Action has a box.
+- **Insurance's own words** (asked for by the owner on 24 December 2026). `premium` is the full-term
+  premium wherever it is named, and an amount changed for the days left is charged pro rata. On a
+  cancellation the premium's line is **Return premium**, whatever its label, as what goes back is no
+  full-term premium. The schema says "full-term premium, charged pro rata" beside `premium`, and
+  "full-term amount" beside a project's own.
 - **Signs.** A cancellation's boxes ask for the refund, and turn its sign to be stored. An MTA's ask
   for the charge.
 - Its boxes are the cells of the two tables, so one an analyst also put on a sheet holds the same
@@ -4788,7 +4793,7 @@ sheet, stands what it charges. An analyst places nothing for it.
 
 | When | Said |
 |---|---|
-| The version's own `rating_date` is the MTA's, and an Over the term field of old is not what it was priced at, in `priced` | "The old details now price at 12,150, and were priced at 12,000. The charge may not be what was paid." |
+| The version's own `rating_date` is the MTA's, and a Pro rata field of old is not what it was priced at, in `priced` | "The old details now price at 12,150, and were priced at 12,000. The charge may not be what was paid." |
 | On the effective date's rates, a row is taken off or the premium's charge is below 0 | "What is taken off is refunded at 8 August 2026's rates, not at what was paid." |
 | A field's charge would take what the term was charged for it below 0 | "This refunds more premium than was charged." |
 | A cancellation's total is above 0 | "This cancellation charges the customer." |
@@ -4824,7 +4829,7 @@ version's inputs, what it was priced at and the term's charges.
 |---|---|
 | New quote, MTA | Each output charged on it is Required, and so is `fee` on a new quote |
 | Each | A typed field's rules, on the entries it is typed on and no other |
-| MTA | `effective_date`: Required, and the period. `rates_basis`: Required, and one of its two values. Each field charged on an MTA, over the term or once, has its `_charged`: "Could not be worked out: type what it charges" |
+| MTA | `effective_date`: Required, and the period. `rates_basis`: Required, and one of its two values. Each field charged on an MTA, pro rata or once, has its `_charged`: "Could not be worked out: type what it charges" |
 | Cancellation | `effective_date`: Required, and the period unless from inception. `cancellation_reason`: Required. Every field's `_charged`, said as an MTA's |
 | Either change | `override_reason`: Required once anything is typed over |
 

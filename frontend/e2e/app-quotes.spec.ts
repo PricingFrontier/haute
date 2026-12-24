@@ -294,8 +294,8 @@ test.describe("the underwriter app's quotes", () => {
       await expect(total).toHaveText("290.00", { timeout: 60_000 })
       await page.screenshot({ path: testInfo.outputPath("app-cancellation.png") })
       // Its window's values are what it was made with, so only what it charges is new to save.
-      await panel.getByLabel("Full-term premium override").fill("290")
-      await panel.getByLabel("Full-term premium override").press("Enter")
+      await panel.getByLabel("Return premium override").fill("290")
+      await panel.getByLabel("Return premium override").press("Enter")
       await panel.getByLabel(/Override reason/).fill("In full")
       await panel.getByLabel(/Override reason/).press("Enter")
       await expect(total).toHaveText("290.00", { timeout: 60_000 })

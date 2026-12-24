@@ -1,4 +1,4 @@
-/** How a field of `transaction_details` is charged, among its details: over the term or once, on what, and whether the total counts it, with the columns Haute makes for it (specs/workbench). */
+/** How a field of `transaction_details` is charged, among its details: pro rata or once, on what, and whether the total counts it, with the columns Haute makes for it (specs/workbench). */
 import type { SchemaColumn } from "../../api/types"
 import { COMPACT_FIELD_CLASS, ConfigCheckbox, INPUT_STYLE } from "../../components/form"
 import type { Block } from "../../utils/quoteIdentity"
@@ -28,7 +28,7 @@ export function ChargeSettings({ column, charge, block, fixed, set }: {
           style={INPUT_STYLE}
         >
           {/* An amount typed is charged once; only one the pipeline prices is changed for the days left. */}
-          {block === "outputs" && <option value="term">Over the term</option>}
+          {block === "outputs" && <option value="term">Pro rata</option>}
           <option value="once">Once</option>
         </select>
         {charge.charged === "once" && (

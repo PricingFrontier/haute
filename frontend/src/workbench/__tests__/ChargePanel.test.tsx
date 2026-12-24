@@ -106,8 +106,10 @@ describe("ChargePanel", () => {
     it("shows each amount before and after with what it charges, the total and what stands outside it, and each day's rates with its total", () => {
       opened(MTA, MTA_CHARGE)
 
-      // Over the term first, then charged once: the new quote's alone are to be added.
+      // Pro rata first, then charged once: the new quote's alone are to be added.
       expect(shownLines()).toEqual(["premium", "fee", "levy"])
+      expect(screen.getAllByRole("columnheader").map((head) => head.textContent)).toEqual(["", "Full term before", "Full term after", "Charged", "Override"])
+      expect(screen.getByRole("rowheader", { name: "Full-term premium" })).toBeInTheDocument()
       expect(cells("premium")).toEqual(["1,000.00", "1,200.00", "100.82"])
       expect(cells("fee")).toEqual(["", "", "25.00"])
       expect(cells("levy")).toEqual(["10.00", "12.00", "1.01"])
@@ -168,6 +170,8 @@ describe("ChargePanel", () => {
       expect(shownLines()).toEqual(["premium", "fee", "fee-refunded", "levy"])
       expect(cells("premium")).toEqual(["1,000.00", "504.11"])
       expect([cells("fee"), cells("fee-refunded")]).toEqual([["", "-50.00"], ["40.00", "40.00"]])
+      expect(screen.getAllByRole("columnheader").map((head) => head.textContent)).toEqual(["", "Charged so far", "Refund", "Override"])
+      expect(screen.getByRole("rowheader", { name: "Return premium" })).toBeInTheDocument()
       expect(screen.getByRole("rowheader", { name: "Fee refunded" })).toBeInTheDocument()
       expect(screen.getByRole("rowheader", { name: "Total refunded" })).toBeInTheDocument()
       expect(screen.getByTestId("charge-total")).toHaveTextContent("494.11")
@@ -183,12 +187,12 @@ describe("ChargePanel", () => {
 
     it("asks for a refund typed over, keeping it as a charge below 0, and for its own fee as a charge", () => {
       opened(CANCELLATION, CANCELLATION_CHARGE)
-      key("Full-term premium override", "480")
+      key("Return premium override", "480")
       key("Fee", "35")
       key("Fee override", "20")
 
       expect(transaction()).toMatchObject({ premium_override: "-480", fee: "35", fee_override: "-20" })
-      expect(screen.getByLabelText("Full-term premium override")).toHaveValue("480.00")
+      expect(screen.getByLabelText("Return premium override")).toHaveValue("480.00")
     })
 
     it("says why the fees refunded could not be worked out on their own line, its own fee being known", () => {

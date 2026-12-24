@@ -109,8 +109,8 @@ export const chargedOn = (on: readonly TransactionType[]): string =>
   ({ new: "New quotes and renewals", mta: "MTAs", "new,mta": "New quotes, renewals and MTAs", cancellation: "Cancellations", "new,mta,cancellation": "New quotes, renewals, MTAs and cancellations" })[on.join()] ?? on.join(", ")
 
 /** How a field of `transaction_details` is charged, in a few words. */
-const chargeParts = (charge: Charge): string[] => [
-  charge.charged === "term" ? "over the term" : `once, on ${chargedOn(charge.on).replace(/^N/, "n").replace(/^C/, "c")}`,
+const chargeParts = (name: string, charge: Charge): string[] => [
+  charge.charged === "term" ? `full-term ${name === PREMIUM ? "premium" : "amount"}, charged pro rata` : `once, on ${chargedOn(charge.on).replace(/^N/, "n").replace(/^C/, "c")}`,
   ...(charge.in_total ? [] : ["outside the total"]),
 ]
 
@@ -125,7 +125,7 @@ export function columnSummary(table: SchemaTable, column: SchemaColumn): string 
   // Every amount rounds as the premium does, which says it once.
   const format = formatSummary(column.charge === null || column.name === PREMIUM ? column : { ...column, decimal_places: null })
   if (format !== "") parts.push(format)
-  return [...(column.charge === null ? [] : chargeParts(column.charge)), ...parts].join(" · ")
+  return [...(column.charge === null ? [] : chargeParts(column.name, column.charge)), ...parts].join(" · ")
 }
 
 export const components = (n: number) => `${n} ${n === 1 ? "component" : "components"}`

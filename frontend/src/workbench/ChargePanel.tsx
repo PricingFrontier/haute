@@ -17,7 +17,7 @@ import type { PolicyChange } from "../utils/policyChange"
 import { ENTRY_DETAILS, RATES_BASES, transactionType, type RatesBasis } from "../utils/quoteIdentity"
 import { cellKey } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
-import { isAmounts, madeFor, OVERRIDE_REASON, REFUND_FEES, TOTAL_CHARGED } from "../utils/transactionAmounts"
+import { isAmounts, madeFor, OVERRIDE_REASON, PREMIUM, REFUND_FEES, TOTAL_CHARGED } from "../utils/transactionAmounts"
 import type { SampleValue } from "../utils/workbenchForm"
 import { Cell, FieldLabel } from "./sheet/Cell"
 import { fieldLabel, shown, type Fillable } from "./sheet/fieldCells"
@@ -158,7 +158,7 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
           <thead style={MUTED}>
             <tr>
               <th aria-label="Amount" />
-              {(refunds ? ["Charged so far", "Refund"] : ["Before", "After", "Charged"]).map((head) => (
+              {(refunds ? ["Charged so far", "Refund"] : ["Full term before", "Full term after", "Charged"]).map((head) => (
                 <th key={head} className={HEAD}>
                   {head}
                 </th>
@@ -263,7 +263,8 @@ const rowKey = ({ field, refund }: ChargeRow): string => (refund ? `${field.name
 function Line({ row, table, refunds, stale, box }: { row: ChargeRow; table: SchemaTable; refunds: boolean; stale: boolean; box: (found: Fillable, options?: { label?: string; refund?: boolean }) => ReactNode }) {
   const { field, line, own, over } = row
   const found = { table, column: field }
-  const label = fieldLabel(found)
+  // What a cancellation gives back of the premium is no full-term one.
+  const label = refunds && field.name === PREMIUM ? "Return premium" : fieldLabel(found)
   const term = field.charge?.charged === "term"
   // A cancellation's own fee has a line apart from what it gives back.
   const comes = line === null ? null : own ? (line.after ?? 0) : (line.override ?? line.worked_out)

@@ -12,7 +12,7 @@ Every workbench has Haute's table [`transaction_details`](schema.md#transaction-
 
 | Column | What to give |
 |---|---|
-| `premium` | What the policy costs for its full term, from its inception to its expiry, without any fees |
+| `premium` | The full-term premium: what the policy costs from its inception to its expiry, without any fees |
 | `fee` | The fee for a new quote or a renewal. Give 0 if you charge none |
 
 A new quote can't be marked final while either is empty, so a fee your pipeline failed to find is never taken for no fee.
@@ -26,9 +26,9 @@ The underwriter types the fee of an MTA or a cancellation. Your pipeline can go 
 
 | | Premium | Fees |
 |---|---|---|
-| **New quote or renewal** | The full term | The fee your pipeline gives |
-| **MTA** | The full-term premium after the change less the one before it, for the days left | Its own fee, typed by the underwriter |
-| **Cancellation** | Refunds the unused part of everything charged so far | Its own fee, typed by the underwriter. Fees already charged are kept unless the underwriter chooses to refund them |
+| **New quote or renewal** | The full-term premium | The fee your pipeline gives |
+| **MTA** | The change in the full-term premium, pro rata for the days left: an additional premium, or a return premium where it goes down | Its own fee, typed by the underwriter |
+| **Cancellation** | A return premium: the unused part of everything charged so far, pro rata | Its own fee, typed by the underwriter. Fees already charged are kept unless the underwriter chooses to refund them |
 
 - The first and last days of the policy both count.
 - For an MTA, Haute runs your pipeline twice on the same day's rates: once on the policy as it was, and once as it is now. The two differ only by what the underwriter changed.
@@ -45,7 +45,7 @@ A policy covers a list of vessels. It carries a fee of 100 and a levy of 5% of t
 | Table | Rows | Inputs | Outputs |
 |---|---|---|---|
 | `vessels` | Many | `vessel`: Text, the table's **Typed** index<br>`vessel_type`: Text<br>`hull_value`: Decimal | |
-| `transaction_details` | One | | `levy`: Decimal, added to Haute's own fields and charged **Over the term** |
+| `transaction_details` | One | | `levy`: Decimal, added to Haute's own fields and charged **Pro rata** |
 
 ### The nodes
 
@@ -167,8 +167,8 @@ Add any other amount as a field of `transaction_details` ([Transaction details](
 
 | Amount | Add it under | Charged | In the total |
 |---|---|---|---|
-| A levy, or anything else that is a share of the premium | Outputs | **Over the term** | Ticked |
-| The broker's commission, when it is already inside the premium | Outputs | **Over the term** | Not ticked. It is worked out and kept, and isn't added to what the customer pays |
+| A levy, or anything else that is a share of the premium | Outputs | **Pro rata** | Ticked |
+| The broker's commission, when it is already inside the premium | Outputs | **Pro rata** | Not ticked. It is worked out and kept, and isn't added to what the customer pays |
 | An MTA fee your pipeline works out | Outputs | **Once**, on **MTAs** | Ticked. Leave **fee** empty on an MTA |
 
 Your pipeline can fill a **Once** output on every quote. Haute reads it only on the entries it is charged on.

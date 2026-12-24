@@ -205,7 +205,7 @@ A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellatio
 | **MTA** | Everything but the inception date, the expiry date and the quote's name |
 | **Cancellation** | Its date, its reason and what it refunds |
 
-An MTA's sheets show the premium for the full term. What the change costs the customer is above them.
+An MTA's sheets show the full-term premium. What the change costs the customer is above them.
 
 - **Several at once.** A policy can have any number of changes at **Quote**, such as two versions of an MTA for the insured to choose from. Once one is actioned, or the bound quote is amended, the others are out of date: they open read only, and a notice says what was done. Make the change again from the policy as it now stands, or archive it.
 - **An actioned change** can't be saved or archived. You can still assign it, write its note and run its Exports, and renew the policy from it. You can also amend an actioned MTA's wording, or make the next change from it. A cancelled term takes no other change.
@@ -218,14 +218,14 @@ A panel above the sheets of an MTA or a cancellation shows what it charges, line
 **On an MTA:**
 
 - **Rates basis** has **Inception**, the rates the policy was sold on, and **Effective date**, the rates on the day of the change. Each shows its total, so you can see both before you choose.
-- Each line shows the amount for the full term **Before** and **After** the change, and what is **Charged** for the days left.
+- Each line shows the amount for the **Full term before** and the **Full term after** the change, and what is **Charged**, pro rata for the days left. A charge below 0 is a return premium.
 - Type the MTA's own fee on its line.
 - **Add a fee or refund** adds a line for another fee the policy was charged, such as a survey fee, to charge it again or give some of it back.
 - **What changed** lists everything that differs from the policy as it was.
 
 **On a cancellation:**
 
-- Each line shows what has been **Charged so far** and the **Refund**.
+- Each line shows what has been **Charged so far** and the **Refund**. The premium's line is **Return premium**.
 - **Fee** is what the cancellation itself charges: type it on its line. **Fee refunded** is what goes back of the fees charged before it.
 - Fees are kept unless you tick **Refund fees**, which refunds them all. To refund only some, type each one's refund.
 - **Cancelled from inception** refunds everything. It ticks **Refund fees** and clears the cancellation's own fee, and you can change either after.

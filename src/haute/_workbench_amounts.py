@@ -287,8 +287,8 @@ def charge_problem(charge: Charge, *, output: bool) -> str | None:
     None when it can."""
     if charge.charged == "term":
         if not output:
-            return "is typed, so it is charged once: only an output is charged over the term"
-        return "is charged over the term, on every entry: it names none" if charge.on else None
+            return "is typed, so it is charged once: only an output is charged pro rata"
+        return "is charged pro rata, on every entry: it names none" if charge.on else None
     if tuple(charge.on) not in ONCE_ON:
         return (
             "is charged once, so it says on what: new quotes and renewals, MTAs, both, or "
