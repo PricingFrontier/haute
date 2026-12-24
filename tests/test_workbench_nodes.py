@@ -22,7 +22,7 @@ from haute.errors import RequestRefusedError
 from haute.routes._save_pipeline import SavePipelineService
 from tests._preview_targets import node_target
 from tests._project import project_app, use_project, work_elsewhere
-from tests._workbench_helpers import tables_form, workbench_project
+from tests._workbench_helpers import workbench_project
 from tests.test_workbench_output import FORM_SAMPLE, FORM_TABLES, _priced, _write
 
 #: The sample quote's policy as the Workbench Input's `policy_input` port gives it, priced under
@@ -82,23 +82,6 @@ def test_a_browser_graph_runs_on_the_forms_tables_read_anew_for_each_request(
     assert _preview_policy(client)["preview"] == [{**_POLICY, "state": "CA", "limit": 5}]
 
 
-def test_the_form_a_pricing_posts_is_run_in_place_of_the_folders(project: Path) -> None:
-    app = project_app()
-
-    folder = {path.name: path.read_bytes() for path in (project / "workbench").rglob("*.json")}
-    unsaved = tables_form(FORM_TABLES, {"policy": [{"state": "TX", "limit": "7"}]})
-
-    previewed = _preview_policy(
-        TestClient(app), workbench_form=unsaved.model_dump(mode="json", by_alias=True)
-    )
-
-    assert previewed["preview"] == [{**_POLICY, "state": "TX", "limit": 7}]
-    # Nothing is written.
-    assert {
-        path.name: path.read_bytes() for path in (project / "workbench").rglob("*.json")
-    } == folder
-
-
 def test_the_sample_the_view_holds_runs_over_the_saved_form(project: Path) -> None:
     app = project_app()
 
@@ -132,23 +115,6 @@ def test_a_sample_under_names_the_saved_schema_lacks_is_nothing_typed(project: P
 
     # A sample with nothing typed: one row of nulls, as a blank quote's is.
     assert previewed["preview"] == [{**_POLICY, "state": None, "limit": None}]
-
-
-def test_a_preview_takes_a_form_or_a_sample_not_both(project: Path) -> None:
-    answer = TestClient(project_app()).post(
-        "/api/pipeline/preview",
-        json={
-            "graph": _editor_graph().model_dump(mode="json"),
-            "target": node_target("workbench_input", port_label="policy_input"),
-            "workbench_form": tables_form(FORM_TABLES, FORM_SAMPLE).model_dump(
-                mode="json", by_alias=True
-            ),
-            "workbench_sample": {"values": {"policy": [{"state": "TX"}]}, "previous": None},
-        },
-    )
-
-    assert answer.status_code == 422
-    assert "workbench_form for a whole form or workbench_sample" in answer.text
 
 
 def test_a_trace_takes_the_sample_the_view_holds(project: Path) -> None:

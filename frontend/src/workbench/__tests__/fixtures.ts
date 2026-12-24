@@ -24,7 +24,7 @@ import {
   type FieldsWidget,
   type Widget,
 } from "../../utils/workbenchForm"
-import { AMOUNTS_NAME, identityColumns } from "../../utils/quoteIdentity"
+import { AMOUNTS_NAME, identityColumns, QUOTE_DETAILS, RATES_BASES } from "../../utils/quoteIdentity"
 import { type Charge, withMadeColumns } from "../../utils/transactionAmounts"
 
 const ALWAYS: ShowWhen = { match: "all", conditions: [] }
@@ -106,7 +106,7 @@ export const indexColumn = (name = "row_number", kind: SchemaColumn["index"] = "
 /** Haute's quote_details table, as every form holds it, its columns labelled by name in `labels`, the quote's reference under `reference`. */
 export const detailsTable = (labels: Record<string, string> = {}, reference: string = DEFAULT_REFERENCE): SchemaTable =>
   table(QUOTE_DETAILS_NAME, {
-    inputs: detailsColumns(reference).map(([name, type]) => column(name, { type, label: labels[name] ?? "" })),
+    inputs: detailsColumns(reference).map(([name, type]) => column(name, { type, label: labels[name] ?? "", options: name === QUOTE_DETAILS.rates_basis ? [...RATES_BASES] : [] })),
   })
 
 /** An amount of `transaction_amounts`, charged once on nothing in particular unless `charge` says otherwise. */

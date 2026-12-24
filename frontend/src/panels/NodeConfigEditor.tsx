@@ -162,11 +162,7 @@ export function NodeConfigEditor({
 
     case NODE_TYPES.WORKBENCH_INPUT:
       return (
-        <WorkbenchInputEditor
-          config={config}
-          onUpdate={onUpdateConfig}
-          reservedFrameLabels={reservedApiInputFrameLabels}
-        />
+        <WorkbenchInputEditor reservedFrameLabels={reservedApiInputFrameLabels} />
       )
 
     case NODE_TYPES.WORKBENCH_OUTPUT:

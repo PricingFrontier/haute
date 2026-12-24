@@ -9,8 +9,10 @@ import type { FormSpec } from "../../api/types"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { type SamplePrice } from "../../stores/useWorkbenchPricingStore"
+import policyChange from "../../utils/__tests__/fixtures/policyChange.json"
 import fixture from "../../utils/__tests__/fixtures/quoteChecks.json"
 import { appSetColumns, columnKey } from "../../utils/sheetVisibility"
+import { chargedAmounts } from "../../utils/transactionAmounts"
 import { renameReference } from "../../utils/workbenchForm"
 import { useQuoteValues, useSampleValues } from "../useSheetValues"
 import { detailsTable } from "./fixtures"
@@ -19,7 +21,7 @@ const checked = fixture.form as unknown as FormSpec
 // Haute's quote_details first, as every form holds it.
 const form: FormSpec = { ...checked, schema: { tables: [detailsTable(), ...checked.schema.tables] } }
 const TYPED = { region: "south", agreed: true }
-const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }] } }) as unknown as SamplePrice
+const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }] }, charge: null }) as unknown as SamplePrice
 /** The values typed, with the cell saying `said`, the opposite of what the checks come to. */
 const values = (age: string, said: boolean) => ({ policy: [{ ...TYPED, age }], quote_details: [{ quote_name: "Fleet", validation_passed: said }] })
 const KEY = columnKey("quote_details", "validation_passed")
@@ -44,7 +46,7 @@ describe("validation_passed on the sheets", () => {
 
     const { result } = renderHook(() => useSampleValues())
 
-    expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "PREVIEW", quote_option: "1", transaction_type: "new" })
+    expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "PREVIEW", quote_option: "1", transaction_type: "new", rating_date: "" })
     expect(result.current.locked.has(KEY)).toBe(true)
   })
 
@@ -56,7 +58,7 @@ describe("validation_passed on the sheets", () => {
 
     const locked = appSetColumns(form, "new")
     expect(result.current.locked).toBe(locked)
-    for (const name of ["quote_reference", "quote_option", "quote_name", "stage", "assignee", "archived", "created_date", "created_by", "modified_date", "modified_by", "haute_version", "validation_passed", "transaction_type", "effective_date", "cancellation_reason", "cancellation_fee"]) {
+    for (const name of ["quote_reference", "quote_option", "quote_name", "stage", "assignee", "archived", "created_date", "created_by", "modified_date", "modified_by", "haute_version", "validation_passed", "transaction_type", "rating_date", "effective_date", "cancellation_reason", "cancelled_from_inception", "rates_basis"]) {
       expect(locked.has(columnKey("quote_details", name))).toBe(true)
       act(() => result.current.setCell("quote_details", 0, name, "typed"))
     }
@@ -111,7 +113,7 @@ describe("validation_passed on the sheets", () => {
     const { result } = renderHook(() => useSampleValues())
 
     act(() => result.current.setCell("quote_details", 0, "expiry_date", "2027-12-31"))
-    act(() => result.current.setCell("quote_details", 0, "cancellation_fee", "50"))
+    act(() => result.current.setCell("quote_details", 0, "cancellation_reason", "Sold"))
     expect(useWorkbenchFormStore.getState().form?.sample).toEqual(sample)
     act(() => result.current.setCell("quote_details", 0, "effective_date", "2026-09-01"))
     act(() => result.current.setCell("policy", 0, "age", "41"))
@@ -122,7 +124,7 @@ describe("validation_passed on the sheets", () => {
     expect(result.current.importRows).not.toBeNull()
   })
 
-  it("takes from the version a cancellation cancels everything but its date, reason and fee, rows set whole included", () => {
+  it("takes from the version a cancellation cancels everything but its date, its reason and whether it is from inception, rows set whole included", () => {
     const sample = { ...values("40", true), quote_details: [{ transaction_type: "cancellation", effective_date: "2026-08-08", insured: "Acme" }] }
     const schema = { tables: [detailsTable(), ...form.schema.tables] }
     useWorkbenchFormStore.setState({ form: { ...form, schema, sample }, status: "ready" })
@@ -130,12 +132,12 @@ describe("validation_passed on the sheets", () => {
 
     act(() => result.current.setCell("policy", 0, "age", "41"))
     act(() => result.current.setCell("quote_details", 0, "insured", "Other"))
-    act(() => result.current.setRows({ policy: [{ age: "41" }, {}], quote_details: [{ effective_date: "2026-08-08", insured: "Other", cancellation_fee: "50" }] }))
+    act(() => result.current.setRows({ policy: [{ age: "41" }, {}], quote_details: [{ effective_date: "2026-08-08", insured: "Other", cancelled_from_inception: "true" }] }))
     act(() => result.current.setCell("quote_details", 0, "cancellation_reason", "Sold"))
 
     expect(useWorkbenchFormStore.getState().form?.sample).toEqual({
       policy: sample.policy,
-      quote_details: [{ transaction_type: "cancellation", effective_date: "2026-08-08", insured: "Acme", cancellation_fee: "50", cancellation_reason: "Sold" }],
+      quote_details: [{ transaction_type: "cancellation", effective_date: "2026-08-08", insured: "Acme", cancelled_from_inception: "true", cancellation_reason: "Sold" }],
     })
     expect(result.current.importRows).toBeNull()
     // Its values still count as typed: a section holding them starts open.
@@ -160,5 +162,53 @@ describe("validation_passed on the sheets", () => {
     useWorkbenchPreviewStore.setState({ quote: values("16", true) })
     rerender()
     expect(result.current.rows.quote_details[0].validation_passed).toBe(false)
+  })
+})
+
+describe("what Haute works out for the sheets", () => {
+  const amounts = policyChange.form as unknown as FormSpec
+  const priced = policyChange.typed_price as unknown as SamplePrice
+  /** The sample as an MTA, its cells of what it charges holding what an earlier pricing left. */
+  const sample = { ...policyChange.typed, transaction_amounts: [{ ...(policyChange.typed as Record<string, Record<string, string>[]>).transaction_amounts?.[0], premium_charged: "1", total_charged: "2" }] } as unknown as FormSpec["sample"]
+  const expected = Object.fromEntries(Object.entries(chargedAmounts(priced.charge)).map(([name, amount]) => [name, String(amount ?? "")]))
+
+  it("shows what the entry charges and the day it was rated on in Preview, whatever the sample's cells hold, and empty until it is priced", () => {
+    useWorkbenchFormStore.setState({ form: { ...amounts, sample }, status: "ready" })
+    useWorkbenchPricingStore.setState({ price: { ...priced, basis: "" } })
+
+    const { result, rerender } = renderHook(() => useSampleValues())
+
+    expect(Object.keys(expected)).toContain("total_charged")
+    expect(result.current.rows.transaction_amounts[0]).toMatchObject(expected)
+    expect(result.current.rows.quote_details[0].rating_date).toBe("2026-01-01")
+    expect(result.current.locked.has(columnKey("transaction_amounts", "total_charged"))).toBe(true)
+
+    act(() => useWorkbenchPricingStore.setState({ price: null }))
+    rerender()
+    expect(result.current.rows.transaction_amounts[0]).toMatchObject(Object.fromEntries(Object.keys(expected).map((name) => [name, ""])))
+    // The cells stay out of the sample: nothing typed them.
+    expect(useWorkbenchFormStore.getState().form?.sample).toEqual(sample)
+  })
+
+  it("keeps a read-only quote's amounts as they were kept where none is worked out, and empties one's that may change", () => {
+    useWorkbenchFormStore.setState({ form: amounts, status: "ready" })
+    useWorkbenchPreviewStore.setState({ quote: sample, price: null, readOnly: true })
+    const { result, rerender } = renderHook(() => useQuoteValues())
+    expect(result.current.rows.transaction_amounts[0]).toMatchObject({ premium_charged: "1", total_charged: "2" })
+
+    act(() => useWorkbenchPreviewStore.setState({ readOnly: false }))
+    rerender()
+    expect(result.current.rows.transaction_amounts[0]).toMatchObject({ premium_charged: "", total_charged: "" })
+
+    act(() => useWorkbenchPreviewStore.setState({ readOnly: true, price: { ...priced, basis: "" } }))
+    rerender()
+    expect(result.current.rows.transaction_amounts[0]).toMatchObject(expected)
+  })
+
+  it("gives a form with no table of amounts none", () => {
+    useWorkbenchFormStore.setState({ form, status: "ready" })
+    useWorkbenchPreviewStore.setState({ quote: values("40", true), price: price(true) })
+    const { result } = renderHook(() => useQuoteValues())
+    expect(result.current.rows).not.toHaveProperty("transaction_amounts")
   })
 })

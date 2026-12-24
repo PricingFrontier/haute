@@ -30,15 +30,17 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Discriminator,
     Field,
     Strict,
     Tag,
+    WithJsonSchema,
     field_validator,
     model_validator,
 )
@@ -1193,20 +1195,71 @@ class Theme(_Strict):
 #: The key a request holds the version of the policy it changes under, beside its tables:
 #: a name no table can take, as the quote store keeps those starting ``haute_``.
 PREVIOUS_KEY = "haute_previous"
+#: The key what a quote charges is under in a test quote's answer, beside its tables.
+CHARGE_KEY = "haute_charge"
+
+
+def _iso_day(value: object) -> object:
+    """A day as JSON holds it, its ISO text; a number is no day."""
+    return date.fromisoformat(value) if isinstance(value, str) else value
+
+
+#: A day in a file or a request: a date, or its ISO text alone, which is what a browser reads.
+Day = Annotated[date, Strict(), BeforeValidator(_iso_day), WithJsonSchema({"type": "string"})]
+
+
+class TermEntry(_Strict):
+    """What one bound or actioned entry of a policy's term charged, as a request's
+    :data:`PREVIOUS_KEY` holds it."""
+
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True, validate_by_name=True)
+
+    option: int
+    #: The day it took effect, as ISO text: the inception on a new quote or a renewal.
+    effective: Day = Field(alias="from")
+    #: The names of the fields its total was made of, and what it charged for each field by the
+    #: field's name; None for both where its amounts do not count.
+    counted: list[str] | None = None
+    amounts: dict[str, float | None] | None = None
+
+    @model_validator(mode="after")
+    def _holds_both_or_neither(self) -> TermEntry:
+        if (self.counted is None) != (self.amounts is None):
+            raise ValueError(
+                "holds counted and amounts together, or neither where its amounts do not count"
+            )
+        return self
 
 
 class PreviousVersion(_Strict):
-    """The version of the policy an MTA or a cancellation is made from, as a request's
-    :data:`PREVIOUS_KEY` holds it: its inputs and its outputs, each table's under its name,
-    an object for a one-row table and a list for a many-row one. Read through the tables
-    (``haute._workbench_input.read_quote``), which say what does not fit them. The editor
-    carries it, so a whole number past 2^53, which a browser would round, is its text, and
-    :func:`haute._workbench_tables.previewed_quote` reads it back."""
+    """The version of the policy an MTA or a cancellation changes, as a request's
+    :data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its
+    inputs, each table's under its name, an object for a one-row table and a list for a many-row
+    one; the first day a change of it can take effect on; what the pipeline priced it at, of the
+    outputs of ``transaction_amounts``; and what each bound and actioned entry of its term
+    charged, in the order they were made. The editor carries it, so a whole number past 2^53,
+    which a browser would round, is its text, and
+    :func:`haute._workbench_tables.version_in_request` reads it back.
+
+    One an earlier Haute kept, with the version's outputs and no charges, is read as holding
+    neither (``charges`` None), so that the project opens: nothing prices a change of it."""
+
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
 
     inputs: dict[str, Any]
-    outputs: dict[str, Any]
+    earliest: Day | None = None
+    priced: dict[str, float | None] | None = None
+    charges: list[TermEntry] | None
 
-    @field_validator("inputs", "outputs")
+    @model_validator(mode="before")
+    @classmethod
+    def _reads_an_earlier_one(cls, data: Any) -> Any:
+        if isinstance(data, Mapping) and "outputs" in data and "charges" not in data:
+            kept = {name: held for name, held in data.items() if name != "outputs"}
+            return {**kept, "charges": None}
+        return data
+
+    @field_validator("inputs")
     @classmethod
     def _holds_what_a_browser_keeps(cls, value: dict[str, Any]) -> Any:
         return to_json_safe(value)
@@ -1302,7 +1355,15 @@ class FormSpec(_Strict):
                 return data
             held = {column.get("name"): column for column in kept}
             known = [
-                held.get(name, {"name": name, "type": column_type}) for name, column_type in today
+                {
+                    **held.get(name, {"name": name, "type": column_type}),
+                    **(
+                        {"options": [*DETAILS_OPTIONS[name]]}
+                        if name in DETAILS_OPTIONS and not held.get(name, {}).get("options")
+                        else {}
+                    ),
+                }
+                for name, column_type in today
             ]
             named = {name for name, _ in today}
             others = [column for column in kept if column.get("name") not in named]
@@ -1472,7 +1533,9 @@ QUOTE_DETAILS_AFTER_REFERENCE: tuple[tuple[str, ColumnType], ...] = (
     ("transaction_type", "str"),
     ("effective_date", "date"),
     ("cancellation_reason", "str"),
-    ("cancellation_fee", "float"),
+    ("cancelled_from_inception", "bool"),
+    ("rates_basis", "str"),
+    ("rating_date", "date"),
     ("stage", "str"),
     ("assignee", "str"),
     ("archived", "bool"),
@@ -1487,8 +1550,17 @@ QUOTE_DETAILS_AFTER_REFERENCE: tuple[tuple[str, ColumnType], ...] = (
 QUOTE_DETAILS_FIXED_NAMES: frozenset[str] = frozenset(
     name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE
 )
-#: The columns an earlier Haute made that it makes no more: a form holding one drops it.
-QUOTE_DETAILS_RETIRED: frozenset[str] = frozenset({"valid_until", "currency"})
+#: The columns an earlier Haute made that it makes no more: a form holding one drops it. What a
+#: cancellation is charged moved to ``transaction_amounts``.
+QUOTE_DETAILS_RETIRED: frozenset[str] = frozenset({"valid_until", "currency", "cancellation_fee"})
+#: Which day's rates an MTA is priced at, as ``rates_basis`` says it: its policy's inception's,
+#: or its own effective date's.
+RatesBasis = Literal["Inception", "Effective date"]
+RATES_BASES: tuple[RatesBasis, ...] = get_args(RatesBasis)
+INCEPTION_RATES, EFFECTIVE_RATES = RATES_BASES
+#: The allowed values Haute gives its own columns of ``quote_details``, which no project sets
+#: and none of its files holds.
+DETAILS_OPTIONS: Mapping[str, tuple[str, ...]] = {"rates_basis": RATES_BASES}
 #: The quote store's own columns in the two tables that hold the reference beside columns
 #: of Haute's naming: ``quote_details``' (``haute._quote_store._schema.STORE_COLUMNS``) and
 #: ``haute_activity``'s. The reference takes none of their names, whatever its case; a test
@@ -1518,6 +1590,7 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "note",
         "reason",
         "changes",
+        "charge",
     }
 )
 #: The column of quote_details that says which of ``TRANSACTION_TYPES`` an entry is.
@@ -1545,7 +1618,8 @@ CHANGE_DETAILS: Mapping[str, ChangeDetail] = {
     "cancellation_reason": ChangeDetail(
         frozenset({"cancellation"}), frozenset({"options", "options_source"})
     ),
-    "cancellation_fee": ChangeDetail(frozenset({"cancellation"}), frozenset({"min", "max"})),
+    "cancelled_from_inception": ChangeDetail(frozenset({"cancellation"}), frozenset()),
+    "rates_basis": ChangeDetail(frozenset({"mta"}), frozenset()),
 }
 #: The rules a column of quote_details the underwriter types on any quote takes.
 DETAILS_TYPED = ("required", "min", "max", "options", "options_source", "default_value")
@@ -1555,6 +1629,7 @@ _MANAGED_AFTER_REFERENCE: frozenset[str] = frozenset(
     {
         QUOTE_OPTION,
         TRANSACTION_TYPE,
+        "rating_date",
         "stage",
         "assignee",
         "archived",
@@ -1723,6 +1798,19 @@ def earliest_change(details: Mapping[str, Any]) -> str | None:
     return max(held, default=None)
 
 
+def rating_date(details: Mapping[str, Any]) -> str | None:
+    """The day, as ISO text, whose rates price the entry whose ``quote_details`` are *details*,
+    as the store, a sheet or a request holds them: the effective date on an MTA at the effective
+    date's rates, and the inception date on every other. None while that day is not given. The
+    view holds the same: ``ratingDate`` in ``frontend/src/utils/quoteIdentity.ts``."""
+    own = (
+        entry_type(details.get(TRANSACTION_TYPE)) == "mta"
+        and details.get("rates_basis") == EFFECTIVE_RATES
+    )
+    day = details.get("effective_date" if own else "inception_date")
+    return (day.isoformat() if isinstance(day, date) else day) or None
+
+
 def entry_type(value: object) -> TransactionType | None:
     """What *value*, a ``transaction_type`` as a request, a sheet or the store holds it, says
     an entry is: ``new`` when there is none, as on a quote from before the column, and None for
@@ -1816,7 +1904,7 @@ def quote_details_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:
         name=QUOTE_DETAILS_NAME,
         rows="one",
         inputs=[
-            SchemaColumn(name=name, type=column_type)
+            SchemaColumn(name=name, type=column_type, options=[*DETAILS_OPTIONS.get(name, ())])
             for name, column_type in details_columns(reference)
         ],
     )
@@ -1850,7 +1938,8 @@ def _check_quote_details(table: SchemaTable) -> None:
             "required": column.required,
             "min": column.min is not None,
             "max": column.max is not None,
-            "options": bool(column.options),
+            "options": bool(column.options)
+            and tuple(column.options) != DETAILS_OPTIONS.get(column.name),
             "options_source": column.options_source is not None,
             "default_value": column.default_value not in ("", False),
         }

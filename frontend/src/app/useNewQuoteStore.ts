@@ -5,7 +5,8 @@
  * a duplicate, which its address alone asks for, Renew and Create alternative from a quote's values as the store keeps them on the
  * current sheets, its reference blank, a renewal ticked as one, an alternative under its
  * source's reference, which takes no typing; MTA and Cancel policy from the policy's current
- * version, under its reference too, asking when the change takes effect and why, over the
+ * version, under its reference too, asking when the change takes effect, an MTA's rates,
+ * its policy's inception's until another is picked, and why a policy is cancelled, over the
  * contents it was filled from, which the creation names; Save as new from the values on the open quote's
  * sheets. Renew asks first whether the renewal continues its source's reference, as its next term,
  * or takes a new one, and picks neither. The reference and the quote's name must be keyed, the name as it is never changed
@@ -26,7 +27,7 @@ import { cellKey, cellProblem, newQuoteValues } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
 import { CHANGE_CHECKS, changePeriod, inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { detailTypedOn, isLockedInput } from "../utils/entryTyping"
-import type { TransactionType } from "../utils/quoteIdentity"
+import { RATES_BASES, type TransactionType } from "../utils/quoteIdentity"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
 import { nextBound, quoteKind, underSource, type Relation } from "./quoteActions"
@@ -381,6 +382,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
           // An alternative of an MTA is another, holding what it holds; a change says what it is afresh.
           const kind = change ?? (relation === "alternative" ? quoteKind(quote) : "new")
           const base = relation === "renewal" ? asRenewal(values) : values
+          const details = typedDetails(base, change === null ? kind : "new")
           update({
             status: "editing",
             source: change === null ? source : { ...source, content_version: quote.content_version },
@@ -388,7 +390,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             earliest: kind === "new" ? null : quote.earliest,
             continueBlock: nextBound(quote),
             base,
-            details: typedDetails(base, change === null ? kind : "new"),
+            details: change === "mta" ? { ...details, [QUOTE_DETAILS.rates_basis]: RATES_BASES[0] } : details,
             dropped,
           })
         },

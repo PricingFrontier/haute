@@ -816,14 +816,6 @@ describe("endpoint contracts", () => {
     expect(body).not.toHaveProperty("node_id")
     expect(body.row_limit).toBe(50)
     expect(body.source).toBe("live")
-    // Canvas details by default: the field is sent only to ask for none.
-    expect(body).not.toHaveProperty("canvas_details")
-  })
-
-  it("previewNode asks for no canvas details when told to", async () => {
-    await previewNode({ graph: preparedDummyGraph, target: nodeTarget("node1"), rowLimit: 50, canvasDetails: false })
-    const body = JSON.parse(mockFetch.mock.calls[0][1].body)
-    expect(body.canvas_details).toBe(false)
   })
 
   it("previewRecoveryNode sends the recovery fence and optional frame context", async () => {

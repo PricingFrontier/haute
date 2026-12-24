@@ -177,8 +177,7 @@ export function apiInputFrameLabels(
 /**
  * The columns of the frame `sourceHandle` names on a request input of `nodeType`: a Quote
  * Input's from its config, a Workbench Input's from its table in *workbench*, the newest
- * fetch of the workbench's tables (specs/workbench), of which its config says only whether
- * it takes the previous version's.
+ * fetch of the workbench's tables (specs/workbench), which its config does not hold.
  */
 export function requestInputFrameColumns(
   nodeType: unknown,
@@ -187,7 +186,7 @@ export function requestInputFrameColumns(
   workbench: WorkbenchTables | null,
 ): ApiInputFrameColumn[] {
   if (nodeType !== NODE_TYPES.WORKBENCH_INPUT) return apiInputFrameColumns(config, sourceHandle)
-  const table = workbenchNodeTables({ nodeType, config }, workbench).find(
+  const table = workbenchNodeTables(nodeType, workbench).find(
     (candidate) => candidate.port === sourceHandle && candidate.columns.length > 0,
   )
   return table === undefined ? [] : table.columns.map((column) => ({ name: column.name, dtype: column.type }))
@@ -204,7 +203,7 @@ export function requestInputSourceHandles(
   workbench: WorkbenchTables | null,
 ): string[] {
   return node.data.nodeType === NODE_TYPES.WORKBENCH_INPUT
-    ? workbenchNodePorts(node.data, workbench)
+    ? workbenchNodePorts(NODE_TYPES.WORKBENCH_INPUT, workbench)
     : authoritativeSourceHandles(node)
 }
 

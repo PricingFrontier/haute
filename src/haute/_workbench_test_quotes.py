@@ -3,8 +3,10 @@
 A test quote is one JSON file in the project's test-quote folder, ``tests/quotes`` unless
 ``[test_quotes] dir`` names another, in the one-row shape deploy's test quotes take:
 ``[{"input": request, "expected": answer}]``. ``input`` is the request Preview prices (the
-sample's request, under the stand-in identity), ``expected`` the Workbench Output's answer
-as the underwriter app's price route gives it, accepted by the analyst. A test quote is
+sample's request, under the stand-in identity, with what is typed of its charges and the
+version an MTA or a cancellation changes), ``expected`` the Workbench Output's answer as the
+underwriter app's price route gives it and, under ``haute_charge``, what the quote charges by
+the ``transaction_amounts`` columns that hold it, accepted by the analyst. A test quote is
 priced on the project as saved, as ``haute app build`` prices it in CI, and always from its
 stored request, so Preview and CI price the same request and agree on what moved.
 """
@@ -24,15 +26,26 @@ from pydantic import ValidationError
 from haute._input_files import without_bom
 from haute._json_files import render_json_bytes
 from haute._output_assembler import render_output_document
+from haute._workbench_amounts import AMOUNTS_NAME, TOTAL_CHARGED, charged_of
+from haute._workbench_change import (
+    charged_amounts,
+    entry_of,
+    failure_text,
+    price_entry,
+    work_out,
+)
+from haute._workbench_charge import amount_fields
 from haute._workbench_compare import (
     Move,
     SharedFields,
+    compare_charges,
     compare_quote,
     form_fields,
     is_number,
 )
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
+    CHARGE_KEY,
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     FormSpec,
@@ -50,10 +63,8 @@ from haute._workbench_tables import (
     input_tables,
     numbered_rows,
     previewed_quote,
-    previous_tables,
     priced_tables,
     sheet_cell,
-    unplaced_problem,
 )
 
 if TYPE_CHECKING:
@@ -131,11 +142,20 @@ def revision_of(data: bytes) -> str:
 
 
 def is_answer(value: Any) -> bool:
-    """Whether *value* is an answer in the price route's shape: an object of tables, each a
-    list of rows."""
-    return isinstance(value, dict) and all(
-        isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
-        for rows in value.values()
+    """Whether *value* is an answer as a test quote holds one: an object of tables, each a list
+    of rows, and what the quote charges, an object of numbers, each null where it is not
+    known."""
+    if not isinstance(value, dict):
+        return False
+    charge = value.get(CHARGE_KEY, {})
+    return (
+        isinstance(charge, dict)
+        and all(amount is None or is_number(amount) for amount in charge.values())
+        and all(
+            isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
+            for name, rows in value.items()
+            if name != CHARGE_KEY
+        )
     )
 
 
@@ -293,21 +313,27 @@ def too_large(request: Mapping[str, Any]) -> str | None:
 def effective_request(form: FormSpec) -> dict[str, Any]:
     """The request Preview prices for the form's sample: the request its values build, with
     the version it changes when it is an MTA or a cancellation, under the stand-in identity;
-    empty when nothing is typed. Refused as Preview refuses it when that version holds a row
-    the form no longer allows (:func:`haute._workbench_tables.unplaced_problem`)."""
+    empty when nothing is typed."""
     request = previewed_quote(form)
-    if not request:
-        return {}
-    if PREVIOUS_KEY in request:
-        unplaced = unplaced_problem(previous_tables(form), request[PREVIOUS_KEY]["inputs"])
-        if unplaced is not None:
-            raise WorkbenchInputError(unplaced)
-    return with_stand_in(input_tables(form), request)
+    return with_stand_in(input_tables(form), request) if request else {}
 
 
 def price_request(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[str, Any]:
-    """*request* priced on *release* through the scorer the underwriter app prices with, its
-    answer rendered as the app's price route renders it, whole."""
+    """*request* priced and charged on *release* as the underwriter app prices and charges a
+    quote (:mod:`haute._workbench_change`): its answer rendered as the app's price route renders
+    it, whole, and what it charges. An MTA or a cancellation dated a day it cannot take effect on
+    is refused, as the app refuses to mark one final."""
+    entry = entry_of(release.form, request)
+    if entry.version is not None and isinstance(entry.dates, str):
+        raise WorkbenchInputError(f"The change cannot be charged: {entry.dates}")
+    priced = price_entry(entry, lambda each: _scored(release, each), failure_text)
+    charge = charged_amounts(work_out(entry, priced).answer)
+    return {**priced_tables(priced.document), CHARGE_KEY: charge}
+
+
+def _scored(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[str, Any]:
+    """*request*, a quote's details, priced for the full term on *release* through the scorer
+    the underwriter app prices with, as the document it answers."""
     from haute.deploy._scorer import QuoteRequest, admit_deploy_execution, score_graph
 
     resolved = release.resolved
@@ -316,7 +342,7 @@ def price_request(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[
     try:
         result = score_graph(
             graph=resolved.pruned_graph,
-            input_df=QuoteRequest((dict(request),)),
+            input_df=QuoteRequest((dict(request),), of_change=True),
             input_node_ids=resolved.input_node_ids,
             output_node_id=resolved.output_node_id,
             artifact_paths={name: str(path) for name, path in resolved.artifacts.items()},
@@ -325,7 +351,8 @@ def price_request(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[
             retain_admission_on_success=True,
         )
         [document] = render_output_document(result)
-        return priced_tables(finite_document(document))
+        finite: dict[str, Any] = finite_document(document)
+        return finite
     except BaseException:
         failed = True
         raise
@@ -385,10 +412,12 @@ def _removed(
     fields: SharedFields, expected: Mapping[str, Any], identity: frozenset[str]
 ) -> tuple[str, ...]:
     """The tables and columns *expected* holds that the form's output tables no longer
-    have."""
+    have, those it charges aside (:func:`_uncharged`)."""
     tables = {table.name: table for table in fields.tables}
     removed: list[str] = []
     for name, rows in expected.items():
+        if name == CHARGE_KEY:
+            continue
         table = tables.get(name)
         if table is None:
             removed.append(name)
@@ -403,14 +432,17 @@ def _removed(
     return tuple(removed)
 
 
-def _said(error: BaseException) -> str:
-    message = getattr(error, "message", None)
-    return str(message or error) or type(error).__name__
+def _uncharged(form: FormSpec, charge: Mapping[str, Any]) -> tuple[str, ...]:
+    """The columns of *charge*, what a test quote expects to be charged, that *form*'s
+    ``transaction_amounts`` no longer has."""
+    fields, _ = amount_fields(form)
+    held = {TOTAL_CHARGED, *(charged_of(each.name) for each in fields)}
+    return tuple(f"{AMOUNTS_NAME}.{name}" for name in charge if name not in held)
 
 
 def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:
     """*quote* priced on *release* from its stored request and compared with its expected
-    answer on the form's output fields, with its tolerance."""
+    answer on the form's output fields and on the charges it expects, with its tolerance."""
     assert quote.input is not None and quote.expected is not None
     large = too_large(quote.input)
     if large is not None:
@@ -419,7 +451,7 @@ def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:
         answer = price_request(release, quote.input)
     # A pipeline's own code can raise anything on a request: the quote fails, saying why.
     except Exception as error:
-        return Checked(quote.name, quote.file, "failed", why=_said(error))
+        return Checked(quote.name, quote.file, "failed", why=failure_text(error))
     fields = _fields(release.form)
     compared = compare_quote(
         fields, quote.expected, answer, sides=_SIDES, tolerance=quote.tolerance
@@ -428,16 +460,20 @@ def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:
         return Checked(
             quote.name, quote.file, "no_longer_compares", why=compared.why, answer=answer
         )
-    removed = _removed(fields, quote.expected, identity_names(release.form.reference))
-    outcome: Outcome = "moved" if compared.moves or removed else "unchanged"
-    return Checked(
-        quote.name, quote.file, outcome, moves=compared.moves, removed=removed, answer=answer
+    charge = quote.expected.get(CHARGE_KEY) or {}
+    moves = (*compared.moves, *compare_charges(charge, answer[CHARGE_KEY], quote.tolerance))
+    removed = (
+        *_removed(fields, quote.expected, identity_names(release.form.reference)),
+        *_uncharged(release.form, charge),
     )
+    outcome: Outcome = "moved" if moves or removed else "unchanged"
+    return Checked(quote.name, quote.file, outcome, moves=moves, removed=removed, answer=answer)
 
 
 def check_folder(release: ResolvedRelease, directory: Path | None) -> tuple[Checked, ...]:
     """Every file of the test-quote folder priced: a Preview test quote checked, any other
-    scored as deploy scores it, a file that does not read as test quotes failed."""
+    scored as deploy scores it, a file that does not read as test quotes failed, and one that
+    keeps an MTA or a cancellation another way than Preview keeps one, which nothing prices."""
     from haute.deploy._validators import score_test_quote_file
 
     results: list[Checked] = []
@@ -447,7 +483,10 @@ def check_folder(release: ResolvedRelease, directory: Path | None) -> tuple[Chec
             continue
         assert directory is not None
         scored = score_test_quote_file(release.resolved, directory / quote.file)
-        if scored["status"] == "ok":
+        if scored["status"] == "ok" and scored["left_out"]:
+            why = "it holds an MTA or a cancellation: save each from Preview, in a file of its own"
+            results.append(Checked(quote.name, quote.file, "failed", why=why))
+        elif scored["status"] == "ok":
             results.append(Checked(quote.name, quote.file, "unchanged"))
         else:
             results.append(Checked(quote.name, quote.file, "failed", why=str(scored["error"])))

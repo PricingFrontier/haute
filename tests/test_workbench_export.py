@@ -35,7 +35,7 @@ from haute._workbench_tables import previewed_quote, sample_quote
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
 from tests._project import use_project
-from tests._workbench_helpers import AMOUNTS, enable, write_form
+from tests._workbench_helpers import AMOUNTS, charge_of, enable, write_form
 
 EXPORT_ID = "w_out"
 
@@ -202,6 +202,8 @@ FORM: dict[str, Any] = {
 PRICED: dict[str, list[dict[str, Any]]] = {
     "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 1234.5, "rate": 0.055}]
 }
+#: What a pricing answers of a quote whose pipeline fills no transaction_amounts.
+CHARGED = charge_of({})
 
 
 def spec_of(form: dict[str, Any]) -> FormSpec:
@@ -217,7 +219,7 @@ def priced_sample(form: dict[str, Any]) -> dict[str, Any]:
 def export(
     form: dict[str, Any] = FORM, tables: dict[str, list[dict[str, Any]]] = PRICED
 ) -> tuple[str, bytes]:
-    return preview_export(spec_of(form), EXPORT_ID, priced_sample(form), tables)
+    return preview_export(spec_of(form), EXPORT_ID, priced_sample(form), tables, CHARGED)
 
 
 def target_of(form: dict[str, Any]) -> dict[str, Any]:
@@ -970,19 +972,29 @@ def test_a_cell_at_excel_s_last_address_on_a_sheet_of_the_longest_name_is_writte
     assert load_workbook(io.BytesIO(data))[name]["XFD1048576"].value == "Acme Ltd"
 
 
-def test_a_priced_mta_is_exported_and_one_changing_another_version_is_refused_as_stale() -> None:
-    """The version an MTA changes is priced with it, so it is part of what was priced, and
-    none of it is written."""
-    form = copy.deepcopy(FORM)
+def test_a_priced_mta_is_exported_with_what_it_charges_and_refused_once_its_version_changes() -> (
+    None
+):
+    """The version an MTA changes is part of what was priced, and none of it is written; what the
+    MTA charges is in the columns a saved quote holds it in."""
+    form = with_cells(
+        cell("policy.limit", "Slip", "B2"),
+        cell("transaction_amounts.premium_charged", "Slip", "B3"),
+        cell("transaction_amounts.total_charged", "Slip", "B4"),
+        cell("transaction_amounts.premium_override", "Slip", "B5"),
+    )
     form["sample"]["quote_details"][0].update(transaction_type="mta", effective_date="2026-08-08")
-    form["previous"] = {"inputs": {"policy": {"state": "TX"}}, "outputs": {"pricing": {}}}
+    form["sample"]["transaction_amounts"] = [{"premium_override": "-12.5"}]
+    form["previous"] = {"inputs": {"policy": {"state": "TX"}}, "charges": []}
     priced = to_json_safe(previewed_quote(with_own_tables(spec_of(form))))
+    charged = charge_of({"premium_charged": -12.5, "total_charged": None})
 
-    _, data = preview_export(spec_of(form), EXPORT_ID, priced, PRICED)
+    _, data = preview_export(spec_of(form), EXPORT_ID, priced, PRICED, charged)
 
-    assert written(data) == written(export()[1])
+    slip = load_workbook(io.BytesIO(data))["Slip"]
+    assert [slip[at].value for at in ("B2", "B3", "B4", "B5")] == [1_000_000, -12.5, None, -12.5]
     with pytest.raises(StaleExportError):
-        preview_export(spec_of(form), EXPORT_ID, priced_sample(form), PRICED)
+        preview_export(spec_of(form), EXPORT_ID, priced_sample(form), PRICED, charged)
 
 
 def test_a_sample_other_than_the_one_priced_is_refused_as_stale() -> None:
@@ -990,7 +1002,7 @@ def test_a_sample_other_than_the_one_priced_is_refused_as_stale() -> None:
     priced["quote_details"]["insured"] = "Someone else"
 
     with pytest.raises(StaleExportError) as stale:
-        preview_export(spec_of(FORM), EXPORT_ID, priced, PRICED)
+        preview_export(spec_of(FORM), EXPORT_ID, priced, PRICED, CHARGED)
 
     assert stale.value.message == (
         "The sample changed after it was priced: export once it is priced again."
@@ -1015,7 +1027,7 @@ def test_a_component_that_is_not_an_export_of_cells_is_refused(
     component: str, message: str
 ) -> None:
     with pytest.raises(ExportRefusedError) as refused:
-        preview_export(spec_of(FORM), component, priced_sample(FORM), PRICED)
+        preview_export(spec_of(FORM), component, priced_sample(FORM), PRICED, CHARGED)
 
     assert refused.value.message == message
 
@@ -1516,6 +1528,7 @@ def body(form: dict[str, Any] = FORM, **changed: Any) -> dict[str, Any]:
         "component": EXPORT_ID,
         "sample": priced_sample(form),
         "tables": PRICED,
+        "charge": CHARGED.model_dump(mode="json"),
         **changed,
     }
 

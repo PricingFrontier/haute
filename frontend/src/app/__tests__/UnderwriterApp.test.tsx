@@ -33,7 +33,7 @@ import { keepCreation, keptCreationKey, QUOTES_RECHECK_MS } from "../quoteValues
 import { navigate } from "../route"
 import UnderwriterApp from "../UnderwriterApp"
 import useNewQuoteStore from "../useNewQuoteStore"
-import { answer, CLOSED, MISFIT, OPEN, storeRefusal } from "./fixtures"
+import { answer, charging, CLOSED, MISFIT, OPEN, storeRefusal } from "./fixtures"
 
 const release: WorkbenchAppReleaseResponse = {
   id: "0a1b2c3d4e5f",
@@ -47,7 +47,6 @@ const release: WorkbenchAppReleaseResponse = {
   edit_role: null,
   can_edit: true,
   environment: "test",
-  previous_version: false,
 }
 
 async function opened() {
@@ -147,6 +146,7 @@ describe("UnderwriterApp", () => {
     vi.mocked(priceAppQuote).mockResolvedValue({
       tables: { premiums: [{ item: "Crane", premium: 120 }] },
       request: { policy: { state: "NY" } },
+      charge: charging(120),
     })
     await opened()
     const pricer = useWorkbenchPricingStore.getState().quotePricer
@@ -160,7 +160,7 @@ describe("UnderwriterApp", () => {
     const mta = { quote_details: [{ policy_number: "ABC-1", quote_reference: "ABC-1", quote_option: "2", transaction_type: "mta" }] }
     await pricer?.(sheetForm(), mta)
     expect(priceAppQuote).toHaveBeenLastCalledWith("rev-9", "0a1b2c3d4e5f", mta, { reference: "ABC-1", option: 2 })
-    expect(priced).toMatchObject({ tables: { premiums: [{ item: "Crane", premium: 120 }] }, sample: { policy: { state: "NY" } } })
+    expect(priced).toEqual({ tables: { premiums: [{ item: "Crane", premium: 120 }] }, sample: { policy: { state: "NY" } }, charge: charging(120) })
   })
 
   it("opens the Quotes page whatever its store holds, the list naming what does not fit until it is read", async () => {

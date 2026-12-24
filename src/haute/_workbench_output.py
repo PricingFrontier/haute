@@ -273,7 +273,7 @@ def workbench_response(
         for table in tables:
             rows = execution_collect(filled[table.port], engine="streaming").to_dicts()
             if table.key is not None:
-                rows = _fitted(table, rows, quote)
+                rows = fitted_rows(table, rows, quote)
             # A one-row table has been read with exactly its one row.
             document[table.name] = rows[0] if table.one_row else rows
         return pl.DataFrame([document], schema=schema)
@@ -281,7 +281,7 @@ def workbench_response(
     return limited_python_scan(produce, schema=schema)
 
 
-def _fitted(
+def fitted_rows(
     table: WorkbenchTable, rows: list[dict[str, Any]], quote: Mapping[str, Any] | None
 ) -> list[dict[str, Any]]:
     """*rows* of a many-row output side held to the quote's rows of its table, refused when

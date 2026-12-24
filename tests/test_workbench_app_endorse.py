@@ -28,19 +28,16 @@ FORM = form_of(
     [column("state"), column("exposure", "float"), column("wording"), column("mileage", "int")],
     [
         column("premium", "float"),
-        column("annual_premium", "float"),
         column("note"),
         {**column("insurable", "bool"), "validation": True},
         column("digits", "int"),
     ],
 )
-#: What a change charges is more than the one before it; the note repeats the wording it is given
-#: after a colon; and a state of ZZ has no digits, so no price.
+#: The note repeats the wording it is given after a colon; and a state of ZZ has no digits, so no
+#: price.
 CODE = (
-    "df = policy_details_input.join(previous_pricing_output_output, "
-    "on=['quote_reference', 'quote_option'], how='left', validate='1:1').select("
-    "premium=pl.col('exposure') / {part} - pl.col('annual_premium').fill_null(0), "
-    "annual_premium=pl.col('exposure') / {part}, "
+    "df = policy_details_input.select("
+    "premium=pl.col('exposure') / {part}, "
     "note=pl.col('wording').str.split(':').list.get(1, null_on_oob=True), "
     "insurable=~pl.col('wording').str.contains('fireworks'), "
     "digits=pl.when(pl.col('state') == 'ZZ').then(pl.col('state'))"
@@ -184,13 +181,14 @@ def test_an_output_that_differs_is_warned_of_and_kept_as_agreed_once_confirmed(
 
     assert warned["opened"] is None
     assert [
-        (one["kind"], one["column"], one["rows"][0]["stored"], one["rows"][0]["endorsed"])
+        (one["table"], one["column"], one["rows"][0]["stored"], one["rows"][0]["endorsed"])
         for one in warned["check"]["warnings"]
     ] == [
-        ("output", "premium", 500.0, 600.0),
-        ("output", "annual_premium", 500.0, 600.0),
-        ("output", "note", None, " referred"),
+        ("transaction_amounts", "premium", 500.0, 600.0),
+        ("pricing_output", "premium", 500.0, 600.0),
+        ("pricing_output", "note", None, " referred"),
     ]
+    assert {one["kind"] for one in warned["check"]["warnings"]} == {"output"}
     assert _opened(page, bound) == before
     confirm = {"confirmed": warned["check"]["confirm"], "reason": "Agreed with the broker"}
     # What was warned of is what is confirmed: not another change, another day or no reason.
@@ -261,12 +259,16 @@ def test_rates_moved_since_warn_of_nothing(page: Page, tmp_path: Path) -> None:
         assert done["opened"]["quote"]["priced_release"] == page.release
 
 
-def test_an_mta_is_endorsed_on_the_version_it_changed(page: Page) -> None:
+def test_an_mta_is_endorsed_on_its_own_details_at_what_it_was_charged(page: Page) -> None:
+    """Priced for the full term as it is stored and as it would be endorsed, not for what it
+    changes, on the rates it was priced at, whichever day the endorsement is from."""
     bound = _bound(page)
     names = ("reference", "option", "content_version")
     source = {**{name: bound[name] for name in names}, "relation": "mta"}
     typed = {
-        "quote_details": [{**DETAILS, **YEAR, "effective_date": "2027-03-01"}],
+        "quote_details": [
+            {**DETAILS, **YEAR, "effective_date": "2027-03-01", "rates_basis": "Inception"}
+        ],
         "policy_details": [{**POLICY, "exposure": "1600"}],
     }
     made = _ok(page.create(source=source, values=typed, reference=None))["quote"]
@@ -276,12 +278,20 @@ def test_an_mta_is_endorsed_on_the_version_it_changed(page: Page) -> None:
         saved["label"]
     ]
     actioned = _ok(page.change(saved, "action", operation=page.key()))["quote"]
+    before = _opened(page, actioned)
+    assert before["charge"]["total"] == round(300 * 245 / 365, 2)
 
     values = _to_endorse(page, actioned, exposure="1700")
-    [premium, annual] = _ok(_endorse(page, actioned, values))["check"]["warnings"]
+    check = _ok(_endorse(page, actioned, values))["check"]
 
-    assert premium["rows"][0] == {"row": None, "stored": 300.0, "endorsed": 350.0}
-    assert annual["rows"][0] == {"row": None, "stored": 800.0, "endorsed": 850.0}
+    amount, premium = check["warnings"]
+    assert (amount["table"], premium["table"]) == ("transaction_amounts", "pricing_output")
+    for warned in (amount, premium):
+        assert warned["rows"] == [{"row": None, "stored": 800.0, "endorsed": 850.0}]
+    done = _endorse(page, actioned, values, confirmed=check["confirm"], reason="Agreed")
+    opened = _ok(done)["opened"]
+    assert (opened["charge"], opened["tables"]) == (before["charge"], before["tables"])
+    assert opened["values"]["quote_details"][0]["rating_date"] == YEAR["inception_date"]
     # The version it changed takes no more endorsements.
     refused = page.client.get(f"{address(bound)}/endorse", headers=ANA)
     assert refused.status_code == 409

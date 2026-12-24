@@ -1,0 +1,332 @@
+"""Preview's pricing of the sample (specs/workbench, ``POST /api/workbench/price``): a new
+quote and an MTA priced and charged on the pipeline open in the editor, a cancellation charged
+with none, and what is said of a sample or a pipeline that cannot be priced. The sums are
+``tests/test_workbench_charge.py``'s and the requests ``tests/test_workbench_change.py``'s."""
+
+from __future__ import annotations
+
+import copy
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from haute._project_context import current_project
+from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
+from haute._workbench_form import FormSpec
+from haute.routes import workbench_price
+from tests._project import project_app, use_project
+from tests._workbench_helpers import form_table, tables_form, with_amounts, workbench_project
+from tests.test_workbench_output import _write
+
+#: A vessel's owner by what the fleet is worth, and its voyages, a premium for each.
+TABLES = [
+    form_table("fleet", ("port", "str"), ("worth", "int"), outputs=[("factor", "int")]),
+    form_table("voyages", ("days", "int"), outputs=[("voyage_premium", "float")], many=True),
+]
+YEAR = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
+FLEET = [{"port": "Leith", "worth": "1,000"}]
+NEW = {"quote_details": [YEAR], "fleet": FLEET, "voyages": [{"days": "10"}, {}, {"days": "30"}]}
+#: What the pipeline charges for a fleet: 1.2 of what it is worth, a tenth dearer from July.
+AMOUNTS = (
+    "df = fleet_input.join(quote_details_input, on=['quote_reference', 'quote_option'], "
+    "how='left', validate='1:1').select("
+    "premium=pl.col('worth') * 1.2 * pl.when(pl.col('rating_date') >= pl.date(2026, 7, 1))"
+    ".then(1.1).otherwise(1.0), policy_fee=pl.lit(25.0))"
+)
+#: In place of a tenth dearer, no rates from July.
+LATE = ".then(pl.lit('dear')).otherwise(pl.lit('1')).cast(pl.Float64)"
+#: A factor past what a browser's number holds, and a premium for each voyage of under 20 days.
+FACTOR = "df = fleet_input.select(factor=pl.lit(2**53 + 1))"
+VOYAGES = (
+    "df = voyages_input.select('quote_reference', 'quote_option', 'row_number', "
+    "voyage_premium=pl.when(pl.col('days') < 20).then(pl.col('days') * 2.0))"
+)
+
+
+def _node(nid: str, node_type: NodeType, config: dict[str, Any] | None = None) -> GraphNode:
+    return GraphNode(id=nid, data=NodeData(label=nid, nodeType=node_type, config=config or {}))
+
+
+def pipeline(
+    *, amounts: str = AMOUNTS, factor: str = FACTOR, voyages: str = VOYAGES
+) -> PipelineGraph:
+    """The pipeline as the editor holds it: its workbench nodes without the form's tables."""
+    graph = PipelineGraph(
+        nodes=[
+            _node("workbench_input", NodeType.WORKBENCH_INPUT),
+            _node("factor", NodeType.POLARS, {"code": factor}),
+            _node("priced_voyages", NodeType.POLARS, {"code": voyages}),
+            _node("workbench_output", NodeType.WORKBENCH_OUTPUT, {"tables": []}),
+        ],
+        edges=[
+            GraphEdge(
+                id="e1", source="workbench_input", target="factor", sourceHandle="fleet_input"
+            ),
+            GraphEdge(
+                id="e2",
+                source="workbench_input",
+                target="priced_voyages",
+                sourceHandle="voyages_input",
+            ),
+            GraphEdge(
+                id="e3", source="factor", target="workbench_output", targetHandle="fleet_output"
+            ),
+            GraphEdge(
+                id="e4",
+                source="priced_voyages",
+                target="workbench_output",
+                targetHandle="voyages_output",
+            ),
+        ],
+    )
+    return with_amounts(
+        graph, "workbench_input", "fleet_input", "quote_details_input", code=amounts
+    )
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Iterator[Path]:
+    original = current_project().root
+    use_project(tmp_path)
+    _write(pipeline(), tmp_path, "main")
+    workbench_project(tmp_path, TABLES)
+    yield tmp_path
+    use_project(original)
+
+
+def _price(
+    form: FormSpec,
+    graph: PipelineGraph | None = None,
+    client: TestClient | None = None,
+    **body: Any,
+) -> Any:
+    held = (graph or pipeline()).model_dump(mode="json")
+    for node in held["nodes"]:
+        node["data"]["config"].pop("tables", None)
+    sent = {"graph": held, "form": form.model_dump(mode="json", by_alias=True), **body}
+    return (client or TestClient(project_app())).post("/api/workbench/price", json=sent)
+
+
+def _priced(form: FormSpec, graph: PipelineGraph | None = None) -> dict[str, Any]:
+    answer = _price(form, graph)
+    assert answer.status_code == 200, answer.text
+    body: dict[str, Any] = answer.json()
+    return body
+
+
+def _line(answer: dict[str, Any], field: str) -> dict[str, Any]:
+    line: dict[str, Any]
+    [line] = [each for each in answer["charge"]["lines"] if each["field"] == field]
+    return line
+
+
+#: The policy bound for 1,200 and its fee, as Preview makes a change of the new quote.
+BOUND = {
+    "inputs": {
+        "quote_details": {**YEAR, "is_renewal": False, "rating_date": "2026-01-01"},
+        "fleet": {"port": "Leith", "worth": 1000},
+        "voyages": [{"row_number": 1, "days": 10}, {"row_number": 3, "days": 30}],
+    },
+    "earliest": "2026-01-01",
+    "priced": {"premium": 1200.0, "policy_fee": 25.0},
+    "charges": [
+        {
+            "option": 1,
+            "from": "2026-01-01",
+            "counted": ["policy_fee", "premium"],
+            "amounts": {"premium": 1200.0, "policy_fee": 25.0},
+        }
+    ],
+}
+
+
+def _changed(kind: str = "mta", previous: dict[str, Any] = BOUND, **parts: Any) -> FormSpec:
+    """The sample made an MTA or a cancellation from 8 August, an MTA worth twice as much."""
+    details = {**YEAR, "transaction_type": kind, "effective_date": "2026-08-08"}
+    if kind == "mta":
+        details["rates_basis"] = "Inception"
+        parts = {"fleet": [{"port": "Leith", "worth": "2,000"}], **parts}
+    return tables_form(TABLES, {**NEW, "quote_details": [details], **parts}, previous=previous)
+
+
+@pytest.mark.usefixtures("project")
+def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
+    answer = _priced(tables_form(TABLES, NEW))
+
+    assert answer["error"] is None
+    assert answer["sample"]["fleet"] == {"port": "Leith", "worth": 1000}
+    assert answer["sample"]["quote_details"]["rating_date"] == "2026-01-01"
+    stand_in = {"quote_reference": "PREVIEW", "quote_option": 1}
+    assert answer["tables"]["fleet"] == [{**stand_in, "factor": str(2**53 + 1)}]
+    # A row the pipeline gave nothing for is left out, as a deployed pipeline's answer is.
+    assert answer["tables"]["voyages"] == [{**stand_in, "row_number": 1, "voyage_premium": 20.0}]
+    assert answer["tables"]["transaction_amounts"] == [
+        {**stand_in, "premium": 1200.0, "policy_fee": 25.0}
+    ]
+    assert (answer["charge"]["kind"], answer["charge"]["total"]) == ("new", 1225.0)
+
+
+@pytest.mark.usefixtures("project")
+def test_an_mta_is_charged_for_what_it_changes_and_compared_on_the_other_rates() -> None:
+    answer = _priced(_changed(transaction_amounts=[{"mta_fee": "10"}]))
+
+    # 146 of 365 days left: 2,400 less 1,200 on both days' rates, and a tenth more on its own.
+    premium = _line(answer, "premium")
+    assert (premium["before"], premium["after"], premium["charged"]) == (1200.0, 2400.0, 480.0)
+    assert (answer["charge"]["total"], answer["charge"]["days_left"]) == (490.0, 146)
+    assert answer["charge"]["other"] == {
+        "rates_basis": "Effective date",
+        "total": 538.0,
+        "why": None,
+    }
+    assert [each["column"] for each in answer["charge"]["changed"]] == ["worth"]
+    # The tables are the MTA's own, for the full term.
+    assert answer["tables"]["transaction_amounts"][0]["premium"] == 2400.0
+
+
+@pytest.mark.usefixtures("project")
+def test_a_cancellation_refunds_what_is_unused_whatever_the_pipeline_is() -> None:
+    broken = PipelineGraph(nodes=[_node("nothing", NodeType.POLARS, {"code": "df = ("})], edges=[])
+
+    answer = _priced(_changed("cancellation"), broken)
+
+    assert (answer["tables"], answer["error"]) == ({}, None)
+    assert answer["charge"]["total"] == -480.0
+    assert _line(answer, "policy_fee")["charged"] == 0.0
+
+
+@pytest.mark.usefixtures("project")
+def test_old_details_and_other_rates_that_cannot_be_priced_say_why_beside_the_price() -> None:
+    late = AMOUNTS.replace(".then(1.1).otherwise(1.0)", LATE)
+
+    answer = _priced(_changed(), pipeline(amounts=late))
+
+    assert (answer["error"], answer["charge"]["total"]) == (None, 480.0)
+    other = answer["charge"]["other"]
+    assert other["total"] is None and "dear" in other["why"]
+
+    small = "pl.when(pl.col('worth') == 1000).then(pl.lit('small')).otherwise(pl.lit('1.2'))"
+    unpriced = AMOUNTS.replace("* 1.2", f"* {small}.cast(pl.Float64)")
+    answer = _priced(_changed(), pipeline(amounts=unpriced))
+    assert answer["tables"]["transaction_amounts"][0]["premium"] == 2400.0
+    premium = _line(answer, "premium")
+    assert premium["charged"] is None and "small" in premium["why"]
+    assert answer["charge"]["total"] is None
+
+
+@pytest.mark.usefixtures("project")
+def test_a_pipeline_that_cannot_price_the_sample_says_why_and_answers_nothing_else() -> None:
+    failed = _priced(
+        tables_form(TABLES, NEW), pipeline(factor="df = fleet_input.select(factor=pl.col('gone'))")
+    )
+    # A row of a many-row table's answer that is of no row typed.
+    misfit = _priced(
+        tables_form(TABLES, NEW),
+        pipeline(voyages=VOYAGES.replace("'row_number'", "row_number=pl.col('row_number') + 5")),
+    )
+
+    # A table longer than the preview it is read from holds.
+    cut = _priced(
+        tables_form(TABLES, NEW),
+        pipeline(
+            voyages="df = pl.LazyFrame({'row_number': range(10_001)}).with_columns("
+            "quote_reference=pl.lit('PREVIEW'), quote_option=pl.lit(1), voyage_premium=pl.lit(1.0))"
+        ),
+    )
+
+    for answer in (failed, misfit, cut):
+        assert (answer["sample"], answer["tables"], answer["charge"]) == ({}, {}, None)
+    assert "gone" in failed["error"]
+    assert "voyages" in misfit["error"]
+    assert "voyages_output answers more rows than Preview prices whole" in cut["error"]
+
+
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
+    ("graph", "refusal"),
+    [
+        ([], "The pipeline has no Workbench Output"),
+        ([("workbench_output", NodeType.WORKBENCH_OUTPUT)], "The pipeline has no Workbench Input"),
+        (
+            [
+                ("workbench_output", NodeType.WORKBENCH_OUTPUT),
+                ("workbench_input", NodeType.API_INPUT),
+            ],
+            "The pipeline reads its quotes from a Quote Input",
+        ),
+    ],
+)
+def test_a_pipeline_the_sheets_do_not_reach_is_refused_saying_what_to_add(
+    graph: list[tuple[str, NodeType]], refusal: str
+) -> None:
+    held = PipelineGraph(nodes=[_node(*each) for each in graph], edges=[])
+
+    refused = _price(tables_form(TABLES, NEW), held)
+
+    assert refused.status_code == 422, refused.text
+    assert refusal in refused.text
+
+
+@pytest.mark.usefixtures("project")
+def test_a_blank_sample_and_a_change_of_a_quote_an_earlier_haute_kept_are_refused() -> None:
+    blank = _price(tables_form(TABLES, {}))
+    earlier = {"inputs": BOUND["inputs"], "outputs": {"fleet": {"factor": 3}}}
+    mta = _price(_changed(previous=earlier))
+    cancellation = _price(_changed("cancellation", previous=earlier))
+
+    assert blank.status_code == 422 and "Type the quote first" in blank.text
+    assert mta.status_code == cancellation.status_code == 422
+    assert mta.json()["detail"] == (
+        "The sample is an MTA of a quote an earlier Haute kept: press Close MTA, then MTA again."
+    )
+    assert "press Close cancellation, then Cancel policy again." in cancellation.text
+
+
+@pytest.mark.usefixtures("project")
+def test_a_whole_number_of_the_version_a_browser_would_round_is_priced_as_itself() -> None:
+    held = copy.deepcopy(BOUND)
+    held["inputs"]["fleet"]["worth"] = str(2**53 + 1)
+    by_a_unit = AMOUNTS.replace(
+        "pl.col('worth') * 1.2", f"(pl.col('worth') - {2**53}).cast(pl.Float64)"
+    )
+
+    answer = _priced(
+        _changed(previous=held, fleet=[{"port": "Leith", "worth": str(2**53 + 6)}]),
+        pipeline(amounts=by_a_unit),
+    )
+
+    premium = _line(answer, "premium")
+    assert (premium["before"], premium["after"], premium["charged"]) == (1.0, 6.0, 2.0)
+
+
+@pytest.mark.in_process
+@pytest.mark.usefixtures("project")
+def test_a_comparison_that_takes_too_long_leaves_the_price_and_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    let_go = threading.Event()
+
+    def hangs(*_args: Any) -> None:
+        let_go.wait(60)
+
+    monkeypatch.setattr(workbench_price, "_compare", hangs)
+    monkeypatch.setattr(workbench_price, "_pipeline_time_limit", lambda: 4.0)
+    # Entered, so that an answer waits for none of the work left running.
+    with TestClient(project_app()) as client:
+        try:
+            answered = _price(_changed(), client=client)
+        finally:
+            let_go.set()
+
+    assert answered.status_code == 200, answered.text
+    answer = answered.json()
+    assert answer["charge"]["total"] == 480.0
+    assert answer["charge"]["other"] == {
+        "rates_basis": "Effective date",
+        "total": None,
+        "why": "it took too long",
+    }

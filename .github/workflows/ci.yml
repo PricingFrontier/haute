@@ -431,6 +431,7 @@ jobs:
           tests/test_server_infrastructure.py
           tests/test_trace_api.py
           tests/test_trace_multi_frame.py
+          tests/test_workbench_price.py
           tests/test_adversarial_inputs.py
           tests/test_security_hardening.py
           -q -n 4 --timeout=120 --timeout-method=signal

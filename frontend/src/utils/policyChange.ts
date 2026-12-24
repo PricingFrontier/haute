@@ -1,15 +1,28 @@
 /**
  * The sample made an MTA or a cancellation in Preview (specs/workbench, The sample): the
  * dates either may take effect on, the version of the policy the change is priced from,
- * which is the sample as it was priced, and the sample made the change. The previous version
- * is held as a request holds it under `haute_previous` and as the quote store keeps a quote:
- * a row for each input row, whatever the answer gave it, and none of the quote's identity.
- * Closed, the change is a new quote again.
+ * which is the sample as it was priced and what it was charged, and the sample made the change.
+ * The previous version is held as a request holds it under `haute_previous`. Closed, the change
+ * is a new quote again.
  */
-import type { FormSpec, SchemaTable } from "../api/types"
-import { earliestChange, hasInputs, hasOutputs, identityNames, managedDetails, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import type { EntryCharge, FormSpec, SchemaTable } from "../api/types"
+import type { PricedQuote } from "../api/workbench"
+import {
+  AMOUNTS_NAME,
+  earliestChange,
+  entryType,
+  hasInputs,
+  managedDetails,
+  pricedOutputs,
+  QUOTE_DETAILS,
+  QUOTE_DETAILS_NAME,
+  RATES_BASES,
+  referenceName,
+  transactionType,
+  type TransactionType,
+} from "./quoteIdentity"
 import { isUntyped, keptWhole, typedOn } from "./entryTyping"
-import { rowFilled, withPresetRows, type PricedRows } from "./sheetValues"
+import { rowFilled, startingValue, withPresetRows } from "./sheetValues"
 import { columnKey, sheetVisibility } from "./sheetVisibility"
 import { isAmounts } from "./transactionAmounts"
 import type { SampleRow } from "./workbenchForm"
@@ -17,14 +30,11 @@ import { holdsOutput } from "./workbenchTables"
 
 type PreviousVersion = NonNullable<FormSpec["previous"]>
 
+/** Where a request holds the version an MTA or a cancellation changes (`PREVIOUS_KEY`). */
+const PREVIOUS_KEY = "haute_previous"
+
 /** What a quote already made is changed to. */
 export type PolicyChange = Exclude<TransactionType, "new">
-
-/** What pricing the sample gave: the values it priced, as the server typed them, and its rows by table. */
-interface Priced {
-  readonly sample: Readonly<Record<string, unknown>>
-  readonly tables: Readonly<Record<string, PricedRows>>
-}
 
 type Row = Readonly<Record<string, unknown>>
 
@@ -42,7 +52,7 @@ export interface ChangeDates {
  * earliest a change of it can (`earliestChange`) to its expiry. Null for a sample without
  * both of its policy's dates, and for a cancellation, which nothing changes.
  */
-export function changeDates(price: Priced): ChangeDates | null {
+export function changeDates(price: Pick<PricedQuote, "sample">): ChangeDates | null {
   const [details = {}] = requestRows(price.sample[QUOTE_DETAILS_NAME])
   if (transactionType({ [QUOTE_DETAILS_NAME]: [details] }) === "cancellation") return null
   const min = earliestChange(details)
@@ -50,52 +60,64 @@ export function changeDates(price: Priced): ChangeDates | null {
   return typeof details[QUOTE_DETAILS.inception_date] === "string" && min !== null && typeof max === "string" ? { min, max } : null
 }
 
-/** The earliest day the change `form`'s sample is can take effect on: its previous version's (`earliestChange`); null for a new quote's. */
-export const sampleEarliest = (form: Pick<FormSpec, "previous">): string | null =>
-  form.previous === null ? null : earliestChange(requestRows(form.previous.inputs[QUOTE_DETAILS_NAME])[0] ?? {})
+/** The earliest day the change `form`'s sample is can take effect on; null for a new quote's. */
+export const sampleEarliest = (form: Pick<FormSpec, "previous">): string | null => form.previous?.earliest ?? null
 
-/** `table`'s outputs in the answer's `row`, each null where it gave none the quote store keeps. */
-const keptOutputs = (table: SchemaTable, row: Row | undefined): Record<string, unknown> =>
-  Object.fromEntries(ownOutputs(table).map(({ name }) => [name, holdsOutput(row?.[name]) ? row?.[name] : null]))
-
-/** `table`'s priced rows as the quote store keeps them: one for each of its input rows, by its index, or the answer's own for a table of outputs alone. */
-function keptRows(table: SchemaTable, inputs: readonly Row[], answer: PricedRows): Record<string, unknown> | Record<string, unknown>[] {
-  const index = tableIndex(table)?.name
-  if (index === undefined) return keptOutputs(table, answer[0])
-  if (!hasInputs(table)) return answer.map((row) => keptOutputs(table, row))
-  return inputs.map((typed) => ({
-    [index]: typed[index],
-    ...keptOutputs(table, answer.find((row) => String(row[index]) === String(typed[index]))),
-  }))
+/**
+ * The priced sample as the version of the policy a change is made from: what it held, what its
+ * outputs of `transaction_amounts` came to when it is an MTA, and what each entry of its term
+ * was charged, its own last, as the quote store reads them (`QuoteBook._version_held`).
+ */
+function pricedVersion(form: FormSpec, { sample, tables, charge }: PricedQuote, change: PolicyChange): PreviousVersion {
+  const [details = {}] = requestRows(sample[QUOTE_DETAILS_NAME])
+  const amounts = form.schema.tables.find(isAmounts)
+  const [answered = {}] = tables[AMOUNTS_NAME] ?? []
+  const outputs = change === "mta" && amounts !== undefined ? pricedOutputs(amounts) : null
+  return {
+    inputs: Object.fromEntries(Object.entries(sample).filter(([name]) => name !== AMOUNTS_NAME && name !== PREVIOUS_KEY)),
+    earliest: earliestChange(details),
+    priced: outputs && Object.fromEntries(outputs.map(({ name }) => [name, holdsOutput(answered[name]) ? (answered[name] as number) : null])),
+    charges: charge === null ? null : [...charge.term, ownEntry(charge, details)],
+  }
 }
 
-/** The priced sample as the version of the policy a change is made from. */
-export function pricedVersion(form: FormSpec, price: Priced): PreviousVersion {
-  const identity = identityNames(referenceName(form))
-  const withoutIdentity = (row: Row): Record<string, unknown> => Object.fromEntries(Object.entries(row).filter(([name]) => !identity.has(name)))
-  const version: PreviousVersion = { inputs: {}, outputs: {} }
-  for (const table of form.schema.tables) {
-    // What it charged is Haute's to read, and no part of the version a pipeline is given.
-    if (isAmounts(table)) continue
-    const rows = requestRows(price.sample[table.name]).map(withoutIdentity)
-    if (hasInputs(table)) version.inputs[table.name] = table.rows === "many" ? rows : (rows[0] ?? {})
-    if (hasOutputs(table)) version.outputs[table.name] = keptRows(table, rows, price.tables[table.name] ?? [])
+/** The priced sample as an entry of its term: its place in it, the day it took effect, and what it charged, unless a field's charge is not known. */
+function ownEntry({ lines, term }: EntryCharge, details: Row): EntryCharge["term"][number] {
+  const known = lines.every((line) => line.charged !== null)
+  const day = details[entryType(details[QUOTE_DETAILS.transaction_type]) === "new" ? QUOTE_DETAILS.inception_date : QUOTE_DETAILS.effective_date]
+  return {
+    option: term.length + 1,
+    from: String(day),
+    counted: known ? lines.filter((line) => line.in_total && line.charged !== 0).map((line) => line.field).sort() : null,
+    amounts: known ? Object.fromEntries(lines.map((line) => [line.field, line.charged])) : null,
   }
-  return version
 }
 
 /**
  * `form` with its sample, which `price` is the price of, made an MTA or a cancellation from
  * the ISO date `effective`: its values as they are but for what says what the change is and
- * what it charges, which start empty (`typedOn`), and the sample as priced the version it
- * changes, in place of any it changed itself.
+ * what it charges, which start as a new one's (`withStarting`), an MTA at inception's rates, and
+ * the sample as priced the version it changes, in place of any it changed itself.
  */
-export function withPolicyChange(form: FormSpec, price: Priced, change: PolicyChange, effective: string): FormSpec {
-  const own = withoutCells(form, (table, name) => typedOn(table, name) !== null)
+export function withPolicyChange(form: FormSpec, price: PricedQuote, change: PolicyChange, effective: string): FormSpec {
+  const own = withStarting(form, withoutCells(form, (table, name) => typedOn(table, name) !== null), change)
   const [details = {}, ...rest] = own[QUOTE_DETAILS_NAME] ?? []
   const row: SampleRow = { ...details, [QUOTE_DETAILS.transaction_type]: change, [QUOTE_DETAILS.effective_date]: effective }
+  if (change === "mta") row[QUOTE_DETAILS.rates_basis] = RATES_BASES[0]
   const sample = { ...own, [QUOTE_DETAILS_NAME]: [row, ...rest] }
-  return { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(form, price) }
+  return { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(form, price, change) }
+}
+
+/** `sample` with the defaults of what is typed of an entry's charges on one of `type`, which it holds nothing of. */
+function withStarting(form: FormSpec, sample: FormSpec["sample"], type: TransactionType): FormSpec["sample"] {
+  const table = form.schema.tables.find(isAmounts)
+  if (table === undefined) return sample
+  const [row = {}] = sample[AMOUNTS_NAME] ?? []
+  const starting = Object.fromEntries(table.inputs.flatMap((column) => {
+    const value = startingValue(table, column, type)
+    return value === null ? [] : [[column.name, value]]
+  }))
+  return Object.keys(starting).length === 0 ? sample : { ...sample, [AMOUNTS_NAME]: [{ ...row, ...starting }] }
 }
 
 /** `form`'s sample without the cells of its schema's tables `gone` names, a table left holding nothing there with none. */
@@ -114,12 +136,16 @@ function withoutCells(form: FormSpec, gone: (table: SchemaTable, name: string, v
 /**
  * `form` with its sample, an MTA or a cancellation, a new quote again: what its sheets hold as
  * it is, without what said what the change was or what it charged (`isUntyped`) and the version
- * it changed, an unticked box a cancellation held as a cell of its own (`asCancelled`) no cell,
- * as a new quote's.
+ * it changed, what a new quote is charged as one starts (`withStarting`), and an unticked box a
+ * cancellation held as a cell of its own (`asCancelled`) no cell, as a new quote's.
  */
 export const withoutPolicyChange = (form: FormSpec): FormSpec => ({
   ...form,
-  sample: withoutCells(form, (table, name, value) => value === false || isUntyped(table, name, "new") || (table.name === QUOTE_DETAILS_NAME && name === QUOTE_DETAILS.transaction_type)),
+  sample: withStarting(
+    form,
+    withoutCells(form, (table, name, value) => value === false || isUntyped(table, name, "new") || (table.name === QUOTE_DETAILS_NAME && name === QUOTE_DETAILS.transaction_type)),
+    "new",
+  ),
   previous: null,
 })
 

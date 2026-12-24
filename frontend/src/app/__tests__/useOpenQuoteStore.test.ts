@@ -34,7 +34,7 @@ import { setIndexKind } from "../../utils/workbenchForm"
 import { draftKey, readDraft, valuesKey, writeDraft, type PendingWrite } from "../quoteValues"
 import useAppStore from "../useAppStore"
 import useOpenQuoteStore, { openDraftKey, readOnlyReason } from "../useOpenQuoteStore"
-import { answer, appQuote, changed, changeQuote, release, TABLES, VALUES } from "./fixtures"
+import { answer, appQuote, changed, changeQuote, charging, release, TABLES, VALUES } from "./fixtures"
 import { ServerUnreachableError } from "../../api/transportErrors"
 
 const store = () => useOpenQuoteStore.getState()
@@ -84,9 +84,9 @@ describe("useOpenQuoteStore", () => {
     await store().openQuote("Q-000001", 1, "edit")
 
     expect(openAppQuote).toHaveBeenCalledWith("Q-000001", 1)
-    expect(store()).toMatchObject({ status: "ready", base: 1, baseline: valuesKey(VALUES), savedTables: TABLES })
+    expect(store()).toMatchObject({ status: "ready", base: 1, baseline: valuesKey(VALUES), savedAt: { tables: TABLES, charge: charging(120) } })
     expect(preview().quote).toEqual(VALUES)
-    expect(preview().price).toMatchObject({ tables: TABLES, basis: basisOf(form, VALUES) })
+    expect(preview().price).toMatchObject({ tables: TABLES, charge: charging(120), basis: basisOf(form, VALUES) })
     expect(preview().readOnly).toBe(false)
     expect(readOnlyReason(store())).toBeNull()
   })
@@ -128,7 +128,7 @@ describe("useOpenQuoteStore", () => {
 
     const [reference, option, body, version] = vi.mocked(saveAppQuote).mock.calls[0]
     expect([reference, option, version]).toEqual(["Q-000001", 1, 1])
-    expect(body).toMatchObject({ form_revision: "rev-9", release: "rel-1", values: VALUES, shown: TABLES })
+    expect(body).toMatchObject({ form_revision: "rev-9", release: "rel-1", values: VALUES, shown: TABLES, shown_charge: { premium_charged: 120, total_charged: 120 } })
     expect(store()).toMatchObject({ saving: false, pending: null, base: 2 })
     expect(store().quote?.version).toBe(2)
     // Its saved values put back are no other quote opened: the sections closed stay so.
@@ -165,8 +165,24 @@ describe("useOpenQuoteStore", () => {
 
     await store().save()
 
-    expect(vi.mocked(saveAppQuote).mock.calls[0][2].shown).toBeNull()
-    expect(store()).toMatchObject({ moved: true, savedTables: null })
+    expect(vi.mocked(saveAppQuote).mock.calls[0][2]).toMatchObject({ shown: null, shown_charge: null })
+    expect(store()).toMatchObject({ moved: true, savedAt: null })
+  })
+
+  it("works a cancellation's charge out as it opens, and saves it with what the sheets show it charging", async () => {
+    const values = { ...VALUES, quote_details: [{ transaction_type: "cancellation" }] }
+    const charge = charging(-40, "cancellation")
+    vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({ amounts_held: false }, "cancellation"), { values, charge: null }))
+    vi.mocked(saveAppQuote).mockResolvedValue(answer(changeQuote({ version: 2 }, "cancellation"), { values, charge }))
+    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables: {}, sample: {}, charge })) })
+    await store().openQuote("ABC-1", 2, "edit")
+    expect(store().savedAt).toBeNull()
+
+    await store().save()
+
+    expect(vi.mocked(saveAppQuote).mock.calls[0][2]).toMatchObject({ shown: {}, shown_charge: { premium_charged: -40, total_charged: -40 } })
+    expect(store().savedAt).toEqual({ tables: {}, charge })
+    expect(preview().price).toMatchObject({ tables: {}, charge })
   })
 
   it("leaves values typed during a save on the sheets, unsaved", async () => {
@@ -210,7 +226,7 @@ describe("useOpenQuoteStore", () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     vi.mocked(saveAppQuote).mockResolvedValue(answer({ version: 2 }))
     const tables = { premiums: [{ item: "Crane", premium: 9 }] }
-    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables, sample: {} })) })
+    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables, sample: {}, charge: charging(9) })) })
     await store().openQuote("Q-000001", 1, "edit")
 
     // Typed and saved at once: the save waits for the pricing the typing asked for.
@@ -223,7 +239,7 @@ describe("useOpenQuoteStore", () => {
   it("opens a quote that may change, priced on another release, to be priced again on this one", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer({ priced_release: "rel-0" }))
     const tables = { premiums: [{ item: "Crane", premium: 130 }] }
-    const quotePricer = vi.fn<QuotePricer>(() => Promise.resolve({ tables, sample: {} }))
+    const quotePricer = vi.fn<QuotePricer>(() => Promise.resolve({ tables, sample: {}, charge: charging(9) }))
     useWorkbenchPricingStore.setState({ quotePricer })
 
     await store().openQuote("Q-000001", 1, "edit")
@@ -389,7 +405,7 @@ describe("useOpenQuoteStore", () => {
   it("lets a save held from an earlier visit go as done when it landed under a version since moved past, and saves what is typed over the version opened", async () => {
     const held: PendingWrite = {
       basis: "held",
-      write: { kind: "save", reference: "Q-000001", option: 1, version: 1, body: { operation: "save-held-0001", form_revision: "rev-9", release: "rel-1", values: typed("CA"), shown: null } },
+      write: { kind: "save", reference: "Q-000001", option: 1, version: 1, body: { operation: "save-held-0001", form_revision: "rev-9", release: "rel-1", values: typed("CA"), shown: null, shown_charge: null } },
     }
     writeDraft(KEY, { values: typed("CA"), version: 1, places: {}, keptAt: "2026-10-12T10:00:00Z", pending: held })
     vi.mocked(openAppQuote).mockResolvedValue(answer({ version: 3 }))
@@ -993,6 +1009,9 @@ describe("the quote open's Export", () => {
     expect(runs(changeQuote({ archived: true }))).toBe(false)
     expect(runs(changeQuote({ priced_release: "rel-0" }))).toBe(false)
     expect(runs(changeQuote({ priced_release: null }))).toBe(false)
+    // Nothing prices a cancellation: it runs on what it was saved charging.
+    expect(runs(changeQuote({}, "cancellation"))).toBe(true)
+    expect(runs(changeQuote({ amounts_held: false }, "cancellation"))).toBe(false)
     expect(runs(changeQuote({ details: { ...ready.details, validation_passed: false } }))).toBe(false)
 
     // What is typed is not what an Export would send, until it is saved.

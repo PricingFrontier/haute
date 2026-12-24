@@ -8,14 +8,15 @@
  */
 import type { QuoteSave, QuoteSource } from "../api/app"
 import { apiErrorCode, apiErrorMessage, apiErrorRawDetail, apiErrorStatus } from "../api/errors"
-import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppPolicyRow, WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry, WorkbenchAppRelatedQuote } from "../api/types"
+import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppPolicyRow, WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry, WorkbenchAppQuoteResponse, WorkbenchAppRelatedQuote } from "../api/types"
+import type { PricedQuote } from "../api/workbench"
 import type { SamplePrice } from "../stores/useWorkbenchPricingStore"
 import { canonicalJson } from "../utils/canonicalJson"
 import { formatValue } from "../utils/formatValue"
 import { dayText } from "../utils/isoDate"
 import { operationKey } from "../utils/operationKey"
 import { keptWhole } from "../utils/entryTyping"
-import { hasInputs, tableIndex, TRANSACTION_TYPES, type TransactionType } from "../utils/quoteIdentity"
+import { hasInputs, tableIndex, TRANSACTION_TYPES, transactionType, type TransactionType } from "../utils/quoteIdentity"
 import { formattedNumber, indexKey, KEPT_KEY, ROW_KEY, withPresetRows } from "../utils/sheetValues"
 import { basisOf, columnKey, sheetVisibility } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, detailsColumns, managedDetails, readableName, referenceName, type QuoteDetailName, type SampleRow } from "../utils/workbenchForm"
@@ -196,15 +197,25 @@ export function appDetails(form: FormSpec, details: WorkbenchAppQuote["details"]
   return { [QUOTE_DETAILS_NAME]: [row] }
 }
 
-/** The price a saved quote shows on `form`: its tables, for its values as they are. */
-export function savedPrice(
-  form: FormSpec,
-  values: Values,
-  tables: Record<string, Record<string, unknown>[]> | null | undefined,
-  request: Record<string, unknown>,
-): SamplePrice | null {
-  if (tables === null || tables === undefined) return null
-  return { basis: basisOf(form, values), tables, sample: request }
+/** A quote as the app's routes answer it, by what its last save priced it at and worked out that it charges. */
+export type SavedQuote = Pick<WorkbenchAppQuoteResponse, "values" | "tables" | "request" | "charge">
+
+/** What a quote was saved at: its output tables, and what it charges. */
+export type SavedAt = Pick<PricedQuote, "tables" | "charge">
+
+/**
+ * What `saved`, whose own values are `values`, was saved at: null for one saved unpriced. A
+ * cancellation, which nothing prices, holds no tables: it is saved at what it charges.
+ */
+export function savedAt(values: Values, { tables, charge = null }: SavedQuote): SavedAt | null {
+  const held = tables ?? (charge !== null && transactionType(values) === "cancellation" ? {} : null)
+  return held === null ? null : { tables: held, charge }
+}
+
+/** The price `saved` shows on `form`, for `values`, its own as the sheets hold them; null for one saved unpriced. */
+export function savedPrice(form: FormSpec, values: Values, saved: SavedQuote): SamplePrice | null {
+  const at = savedAt(values, saved)
+  return at === null ? null : { basis: basisOf(form, values), sample: saved.request, ...at }
 }
 
 // ── The quote store's refusals ───────────────────────────────────────────

@@ -158,11 +158,9 @@
         "cancellation"
       ],
       "cancellation_fee_override": [
-        "mta",
         "cancellation"
       ],
       "short_notice_fee_override": [
-        "mta",
         "cancellation"
       ],
       "refund_fees": [
@@ -185,9 +183,13 @@
       "cancellation_reason": [
         "cancellation"
       ],
-      "cancellation_fee": [
+      "cancelled_from_inception": [
         "cancellation"
       ],
+      "rates_basis": [
+        "mta"
+      ],
+      "rating_date": null,
       "insured": null,
       "inception_date": null,
       "stage": null,

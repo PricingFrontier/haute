@@ -233,7 +233,7 @@ describe("WidgetBody", () => {
     }
     loadForm(form)
     useWorkbenchPricingStore.setState({ price: {
-      basis: previewBasis(form), sample: { b: [{ site: "B", amount: 100 }, { site: "C", amount: 200 }] },
+      charge: null, basis: previewBasis(form), sample: { b: [{ site: "B", amount: 100 }, { site: "C", amount: 200 }] },
       tables: { b: [{ site: "C", premium: 2 }, { site: "B", premium: 1 }] },
     } })
     renderBody("w_grid")
@@ -978,7 +978,7 @@ describe("WidgetBody", () => {
     form.theme = { ...BLANK_THEME, background_color: "#059669", border_color: "#D97706", font_color: "#2563EB", input_cell_color: "#DC2626", output_cell_color: "#9333EA" }
     loadForm(form)
     useWorkbenchPricingStore.setState({
-      price: { basis: previewBasis(form), sample: { equipment: [{ row_number: 1, item: "Crane" }] }, tables: { premiums: [{ row_number: 1, premium: 10 }] } },
+      price: { charge: null, basis: previewBasis(form), sample: { equipment: [{ row_number: 1, item: "Crane" }] }, tables: { premiums: [{ row_number: 1, premium: 10 }] } },
     })
     // The borders' #D97706 as the page holds it in a style.
     const border = "1px solid rgb(217, 119, 6)"
@@ -1248,7 +1248,7 @@ describe("WidgetBody", () => {
     const box = () => screen.getByTestId("priced-premiums:premium")
     expect(box()).toHaveTextContent("—")
 
-    useWorkbenchPricingStore.setState({ price: { basis: previewBasis(form), sample: {}, tables: { premiums: [{ premium: 1234.5 }] } } })
+    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(form), sample: {}, tables: { premiums: [{ premium: 1234.5 }] } } })
     rerender(body("w_boxes"))
     expect(box()).toHaveTextContent("1,234.5")
     expect(box()).not.toHaveAttribute("data-stale")
@@ -1258,14 +1258,14 @@ describe("WidgetBody", () => {
     expect(box()).toHaveAttribute("data-stale", "true")
     expect(box()).toHaveStyle({ opacity: "0.5" })
 
-    useWorkbenchPricingStore.setState({ price: { basis: previewBasis(currentForm()), sample: {}, tables: { premiums: [{ premium: null }] } } })
+    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, tables: { premiums: [{ premium: null }] } } })
     rerender(body("w_boxes"))
     expect(box()).toHaveTextContent("—")
     expect(box()).not.toHaveAttribute("data-stale")
 
     // In its column's format, once it has one.
     loadForm(updateSchemaColumn(currentForm(), "premiums", "premium", { number_format: "currency_gbp" }))
-    useWorkbenchPricingStore.setState({ price: { basis: previewBasis(currentForm()), sample: {}, tables: { premiums: [{ premium: 1234.5 }] } } })
+    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, tables: { premiums: [{ premium: 1234.5 }] } } })
     rerender(body("w_boxes"))
     expect(box()).toHaveTextContent("£1,234.50")
   })
@@ -1278,7 +1278,7 @@ describe("WidgetBody", () => {
     form.sample = { equipment: [{ row_number: "1", item: "Crane", value: "1234567.4" }, {}, {}] }
     loadForm(form)
     useWorkbenchPricingStore.setState({
-      price: { basis: previewBasis(form), sample: { equipment: [{ row_number: 1, item: "Crane" }] }, tables: { premiums: [{ row_number: 1, premium: 1234.5 }] } },
+      price: { charge: null, basis: previewBasis(form), sample: { equipment: [{ row_number: 1, item: "Crane" }] }, tables: { premiums: [{ row_number: 1, premium: 1234.5 }] } },
     })
     const { rerender } = renderBody("w_grid")
 
@@ -1334,7 +1334,7 @@ describe("WidgetBody", () => {
     loadForm(form)
     useWorkbenchPricingStore.setState({
       price: {
-        basis: previewBasis(form),
+        charge: null, basis: previewBasis(form),
         // The request has the Integer values typed into the index, omitting the blank row.
         sample: { equipment: [{ row_number: 1, item: "Crane" }, { row_number: 3, item: "Paver" }] },
         tables: { premiums: [{ row_number: 3, premium: 20 }, { row_number: 1, premium: 10 }] },
@@ -1369,7 +1369,7 @@ describe("WidgetBody", () => {
     loadForm(shown)
     useWorkbenchPricingStore.setState({
       price: {
-        basis: previewBasis(shown),
+        charge: null, basis: previewBasis(shown),
         sample: { equipment: [{ row_number: 1, item: "Crane" }, { row_number: 2, item: "Paver" }, { row_number: 3, item: "Lift" }] },
         tables: { equipment: [{ row_number: 3, premium: 30 }, { row_number: 1, premium: 10 }] },
       },
@@ -1409,7 +1409,7 @@ describe("WidgetBody", () => {
     act(() =>
       useWorkbenchPricingStore.setState({
         price: {
-          basis: previewBasis(form),
+          charge: null, basis: previewBasis(form),
           sample: {},
           tables: {
             premiums: [
@@ -1462,7 +1462,7 @@ describe("WidgetBody", () => {
     act(() =>
       useWorkbenchPricingStore.setState({
         price: {
-          basis: previewBasis(form),
+          charge: null, basis: previewBasis(form),
           sample: {},
           tables: {
             peril_premiums: [
@@ -1504,7 +1504,7 @@ describe("WidgetBody", () => {
     act(() =>
       useWorkbenchPricingStore.setState({
         price: {
-          basis: previewBasis(currentForm()),
+          charge: null, basis: previewBasis(currentForm()),
           sample: {},
           tables: {
             premiums: [{ row_number: 1, premium: 10 }, { row_number: 2, premium: 20 }],
@@ -1620,10 +1620,10 @@ describe("WidgetBody", () => {
 
     // An output box shows the quote's price, not the sample's.
     loadForm(toggleField(sheetForm(), "w_boxes", { table: "premiums", column: "premium" }))
-    useWorkbenchPricingStore.setState({ price: { basis: previewBasis(currentForm()), sample: {}, tables: { premiums: [{ premium: 1 }] } } })
+    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, tables: { premiums: [{ premium: 1 }] } } })
     useWorkbenchPreviewStore.setState({
       quote: { policy: [{ state: "CA" }] },
-      price: { basis: valuesBasis(currentForm().schema, new Set(), { policy: [{ state: "CA" }] }), sample: {}, tables: { premiums: [{ premium: 777 }] } },
+      price: { charge: null, basis: valuesBasis(currentForm().schema, new Set(), { policy: [{ state: "CA" }] }), sample: {}, tables: { premiums: [{ premium: 777 }] } },
     })
     cleanup()
     renderBody("w_boxes", "quote")
@@ -1895,7 +1895,7 @@ describe("WidgetBody", () => {
           return withSampleCell(addExportCell(cells, "w_out", { table: "policy", column: "state" }), "policy", 0, "state", "NY")
         }),
       )
-      useWorkbenchPricingStore.setState({ price: { basis: previewBasis(currentForm()), sample: { policy: { state: "NY" } }, tables: { premiums: [] } } })
+      useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: { policy: { state: "NY" } }, tables: { premiums: [] } } })
       act(() => useWorkbenchViewStore.setState({ mode: "preview" }))
     }
     const slip = () => screen.getByRole("button", { name: "Slip" })
@@ -1933,7 +1933,7 @@ describe("WidgetBody", () => {
       await vi.waitFor(() => expect(clicked).toEqual(["Slip é.xlsx"]))
       const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
       expect(url).toBe("/api/workbench/export")
-      expect(JSON.parse(init.body as string)).toEqual({ form: currentForm(), component: "w_out", sample: { policy: { state: "NY" } }, tables: { premiums: [] } })
+      expect(JSON.parse(init.body as string)).toEqual({ form: currentForm(), component: "w_out", sample: { policy: { state: "NY" } }, tables: { premiums: [] }, charge: null })
       expect(slip()).toBeEnabled()
     })
 
@@ -1989,7 +1989,7 @@ describe("WidgetBody", () => {
       rerender(body("w_out"))
       expect(slip()).toBeDisabled()
 
-      useWorkbenchPricingStore.setState({ price: { basis: previewBasis(currentForm()), sample: { policy: { state: "CA" } }, tables: {} } })
+      useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: { policy: { state: "CA" } }, tables: {} } })
       rerender(body("w_out"))
       expect(slip()).toBeEnabled()
       rerender(

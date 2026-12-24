@@ -27,7 +27,7 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
-from haute._workbench_form import FormSpec, with_own_tables
+from haute._workbench_form import FormSpec, PreviousVersion, with_own_tables
 from haute._workbench_tables import quote_request
 from tests._store_servers import Target
 from tests.test_quote_book import (
@@ -59,8 +59,9 @@ MIDYEAR = "2027-03-01"
 
 
 def change_values(**details: Any) -> dict[str, Any]:
-    """The policy's sheets as an MTA's window leaves them: its version's, with a date typed."""
-    held = policy_values(**{"effective_date": MIDYEAR, **details})
+    """The policy's sheets as an MTA's window leaves them: its version's, with a date typed and
+    inception's rates."""
+    held = policy_values(**{"effective_date": MIDYEAR, "rates_basis": "Inception", **details})
     return {**held, "policy": [{"region": "north", "drivers": "3", "start": "2026-11-01"}]}
 
 
@@ -166,24 +167,21 @@ def test_an_mta_takes_its_policys_dates_and_name_whatever_a_page_sends(
     assert (saved.details["insured"], saved.details["effective_date"]) == ("Acme Freight", MIDYEAR)
 
 
-def test_a_cancellation_holds_what_its_version_does_but_its_date_reason_and_fee(
+def test_a_cancellation_holds_what_its_version_does_but_its_date_and_reason(
     book: QuoteBook,
     bound: Any,
 ) -> None:
     held = book.read("A-1", 1).values
-    made = change(book, bound, "cancellation", insured="Another", cancellation_fee="25")
-    other = {
-        **change_values(cancellation_reason="Unpaid", cancellation_fee="0", broker="Another"),
-        "vehicles": [],
-    }
-    saved = save_change(book, made, values=other)
+    made = change(book, bound, "cancellation", insured="Another")
+    other = {**change_values(cancellation_reason="Unpaid", broker="Another"), "vehicles": []}
+    saved = save_change(book, made, values=other, priced=False)
 
-    for quote, reason, fee in ((made, "Sold the fleet", 25.0), (saved, "Unpaid", 0.0)):
-        assert (quote.details["cancellation_reason"], quote.details["cancellation_fee"]) == (
-            reason,
-            fee,
-        )
+    for quote, reason in ((made, "Sold the fleet"), (saved, "Unpaid")):
+        assert quote.details["cancellation_reason"] == reason
         assert quote.details["insured"] == "Acme Haulage" and "broker" not in quote.details
+        # It has no rates to choose, and says the day its version's were of.
+        assert "rates_basis" not in quote.details
+        assert quote.details["rating_date"] == POLICY_YEAR["inception_date"]
     now = book.read("A-1", 2).values
     # Its cells say which boxes are unticked, which the version's leave out.
     ticked = {
@@ -193,7 +191,7 @@ def test_a_cancellation_holds_what_its_version_does_but_its_date_reason_and_fee(
     assert (ticked["policy"], ticked["vehicles"]) == (held["policy"], held["vehicles"])
 
 
-#: Something typed under every column of ``transaction_amounts``, and prices no pipeline gave.
+#: Something typed under every column of ``transaction_amounts``, and what no page works out.
 AMOUNTS = {
     "mta_fee": "25",
     "cancellation_fee": "40",
@@ -233,19 +231,29 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
         "mta_fee": 25.0,
         "premium_override": 160.0,
         "policy_fee_override": 0.0,
-        "cancellation_fee_override": 15.0,
         "override_reason": "Agreed",
+        "premium_charged": 160.0,
+        "total_charged": 160.0 + 0.0 + 25.0,
     }
     assert _amounts(store, 2) == amounts
-    # A cancellation holds its version's inputs, but what it charges is its own.
+    # A cancellation holds its version's inputs, but what it charges is its own, worked out as
+    # it is made: 306 of the 365 days of the premium bound, and all of the MTA's.
     cancellation = change(book, action(book, mta), "cancellation")
-    assert _amounts(store, 3) == {}
-    save_change(book, cancellation, values={**change_values(cancellation_reason="Sold"), **sent})
+    refund = -round(500.0 * 306 / 365 + 160.0, 2)
+    assert _amounts(store, 3) == {"premium_charged": refund, "total_charged": refund}
+    save_change(
+        book,
+        cancellation,
+        values={**change_values(cancellation_reason="Sold"), **sent},
+        priced=False,
+    )
     assert _amounts(store, 3) == {
         **{name: cell for name, cell in amounts.items() if name != "mta_fee"},
         "cancellation_fee": 40.0,
         "mta_fee_override": -25.0,
+        "cancellation_fee_override": 15.0,
         "refund_fees": True,
+        "total_charged": 160.0 + 0.0 - 25.0 + 15.0,
     }
     # The entries before it charge what they did.
     assert (_amounts(store, 1), _amounts(store, 2)) == (new, amounts)
@@ -686,20 +694,39 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
 
     details = section["inputs"]["quote_details"]
     assert {name: details[name] for name in POLICY_YEAR} == POLICY_YEAR
-    assert not details.keys() & {"quote_reference", "quote_option", "stage", "validation_passed"}
+    assert not details.keys() & {"stage", "validation_passed"}
     # Past what a browser holds exactly, and the blank row between the two vehicles is none.
     assert [
         (row["row_number"], row["reg"], row["mileage"]) for row in section["inputs"]["vehicles"]
     ] == [(1, "AB12 CDE", None), (3, "XY34 ZZZ", 9007199254740993)]
-    assert section["outputs"]["premium"] == {"total_premium": 512.4, "referred": False}
-    assert [row["premium"] for row in section["outputs"]["vehicle_premium"]] == [300.0, 212.4]
+    # What it was priced at, and what each entry of its term charged, from the day it did.
+    new = {"premium": 500.0, "policy_fee": 0.0, "mta_fee": 0.0, "cancellation_fee": 0.0}
+    first = {
+        "option": 1,
+        "from": POLICY_YEAR["inception_date"],
+        "counted": ["premium"],
+        "amounts": new,
+    }
+    assert section["earliest"] == POLICY_YEAR["inception_date"]
+    assert section["priced"] == {"premium": 500.0, "policy_fee": 0.0}
+    assert section["charges"] == [first]
+    assert PreviousVersion.model_validate(section).charges is not None
 
-    # A change of a change is priced on that change.
-    done = action(book, save_change(book, made, document=document(total=600.0)))
-    change(book, done)
+    # A change of a change is priced on that change, and follows what both charged.
+    dearer = {"transaction_amounts": {"premium": 700.0, "policy_fee": None}}
+    done = action(book, save_change(book, made, document={**document(), **dearer}))
+    change(book, done, effective_date="2027-04-01")
     later = book.previous("A-1", 3)
     assert later["inputs"]["policy"]["drivers"] == 3
-    assert later["outputs"]["premium"]["total_premium"] == 600.0
+    assert (later["earliest"], later["priced"]) == (
+        MIDYEAR,
+        {"premium": 700.0, "policy_fee": None},
+    )
+    charged = {**new, "premium": round(200.0 * 306 / 365, 2)}
+    assert later["charges"] == [
+        first,
+        {"option": 2, "from": MIDYEAR, "counted": ["premium"], "amounts": charged},
+    ]
     with pytest.raises(QuoteStoreError, match="A-1/1 changes no policy"):
         book.previous("A-1", 1)
 
@@ -893,7 +920,10 @@ def test_a_quote_kept_before_the_content_version_was_is_changed_and_priced(
     made = change(book, old)
 
     assert (made.source.content_version, made.out_of_date) == (0, None)
-    assert book.previous("A-1", 2)["outputs"]["premium"]["total_premium"] == 512.4
+    # Amounts of a version nobody counted count for nothing: an MTA is worked out without them.
+    held = book.previous("A-1", 2)
+    assert "priced" not in held
+    assert held["charges"] == [{"option": 1, "from": POLICY_YEAR["inception_date"]}]
     assert action(book, save_change(book, made)).stage == "actioned"
 
 
@@ -1110,7 +1140,14 @@ def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_
     action(book, cancellation)
 
     assert (on("2027-05-31"), on("2027-06-01")) == ([("A-1", 2)], [])
-    # The form's own table and output in place of the page's.
-    charged = cost.replace("pricing AS p", "premium AS p").replace("p.amount", "p.total_premium")
-    [(each,)] = set(sql(store, "SELECT total_premium FROM premium WHERE quote_reference = 'A-1'"))
-    assert sql(store, charged) == [("A-1", 1, pytest.approx(3 * each))]
+    # The premium of a policy that ran for 151 of its 365 days, its MTA changing no price.
+    [(reference, term, premium, total)] = sql(store, cost)
+    assert (reference, term, premium, total) == (
+        "A-1",
+        1,
+        pytest.approx(round(500.0 * 151 / 365, 2)),
+        pytest.approx(round(500.0 * 151 / 365, 2)),
+    )
+    # One entry whose amounts do not count leaves the term's cost unknown, never understated.
+    store.run("UPDATE quote_details SET charge_version = NULL WHERE quote_option = 2")
+    assert sql(store, cost) == [("A-1", 1, None, None)]

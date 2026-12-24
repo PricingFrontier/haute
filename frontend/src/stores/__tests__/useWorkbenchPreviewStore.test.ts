@@ -12,7 +12,8 @@ import { BLANK_THEME, COLLECTION_OPTIONS, setIndexKind, type SampleRow } from ".
 import { detailsTable, hiddenPerilsForm, section, sheet, sheetForm } from "../../workbench/__tests__/fixtures"
 import useWorkbenchFormStore from "../useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../useWorkbenchPreviewStore"
-import useWorkbenchPricingStore, { type PricedValues, type QuotePricer } from "../useWorkbenchPricingStore"
+import type { PricedQuote } from "../../api/workbench"
+import useWorkbenchPricingStore, { type QuotePricer } from "../useWorkbenchPricingStore"
 
 const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColumn => ({
   name,
@@ -64,14 +65,14 @@ const covered: FormSchema = { tables: [{ ...policy, inputs: [...policy.inputs, c
 const whileCovered: ShowWhen = { match: "all", conditions: [{ table: "policy_details", column: "cover", op: "ticked", values: [], field: null, days: 0 }] }
 
 /** What the app's route answers: the premium, and the quote as the server typed it. */
-const answered = (premium: number): PricedValues => ({ tables: { pricing_output: [{ model_premium: premium }] }, sample: { policy_details: { exposure: premium } } })
+const answered = (premium: number): PricedQuote => ({ tables: { pricing_output: [{ model_premium: premium }] }, sample: { policy_details: { exposure: premium } }, charge: null })
 
 /** A quote pricer whose answers are given by hand, one per call, in turn. */
 function heldPricer() {
-  const answers: { resolve: (value: PricedValues) => void; reject: (reason: Error) => void }[] = []
+  const answers: { resolve: (value: PricedQuote) => void; reject: (reason: Error) => void }[] = []
   const quotePricer = vi.fn<QuotePricer>(
     () =>
-      new Promise<PricedValues>((resolve, reject) => {
+      new Promise<PricedQuote>((resolve, reject) => {
         answers.push({ resolve, reject })
       }),
   )
@@ -233,14 +234,15 @@ describe("useWorkbenchPreviewStore", () => {
       store().open({ quote_details: [details], policy_details: [{ exposure: "5" }] }, null, false)
       store().setCell("quote_details", 0, "inception_date", "2025-01-01")
       store().setCell("quote_details", 0, "effective_date", "2026-09-01")
-      store().setCell("quote_details", 0, "cancellation_fee", "50")
+      store().setCell("quote_details", 0, "rates_basis", "Effective date")
+      store().setCell("quote_details", 0, "cancellation_reason", "Sold")
       store().setCell("policy_details", 0, "exposure", "6")
       return store().quote
     }
 
-    expect(typing("mta")).toEqual({ quote_details: [{ transaction_type: "mta", inception_date: "2026-01-01", effective_date: "2026-09-01" }], policy_details: [{ exposure: "6" }] })
+    expect(typing("mta")).toEqual({ quote_details: [{ transaction_type: "mta", inception_date: "2026-01-01", effective_date: "2026-09-01", rates_basis: "Effective date" }], policy_details: [{ exposure: "6" }] })
     expect(typing("cancellation")).toEqual({
-      quote_details: [{ transaction_type: "cancellation", inception_date: "2026-01-01", effective_date: "2026-09-01", cancellation_fee: "50" }],
+      quote_details: [{ transaction_type: "cancellation", inception_date: "2026-01-01", effective_date: "2026-09-01", cancellation_reason: "Sold" }],
       policy_details: [{ exposure: "5" }],
     })
   })

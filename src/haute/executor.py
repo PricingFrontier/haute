@@ -1132,7 +1132,7 @@ def execute_graph(
             supervising process can discard what a killed worker left.
         diagnose: Re-plan a target-only preview's execution-strategy diagnostic
             from the frames it built (the default). ``False``, for a caller that
-            reads no metrics (the preview route's ``canvas_details=False``), keeps
+            reads no metrics (the workbench's pricing of its sample), keeps
             the plan made before the run, still checking its boundaries were
             reached; its cache entry is marked undiagnosed, and a request that
             diagnoses runs again rather than take it.

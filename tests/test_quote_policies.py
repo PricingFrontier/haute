@@ -438,12 +438,9 @@ def test_the_docs_sql_agrees_with_the_policys_page_on_every_day_of_two_terms(
         3,
         None,
     ]
-    charged = cost.replace("pricing AS p", "premium AS p").replace("p.amount", "p.total_premium")
-    [(each,)] = set(sql(store, "SELECT total_premium FROM premium"))
-    assert sorted(sql(store, charged)) == [
-        ("A-1", 1, pytest.approx(3 * each)),
-        ("A-1", 2, pytest.approx(2 * each)),
-    ]
+    # The first term's MTAs change no price, and the second ran for 153 of its 366 days.
+    ran = pytest.approx(round(500.0 * 153 / 366, 2))
+    assert sorted(sql(store, cost)) == [("A-1", 1, 500.0, 500.0), ("A-1", 2, ran, ran)]
 
 
 def test_a_policy_is_in_force_at_the_newest_version_come_until_it_ends(

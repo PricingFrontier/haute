@@ -100,7 +100,7 @@ const tablesAsked = requestKind()
 const statusAsked = requestKind()
 /** What a fetch gives the workbench nodes, compared by content: the order of keys never reads as a change. */
 const given = (workbench: WorkbenchTables): string =>
-  canonicalJson([workbench.tables, workbench.previousTables, workbench.sample, workbench.responseTables])
+  canonicalJson([workbench.tables, workbench.sample, workbench.responseTables])
 /** The newest fetch's settlement: whether it published. */
 let settling: Promise<boolean> = Promise.resolve(true)
 
@@ -145,7 +145,6 @@ const useWorkbenchStore = create<WorkbenchState>()((set, get) => ({
         const previous = get().tables
         const tables = {
           tables: response.tables,
-          previousTables: response.previous_tables,
           sample: response.sample,
           responseTables: response.response_tables,
           fetch,

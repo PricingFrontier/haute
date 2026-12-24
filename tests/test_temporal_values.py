@@ -484,7 +484,7 @@ _READING_CALLS: dict[str, dict[str, int]] = {
     },
     "src/haute/_workbench_output.py": {
         "_exactly_one_row.produce:item": 1,
-        "_fitted:to_list": 1,
+        "fitted_rows:to_list": 1,
         "workbench_response.produce:to_dicts": 1,
     },
     "src/haute/_workbench_params.py": {

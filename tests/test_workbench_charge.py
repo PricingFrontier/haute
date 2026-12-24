@@ -17,6 +17,7 @@ from haute._workbench_charge import (
     Amounts,
     Change,
     Charges,
+    Dates,
     Period,
     TermCharge,
     charges,
@@ -61,7 +62,7 @@ def mta(
     overrides: Amounts | None = None,
     places: int = 2,
 ) -> Charges:
-    change = Change("mta", period, on, old=old)
+    change = Change("mta", Dates(period, on), old=old)
     return charges(fields, places, new, change=change, overrides=overrides)
 
 
@@ -76,7 +77,7 @@ def cancellation(
     overrides: Amounts | None = None,
     places: int = 2,
 ) -> Charges:
-    change = Change("cancellation", period, on, term, refund_fees=refund_fees)
+    change = Change("cancellation", Dates(period, on), term, refund_fees=refund_fees)
     return charges(fields, places, typed or {}, change=change, overrides=overrides)
 
 
@@ -310,7 +311,7 @@ class TestFields:
     def test_an_old_version_that_cannot_be_priced_leaves_each_field_over_the_term_to_be_typed(
         self,
     ) -> None:
-        change = Change("mta", YEAR, CHANGED, old_failed="the rate table has no 2025 rates")
+        change = Change("mta", Dates(YEAR, CHANGED), old_failed="the rate table has no 2025 rates")
         amounts = {"premium": 100, "levy": 5, "mta_fee": 25}
         worked = charges(FIELDS, 2, amounts, change=change)
         assert {line.name: line.why for line in worked.lines if line.why} == {
@@ -323,6 +324,18 @@ class TestFields:
         # One old amount empty stops its own field alone.
         partly = mta(amounts, {"premium": 80})
         assert [line.name for line in partly.lines if line.charged is None] == ["levy"]
+
+    def test_a_change_with_no_day_to_take_effect_leaves_what_the_days_say_to_be_typed(self) -> None:
+        undated = "it has no effective date"
+        change = Change("mta", undated, old={"premium": 80, "levy": 4})
+        worked = charges(FIELDS, 2, {"premium": 100, "levy": 5, "mta_fee": 25}, change=change)
+        assert {line.name for line in worked.lines if line.why == undated} == {"premium", "levy"}
+        assert charged(worked)["mta_fee"] == 25
+        term = [term_charge(new_quote({"premium": 100, "levy": 5, "policy_fee": 10}), CHANGED)]
+        cancelled = Change("cancellation", undated, term)
+        worked = charges(FIELDS, 2, {"cancellation_fee": 50}, change=cancelled)
+        assert {line.name for line in worked.lines if line.why == undated} == {"premium", "levy"}
+        assert (charged(worked)["policy_fee"], charged(worked)["cancellation_fee"]) == (0, 50)
 
     def test_an_override_of_nothing_is_a_charge_of_nothing(self) -> None:
         change = mta({"premium": 200}, {"premium": 100}, fields=[PREMIUM], overrides={"premium": 0})

@@ -1,5 +1,5 @@
 {
-  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, each with the earliest day a change of its version can take effect on (null when it is not known), and hold transaction_amounts, whose outputs are asked for on the entries they are charged on; a period's check holds its first and last day.",
+  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, each with the earliest day a change of its version can take effect on (null when it is not known), and hold transaction_amounts, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day.",
   "form": {
     "version": 1,
     "name": "checks",
@@ -3990,13 +3990,58 @@
               "charge": null
             },
             {
-              "name": "cancellation_fee",
-              "type": "float",
-              "label": "Fee",
+              "name": "cancelled_from_inception",
+              "type": "bool",
+              "label": "",
               "group": "",
               "required": false,
-              "min": 0.0,
-              "max": 50.0,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "rates_basis",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [
+                "Inception",
+                "Effective date"
+              ],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "rating_date",
+              "type": "date",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
               "options": [],
               "options_source": null,
               "validation": false,
@@ -4833,7 +4878,8 @@
             "inception_date": "2026-01-01",
             "expiry_date": "2026-12-31",
             "transaction_type": "mta",
-            "effective_date": "2026-08-08"
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -4861,6 +4907,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": "2026-01-01",
       "expected": [
         {
@@ -4882,9 +4934,37 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
@@ -4940,7 +5020,8 @@
             "quote_name": "Fleet",
             "inception_date": "2026-01-01",
             "expiry_date": "2026-12-31",
-            "transaction_type": "mta"
+            "transaction_type": "mta",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -4968,6 +5049,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": "2026-01-01",
       "expected": [
         {
@@ -4989,9 +5076,37 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5048,7 +5163,8 @@
             "inception_date": "2026-01-01",
             "expiry_date": "2026-12-31",
             "transaction_type": "mta",
-            "effective_date": "2026-06-01"
+            "effective_date": "2026-06-01",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -5076,6 +5192,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": "2026-06-01",
       "expected": [
         {
@@ -5097,9 +5219,37 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5156,7 +5306,8 @@
             "inception_date": "2026-01-01",
             "expiry_date": "2026-12-31",
             "transaction_type": "mta",
-            "effective_date": "2026-05-31"
+            "effective_date": "2026-05-31",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -5184,6 +5335,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": "2026-06-01",
       "expected": [
         {
@@ -5205,9 +5362,37 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5264,7 +5449,8 @@
             "inception_date": "2026-01-01",
             "expiry_date": "2026-12-31",
             "transaction_type": "mta",
-            "effective_date": "2027-01-01"
+            "effective_date": "2027-01-01",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -5292,6 +5478,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": "2026-06-01",
       "expected": [
         {
@@ -5313,9 +5505,37 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5372,7 +5592,8 @@
             "inception_date": "2026-01-01",
             "expiry_date": "2026-12-31",
             "transaction_type": "mta",
-            "effective_date": "2025-12-31"
+            "effective_date": "2025-12-31",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -5400,6 +5621,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": null,
       "expected": [
         {
@@ -5421,9 +5648,37 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5477,7 +5732,8 @@
         "quote_details": [
           {
             "transaction_type": "mta",
-            "effective_date": "2026-08-08"
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -5505,6 +5761,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": null,
       "expected": [
         {
@@ -5526,9 +5788,37 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
@@ -5577,7 +5867,7 @@
       ]
     },
     {
-      "name": "a cancellation is checked on its date, reason and fee, and on what pricing gave",
+      "name": "a cancellation's reason is one of its allowed values, and nothing it takes from its version is checked",
       "values": {
         "quote_details": [
           {
@@ -5586,8 +5876,7 @@
             "expiry_date": "2026-12-31",
             "transaction_type": "cancellation",
             "effective_date": "2026-08-08",
-            "cancellation_reason": "Moved",
-            "cancellation_fee": "75"
+            "cancellation_reason": "Moved"
           }
         ],
         "policy": [
@@ -5603,6 +5892,12 @@
         ]
       },
       "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": "2026-01-01",
       "expected": [
         {
@@ -5638,23 +5933,37 @@
           "rows": []
         },
         {
-          "kind": "range",
-          "table": "quote_details",
-          "column": "cancellation_fee",
-          "passed": false,
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
           "rows": []
         },
         {
-          "kind": "required",
-          "table": "policy",
-          "column": "premium",
-          "passed": false,
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "policy_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "cancellation_fee_charged",
+          "passed": true,
           "rows": []
         }
       ]
     },
     {
-      "name": "a cancellation in its period with a reason and no fee",
+      "name": "a cancellation in its period with a reason",
       "values": {
         "quote_details": [
           {
@@ -5678,12 +5987,12 @@
           }
         ]
       },
-      "tables": {
-        "policy": [
-          {
-            "premium": 100.0
-          }
-        ]
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -5720,16 +6029,30 @@
           "rows": []
         },
         {
-          "kind": "range",
-          "table": "quote_details",
-          "column": "cancellation_fee",
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
-          "kind": "required",
-          "table": "policy",
-          "column": "premium",
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "policy_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "cancellation_fee_charged",
           "passed": true,
           "rows": []
         }
@@ -5759,12 +6082,12 @@
           }
         ]
       },
-      "tables": {
-        "policy": [
-          {
-            "premium": 100.0
-          }
-        ]
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
       },
       "earliest": "2026-01-01",
       "expected": [
@@ -5801,16 +6124,30 @@
           "rows": []
         },
         {
-          "kind": "range",
-          "table": "quote_details",
-          "column": "cancellation_fee",
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
           "passed": true,
           "rows": []
         },
         {
-          "kind": "required",
-          "table": "policy",
-          "column": "premium",
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "policy_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "cancellation_fee_charged",
           "passed": true,
           "rows": []
         }
@@ -5852,6 +6189,7 @@
           }
         ]
       },
+      "charged": null,
       "earliest": "2026-06-01",
       "expected": [
         {
@@ -5955,6 +6293,7 @@
           }
         ]
       },
+      "charged": null,
       "earliest": "2026-06-01",
       "expected": [
         {
@@ -6057,6 +6396,7 @@
           }
         ]
       },
+      "charged": null,
       "earliest": "2026-06-01",
       "expected": [
         {
@@ -6133,7 +6473,8 @@
             "inception_date": "2026-01-01",
             "expiry_date": "2026-12-31",
             "transaction_type": "mta",
-            "effective_date": "2026-08-08"
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -6161,6 +6502,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": "2026-01-01",
       "expected": [
         {
@@ -6182,9 +6529,37 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
@@ -6241,7 +6616,8 @@
             "inception_date": "2026-01-01",
             "expiry_date": "2026-12-31",
             "transaction_type": "mta",
-            "effective_date": "2026-08-08"
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -6274,6 +6650,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": "2026-01-01",
       "expected": [
         {
@@ -6295,9 +6677,37 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
           "passed": true,
           "rows": []
         },
@@ -6354,7 +6764,8 @@
             "inception_date": "2026-01-01",
             "expiry_date": "2026-12-31",
             "transaction_type": "mta",
-            "effective_date": "2026-08-08"
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
           }
         ],
         "policy": [
@@ -6387,6 +6798,12 @@
           }
         ]
       },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
       "earliest": "2026-01-01",
       "expected": [
         {
@@ -6408,9 +6825,603 @@
           ]
         },
         {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "range",
           "table": "transaction_amounts",
           "column": "mta_fee",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA that does not say whose rates it is priced at",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA whose premium could not be worked out",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": null,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA that is not priced has nothing it charges",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": null,
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "anything typed over on an MTA needs its reason",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium_override": "10"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 10.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "override_reason",
           "passed": false,
           "rows": []
         },
@@ -6453,6 +7464,524 @@
           "kind": "range",
           "table": "drivers",
           "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a reason of spaces alone is none, and an amount typed over as 0 is typed over",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium_override": "0",
+            "override_reason": "  "
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 0.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "override_reason",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA typed over with its reason",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium_override": "10",
+            "override_reason": "Agreed"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 10.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "override_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation of a policy without amounts to refund has each typed or fails",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "cancellation",
+            "effective_date": "2026-12-31",
+            "cancellation_reason": "Sold"
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": null,
+        "policy_fee_charged": null,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "policy_fee_charged",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "cancellation_fee_charged",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation with a fee typed and its premium typed over",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "cancellation",
+            "effective_date": "2026-12-31",
+            "cancellation_reason": "Sold"
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "cancellation_fee": "50",
+            "premium_override": "-30",
+            "override_reason": "Agreed"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -30.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 50.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "quote_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "policy_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "mta_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_amounts",
+          "column": "cancellation_fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "override_reason",
           "passed": true,
           "rows": []
         }

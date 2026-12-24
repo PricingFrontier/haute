@@ -14,11 +14,15 @@ are always checked, as the pipeline fills it whatever the sheets show. An output
 ``transaction_amounts`` is Required on the entries it is charged on and no other, so an amount
 the pipeline failed to work out is never taken for none.
 
-An MTA and a cancellation have checks of their own on ``quote_details``, made whatever the
-sheets hide: Required on the effective date and on a cancellation's reason, and the period, that
-the effective date is no earlier than the earliest day a change can take effect on and no later
-than the policy's expiry. The rules of an input such an entry takes from the version it changes
-(``locked_inputs``) are not checked, as nobody can put it right there either.
+An MTA and a cancellation have checks of their own, made whatever the sheets hide: Required on
+the effective date, an MTA's rates and a cancellation's reason; the period, that the effective
+date is no earlier than the earliest day a change can take effect on and no later than the
+policy's expiry; charged, that Haute worked out what each field of ``transaction_amounts`` the
+entry can charge or refund comes to, or the underwriter typed it; and Required on the reason once
+anything is typed over. The
+rules of an input such an entry takes from the version it changes (``locked_inputs``) are not
+checked, as nobody can put it right there either, and none of a cancellation's outputs is, as no
+pipeline runs on one.
 
 The checks read the quote as the store holds it: each table's rows, its inputs and outputs
 together, typed as their columns. The view makes the same checks on what the sheets hold in
@@ -34,25 +38,34 @@ from datetime import date
 from typing import Any, Literal
 
 from haute._typed_numbers import read_typed_number, read_typed_whole
+from haute._workbench_amounts import (
+    AMOUNTS_NAME,
+    CHARGED,
+    OVERRIDE_REASON,
+    charged_of,
+    override_of,
+)
 from haute._workbench_form import (
     POLICY_DATES,
     QUOTE_DETAILS_NAME,
     TRANSACTION_TYPE,
     FormSpec,
     SchemaColumn,
+    SchemaTable,
     TransactionType,
     entry_type,
     locked_inputs,
 )
 from haute._workbench_tables import allowed_values
 
-#: Which of a column's rules a check is of, or the period a change's effective date is in.
-CheckKind = Literal["required", "range", "allowed", "validation", "period"]
+#: Which of a column's rules a check is of, the period a change's effective date is in, or that
+#: a change has what it charges for a field.
+CheckKind = Literal["required", "range", "allowed", "validation", "period", "charged"]
 #: The checks an entry has of its own by what it is, each column of ``quote_details`` with its
 #: checks, which come before those of the column's rules.
 CHANGE_CHECKS: Mapping[TransactionType, Mapping[str, tuple[CheckKind, ...]]] = {
     "new": {},
-    "mta": {"effective_date": ("required", "period")},
+    "mta": {"effective_date": ("required", "period"), "rates_basis": ("required",)},
     "cancellation": {
         "effective_date": ("required", "period"),
         "cancellation_reason": ("required",),
@@ -166,10 +179,14 @@ def quote_checks(
         # A many-row table's rows are named by its index; a one-row table has none.
         index = table.index
         own = CHANGE_CHECKS[entry] if table.name == QUOTE_DETAILS_NAME else {}
+        if table.name == AMOUNTS_NAME and entry != "new":
+            own = _amount_checks(table, tested[0], entry)
         for column in table.columns:
             is_input = not table.is_output(column.name)
+            if entry == "cancellation" and not is_input:
+                continue
             for kind in own.get(column.name, ()):
-                value = details.get(column.name)
+                value = tested[0].get(column.name)
                 within = period if kind == "period" else None
                 passed = in_period(_iso(value), period) if within else not _blank(value)
                 checks.append(Check(kind, table.name, column.name, passed, period=within))
@@ -191,6 +208,23 @@ def quote_checks(
                     )
                 )
     return checks
+
+
+def _amount_checks(
+    table: SchemaTable, row: Mapping[str, Any], entry: TransactionType
+) -> dict[str, tuple[CheckKind, ...]]:
+    """The checks a change, an *entry*, has of *table*, its ``transaction_amounts``, by column:
+    that each field it can charge has what it charges, and, once its *row* has anything typed
+    over, the reason. A cancellation can refund any field, and an MTA charges those over the
+    term and those charged on one."""
+    own: dict[str, tuple[CheckKind, ...]] = {
+        charged_of(name): ("charged",)
+        for name, column in table.amounts.items()
+        if column.charge is not None and (entry == "cancellation" or column.charge.on_entry(entry))
+    }
+    if any(row.get(override_of(name)) is not None for name in table.amounts):
+        own[OVERRIDE_REASON] = ("required",)
+    return own
 
 
 def in_period(day: str | None, period: tuple[str | None, str | None]) -> bool:
@@ -236,6 +270,9 @@ def check_text(form: FormSpec, check: Check) -> str:
         where += " row " if len(check.rows) == 1 else " rows "
         where += ", ".join(check.rows)
     named = f"{where}.{column.label or column.name}"
+    if check.kind == "charged":
+        field = " ".join(check.column.removesuffix(CHARGED).split("_"))
+        return f"its {field} could not be worked out: type what it charges"
     if check.kind == "required":
         return f"{named} needs a value"
     if check.kind == "allowed":

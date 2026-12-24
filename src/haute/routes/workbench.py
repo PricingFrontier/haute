@@ -177,7 +177,6 @@ def _tables_response(spec: FormSpec) -> WorkbenchTablesResponse:
     # that read it, and never stops the tables updating.
     return WorkbenchTablesResponse(
         tables=[_browser_table(table) for table in tables.tables],
-        previous_tables=[_browser_table(table) for table in tables.previous_tables],
         sample=to_json_safe(tables.sample),
         response_tables=[_browser_table(table) for table in tables.response_tables],
     )
@@ -398,7 +397,7 @@ async def export_workbench_file(body: WorkbenchExportRequest) -> Response:
     await _enabled_config()
     try:
         file_name, data = await run_in_threadpool(
-            preview_export, body.form, body.component, body.sample, body.tables
+            preview_export, body.form, body.component, body.sample, body.tables, body.charge
         )
     except ExportRefusedError as exc:
         raise UnprocessableError(exc.message) from None

@@ -10,10 +10,20 @@ from typing import Any
 import pytest
 
 from haute._quote_store import QuoteBook, QuoteNotReadyError, QuoteStoreError, Source
+from haute._workbench_change import Old
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
 from tests.test_quote_book import ANA, RELEASE, bind, make, op, save, sql, store, undo
-from tests.test_quote_book_endorse import DOCUMENT, VALUES, endorse, form_of, opened_on, sheets
+from tests.test_quote_book_changes import action
+from tests.test_quote_book_endorse import (
+    AS_AN_MTA,
+    DOCUMENT,
+    VALUES,
+    endorse,
+    form_of,
+    opened_on,
+    sheets,
+)
 
 __all__ = ["store"]
 
@@ -218,3 +228,226 @@ def test_a_copy_of_a_quote_holds_none_of_its_charges(book: QuoteBook, store: Tar
     query = "SELECT inspection, premium_charged, total_charged FROM transaction_amounts"
     assert sql(store, f"{query} WHERE quote_option = 2") == [(75.5, None, None)]
     assert not made.amounts_held
+
+
+# ── What a change charges ───────────────────────────────────────────────────
+
+#: A policy of 2027, changed on 1 March with 306 of its 365 days left.
+BY_THE_DAY = 306 / 365
+
+
+def _bound(book: QuoteBook) -> Any:
+    return bind(book, _final(book, _saved(book, make(book, values=TYPED))))
+
+
+def _change(book: QuoteBook, version: Any, relation: Any = "mta", **amounts: Any) -> Any:
+    """A change of *version* made as its window makes it, on 1 March, with *amounts* typed."""
+    source = Source(version.reference, version.option, relation, version.content_version)
+    return make(book, None, source=source, values=_sheets(amounts))  # type: ignore[arg-type]
+
+
+def _sheets(amounts: Any, **details: Any) -> dict[str, Any]:
+    """The sheets of a change with *amounts* typed, those of either kind."""
+    held = {**AS_AN_MTA, "cancellation_reason": "Sold", **details}
+    return {**VALUES, "quote_details": [held], "transaction_amounts": [amounts]}
+
+
+def _price(book: QuoteBook, quote: Any, old: Any = PRICED, **priced: Any) -> Any:
+    """The MTA *quote* saved at :data:`PRICED` with *priced* over it, the details it changes
+    pricing at *old*, or not for the reason it gives; and with *amounts* typed."""
+    amounts = priced.pop("amounts", {})
+    details = priced.pop("details", {})
+    document = {**DOCUMENT, "transaction_amounts": {**PRICED, **priced}}
+    before = Old(failed=old) if isinstance(old, str) else Old(old)
+    typed = _sheets(amounts, **details)
+    return save(book, quote, values=typed, document=document, old=before)
+
+
+def _of(store: Target, option: int) -> dict[str, float | None]:
+    names = ", ".join(f"{name}_charged" for name in CHARGED)
+    [row] = sql(store, f"SELECT {names} FROM transaction_amounts WHERE quote_option = {option}")
+    return dict(zip(CHARGED, row, strict=True))
+
+
+def test_an_mta_charges_the_difference_for_the_days_left_and_a_cancellation_what_is_unused(
+    book: QuoteBook, store: Target
+) -> None:
+    bound = _bound(book)
+    quote = _change(book, bound)
+    assert _of(store, 2) == NOTHING
+
+    dearer = {"premium": 1400.1, "levy": 70.2, "commission": 140.0, "survey": 30.0}
+    mta = action(book, _price(book, quote, **dearer, amounts={"mta_fee": "25"}))
+
+    charged = {
+        "premium": round(400 * BY_THE_DAY, 2),
+        "policy_fee": 0.0,
+        "mta_fee": 25.0,
+        "cancellation_fee": 0.0,
+        # Typed on new quotes, it is no charge of an MTA's.
+        "inspection": 0.0,
+        "levy": round(20 * BY_THE_DAY, 2),
+        "commission": round(40 * BY_THE_DAY, 2),
+        "survey": 30.0,
+    }
+    in_total = sum(amount for name, amount in charged.items() if name != "commission")
+    assert _of(store, 2) == {**charged, "total": pytest.approx(in_total)}
+    opened = book.read("A-1", 2)
+    assert opened.charge is not None
+    assert (opened.charge.days, opened.charge.days_left, opened.charge.rates_basis) == (
+        365,
+        306,
+        "Inception",
+    )
+    assert opened.charge.total == pytest.approx(in_total)
+
+    # The cancellation gives both back for the days left, and neither's fees.
+    ended = _change(book, mta, "cancellation", cancellation_fee="50")
+    refund = {
+        "premium": -round((1000.1 * BY_THE_DAY) + charged["premium"], 2),
+        "levy": -round((50.2 * BY_THE_DAY) + charged["levy"], 2),
+        "commission": -round((100.0 * BY_THE_DAY) + charged["commission"], 2),
+    }
+    kept = {**dict.fromkeys(charged, 0.0), **refund, "cancellation_fee": 50.0}
+    total = pytest.approx(refund["premium"] + refund["levy"] + 50.0)
+    assert _of(store, 3) == {**kept, "total": total}
+    with_fees = _sheets({"cancellation_fee": "50", "refund_fees": True})
+    ended = save(book, ended, values=with_fees, priced=False)
+    # With them, all that was charged once.
+    fees = {"inspection": -75.5, "mta_fee": -25.0, "survey": -30.0}
+    assert _of(store, 3) == {**kept, **fees, "total": pytest.approx(total.expected - 130.5)}
+    # Nothing prices a cancellation, so no release is asked of it.
+    assert ended.priced_release is None and ended.amounts_held
+    assert action(book, ended).stage == "actioned"
+    assert _of(store, 1) == CHARGED and _of(store, 2)["premium"] == charged["premium"]
+
+
+def test_an_mta_whose_old_details_cannot_be_priced_is_actioned_on_what_is_typed(
+    book: QuoteBook, store: Target
+) -> None:
+    quote = _change(book, _bound(book))
+    quote = _price(book, quote, old="the rates of 2027 are gone", survey=0.0)
+
+    assert _of(store, 2)["premium"] is None and _of(store, 2)["survey"] == 0.0
+    assert not quote.amounts_held
+    kept = book.read("A-1", 2).charge
+    assert kept is not None
+    assert {line.why for line in kept.lines if line.charged is None} == {
+        "the rates of 2027 are gone"
+    }
+    with pytest.raises(QuoteNotReadyError) as refused:
+        action(book, quote)
+    assert refused.value.failing == [
+        f"its {name} could not be worked out: type what it charges"
+        for name in ("premium", "levy", "commission")
+    ]
+
+    typed = {f"{name}_override": "10" for name in ("premium", "levy", "commission")}
+    quote = _price(book, quote, old="the rates of 2027 are gone", survey=0.0, amounts=typed)
+    with pytest.raises(QuoteNotReadyError, match="override_reason needs a value"):
+        action(book, quote)
+    typed["override_reason"] = "Agreed"
+    quote = _price(book, quote, old="the rates of 2027 are gone", survey=0.0, amounts=typed)
+    assert _of(store, 2)["total"] == 20.0
+    assert action(book, quote).stage == "actioned"
+
+
+def test_an_mta_the_pipeline_does_not_price_is_not_actioned_on_a_typed_charge(
+    book: QuoteBook,
+) -> None:
+    quote = _change(book, _bound(book))
+    typed = {"premium_override": "10", "override_reason": "Agreed"}
+
+    quote = _price(book, quote, premium=None, survey=0.0, amounts=typed)
+
+    assert quote.amounts_held
+    with pytest.raises(QuoteNotReadyError) as refused:
+        action(book, quote)
+    assert refused.value.failing == ["transaction_amounts.Full-term premium needs a value"]
+
+
+def test_an_mta_starts_with_its_own_amounts_and_an_alternative_of_it_with_what_is_typed(
+    store: Target,
+) -> None:
+    form = _charging()
+    amounts = form.data_schema.tables[1]
+    next(column for column in amounts.inputs if column.name == "mta_fee").default_value = "35"
+    store.make(form)
+    with opened_on(store, form) as book:
+        bound = _bound(book)
+        held = "SELECT mta_fee, inspection, premium_override FROM transaction_amounts"
+        # What its window sends of the policy's amounts is none of its own.
+        over = {"inspection": "75.5", "premium_override": "1", "override_reason": "Agreed"}
+        source = Source("A-1", 1, "mta", bound.content_version)
+        values = {**_sheets(over), "quote_details": [{"effective_date": "2027-03-01"}]}
+        first = make(book, None, source=source, values=values)  # type: ignore[arg-type]
+        assert sql(store, f"{held} WHERE quote_option = 2") == [(35.0, None, None)]
+        assert (first.details["rates_basis"], first.details["rating_date"]) == (
+            "Inception",
+            "2027-01-01",
+        )
+
+        typed = {"mta_fee": "20", "premium_override": "1", "override_reason": "Agreed"}
+        later = {"rates_basis": "Effective date"}
+        _price(book, first, survey=0.0, amounts=typed, details=later)
+        sheets_held = book.read("A-1", 2).values
+        source = Source("A-1", 2, "alternative")
+        second = make(book, None, source=source, values=sheets_held)  # type: ignore[arg-type]
+
+        assert sql(store, f"{held} WHERE quote_option = 3") == [(20.0, None, None)]
+        reason = "SELECT override_reason FROM transaction_amounts WHERE quote_option = 3"
+        assert sql(store, reason) == [(None,)]
+        assert (second.details["rates_basis"], second.details["rating_date"]) == (
+            "Effective date",
+            "2027-03-01",
+        )
+
+
+def test_a_quote_whose_amounts_do_not_count_opens_without_them(
+    book: QuoteBook, store: Target
+) -> None:
+    """As one an earlier Haute saved since, which left them as they were: they stay in its row."""
+    _bound(book)
+    [amounts] = book.read("A-1", 1).values["transaction_amounts"]
+    assert {name for name in amounts if name.endswith("_charged")} >= {"premium_charged"}
+
+    store.run("UPDATE quote_details SET charge_version = content_version - 1")
+
+    [left] = book.read("A-1", 1).values.get("transaction_amounts", [{}])
+    assert left == {name: held for name, held in amounts.items() if not name.endswith("_charged")}
+    assert _of(store, 1)["premium"] is not None
+
+
+def test_a_policy_bound_before_its_amounts_were_kept_takes_an_mta_and_typed_refunds(
+    book: QuoteBook, store: Target
+) -> None:
+    bound = _bound(book)
+    names = ", ".join(f"{name}_charged = NULL" for name in CHARGED)
+    store.script(
+        f"UPDATE transaction_amounts SET {names}; "
+        "UPDATE quote_details SET charge_version = NULL, charge_fields = NULL;"
+    )
+
+    mta = action(book, _price(book, _change(book, bound), premium=1100.1, survey=0.0))
+    assert _of(store, 2)["premium"] == round(100 * BY_THE_DAY, 2)
+
+    ended = _change(book, mta, "cancellation")
+    opened = book.read("A-1", 3).charge
+    assert opened is not None and opened.total is None
+    assert "A-1/1 holds no amounts, so type each refund" in {line.why for line in opened.lines}
+    with pytest.raises(QuoteNotReadyError, match="its premium could not be worked out"):
+        action(book, ended)
+
+    # Filled in as the docs' SQL fills them, its refund is worked out.
+    store.script(
+        "UPDATE transaction_amounts SET premium_charged = 1000.1, levy_charged = 0, "
+        "commission_charged = 0, policy_fee_charged = 0, inspection_charged = 0, "
+        "survey_charged = 0, mta_fee_charged = 0, cancellation_fee_charged = 0, "
+        "total_charged = 1000.1 WHERE quote_option = 1; "
+        "UPDATE quote_details SET charge_version = content_version, charge_fields = 'premium' "
+        "WHERE quote_option = 1;"
+    )
+    assert book.read("A-1", 1).values["transaction_amounts"][0]["premium_charged"] == "1000.1"
+    ended = save(book, book.get("A-1", 3), values=_sheets({}), priced=False)
+    assert _of(store, 3)["premium"] == -round(1100.1 * BY_THE_DAY, 2)
+    assert action(book, ended).stage == "actioned"

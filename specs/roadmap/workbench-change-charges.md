@@ -232,7 +232,7 @@ that names `quote_details` for it asks the rule: `locked_inputs`, `untyped_detai
 |---|---|
 | `cancelled_from_inception`, `cancellation_reason`, `refund_fees` | A cancellation |
 | `rates_basis` | An MTA |
-| `effective_date`, `override_reason`, `_override` | An MTA and a cancellation; but on an MTA, no override of a field typed on MTAs |
+| `effective_date`, `override_reason`, `_override` | An MTA and a cancellation; but on an MTA, no override of a field typed on MTAs or charged on cancellations |
 | A typed field | The entries it is charged on |
 
 On any other entry each of these is empty and takes no typing, whatever a page sends. `rating_date`,
@@ -424,8 +424,8 @@ at and the term's charges, read in one transaction.
 |---|---|
 | New quote, MTA | Each output charged on it is Required |
 | Each | A typed field's rules, on the entries it is charged on and no other |
-| MTA | `effective_date`: Required, and the period. `rates_basis`: Required, and one of its two values. Each field's `_charged` holds a value: "ABC-1/3's premium could not be worked out: type what it charges" |
-| Cancellation | `effective_date`: Required, and the period unless from inception. `cancellation_reason`: Required. Each field's `_charged`, as an MTA's |
+| MTA | `effective_date`: Required, and the period. `rates_basis`: Required, and one of its two values. Each field charged on an MTA, over the term or once, has its `_charged`: "Could not be worked out: type what it charges" |
+| Cancellation | `effective_date`: Required, and the period unless from inception. `cancellation_reason`: Required. Every field's `_charged`, said as an MTA's |
 | Either change | `override_reason`: Required once anything is typed over |
 
 None of a cancellation's outputs or validations is checked. `validation_passed` says what the checks

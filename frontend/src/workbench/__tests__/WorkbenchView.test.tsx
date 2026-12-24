@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
-import { fetchWorkbenchFormTables } from "../../api/workbench"
+import { priceWorkbenchSample } from "../../api/workbench"
 import useDataEpochStore from "../../stores/useDataEpochStore"
 import useGraphStore from "../../stores/useGraphStore"
 import useUIStore from "../../stores/useUIStore"
@@ -32,7 +32,7 @@ vi.mock("../../panels/GitPanel", () => ({ default: () => <div data-testid="git-p
 vi.mock("../../panels/assistant/AssistantPanel", () => ({ default: () => <div data-testid="assistant-panel" /> }))
 vi.mock("../../api/workbench", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/workbench")>()),
-  fetchWorkbenchFormTables: vi.fn(),
+  priceWorkbenchSample: vi.fn(),
 }))
 
 /** The pricing store as it is, before a test stands in for its schedule. */
@@ -331,19 +331,20 @@ describe("WorkbenchView", () => {
     vi.useFakeTimers()
     // The pricing store's own timer, not a stand-in for it.
     useWorkbenchPricingStore.setState({ setPricer: realPricing.setPricer, schedule: realPricing.schedule, cancel: realPricing.cancel })
-    vi.mocked(fetchWorkbenchFormTables).mockRejectedValue(new Error("offline"))
+    vi.mocked(priceWorkbenchSample).mockRejectedValue(new Error("offline"))
     useWorkbenchFormStore.setState({ form: { ...sheetForm(), sample: { policy: [{ state: "CA" }] } } })
     renderView()
 
     act(() => useWorkbenchViewStore.getState().showMode("preview"))
     act(() => useWorkbenchViewStore.getState().showMode("build"))
     await act(() => vi.advanceTimersByTimeAsync(0))
-    expect(fetchWorkbenchFormTables).not.toHaveBeenCalled()
+    expect(priceWorkbenchSample).not.toHaveBeenCalled()
 
     // Left in Preview, the sample is priced on the next task, with no pause.
     act(() => useWorkbenchViewStore.getState().showMode("preview"))
     await act(() => vi.advanceTimersByTimeAsync(0))
-    expect(fetchWorkbenchFormTables).toHaveBeenCalledTimes(1)
+    // The pipeline as it is open, the sample's form and the data source, as they are then.
+    expect(vi.mocked(priceWorkbenchSample).mock.calls).toEqual([[resolveGraph.mock.results.at(-1)?.value, useWorkbenchFormStore.getState().form, "live"]])
   })
 
   it("opens the Git and Assistant panels beside the view, in the properties panel's place", async () => {

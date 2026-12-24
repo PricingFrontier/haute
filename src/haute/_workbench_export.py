@@ -20,6 +20,8 @@ from urllib.parse import quote as url_quoted
 
 from haute._json_safe import MAX_SAFE_INTEGER, to_json_safe
 from haute._json_values import JsonValueError, json_value
+from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_change import EntryCharge, charged_amounts
 from haute._workbench_checks import quote_checks
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
@@ -34,7 +36,6 @@ from haute._workbench_form import (
     SchemaTable,
     TrueFalseText,
     column_label,
-    earliest_change,
     with_own_tables,
 )
 from haute._workbench_input import with_stand_in
@@ -669,12 +670,14 @@ def preview_export(
     component: str,
     sample: Mapping[str, Any],
     tables: Mapping[str, list[Any]],
+    charge: EntryCharge,
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run on what
     Preview's last pricing gave: *sample*, the server's typing of the sample it priced and
-    of the version it changes (``previewed_quote``), and *tables*, the priced rows by table,
+    of the version it changes (``previewed_quote``), *tables*, the priced rows by table,
     read as the quote store would keep them (:func:`~haute._workbench_tables.finite_tables`:
-    an output that is no finite number is empty, as on a saved quote).
+    an output that is no finite number is empty, as on a saved quote), and *charge*, what the
+    sample charges, its amounts in the columns the store keeps them in.
 
     The sample is no saved quote, so of the details only the app sets its ``quote_details``
     holds the stand-in identity and ``validation_passed``, what the checks come to on the
@@ -697,14 +700,23 @@ def preview_export(
     # exactly kept whole, rather than the text the wire carries it as.
     quote = with_stand_in(input_tables(spec), typed)
     details = quote.get(QUOTE_DETAILS_NAME)
+    quote = _charging(quote, charge)
     quote[QUOTE_DETAILS_NAME] = {
         **(details if isinstance(details, dict) else {}),
-        QUOTE_DETAILS_CHECKED: _sample_passes(spec, tables),
+        QUOTE_DETAILS_CHECKED: _sample_passes(spec, tables, charge),
     }
     return _written(spec, target, quote, tables, None)
 
 
-def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]]) -> bool:
+def _charging(quote: Mapping[str, Any], charge: EntryCharge) -> dict[str, Any]:
+    """*quote*, as a request holds it, with the amounts *charge* gives in its
+    ``transaction_amounts``, as a save keeps them."""
+    held = quote.get(AMOUNTS_NAME)
+    typed = held if isinstance(held, Mapping) else {}
+    return {**quote, AMOUNTS_NAME: {**typed, **charged_amounts(charge)}}
+
+
+def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: EntryCharge) -> bool:
     """Whether *spec*'s sample and *tables*, the rows its price gave, pass every check
     marking a quote final makes (:func:`haute._workbench_checks.quote_checks`): what
     Preview's sheets show in ``validation_passed`` (``withValidationPassed`` in the view).
@@ -716,6 +728,7 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]]) -> bool:
     its column's type); the rules of an input the sheets hide for the sample are not
     checked. A change's date is held to the version it changes, as the sample holds it."""
     request, _ = quote_request_rows(spec, spec.sample)
+    request = _charging(request, charge)
     rows = {
         table.name: [
             {column.name: _typed_value(table, column, inputs, outputs) for column in table.columns}
@@ -724,8 +737,8 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]]) -> bool:
         for table in spec.data_schema.tables
     }
     hidden = visibility(spec, spec.sample).hidden
-    changed = None if spec.previous is None else spec.previous.inputs.get(QUOTE_DETAILS_NAME)
-    earliest = earliest_change(changed) if isinstance(changed, Mapping) else None
+    first = None if spec.previous is None else spec.previous.earliest
+    earliest = None if first is None else first.isoformat()
     return all(check.passed for check in quote_checks(spec, rows, hidden, earliest))
 
 
@@ -734,14 +747,15 @@ def quote_export(
     component: str,
     values: Mapping[str, Any],
     tables: Mapping[str, list[Any]],
-    release: str,
+    release: str | None,
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run in the
     underwriter app on a saved quote: *values*, the quote's values as the sheets hold them,
     typed as its pricing typed them, its identity among them and the details the quote
     store keeps alone with them, which no request holds
     (:func:`haute._workbench_tables.stored_quote`), *tables* its priced rows as the store
-    keeps them, and *release* the release that priced them, which the workbook names.
+    keeps them, and *release* the release that priced them, which the workbook names; None for a
+    cancellation, which no release prices.
     Refused as :func:`preview_export` refuses an Export."""
     spec = with_own_tables(form)
     target = _target(spec, component)

@@ -440,6 +440,9 @@ def _activity_table(metadata: MetaData, reference: str) -> Table:
         # as JSON text (``_endorse``).
         Column("effective_date", _date(), nullable=True),
         Column("changes", _text(), nullable=True),
+        # A save's, and a cancellation's as it was made: what the quote charges and what that
+        # was worked out from, as JSON text (``haute._workbench_change.EntryCharge``).
+        Column("charge", _text(), nullable=True),
         UniqueConstraint("operation_key", name="haute_uq_activity_operation"),
         ForeignKeyConstraint(
             [reference, QUOTE_OPTION],

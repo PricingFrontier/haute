@@ -25,12 +25,12 @@ import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../ut
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import PageTabs from "../workbench/PageTabs"
 import SheetCanvas from "../workbench/SheetCanvas"
-import { quoteChecks, type Period } from "../utils/quoteChecks"
+import { checkedPrice, quoteChecks, type Period } from "../utils/quoteChecks"
 import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
 import { applyBlock, endorsedPeriod, warningTexts, type ConfirmedEndorsement, type EndorsementDraft } from "./endorsing"
 import HistoryPanel from "./HistoryPanel"
-import { bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, ownEarliest, takesEndorsement, undoBlock } from "./quoteActions"
+import { bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, ownEarliest, savedBlock, savedOn, savedUnpriced, takesEndorsement, undoBlock } from "./quoteActions"
 import { askChange, changeAsked, type AskedChange } from "./quoteChanges"
 import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
 import { editPath, followLink, listPath, navigate, policyPath, quotePath, setLeaveGuard, type AppRoute } from "./route"
@@ -264,7 +264,7 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
   const release = useAppStore((s) => s.release)
   const status = useOpenQuoteStore((s) => s.status)
   const quote = useOpenQuoteStore((s) => s.quote)
-  const savedTables = useOpenQuoteStore((s) => s.savedTables)
+  const savedAt = useOpenQuoteStore((s) => s.savedAt)
   const saving = useOpenQuoteStore((s) => s.saving)
   const working = useOpenQuoteStore(busy)
   const historyOpen = useOpenQuoteStore((s) => s.historyOpen)
@@ -291,11 +291,11 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
   const closed = reason !== null
   // The quote's name as it was made: its quote_details.quote_name, which no save changes.
   const name = quote?.details[NAME_COLUMN]
-  // A saved quote whose values are as saved, priced as saved on this release, or unpriced as
-  // saved, has nothing new to save; a price made since, or one of another release, has.
+  // A saved quote whose values are as saved, priced and charged as saved on this release, or
+  // unpriced as saved, has nothing new to save; a price made since, or one of another release, has.
   const samePrice = priced
-    ? savedTables !== null && quote?.priced_release === release?.id && canonicalJson(price.tables) === canonicalJson(savedTables)
-    : savedTables === null
+    ? quote !== null && savedAt !== null && savedOn(quote, release?.id) && canonicalJson(checkedPrice(price)) === canonicalJson(checkedPrice(savedAt))
+    : savedAt === null
   const nothingNew = quote !== null && !dirty && samePrice
 
   // Why a quote read only takes no change, in the words its controls say it in.
@@ -315,7 +315,7 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
   // actioned; Validation says what it would say, of what the sheets hold, and Mark final and
   // Action are off while it says the quote fails one.
   const earliest = quote === null ? null : ownEarliest(quote)
-  const failing = useMemo(() => form !== null && quoteChecks(form, values, price?.tables ?? null, earliest).some((check) => !check.passed), [form, values, price, earliest])
+  const failing = useMemo(() => form !== null && quoteChecks(form, values, checkedPrice(price), earliest).some((check) => !check.passed), [form, values, price, earliest])
   const finalBlock = !editor
     ? "Changing quotes needs the app's edit role"
     : quote === null
@@ -324,15 +324,9 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
         ? closedWhy
         : dirty
           ? "Save your changes first"
-          : quote.priced_release === null
-            ? priced
-              ? "Save the quote first"
-              : "The quote has no price yet"
-            : quote.priced_release !== release?.id
-              ? "Saved on an earlier release: save it again first"
-              : failing
-                ? "The quote does not pass Validation"
-                : null
+          : savedUnpriced(quote) && priced
+            ? "Save the quote first"
+            : (savedBlock(quote, release?.id) ?? (failing ? "The quote does not pass Validation" : null))
 
   const bindTitle = reason !== "final" || quote === null ? closedWhy : bindBlock(form, quote)
 
@@ -427,7 +421,7 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
         </ToolbarButton>
       </ToolbarColumn>
       <ToolbarColumn role="group" aria-label="Validation">
-        <ValidationButton form={form} values={values} tables={price?.tables ?? null} earliest={earliest} disabled={!ready} />
+        <ValidationButton form={form} values={values} price={price} earliest={earliest} disabled={!ready} />
         {endorsing !== null ? (
           <ToolbarButton icon={X} onClick={() => void stopEndorsing()} disabled={working || unanswered !== null} title={unanswered === null ? "Leave the quote as it is" : "The amendment has no answer yet: apply it again"}>
             Cancel

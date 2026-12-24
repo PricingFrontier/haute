@@ -7,6 +7,7 @@ import type { FormSpec } from "../../api/types"
 import { dayText } from "../isoDate"
 import { changePeriod, checkLine, inPeriod, periodText, quoteChecks, type QuoteCheck } from "../quoteChecks"
 import type { PricedRows, RowsByTable } from "../sheetValues"
+import type { ChargedAmounts } from "../transactionAmounts"
 import fixture from "./fixtures/quoteChecks.json"
 
 const form = fixture.form as unknown as FormSpec
@@ -18,25 +19,28 @@ interface Case {
   tables: Record<string, PricedRows> | null
   expected: QuoteCheck[]
 }
-/** An MTA or a cancellation, which can take effect from `earliest`. */
+/** An MTA or a cancellation, which can take effect from `earliest` and charges `charged`. */
 interface ChangeCase extends Case {
+  charged: ChargedAmounts | null
   earliest: string | null
 }
+/** What was priced: nothing, or the tables given and what they were charged. */
+const priced = (tables: Case["tables"], charged: ChargedAmounts | null = null) => (tables === null && charged === null ? null : { tables: tables ?? {}, charged: charged ?? {} })
 
 describe("quoteChecks", () => {
   it.each(fixture.cases as unknown as Case[])("$name", ({ values, tables, expected }) => {
-    expect(quoteChecks(form, values, tables, null)).toEqual(expected)
+    expect(quoteChecks(form, values, priced(tables), null)).toEqual(expected)
   })
 
-  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ values, tables, earliest, expected }) => {
-    expect(quoteChecks(changeForm, values, tables, earliest)).toEqual(expected)
+  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ values, tables, charged, earliest, expected }) => {
+    expect(quoteChecks(changeForm, values, priced(tables, charged), earliest)).toEqual(expected)
   })
 
   it("checks a typed index's rows by the value typed, read as the index's type", () => {
     const typed = structuredClone(form)
     const drivers = typed.schema.tables.find((table) => table.name === "drivers")!
     drivers.inputs.find((column) => column.name === "row_number")!.index = "typed"
-    const checks = quoteChecks(typed, { drivers: [{ row_number: "07", name: "Ana" }] }, { drivers: [{ row_number: 7, loading: 1, licence_ok: false }] }, null)
+    const checks = quoteChecks(typed, { drivers: [{ row_number: "07", name: "Ana" }] }, priced({ drivers: [{ row_number: 7, loading: 1, licence_ok: false }] }), null)
     expect(checks.find((check) => check.column === "licence_ok")).toEqual({ kind: "validation", table: "drivers", column: "licence_ok", passed: false, rows: ["7"] })
     expect(checks.find((check) => check.column === "loading")?.passed).toBe(true)
   })

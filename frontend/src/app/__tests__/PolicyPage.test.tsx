@@ -257,10 +257,14 @@ describe("PolicyPage", () => {
       [saved({}, { priced_release: null }), "Mark final", "The quote has no price yet"],
       [saved({}, { priced_release: "older" }), "Mark final", "Saved on an earlier release: save it again first"],
       [saved({ validation_passed: false }), "Mark final", "The quote does not pass Validation"],
+      [saved({}, { amounts_held: false }), "Mark final", "The quote holds no amounts: save it again first"],
       [saved({}, { archived: true }), "Mark final", "Restore it first"],
       [saved({}, { stage: "final" }), "Bind", null],
       [saved({}, { stage: "final", bound_option: 2 }), "Bind", "ABC-1/2 is bound already"],
       [changeQuote({ priced_release: release.id, out_of_date: "ABC-1/3 was actioned since" }, "mta"), "Action", "Out of date: ABC-1/3 was actioned since"],
+      // Nothing prices a cancellation: it is actioned on what it was saved charging.
+      [changeQuote({}, "cancellation"), "Action", null],
+      [changeQuote({ amounts_held: false }, "cancellation"), "Action", "Save it first"],
       [{ ...BOUND, current_option: 2 }, "Amend", "ABC-1/2 is actioned"],
     ] as const) {
       const view = await show(policyOf([entry]))
@@ -386,16 +390,6 @@ describe("PolicyPage", () => {
     expect(whyOff("ABC-1/2", "Undo bind")).toBe("Archive ABC-1/3 first")
     // An option of the next term is none of the first term's.
     expect(off("ABC-1/3")).toEqual([["MTA", "Bind it first"], ["Cancel policy", "Bind it first"]])
-  })
-
-  it("turns the changes of a policy off where the release prices none", async () => {
-    useAppStore.setState({ release: { ...release, previous_version: false } })
-    await show(policyOf([BOUND]))
-
-    expect(menu("ABC-1/1").filter(([item]) => item === "MTA" || item === "Cancel policy")).toEqual([
-      ["MTA", "This app does not price MTAs"],
-      ["Cancel policy", "This app does not price cancellations"],
-    ])
   })
 
   it("names the reference as the release's form names it where an alternative is offered", async () => {

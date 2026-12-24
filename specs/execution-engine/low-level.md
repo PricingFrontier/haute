@@ -2104,7 +2104,7 @@ present a structural or schema result as execution evidence.
   materialisation, trace, and non-preview profiles keep the pre-execution plan because their
   collections and checkpoints consume it.
 - **A preview that reads no diagnostic skips the re-plan.** `execute_graph(diagnose=False)`
-  (the preview route's `canvas_details=false`, which returns no execution metrics) walks
+  (Preview's pricing of the workbench's sample, which answers no execution metrics) walks
   under `CollectPolicy.display(diagnose=False)`, so `_replan_target_preview` keeps the
   pre-execution strategy. It still makes the re-plan's check that the executed plan's
   materialisation boundaries were reached (`ensure_boundaries_reached`, seeds aside), so a

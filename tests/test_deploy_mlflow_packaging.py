@@ -117,7 +117,6 @@ class TestRequestQuotes:
                 {
                     "name": "policy",
                     "side": "input",
-                    "previous": False,
                     "port": "policy_input",
                     "rows": "one",
                     "columns": [
@@ -130,7 +129,6 @@ class TestRequestQuotes:
                     # The side carries the table's Text index, as a Workbench Input does.
                     "name": "items",
                     "side": "input",
-                    "previous": False,
                     "port": "items_input",
                     "rows": "many",
                     "key": "item_id",

@@ -39,7 +39,6 @@ from haute._workbench_tables import (
     input_tables,
     output_tables,
     port_tables,
-    previous_tables,
     quote_request,
     starting_value,
     stored_quote,
@@ -263,7 +262,6 @@ def test_the_pipeline_fills_the_outputs_and_reads_nothing_of_the_table() -> None
     [outputs] = port_tables(output_tables(EXAMPLE))
     assert outputs.port == "transaction_amounts_output"
     assert [column.name for column in outputs.columns] == [*IDENTITY, *TABLE["outputs"]]
-    assert [table.name for table in previous_tables(EXAMPLE)] == [QUOTE_DETAILS_NAME]
 
 
 def test_a_request_holds_what_is_typed_and_none_of_what_haute_works_out() -> None:

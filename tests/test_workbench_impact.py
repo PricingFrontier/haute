@@ -15,7 +15,7 @@ import pytest
 
 from haute import _workbench_impact as impacts
 from haute import _workbench_rollout as rollouts
-from haute._workbench_compare import Move, SharedFields, SharedTable, compare_quote
+from haute._workbench_compare import SharedFields, SharedTable, compare_quote
 from haute._workbench_config import AppEnvironment
 from haute._workbench_impact import (
     IMPACT_TIMEOUT_SECONDS,
@@ -1146,11 +1146,30 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
 
     outcomes = {quote.label: quote for quote in report.quotes}
     assert report.verdict == "compared", report.why
-    assert outcomes["Q-000001/1"].outcome == "moved"
-    assert outcomes["Q-000001/1"].moves == (Move("pricing_output", None, "premium", 500.0, 250.0),)
-    assert outcomes["Q-000003/1"].outcome == "moved"
-    # An MTA of 1,600 for 1,000, charged on production's own 500 in both.
-    assert outcomes["Q-000003/2"].moves == (Move("pricing_output", None, "premium", 300.0, -100.0),)
+
+    def moves(label: str) -> dict[str, tuple[Any, Any]]:
+        assert outcomes[label].outcome == "moved"
+        return {
+            f"{move.table}.{move.column}": (move.before, move.after)
+            for move in outcomes[label].moves
+        }
+
+    halved = (500.0, 250.0)
+    assert moves("Q-000001/1") == {
+        "transaction_amounts.premium": halved,
+        "pricing_output.premium": halved,
+        "transaction_amounts.premium_charged": halved,
+        "transaction_amounts.total_charged": halved,
+    }
+    assert moves("Q-000003/1") == moves("Q-000001/1")
+    # An MTA of 1,600 for 1,000 with 245 of 365 days left: each app prices both for itself.
+    charged = (round(300 * 245 / 365, 2), round(150 * 245 / 365, 2))
+    assert moves("Q-000003/2") == {
+        "transaction_amounts.premium": (800.0, 400.0),
+        "pricing_output.premium": (800.0, 400.0),
+        "transaction_amounts.premium_charged": charged,
+        "transaction_amounts.total_charged": charged,
+    }
     assert outcomes["Q-000002/1"].outcome == "refused"
     assert outcomes["Q-000002/1"].reason == "HTTP 422: the release refuses the quote's values"
     assert report.fields is not None and report.fields.added == ("pricing_output.fee",)

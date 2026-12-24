@@ -43,7 +43,7 @@ import {
   type KeptCreation,
   type Values,
 } from "../quoteValues"
-import { appQuote, changeQuote, MISFIT, storeRefusal, UNREACHED } from "./fixtures"
+import { appQuote, changeQuote, charging, MISFIT, storeRefusal, UNREACHED } from "./fixtures"
 
 describe("values", () => {
   it("are the same quote however blank cells and trailing empty rows were left", () => {
@@ -58,13 +58,21 @@ describe("values", () => {
     expect(onSheets(sheetForm(), values)).toEqual({ equipment: [{ item: "Crane", [KEPT_KEY]: kept }, { item: "Van" }] })
   })
 
-  it("show a saved quote's price for the values as they are, and none unpriced", () => {
+  it("show a saved quote's price and what it charges for the values as they are, and none unpriced", () => {
     const form = sheetForm()
     const values = { policy: [{ state: "NY" }] }
-    const price = savedPrice(form, values, { premiums: [{ premium: 1 }] }, { policy: { state: "NY" } })
-    expect(price).toMatchObject({ tables: { premiums: [{ premium: 1 }] }, sample: { policy: { state: "NY" } } })
-    expect(price?.basis).toEqual(expect.any(String))
-    expect(savedPrice(form, values, null, {})).toBeNull()
+    const saved = { values, tables: { premiums: [{ premium: 1 }] }, request: { policy: { state: "NY" } }, charge: charging(1) }
+    expect(savedPrice(form, values, saved)).toEqual({ basis: expect.any(String), tables: saved.tables, sample: saved.request, charge: saved.charge })
+    expect(savedPrice(form, values, { ...saved, tables: null, charge: null })).toBeNull()
+    // A quote saved unpriced since still names what nothing was worked out for.
+    expect(savedPrice(form, values, { ...saved, tables: null, charge: charging(null) })).toBeNull()
+  })
+
+  it("show a cancellation, which nothing prices, at what it was saved charging", () => {
+    const values = { quote_details: [{ transaction_type: "cancellation" }] }
+    const saved = { values, tables: null, request: {}, charge: charging(-40, "cancellation") }
+    expect(savedPrice(sheetForm(), values, saved)).toMatchObject({ tables: {}, charge: saved.charge })
+    expect(savedPrice(sheetForm(), values, { ...saved, charge: null })).toBeNull()
   })
 })
 

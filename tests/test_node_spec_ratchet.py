@@ -184,6 +184,14 @@ SINGLE_TYPE_ENDPOINTS: Mapping[tuple[str, str], tuple[str, str]] = {
         "OUTPUT",
         "the Quote Response dry-run route",
     ),
+    ("routes/workbench_price.py", "_output_id"): (
+        "WORKBENCH_OUTPUT",
+        "Preview reads the sample's prices from the pipeline's one Workbench Output",
+    ),
+    ("routes/workbench_price.py", "_reads_the_sheets"): (
+        "WORKBENCH_INPUT",
+        "a pipeline without a Workbench Input prices nothing typed on the sheets",
+    ),
     ("deploy/_schema.py", "workbench_output_schema"): (
         "WORKBENCH_OUTPUT",
         "the Workbench Output's response schema, read from its tables with nothing priced",

@@ -21,7 +21,29 @@
             {"name": "transaction_type", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "effective_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "cancellation_reason", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "cancellation_fee", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "cancelled_from_inception", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {
+              "name": "rates_basis",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": ["Inception", "Effective date"],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {"name": "rating_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "stage", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "assignee", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "archived", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
@@ -342,20 +364,35 @@
   },
   "price": {
     "sample": {
-      "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+      "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "rating_date": "2026-01-01"},
       "policy": {"state": "NY", "alarm": false},
-      "covers": [
-        {"peril": "Fire", "included": false},
-        {"peril": "Flood", "included": false},
-        {"peril": "Theft", "included": false}
-      ],
+      "covers": [{"peril": "Fire", "included": false}, {"peril": "Flood", "included": false}, {"peril": "Theft", "included": false}],
       "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
-      "items": [
-        {"row_number": 1, "value": 10.0, "alarmed": false},
-        {"row_number": 3, "value": 30.0, "alarmed": true}
-      ]
+      "items": [{"row_number": 1, "value": 10.0, "alarmed": false}, {"row_number": 3, "value": 30.0, "alarmed": true}]
     },
-    "tables": {"pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100}]}
+    "tables": {
+      "transaction_amounts": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "policy_fee": 0.0}],
+      "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100}]
+    },
+    "charge": {
+      "kind": "new",
+      "rates_basis": null,
+      "rating_date": "2026-01-01",
+      "days": null,
+      "days_left": null,
+      "lines": [
+        {"field": "premium", "before": null, "after": 100.0, "worked_out": 100.0, "why": null, "override": null, "charged": 100.0, "in_total": true},
+        {"field": "policy_fee", "before": null, "after": 0.0, "worked_out": 0.0, "why": null, "override": null, "charged": 0.0, "in_total": true},
+        {"field": "mta_fee", "before": null, "after": null, "worked_out": 0.0, "why": null, "override": null, "charged": 0.0, "in_total": true},
+        {"field": "cancellation_fee", "before": null, "after": null, "worked_out": 0.0, "why": null, "override": null, "charged": 0.0, "in_total": true}
+      ],
+      "total": 100.0,
+      "reason": null,
+      "term": [],
+      "other": null,
+      "changed": [],
+      "notices": []
+    }
   },
   "changed": {
     "sample": {
@@ -363,30 +400,28 @@
         {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "transaction_type": "cancellation", "effective_date": "2026-09-01"}
       ],
       "policy": [{"state": "NY", "alarm": false}],
-      "covers": [
-        {"peril": "Fire", "included": false},
-        {"peril": "Flood", "included": false},
-        {"peril": "Theft", "included": false}
-      ],
+      "covers": [{"peril": "Fire", "included": false}, {"peril": "Flood", "included": false}, {"peril": "Theft", "included": false}],
       "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
       "items": [{"value": "10", "alarmed": false}, {}, {"value": "30", "alarmed": true}]
     },
     "previous": {
       "inputs": {
-        "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+        "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "rating_date": "2026-01-01"},
         "policy": {"state": "NY", "alarm": false},
-        "covers": [
-          {"peril": "Fire", "included": false},
-          {"peril": "Flood", "included": false},
-          {"peril": "Theft", "included": false}
-        ],
+        "covers": [{"peril": "Fire", "included": false}, {"peril": "Flood", "included": false}, {"peril": "Theft", "included": false}],
         "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
-        "items": [
-          {"row_number": 1, "value": 10.0, "alarmed": false},
-          {"row_number": 3, "value": 30.0, "alarmed": true}
-        ]
+        "items": [{"row_number": 1, "value": 10.0, "alarmed": false}, {"row_number": 3, "value": 30.0, "alarmed": true}]
       },
-      "outputs": {"pricing": {"premium": 100}}
+      "earliest": "2026-01-01",
+      "priced": null,
+      "charges": [
+        {
+          "option": 1,
+          "from": "2026-01-01",
+          "counted": ["premium"],
+          "amounts": {"premium": 100.0, "policy_fee": 0.0, "mta_fee": 0.0, "cancellation_fee": 0.0}
+        }
+      ]
     }
   }
 }

@@ -129,17 +129,24 @@ def test_a_test_quote_is_priced_saved_opened_and_exported_through_the_app(
     ]
 
 
-def _changing(spec: FormSpec, **details: str) -> dict[str, Any]:
+def _changing(spec: FormSpec) -> dict[str, Any]:
     """A test quote of an MTA, holding the version it changes."""
     changed = _request(spec)
-    changed["quote_details"].update(
-        {"transaction_type": "mta", "effective_date": "2026-08-08", **details}
-    )
+    period = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
+    change = {"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception"}
+    changed["quote_details"].update({**period, **change})
     changed["haute_previous"] = {
-        "inputs": {
-            "quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"},
-        },
-        "outputs": {"pricing": {"premium": 100.0}},
+        "inputs": {"quote_details": period, "policy": {"limit": 1}},
+        "earliest": "2026-01-01",
+        "priced": {"premium": 100.0, "policy_fee": 0.0},
+        "charges": [
+            {
+                "option": 1,
+                "from": "2026-01-01",
+                "counted": ["premium", "policy_fee"],
+                "amounts": {"premium": 100.0, "policy_fee": 0.0},
+            }
+        ],
     }
     return changed
 
@@ -148,10 +155,6 @@ def test_a_test_quote_that_changes_a_policy_is_priced_on_the_version_it_holds(
     project: Path,
 ) -> None:
     """Priced and not saved: the app makes a change only of a policy it keeps."""
-    from tests.test_workbench_output import _priced, _write
-
-    graph = _priced(previous_version=True)
-    _write(with_amounts(graph, "workbench_input", "policy_input"), project, "main")
     spec = _sheets(project)
 
     report = _run(project, spec, [("Mid-term", _changing(spec)), ("Fleet", _request(spec))])
@@ -164,14 +167,17 @@ def test_a_test_quote_that_changes_a_policy_is_priced_on_the_version_it_holds(
     ]
 
 
-def test_a_change_the_release_does_not_price_fails_the_run_saying_so(project: Path) -> None:
+def test_a_change_an_earlier_haute_kept_fails_the_run_saying_so(project: Path) -> None:
     spec = _sheets(project)
+    earlier = _changing(spec)
+    inputs = earlier["haute_previous"]["inputs"]
+    earlier["haute_previous"] = {"inputs": inputs, "outputs": {"pricing": {"premium": 100.0}}}
 
-    report = _run(project, spec, [("Mid-term", _changing(spec))])
+    report = _run(project, spec, [("Mid-term", earlier)])
 
     assert len(report.failed) == 1
     assert "Mid-term: priced in the app, HTTP 422" in report.failed[0]
-    assert "turn on Previous version in its panel" in report.failed[0]
+    assert "as an earlier Haute kept it" in report.failed[0]
 
 
 def test_an_export_that_cannot_be_written_fails_the_run_naming_it(project: Path) -> None:

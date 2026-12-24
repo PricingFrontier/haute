@@ -38,6 +38,7 @@ from haute._quote_store import (
 )
 from haute._quote_store._store import writing
 from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_change import Old
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
 from tests._store_servers import Target, backends, configured, database
@@ -185,8 +186,20 @@ def make(book: QuoteBook, reference: str = "A-1", **kwargs: Any) -> Any:
     ).quote
 
 
-def save(book: QuoteBook, quote: Any, *, priced: bool = True, by: str = ANA, **kwargs: Any) -> Any:
+def save(
+    book: QuoteBook,
+    quote: Any,
+    *,
+    priced: bool = True,
+    by: str = ANA,
+    old: Old | None = None,
+    **kwargs: Any,
+) -> Any:
+    """*quote* saved as the app saves it; the details an MTA changes price at :data:`AMOUNTS`
+    unless *old* says otherwise."""
     kwargs.setdefault("values", values())
+    if quote.kind == "mta" and old is None:
+        old = Old(AMOUNTS)
     return book.save(
         quote.reference,
         quote.option,
@@ -194,7 +207,9 @@ def save(book: QuoteBook, quote: Any, *, priced: bool = True, by: str = ANA, **k
         version=kwargs.pop("version", quote.version),
         actor=by,
         # What the pipeline answers of its amounts, unless the document says.
-        priced=PricedOutputs(RELEASE, {AMOUNTS_NAME: AMOUNTS, **kwargs.pop("document", document())})
+        priced=PricedOutputs(
+            RELEASE, {AMOUNTS_NAME: AMOUNTS, **kwargs.pop("document", document())}, old
+        )
         if priced
         else None,
         at=book.now(),

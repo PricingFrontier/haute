@@ -31,7 +31,7 @@ from haute.deploy._validators import score_test_quote_file
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
 from tests._project import use_project
-from tests._workbench_helpers import form_files, write_files
+from tests._workbench_helpers import form_files, with_amounts, write_files
 from tests.test_workbench_output import (
     FORM_SAMPLE,
     FORM_TABLES,
@@ -420,6 +420,83 @@ def test_a_column_the_form_dropped_is_a_removed_field(project: Path) -> None:
     )
 
 
+def _charging(project: Path, premium: float = 500.0) -> None:
+    """The project's pipeline filling ``transaction_amounts``, whatever it prices, with *premium*
+    and no fee."""
+    code = f"df = policy_input.select(premium=pl.lit({premium}), policy_fee=pl.lit(0.0))"
+    _write(with_amounts(_priced(), "workbench_input", "policy_input", code=code), project, "main")
+
+
+def test_what_a_quote_charges_is_kept_and_one_that_moved_or_is_gone_is_named(
+    project: Path,
+) -> None:
+    _charging(project)
+    http = client()
+    assert _save(http).status_code == 200
+    charged = _rows(project)[0]["expected"]["haute_charge"]
+    assert charged == {
+        "premium_charged": 500.0,
+        "policy_fee_charged": 0.0,
+        "mta_fee_charged": 0.0,
+        "cancellation_fee_charged": 0.0,
+        "total_charged": 500.0,
+    }
+
+    _charging(project, premium=600.0)
+    run = _run(http).json()
+
+    def move(column: str) -> dict[str, Any]:
+        table = {"table": "transaction_amounts", "row": None}
+        return {**table, "column": column, "before": 500.0, "after": 600.0}
+
+    assert run["moves"] == [move(name) for name in ("premium", "premium_charged", "total_charged")]
+    assert _accept(http, run).status_code == 200
+    [row] = _rows(project)
+    assert row["expected"]["haute_charge"]["total_charged"] == 600.0
+
+    # Any of them may be expected alone, within the quote's tolerance, and a field the form no
+    # longer has is named as any column is.
+    row["expected"]["haute_charge"] = {"total_charged": 601.0, "levy_charged": 5.0}
+    row["tolerance_pct"] = 0.05
+    (project / FOLDER / "Fleet.json").write_text(json.dumps([row]), encoding="utf-8")
+    alone = _run(http).json()
+    assert (alone["moves"], alone["removed"]) == ([], ["transaction_amounts.levy_charged"])
+
+
+def test_a_change_dated_a_day_it_cannot_take_effect_on_fails_saying_so(project: Path) -> None:
+    """As it is refused in the app: one worked out on no days would charge nothing and pass."""
+    _charging(project)
+    details = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
+    _sheets(project, sample={**FORM_SAMPLE, "quote_details": [details]})
+    http = client()
+    assert _save(http).status_code == 200
+    [row] = _rows(project)
+    before = {name: held for name, held in row["input"].items() if name != "quote_details"}
+    row["input"]["quote_details"] |= {
+        "transaction_type": "cancellation",
+        "effective_date": "2026-03-01",
+    }
+    row["input"]["haute_previous"] = {
+        "inputs": {**before, "quote_details": details},
+        "earliest": "2026-06-01",
+        "charges": [
+            {
+                "option": 1,
+                "from": "2026-01-01",
+                "counted": ["premium"],
+                "amounts": {"premium": 500.0},
+            }
+        ],
+    }
+    row["expected"] = {"haute_charge": {"total_charged": 0.0}}
+    (project / FOLDER / "Fleet.json").write_text(json.dumps([row]), encoding="utf-8")
+
+    result = _run(http).json()
+
+    assert result["outcome"] == "failed"
+    assert "The change cannot be charged: " in result["why"]
+
+
 def test_a_numbered_tables_rows_reordered_are_matched_by_their_places(project: Path) -> None:
     http = client()
     assert _save(http).status_code == 200
@@ -784,6 +861,28 @@ def test_the_build_fails_on_a_deploy_test_quote_that_does_not_match(project: Pat
         assert [r.outcome for r in check_folder(release, project / FOLDER)] == ["failed"]
     finally:
         release.close()
+
+
+def test_the_build_fails_on_a_file_of_deploys_own_shape_holding_a_change(project: Path) -> None:
+    """Deploy leaves an MTA out, so a workbench's build, which prices one, would pass it."""
+    (project / FOLDER).mkdir(parents=True)
+    new = {
+        "quote_details": {"quote_reference": "Q-1", "quote_option": 1},
+        "policy": {"state": "NY", "limit": 1000},
+    }
+    held = [{"input": new}, {"input": {**new, "haute_previous": {}}}]
+    (project / FOLDER / "golden.json").write_text(json.dumps(held), encoding="utf-8")
+
+    release = resolve_release(project)
+    try:
+        [failed] = check_folder(release, project / FOLDER)
+    finally:
+        release.close()
+
+    assert failed.outcome == "failed"
+    assert failed.why == (
+        "it holds an MTA or a cancellation: save each from Preview, in a file of its own"
+    )
 
 
 def test_a_project_with_no_test_quotes_builds(project: Path) -> None:

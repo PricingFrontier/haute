@@ -248,8 +248,53 @@
               "charge": null
             },
             {
-              "name": "cancellation_fee",
-              "type": "float",
+              "name": "cancelled_from_inception",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "rates_basis",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [
+                "Inception",
+                "Effective date"
+              ],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {
+              "name": "rating_date",
+              "type": "date",
               "label": "",
               "group": "",
               "required": false,
@@ -1319,6 +1364,22 @@
           "numbered": false,
           "collation": null,
           "quotes": 0
+        },
+        {
+          "name": "charge",
+          "kind": "string",
+          "type": "TEXT",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
         }
       ],
       "primary_key": [
@@ -1809,12 +1870,44 @@
           "quotes": 0
         },
         {
-          "name": "cancellation_fee",
-          "kind": "float",
-          "type": "DOUBLE",
+          "name": "cancelled_from_inception",
+          "kind": "boolean",
+          "type": "BOOLEAN",
           "nullable": true,
           "capacity": {
-            "bits": 64,
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "rates_basis",
+          "kind": "string",
+          "type": "TEXT",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "rating_date",
+          "kind": "date",
+          "type": "DATE",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
             "length": null,
             "every_character": true,
             "unpadded": true,

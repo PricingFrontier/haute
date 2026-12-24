@@ -87,6 +87,20 @@ class Period:
 
 
 @dataclass(frozen=True, slots=True)
+class Dates:
+    """The days a change is worked out by: its policy's *period* and the day in it that the
+    change takes effect."""
+
+    period: Period
+    effective: date
+
+    @property
+    def left(self) -> int:
+        """The days left when the change takes effect."""
+        return self.period.left(self.effective)
+
+
+@dataclass(frozen=True, slots=True)
 class TermCharge:
     """What one bound or actioned entry of the term charged."""
 
@@ -106,8 +120,9 @@ class Change:
     """An MTA or a cancellation, as its sums need it."""
 
     kind: TransactionType
-    period: Period
-    effective: date
+    #: The days it is worked out by, or why there are none, in words: a date is missing, or is
+    #: one the change cannot take effect on.
+    dates: Dates | str
     #: What each bound and actioned entry of the term charged, to the version being changed.
     term: Sequence[TermCharge] = ()
     #: What the version being changed prices at for the full term, on the change's rates: an
@@ -223,9 +238,11 @@ def _changed(each: AmountField, amounts: Amounts, change: Change, places: int) -
     new, old = _held(amounts, each.name), _held(change.old, each.name)
     if new is None:
         return None, "the pipeline gave it no value"
+    if isinstance(change.dates, str):
+        return None, change.dates
     if old is None:
         return None, change.old_failed or "the pipeline gave the old details no value for it"
-    left = Fraction(change.period.left(change.effective), change.period.days)
+    left = Fraction(change.dates.left, change.dates.period.days)
     return _rounded((_exact(new) - _exact(old)) * left, places), None
 
 
@@ -239,11 +256,15 @@ def _refunded(
         return _own(each, amounts, "cancellation")
     if unusable is not None:
         return None, unusable
-    if each.charge.charged == "once" and not change.refund_fees:
+    once = each.charge.charged == "once"
+    if once and not change.refund_fees:
         return 0.0, None
+    if isinstance(change.dates, str):
+        return None, change.dates
+    dates = change.dates
     refund = sum(
         (
-            _exact(charged) * _unused(each, entry, change)
+            _exact(charged) * (Fraction(1) if once else _unused(entry, dates))
             for entry in change.term
             if (charged := entry.amounts.get(each.name))
         ),
@@ -252,14 +273,11 @@ def _refunded(
     return _rounded(-refund, places), None
 
 
-def _unused(each: AmountField, entry: TermCharge, change: Change) -> Fraction:
-    """The share of an *entry*'s charge that is unused when *change* takes effect: of one over
-    the term, the days left then over the days left when the entry took effect, never more than
-    1; of one charged once, all of it."""
-    if each.charge.charged == "once":
-        return Fraction(1)
-    left = change.period.left(change.effective)
-    return min(Fraction(1), Fraction(left, change.period.left(entry.effective)))
+def _unused(entry: TermCharge, dates: Dates) -> Fraction:
+    """The share of an *entry*'s charge over the term that is unused when a change of *dates*
+    takes effect: the days left then over the days left when the entry took effect, never more
+    than 1."""
+    return min(Fraction(1), Fraction(dates.left, dates.period.left(entry.effective)))
 
 
 def _unusable(fields: Sequence[AmountField], change: Change | None) -> str | None:

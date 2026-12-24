@@ -82,6 +82,7 @@ from haute._workbench_folder_files import (
     TableFile,
 )
 from haute._workbench_form import (
+    DETAILS_OPTIONS,
     QUOTE_DETAILS_NAME,
     ExcelCellsExport,
     ExportWidget,
@@ -517,8 +518,12 @@ def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
             for key, value in column.model_dump(mode="json").items()
             if key in (*DETAILS_ANY, *DETAILS_TYPED)
             and value != SchemaColumn.model_fields[key].get_default(call_default_factory=True)
-            # Sourced values are its params file's, read with the form (READ-25).
-            and not (key == "options" and column.options_source is not None)
+            # Sourced values are its params file's, read with the form (READ-25), and Haute's
+            # own are not the project's.
+            and not (
+                key == "options"
+                and (column.options_source is not None or column.name in DETAILS_OPTIONS)
+            )
         }
         if given:
             columns.append({"name": column.name, **given})
@@ -1187,7 +1192,7 @@ def form_from_files(
         "schema": {"tables": tables},
         "pages": pages,
         "sample": sample,
-        "previous": _parse(config, files, PREVIOUS_FILE, PreviousVersion).model_dump()
+        "previous": _parse(config, files, PREVIOUS_FILE, PreviousVersion).model_dump(mode="json")
         if PREVIOUS_FILE in files
         else None,
     }

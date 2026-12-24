@@ -5384,10 +5384,8 @@ Out of scope:
   version in its panel, or press Close MTA in the workbench's Preview and save it." Two ports of one name while it is on: "The
   Workbench Input's port 'previous_policy_input' is table 'previous_policy''s own and the
   previous version of 'policy''s: rename the table, or turn Previous version off."
-- A preview request giving both a form and a sample is refused with 422, "Give
-  workbench_form for a whole form or workbench_sample for a sample over the saved one,
-  not both.", and a sample whose cells are not text or ticks, or past the request's
-  bounds, with the request's standard 422.
+- A preview request whose sample has cells that are not text or ticks, or is past the
+  request's bounds, is refused with the request's standard 422.
 - A request whose rows of a many-row input table do not each hold its index's value, or
   hold one twice, is refused before it is priced: "ce_equipment's rows 2 and 5 hold item_number 3;
   each row's item_number is its own." A deployed `/quote` answers it as a quote that does

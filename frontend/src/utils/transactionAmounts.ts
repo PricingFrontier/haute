@@ -8,7 +8,7 @@
  * server's rules are `src/haute/_workbench_amounts.py`, held to one set of examples with these
  * (`fixtures/transactionAmounts.json`). Who types which on which entry is `entryTyping`'s.
  */
-import type { SchemaColumn, SchemaTable } from "../api/types"
+import type { EntryCharge, SchemaColumn, SchemaTable } from "../api/types"
 import { AMOUNTS_NAME, blankColumn, type Block, identityNames, isOutputColumn, ownInputs, STORE_NAME_LENGTH, tableColumns, type TransactionType } from "./quoteIdentity"
 
 /** How a field is charged: `term`, changed and refunded for the days left, or `once`, on the entries `on` names. */
@@ -19,7 +19,7 @@ type Table = Pick<SchemaTable, "name" | "inputs" | "outputs">
 const OVERRIDE = "_override"
 const CHARGED = "_charged"
 const REFUND_FEES = "refund_fees"
-const OVERRIDE_REASON = "override_reason"
+export const OVERRIDE_REASON = "override_reason"
 const TOTAL_CHARGED = `total${CHARGED}`
 /** The decimal places every amount is rounded to until the project gives `premium` others. */
 const AMOUNT_DECIMALS = 2
@@ -42,6 +42,13 @@ export const amountFields = (table: Table): SchemaColumn[] => tableColumns(table
 
 /** The two columns Haute makes for the field `name`: the one typed over what it charges, and what it charges. */
 export const madeFor = (name: string): readonly [override: string, charged: string] => [`${name}${OVERRIDE}`, `${name}${CHARGED}`]
+
+/** What an entry charges by the columns of `transaction_amounts` that hold it, each null where it cannot be worked out (`charged_amounts`). */
+export type ChargedAmounts = Readonly<Record<string, number | null>>
+
+/** `charge`, an entry's as it was worked out, as `ChargedAmounts`; none for an entry not priced. */
+export const chargedAmounts = (charge: EntryCharge | null): ChargedAmounts =>
+  charge === null ? {} : { ...Object.fromEntries(charge.lines.map((line) => [madeFor(line.field)[1], line.charged])), [TOTAL_CHARGED]: charge.total }
 
 /** A column Haute makes, and the field it is made for; null for one it makes once in the table. */
 interface MadeColumn {
@@ -76,8 +83,8 @@ export function amountKind(table: Table, name: string): AmountKind | null {
 /**
  * The entries an underwriter types the column `name` of the `transaction_amounts` `table` on;
  * none for one the pipeline or Haute fills, and null for one that is none of its. A field typed
- * on an MTA has its own box there, so its override is typed on a cancellation alone
- * (`amount_typed_on`).
+ * on an MTA has its own box there, and one charged on cancellations is no charge of an MTA's, so
+ * the override of either is typed on a cancellation alone (`amount_typed_on`).
  */
 export function amountTypedOn(table: Table, name: string): readonly TransactionType[] | null {
   const kind = amountKind(table, name)
@@ -87,7 +94,7 @@ export function amountTypedOn(table: Table, name: string): readonly TransactionT
   const own = typed.find((field) => field.name === name)
   if (own !== undefined) return own.charge?.on ?? []
   const over = typed.find((field) => madeFor(field.name)[0] === name)
-  return over?.charge?.on.includes("mta") ? ["cancellation"] : ["mta", "cancellation"]
+  return over?.charge?.on.some((entry) => entry !== "new") ? ["cancellation"] : ["mta", "cancellation"]
 }
 
 /**

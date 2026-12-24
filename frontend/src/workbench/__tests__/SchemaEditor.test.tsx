@@ -970,7 +970,8 @@ describe("SchemaEditor", () => {
     expect(rulesOf("transaction_type")).toEqual([])
     expect(rulesOf("effective_date")).toEqual([])
     expect(rulesOf("cancellation_reason")).toEqual(["Placeholder", "Allowed"])
-    expect(rulesOf("cancellation_fee")).toEqual(["Placeholder", "Range"])
+    expect(rulesOf("cancelled_from_inception")).toEqual([])
+    expect(rulesOf("rates_basis")).toEqual(["Placeholder"])
     expect(rulesOf("insured")).toEqual(["Default", "Placeholder", "Required", "Allowed"])
   })
 
@@ -984,10 +985,10 @@ describe("SchemaEditor", () => {
     expect(nameFields(tableNamed("quote_details"))).toEqual([
       "quote_reference", "quote_option", "quote_name", "insured", "broker",
       "inception_date", "expiry_date", "is_renewal", "transaction_type", "effective_date",
-      "cancellation_reason", "cancellation_fee", "validation_passed",
+      "cancellation_reason", "cancelled_from_inception", "rates_basis", "validation_passed",
     ])
-    expect(shown.getByText("13 cols")).toBeInTheDocument()
-    expect(shown.getAllByRole("button", { name: /^Label and rules of / })).toHaveLength(11)
+    expect(shown.getByText("14 cols")).toBeInTheDocument()
+    expect(shown.getAllByRole("button", { name: /^Label and rules of / })).toHaveLength(12)
     // A column the app sets that is shown: its name fixed, as every column's here is.
     expect(within(shown.getByTestId("schema-column-validation_passed")).getByRole("textbox", { name: "Column name" })).toHaveAttribute("readonly")
     for (const name of ["quote_reference", "quote_option"]) {
@@ -1011,7 +1012,7 @@ describe("SchemaEditor", () => {
     fireEvent.change(search, { target: { value: "insured" } })
     expect(nameFields(tableNamed("quote_details"))).toEqual(["insured"])
     expect(current()).toEqual(original)
-    expect(current().schema.tables[0].inputs).toHaveLength(21)
+    expect(current().schema.tables[0].inputs).toHaveLength(23)
     expect(useWorkbenchFormStore.getState().undoStack).toEqual([])
   })
 
@@ -1038,7 +1039,7 @@ describe("SchemaEditor", () => {
       const groups = within(tableNamed(each.name)).getAllByRole("group")
       expect(groups[0]).toBe(keys)
       // Every column has exactly one row, including keys shared by the two sides.
-      expect(within(tableNamed(each.name)).getAllByTestId(/^schema-column-[a-z_]+$/)).toHaveLength(each.name === "quote_details" ? 13 : each.inputs.length + each.outputs.length)
+      expect(within(tableNamed(each.name)).getAllByTestId(/^schema-column-[a-z_]+$/)).toHaveLength(each.name === "quote_details" ? 14 : each.inputs.length + each.outputs.length)
     }
     expect(everyName("items", "Inputs")).toEqual(["value"])
     expect(everyName("items", "Outputs")).toEqual(["premium"])
@@ -1046,7 +1047,7 @@ describe("SchemaEditor", () => {
     expect(everyName("policy_details", "Outputs")).toEqual(["rate"])
     expect(everyName("cover", "Inputs")).toEqual(["state"])
     expect(everyName("layers", "Outputs")).toEqual(["limit"])
-    expect(everyName("quote_details", "Inputs")).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "transaction_type", "effective_date", "cancellation_reason", "cancellation_fee", "validation_passed"])
+    expect(everyName("quote_details", "Inputs")).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "transaction_type", "effective_date", "cancellation_reason", "cancelled_from_inception", "rates_basis", "validation_passed"])
     expect(screen.queryByTestId(/^schema-output-carried-/)).toBeNull()
 
     const search = screen.getByRole("textbox", { name: "Search fields" })
@@ -1777,7 +1778,7 @@ describe("SchemaEditor", () => {
       fireEvent.keyDown(field, { key: "Enter" })
 
       expect(heads()).toEqual([["Quote_Reference", "quote_option"], ["Quote_Reference", "quote_option"], ["Quote_Reference", "quote_option"]])
-      expect(current().schema.tables[0].inputs).toHaveLength(21)
+      expect(current().schema.tables[0].inputs).toHaveLength(23)
       expect(toasts()).toEqual([])
       expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
     })

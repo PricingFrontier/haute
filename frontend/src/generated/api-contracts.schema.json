@@ -2046,6 +2046,100 @@
       "title": "CatalogListResponse",
       "type": "object"
     },
+    "ChangedInput": {
+      "additionalProperties": false,
+      "description": "One input that differs between two versions, or a row that only one of them has.",
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before"
+        },
+        "change": {
+          "enum": [
+            "changed",
+            "added",
+            "removed"
+          ],
+          "title": "Change",
+          "type": "string"
+        },
+        "column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Row"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "table",
+        "row",
+        "change",
+        "column",
+        "before",
+        "after"
+      ],
+      "title": "ChangedInput",
+      "type": "object"
+    },
     "Charge": {
       "additionalProperties": false,
       "description": "How a field of ``transaction_amounts`` is charged.",
@@ -2082,6 +2176,98 @@
         "in_total"
       ],
       "title": "Charge",
+      "type": "object"
+    },
+    "ChargeLine": {
+      "additionalProperties": false,
+      "description": "What an entry charges for one field of ``transaction_amounts``.",
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "After"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Before"
+        },
+        "charged": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Charged"
+        },
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "in_total": {
+          "title": "In Total",
+          "type": "boolean"
+        },
+        "override": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Override"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Why"
+        },
+        "worked_out": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Worked Out"
+        }
+      },
+      "required": [
+        "field",
+        "before",
+        "after",
+        "worked_out",
+        "why",
+        "override",
+        "charged",
+        "in_total"
+      ],
+      "title": "ChargeLine",
       "type": "object"
     },
     "ChartAxes": {
@@ -5051,6 +5237,145 @@
         "source_handle_input_names"
       ],
       "title": "EditorIdentityResponseNode",
+      "type": "object"
+    },
+    "EntryCharge": {
+      "additionalProperties": false,
+      "description": "What an entry charges and what that was worked out from: a pricing answers it, and the\nhistory keeps it of each save.",
+      "properties": {
+        "changed": {
+          "items": {
+            "$ref": "#/$defs/ChangedInput"
+          },
+          "title": "Changed",
+          "type": "array"
+        },
+        "days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Days"
+        },
+        "days_left": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Days Left"
+        },
+        "kind": {
+          "enum": [
+            "new",
+            "mta",
+            "cancellation"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/ChargeLine"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "notices": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notices",
+          "type": "array"
+        },
+        "other": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OtherRates"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rates_basis": {
+          "anyOf": [
+            {
+              "enum": [
+                "Inception",
+                "Effective date"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rates Basis"
+        },
+        "rating_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rating Date"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "term": {
+          "items": {
+            "$ref": "#/$defs/TermEntryOutput"
+          },
+          "title": "Term",
+          "type": "array"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total"
+        }
+      },
+      "required": [
+        "kind",
+        "rates_basis",
+        "rating_date",
+        "days",
+        "days_left",
+        "lines",
+        "total",
+        "reason",
+        "term",
+        "other",
+        "changed",
+        "notices"
+      ],
+      "title": "EntryCharge",
       "type": "object"
     },
     "EvaluationDateRangePayload": {
@@ -20898,6 +21223,49 @@
       "title": "OptionsSource",
       "type": "object"
     },
+    "OtherRates": {
+      "additionalProperties": false,
+      "description": "What an MTA would charge in all on the rates it is not at, or why that is not known.",
+      "properties": {
+        "rates_basis": {
+          "enum": [
+            "Inception",
+            "Effective date"
+          ],
+          "title": "Rates Basis",
+          "type": "string"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Why"
+        }
+      },
+      "required": [
+        "rates_basis",
+        "total",
+        "why"
+      ],
+      "title": "OtherRates",
+      "type": "object"
+    },
     "OutputAssembleDryRunResponse": {
       "properties": {
         "document": {
@@ -22541,7 +22909,7 @@
       "type": "object"
     },
     "PreviewNodeResponse": {
-      "description": "Full preview response — extends ``NodeResult`` with graph-wide metadata.\n\nInherits all per-node fields (status, row_count, columns, preview, etc.)\nand adds ``timings``, ``memory``, and ``node_statuses`` for the full graph\ncontext. It names nodes by runtime key, each addressed in ``node_addresses``\n(specs/server-api/low-level.md, \"Node addresses\"); it belongs to its request's\ntarget, so it does not name that again. A request with ``canvas_details`` false\nis answered with the target's own fields, its port previews and seed plan only:\nthe graph-wide lists and maps are empty and there are no execution metrics.",
+      "description": "Full preview response — extends ``NodeResult`` with graph-wide metadata.\n\nInherits all per-node fields (status, row_count, columns, preview, etc.)\nand adds ``timings``, ``memory``, and ``node_statuses`` for the full graph\ncontext. It names nodes by runtime key, each addressed in ``node_addresses``\n(specs/server-api/low-level.md, \"Node addresses\"); it belongs to its request's\ntarget, so it does not name that again.",
       "properties": {
         "available_columns": {
           "items": {
@@ -22958,22 +23326,67 @@
     },
     "PreviousVersion": {
       "additionalProperties": false,
-      "description": "The version of the policy an MTA or a cancellation is made from, as a request's\n:data:`PREVIOUS_KEY` holds it: its inputs and its outputs, each table's under its name,\nan object for a one-row table and a list for a many-row one. Read through the tables\n(``haute._workbench_input.read_quote``), which say what does not fit them. The editor\ncarries it, so a whole number past 2^53, which a browser would round, is its text, and\n:func:`haute._workbench_tables.previewed_quote` reads it back.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request's\n:data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its\ninputs, each table's under its name, an object for a one-row table and a list for a many-row\none; the first day a change of it can take effect on; what the pipeline priced it at, of the\noutputs of ``transaction_amounts``; and what each bound and actioned entry of its term\ncharged, in the order they were made. The editor carries it, so a whole number past 2^53,\nwhich a browser would round, is its text, and\n:func:`haute._workbench_tables.version_in_request` reads it back.\n\nOne an earlier Haute kept, with the version's outputs and no charges, is read as holding\nneither (``charges`` None), so that the project opens: nothing prices a change of it.",
       "properties": {
+        "charges": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/TermEntryOutput"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Charges"
+        },
+        "earliest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Earliest"
+        },
         "inputs": {
           "additionalProperties": true,
           "title": "Inputs",
           "type": "object"
         },
-        "outputs": {
-          "additionalProperties": true,
-          "title": "Outputs",
-          "type": "object"
+        "priced": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Priced"
         }
       },
       "required": [
         "inputs",
-        "outputs"
+        "earliest",
+        "priced",
+        "charges"
       ],
       "title": "PreviousVersion",
       "type": "object"
@@ -26257,6 +26670,122 @@
         }
       },
       "title": "TableV2",
+      "type": "object"
+    },
+    "TermEntry": {
+      "additionalProperties": false,
+      "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it.",
+      "properties": {
+        "amounts": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amounts"
+        },
+        "counted": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Counted"
+        },
+        "from": {
+          "title": "From",
+          "type": "string"
+        },
+        "option": {
+          "title": "Option",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "option",
+        "from"
+      ],
+      "title": "TermEntry",
+      "type": "object"
+    },
+    "TermEntryOutput": {
+      "additionalProperties": false,
+      "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it.",
+      "properties": {
+        "amounts": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amounts"
+        },
+        "counted": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Counted"
+        },
+        "from": {
+          "title": "From",
+          "type": "string"
+        },
+        "option": {
+          "title": "Option",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "option",
+        "from",
+        "counted",
+        "amounts"
+      ],
+      "title": "TermEntryOutput",
       "type": "object"
     },
     "TextBoxWidget": {
@@ -30138,8 +30667,37 @@
       "type": "object"
     },
     "WorkbenchAppPreviousVersion": {
-      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous``: its inputs and its outputs, each table's under its name.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's\nunder its name, the first day a change of it can take effect on, what it was priced at, on an\nMTA alone, and what each entry of its term charged, which one an earlier Haute kept lacks. Its\nwhole numbers are as they are, so it is read by no browser.",
       "properties": {
+        "charges": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/TermEntry"
+              },
+              "maxItems": 10000,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Charges"
+        },
+        "earliest": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Earliest"
+        },
         "inputs": {
           "additionalProperties": true,
           "maxProperties": 10000,
@@ -30149,19 +30707,35 @@
           "title": "Inputs",
           "type": "object"
         },
-        "outputs": {
-          "additionalProperties": true,
-          "maxProperties": 10000,
-          "propertyNames": {
-            "maxLength": 512
-          },
-          "title": "Outputs",
-          "type": "object"
+        "priced": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxProperties": 10000,
+              "propertyNames": {
+                "maxLength": 512
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Priced"
         }
       },
       "required": [
-        "inputs",
-        "outputs"
+        "inputs"
       ],
       "title": "WorkbenchAppPreviousVersion",
       "type": "object"
@@ -30241,8 +30815,11 @@
       "type": "object"
     },
     "WorkbenchAppPriceResponse": {
-      "description": "The quote priced: each output table's rows by name, and the request that was priced.",
+      "description": "The quote priced: each output table's rows by name, none for a cancellation, which nothing\nprices, the request that was priced and what the quote charges.",
       "properties": {
+        "charge": {
+          "$ref": "#/$defs/EntryCharge"
+        },
         "request": {
           "additionalProperties": true,
           "title": "Request",
@@ -30262,7 +30839,8 @@
       },
       "required": [
         "tables",
-        "request"
+        "request",
+        "charge"
       ],
       "title": "WorkbenchAppPriceResponse",
       "type": "object"
@@ -31298,6 +31876,17 @@
     "WorkbenchAppQuoteEndorsing": {
       "description": "A quote opened to endorse: each row of its many-row tables names the stored row it is, and\n``leaves`` is the label of each MTA and cancellation at quote that endorsing it leaves out of\ndate.",
       "properties": {
+        "charge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EntryCharge"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "dropped": {
           "items": {
             "type": "string"
@@ -31371,6 +31960,7 @@
         "tables",
         "request",
         "dropped",
+        "charge",
         "moved",
         "leaves"
       ],
@@ -31437,8 +32027,19 @@
       "type": "object"
     },
     "WorkbenchAppQuoteResponse": {
-      "description": "A quote with what it holds: its values as on the release's sheets, its output tables\nas the pricing rendered them (null while unpriced), the request its values price as, and\neach row that no longer fits the sheets, ``table row N (value)``. ``moved`` says a save's\nprices, made again on the server, are not the ones the page showed.",
+      "description": "A quote with what it holds: its values as on the release's sheets, its output tables\nas the pricing rendered them (null while unpriced), the request its values price as, and\neach row that no longer fits the sheets, ``table row N (value)``. ``charge`` is what its last\nsave worked out that it charges, null when that was nothing. ``moved`` says a save's prices or\ncharges, made again on the server, are not the ones the page showed.",
       "properties": {
+        "charge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EntryCharge"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "dropped": {
           "items": {
             "type": "string"
@@ -31505,13 +32106,14 @@
         "tables",
         "request",
         "dropped",
+        "charge",
         "moved"
       ],
       "title": "WorkbenchAppQuoteResponse",
       "type": "object"
     },
     "WorkbenchAppQuoteSaveRequest": {
-      "description": "The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated\nsave write once; ``shown`` is the prices the page showed for these values, priced again\non the server and kept, or null to save the quote unpriced.",
+      "description": "The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated\nsave write once; ``shown`` is the prices the page showed for these values, priced again\non the server and kept, or null to save the quote unpriced; ``shown_charge`` is what it showed\neach field charging, by the name of the column that holds it, null when it showed none.",
       "properties": {
         "form_revision": {
           "maxLength": 512,
@@ -31556,6 +32158,32 @@
           ],
           "default": null,
           "title": "Shown"
+        },
+        "shown_charge": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxProperties": 10000,
+              "propertyNames": {
+                "maxLength": 512
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shown Charge"
         },
         "values": {
           "additionalProperties": {
@@ -31830,10 +32458,6 @@
           "title": "Pipeline Name",
           "type": "string"
         },
-        "previous_version": {
-          "title": "Previous Version",
-          "type": "boolean"
-        },
         "principal": {
           "title": "Principal",
           "type": "string"
@@ -31853,8 +32477,7 @@
         "quotes",
         "edit_role",
         "can_edit",
-        "environment",
-        "previous_version"
+        "environment"
       ],
       "title": "WorkbenchAppReleaseResponse",
       "type": "object"
@@ -32314,11 +32937,6 @@
           "title": "Input Mapping",
           "type": "object"
         },
-        "previous_version": {
-          "description": "Whether the node also gives the version of the policy an MTA or a cancellation is made\nfrom, each of the form's tables again under `previous_<table>_input` and\n`previous_<table>_output`. Off unless `true`.",
-          "title": "Previous Version",
-          "type": "boolean"
-        },
         "sample": {
           "additionalProperties": true,
           "description": "The form's sample quote, given to the node where it runs; never stored in its config file.",
@@ -32488,6 +33106,58 @@
         "values"
       ],
       "title": "WorkbenchParamFileResponse",
+      "type": "object"
+    },
+    "WorkbenchPriceResponse": {
+      "description": "What pricing a form's sample gave: the sample as the server typed it, with the version it\nchanges (``sample``), each output table's rows by its name (``tables``), none for a\ncancellation, which no pipeline prices, and what it charges (``charge``). Where the pipeline\ncould not price it they are empty and ``error`` says why.",
+      "properties": {
+        "charge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EntryCharge"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "sample": {
+          "additionalProperties": true,
+          "title": "Sample",
+          "type": "object"
+        },
+        "tables": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "title": "Tables",
+          "type": "object"
+        }
+      },
+      "required": [
+        "sample",
+        "tables",
+        "charge",
+        "error"
+      ],
+      "title": "WorkbenchPriceResponse",
       "type": "object"
     },
     "WorkbenchStatusResponse": {
@@ -32955,10 +33625,6 @@
           "title": "Port",
           "type": "string"
         },
-        "previous": {
-          "title": "Previous",
-          "type": "boolean"
-        },
         "reference": {
           "anyOf": [
             {
@@ -32990,7 +33656,6 @@
       "required": [
         "name",
         "side",
-        "previous",
         "port",
         "rows",
         "columns",
@@ -33004,15 +33669,8 @@
       "type": "object"
     },
     "WorkbenchTablesResponse": {
-      "description": "The workbench's tables, as the pipeline holds them, as its form defines them now.\n\n``tables`` are the Workbench Input's, and ``previous_tables`` those it holds beside them\nwith Previous version on; ``sample`` is the sample quote typed while building, as a\nrequest holds it: ``{}`` for none; ``response_tables`` are the tables a priced quote\nfills in, in the same shape, which a Workbench Output fills: ``[]`` for none.",
+      "description": "The workbench's tables, as the pipeline holds them, as its form defines them now.\n\n``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while building,\nas the pipeline is sent it: ``{}`` for none; ``response_tables`` are the tables a priced\nquote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.",
       "properties": {
-        "previous_tables": {
-          "items": {
-            "$ref": "#/$defs/WorkbenchTable"
-          },
-          "title": "Previous Tables",
-          "type": "array"
-        },
         "response_tables": {
           "items": {
             "$ref": "#/$defs/WorkbenchTable"
@@ -33035,7 +33693,6 @@
       },
       "required": [
         "tables",
-        "previous_tables",
         "sample",
         "response_tables"
       ],
@@ -34030,6 +34687,9 @@
     "WorkbenchParamFileResponse": {
       "$ref": "#/$defs/WorkbenchParamFileResponse"
     },
+    "WorkbenchPriceResponse": {
+      "$ref": "#/$defs/WorkbenchPriceResponse"
+    },
     "WorkbenchStatusResponse": {
       "$ref": "#/$defs/WorkbenchStatusResponse"
     },
@@ -34214,6 +34874,7 @@
     "WorkbenchFormResponse",
     "WorkbenchFormSaveResponse",
     "WorkbenchParamFileResponse",
+    "WorkbenchPriceResponse",
     "WorkbenchStoreSqlResponse",
     "WorkbenchStoreCatalogueResponse",
     "WorkbenchStoreCompareResponse",
@@ -34551,6 +35212,7 @@
       "WorkbenchFormResponse",
       "WorkbenchFormSaveResponse",
       "WorkbenchParamFileResponse",
+      "WorkbenchPriceResponse",
       "WorkbenchStoreSqlResponse",
       "WorkbenchStoreCatalogueResponse",
       "WorkbenchStoreCompareResponse",

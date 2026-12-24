@@ -69,6 +69,7 @@ from haute._workbench_app import Pricing
 from haute._workbench_app_editing import EDIT_LEASE_SECONDS, EditHeldError, EditLeases
 from haute._workbench_app_endorse import Confirmations, price_warnings, unpriced
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate
+from haute._workbench_change import EntryCharge, charged_amounts
 from haute._workbench_export import (
     XLSX_MEDIA_TYPE,
     ExportRefusedError,
@@ -76,7 +77,6 @@ from haute._workbench_export import (
     quote_export,
 )
 from haute._workbench_form import (
-    CHANGE_NAMES,
     QUOTE_DETAILS_NAME,
     FormSpec,
     identity_names,
@@ -153,6 +153,9 @@ PRICE_TOLERANCE = 1e-9
 #: Prices a quote's values through the release's pipeline, with the version of the policy it
 #: changes as a request holds it (None for a new quote), or raises an HTTP error saying why not.
 Pricer = Callable[[WorkbenchValues, Mapping[str, Any] | None], Awaitable[Pricing]]
+#: Prices the details a quote's values hold for the full term, whatever change the quote is, and
+#: answers the document, or raises as :data:`Pricer` does.
+DetailsPricer = Callable[[WorkbenchValues], Awaitable[Mapping[str, Any]]]
 
 
 def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
@@ -176,8 +179,7 @@ class QuoteApp:
     form: FormSpec
     gate: StoreGate
     price: Pricer
-    #: Whether the release prices an MTA and a cancellation (``reads_previous_version``).
-    previous_version: bool
+    price_details: DetailsPricer
     editing: EditLeases = field(default_factory=EditLeases)
     confirmations: Confirmations = field(default_factory=Confirmations)
 
@@ -462,6 +464,13 @@ def _moved(
     )
 
 
+def _charge_moved(kept: EntryCharge | None, shown: Mapping[str, float | None] | None) -> bool:
+    """Whether what a save charges, *kept*, moved from what the page *shown*, by column."""
+    if shown is None or kept is None:
+        return False
+    return bool(response_changes(charged_amounts(kept), dict(shown), PRICE_TOLERANCE))
+
+
 def _without_identity(tables: Any, carrying: set[str], names: frozenset[str]) -> Any:
     """*tables* by name, the rows of those in *carrying* without the quote's identity,
     the columns *names*."""
@@ -497,19 +506,15 @@ async def change_priced(
 
 
 async def _endorsement_warnings(app: QuoteApp, work: Endorsement) -> list[dict[str, Any]]:
-    """What the endorsement *work* is to be warned of, its quote priced as it is stored and as it
-    would be endorsed, an MTA against the version it changed: where the two differ, or, when
-    either has no price, why. An app too busy to price is no warning but its refusal (503)."""
-    quote = work.quote
-    previous = None
-    if quote.kind != "new":
-        previous = await _call(app, lambda book: book.previous(quote.reference, quote.option))
+    """What the endorsement *work* is to be warned of, its quote's details priced as they are
+    stored and as they would be endorsed, on the quote's own rating date: where the two differ, or,
+    when either has no price, why. An app too busy to price is no warning but its refusal (503)."""
     documents: dict[str, Mapping[str, Any]] = {}
     problems = []
     # One after the other, so an endorsement takes one of the app's places to price.
     for which, values in (("stored", work.stored), ("endorsed", work.endorsed)):
         try:
-            documents[which] = (await app.price(values, previous)).document
+            documents[which] = await app.price_details(values)
         except RequestRefusedError as refused:
             if refused.status_code == 503:
                 raise
@@ -560,17 +565,22 @@ def quote_router(app: QuoteApp) -> APIRouter:
     router = APIRouter(prefix="/api/app")
 
     def answer(
-        opened: OpenQuote, shown: WorkbenchPricedTables | None = None
+        opened: OpenQuote, saved: WorkbenchAppQuoteSaveRequest | None = None
     ) -> WorkbenchAppQuoteResponse:
-        """*opened* as the routes answer it, with the request its values price as and, for a
-        save, whether its prices moved from those the page *shown*."""
+        """*opened* as the routes answer it, with the request its values price as and, for one
+        *saved*, whether its prices or its charges moved from those the page showed."""
         return WorkbenchAppQuoteResponse(
             quote=quote_model(opened.quote),
             values=opened.values,
             tables=opened.outputs,
             request=to_json_safe(quote_request(app.form, opened.values)),
             dropped=opened.dropped,
-            moved=_moved(app.form, opened.outputs, shown),
+            charge=opened.charge,
+            moved=saved is not None
+            and (
+                _moved(app.form, opened.outputs, saved.shown)
+                or _charge_moved(opened.charge, saved.shown_charge)
+            ),
         )
 
     @router.get("/policies", response_model=WorkbenchAppPoliciesResponse)
@@ -658,10 +668,6 @@ def quote_router(app: QuoteApp) -> APIRouter:
         _drawn_for(app, body)
         source = None
         if body.source is not None:
-            if body.source.relation in CHANGE_NAMES and not app.previous_version:
-                raise ConflictError(
-                    "This release of the app does not price changes to a policy, so it makes none."
-                )
             source = Source(
                 body.source.reference,
                 body.source.option,
@@ -700,7 +706,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
             identity,
         )
         if replay is not None:
-            return answer(replay, body.shown)
+            return answer(replay, body)
         _drawn_for(app, body)
         # Held for the actor from here to the write, so no one takes it in between.
         with _writing(app, reference, option, actor):
@@ -717,7 +723,8 @@ def quote_router(app: QuoteApp) -> APIRouter:
             ):
                 raise UnprocessableError("Type the quote first")
             priced = None
-            if body.shown is not None:
+            # Nothing prices a cancellation: the store works out what it charges as it saves it.
+            if body.shown is not None and current.kind != "cancellation":
                 # A value not of its column's type refuses the save before it is priced,
                 # naming each.
                 await _call(app, lambda _book: input_rows(app.form, values, identity))
@@ -727,7 +734,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     else await _call(app, lambda book: book.previous(reference, option), identity)
                 )
                 pricing = await app.price(values, previous)
-                priced = PricedOutputs(app.release_id, pricing.document)
+                priced = PricedOutputs(app.release_id, pricing.priced.document, pricing.priced.old)
             saved = await _call(
                 app,
                 lambda book: book.save(
@@ -742,7 +749,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 ),
                 identity,
             )
-            return answer(saved, body.shown)
+            return answer(saved, body)
 
     @router.get("/quotes/{reference}/{option}/endorse", response_model=WorkbenchAppQuoteEndorsing)
     async def open_to_endorse(
@@ -944,9 +951,8 @@ def quote_router(app: QuoteApp) -> APIRouter:
         opened = await _call(
             app, lambda book: book.read_to_export(reference, option, release=running), identity
         )
+        # A cancellation, which nothing prices, names none.
         release = opened.quote.priced_release
-        # Nothing but a draft, refused above, is without a price.
-        assert release is not None
         try:
             file_name, data = await run_in_threadpool(
                 quote_export, app.form, body.component, opened.values, opened.outputs or {}, release

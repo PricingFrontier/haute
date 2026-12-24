@@ -56,7 +56,9 @@ export const QUOTE_DETAILS_AFTER_REFERENCE = [
   ["transaction_type", "str"],
   ["effective_date", "date"],
   ["cancellation_reason", "str"],
-  ["cancellation_fee", "float"],
+  ["cancelled_from_inception", "bool"],
+  ["rates_basis", "str"],
+  ["rating_date", "date"],
   ["stage", "str"],
   ["assignee", "str"],
   ["archived", "bool"],
@@ -92,6 +94,7 @@ export const detailsColumns = (reference: string = DEFAULT_REFERENCE): ReadonlyA
 const MANAGED_AFTER_REFERENCE: readonly QuoteDetailName[] = [
   QUOTE_DETAILS.quote_option,
   QUOTE_DETAILS.transaction_type,
+  QUOTE_DETAILS.rating_date,
   QUOTE_DETAILS.stage,
   QUOTE_DETAILS.assignee,
   QUOTE_DETAILS.archived,
@@ -133,6 +136,21 @@ export function earliestChange(details: Readonly<Record<string, unknown>>): stri
   const days = [details[QUOTE_DETAILS.inception_date], details[QUOTE_DETAILS.effective_date]].filter((day): day is string => typeof day === "string" && day !== "")
   // ISO dates sort as the days they are.
   return days.length === 0 ? null : days.reduce((latest, day) => (day > latest ? day : latest))
+}
+
+/** Which day's rates an MTA is priced at, as `rates_basis` says it: its policy's inception's, or its own effective date's (`RATES_BASES`). */
+export const RATES_BASES = ["Inception", "Effective date"] as const
+export type RatesBasis = (typeof RATES_BASES)[number]
+
+/**
+ * The day, as ISO text, whose rates price the entry whose quote_details are `details`: the
+ * effective date on an MTA at the effective date's rates, and the inception date on every
+ * other; null while that day is not given (`rating_date`).
+ */
+export function ratingDate(details: Readonly<Record<string, unknown>>): string | null {
+  const effective = details[QUOTE_DETAILS.transaction_type] === "mta" && details[QUOTE_DETAILS.rates_basis] === RATES_BASES[1]
+  const day = details[effective ? QUOTE_DETAILS.effective_date : QUOTE_DETAILS.inception_date]
+  return typeof day === "string" && day !== "" ? day : null
 }
 
 /**

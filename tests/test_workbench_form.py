@@ -1270,19 +1270,17 @@ def test_a_form_holding_hautes_quote_details_reads_and_writes_as_it_is() -> None
     assert with_own_tables(spec) is spec
 
 
-def test_a_cancellations_reason_takes_allowed_values_and_its_fee_a_range() -> None:
+def test_a_cancellations_reason_takes_allowed_values() -> None:
     def ruled(table: dict[str, Any]) -> None:
         table["inputs"][DETAIL["cancellation_reason"]].update(
             options=["Sold", "Not taken up"],
             options_source={"file": "reasons.csv", "column": "reason"},
         )
-        table["inputs"][DETAIL["cancellation_fee"]].update(min=0, max=50)
 
     spec = read_document(_with_details_table(ruled))
 
     held = {column.name: column for column in spec.data_schema.tables[0].columns}
     assert held["cancellation_reason"].options == ["Sold", "Not taken up"]
-    assert (held["cancellation_fee"].min, held["cancellation_fee"].max) == (0, 50)
 
 
 #: quote_details as an earlier Haute made it: its reference under the name it had then,
@@ -1974,8 +1972,8 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
             "quote_details.cancellation_reason takes no default_value",
         ),
         (
-            lambda t: t["inputs"][DETAIL["cancellation_fee"]].update(required=True, min=0),
-            r"quote_details.cancellation_fee takes no required \[",
+            lambda t: t["inputs"][DETAIL["rates_basis"]].update(options=["Inception"]),
+            "quote_details.rates_basis takes no options",
         ),
     ],
     ids=[
@@ -1996,7 +1994,7 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
         "transaction-type-options",
         "effective-date-required",
         "reason-default",
-        "fee-required",
+        "rates-basis-options",
     ],
 )
 def test_a_quote_details_table_that_is_not_hautes_is_refused(change: Any, message: str) -> None:

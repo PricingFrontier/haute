@@ -1,13 +1,45 @@
 /**
- * The workbook an Export writes from Preview's last pricing (specs/workbench, Control flow
- * 38): the request's body and the file's name, read from `filename*`, then `filename`.
+ * Preview's pricing of the sample, asked of the server whole, and the workbook an Export
+ * writes from it (specs/workbench, Control flow 38): the request's body and the file's name,
+ * read from `filename*`, then `filename`.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { preparedGraph } from "../../test-utils/factories"
+import policyChange from "../../utils/__tests__/fixtures/policyChange.json"
 import type { FormSpec } from "../types"
-import { attachmentName, exportWorkbenchFile } from "../workbench"
+import { attachmentName, exportWorkbenchFile, priceWorkbenchSample, type PricedQuote } from "../workbench"
 
 const FORM = { name: "x" } as unknown as FormSpec
-const PRICE = { sample: { policy: { state: "NY" } }, tables: { pricing: [{ premium: 1 }] } }
+const PRICE = policyChange.price as unknown as PricedQuote
+
+describe("priceWorkbenchSample", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+  const answered = (body: unknown, status = 200) => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }))
+    vi.stubGlobal("fetch", fetch)
+    return fetch
+  }
+  const graph = preparedGraph({ nodes: [], edges: [] })
+
+  it("sends the pipeline as it is open, the form with its sample and the data source, and gives what the server priced and charged", async () => {
+    const fetch = answered({ ...PRICE, error: null })
+
+    expect(await priceWorkbenchSample(graph, FORM, "batch")).toEqual(PRICE)
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe("/api/workbench/price")
+    expect(JSON.parse(init.body as string)).toEqual({ graph: JSON.parse(JSON.stringify(graph)), form: FORM, source: "batch" })
+  })
+
+  it("fails with why the pipeline could not price the sample, and with what the server refused it for", async () => {
+    answered({ sample: {}, tables: {}, charge: null, error: "price: column 'limit' not found" })
+    await expect(priceWorkbenchSample(graph, FORM, "live")).rejects.toThrow("price: column 'limit' not found")
+
+    answered({ detail: "The pipeline has no Workbench Input, so the sheets reach nothing: add one." }, 422)
+    await expect(priceWorkbenchSample(graph, FORM, "live")).rejects.toMatchObject({ status: 422, detail: "The pipeline has no Workbench Input, so the sheets reach nothing: add one." })
+  })
+})
 
 describe("exportWorkbenchFile", () => {
   afterEach(() => {

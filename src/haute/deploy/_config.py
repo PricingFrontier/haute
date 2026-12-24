@@ -24,7 +24,6 @@ from haute._workbench_nodes import (
     connection_errors,
     form_owner,
     read_project_form,
-    unread_previous_version,
     with_tables,
 )
 from haute._workbench_tables import workbench_tables
@@ -960,8 +959,6 @@ def resolve_config(
 
         # Prune to scoring path
         pruned_graph, _kept_ids, removed_ids = prune_for_deploy(full_graph, output_node_id)
-        if unread := unread_previous_version(pruned_graph):
-            raise DeployError("\n".join(unread))
 
         # The request input: a request goes to a Quote Input or a Workbench Input and to
         # nothing else. A Data Input is data the deployment carries, never the request.

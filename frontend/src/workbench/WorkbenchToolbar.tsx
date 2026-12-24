@@ -110,7 +110,7 @@ export default function WorkbenchToolbar({
         </ToolbarColumn>
         <PolicyChangeButtons disabled={!ready || !previewing} />
         <ToolbarColumn>
-          <ValidationButton form={form} values={form?.sample ?? NO_SAMPLE} tables={price?.tables ?? null} earliest={form === null ? null : sampleEarliest(form)} disabled={!ready || !previewing} />
+          <ValidationButton form={form} values={form?.sample ?? NO_SAMPLE} price={price} earliest={form === null ? null : sampleEarliest(form)} disabled={!ready || !previewing} />
         </ToolbarColumn>
         {previewing && error !== null && (
           <span

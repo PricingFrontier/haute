@@ -1,6 +1,7 @@
 /** Quotes as the underwriter app's routes answer them, for its tests. */
 import { ApiError } from "../../api/client"
 import type {
+  EntryCharge,
   WorkbenchAppPolicyQuote,
   WorkbenchAppPolicyResponse,
   WorkbenchAppPolicyRow,
@@ -53,10 +54,26 @@ export const release: WorkbenchAppReleaseResponse = {
   edit_role: null,
   can_edit: true,
   environment: "test",
-  previous_version: true,
 }
 export const VALUES = { policy: [{ state: "NY" }] }
 export const TABLES = { premiums: [{ item: "Crane", premium: 120 }] }
+
+/** What an entry of `kind` charges, `premium` alone, as the server answers it. */
+export const charging = (premium: number | null, kind: EntryCharge["kind"] = "new", overrides: Partial<EntryCharge> = {}): EntryCharge => ({
+  kind,
+  rates_basis: kind === "mta" ? "Inception" : null,
+  rating_date: "2026-01-01",
+  days: kind === "new" ? null : 365,
+  days_left: kind === "new" ? null : 146,
+  lines: [{ field: "premium", before: null, after: premium, worked_out: premium, why: null, override: null, charged: premium, in_total: true }],
+  total: premium,
+  reason: null,
+  term: [],
+  other: null,
+  changed: [],
+  notices: [],
+  ...overrides,
+})
 
 export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchAppQuote {
   // Shown as its reference and option, unless the test names another label.
@@ -109,7 +126,7 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
   }
 }
 
-/** `ABC-1/<option>`, an MTA of the policy bound as `ABC-1/1`, or a cancellation of it, at quote. */
+/** `ABC-1/<option>`, an MTA of the policy bound as `ABC-1/1`, or a cancellation of it, which nothing prices, at quote. */
 export function changeQuote(overrides: Partial<WorkbenchAppQuote> = {}, kind: "mta" | "cancellation" = "mta"): WorkbenchAppQuote {
   const quote = appQuote({
     reference: "ABC-1",
@@ -122,9 +139,10 @@ export function changeQuote(overrides: Partial<WorkbenchAppQuote> = {}, kind: "m
     source_option: 1,
     source_label: "ABC-1/1",
     relation: kind,
+    ...(kind === "cancellation" ? { priced_release: null } : {}),
     ...overrides,
   })
-  const held = { quote_reference: quote.reference, quote_option: quote.option, inception_date: "2026-01-01", expiry_date: "2026-12-31", transaction_type: kind, effective_date: "2026-08-08", stage: quote.stage, validation_passed: true }
+  const held = { quote_reference: quote.reference, quote_option: quote.option, inception_date: "2026-01-01", expiry_date: "2026-12-31", transaction_type: kind, effective_date: "2026-08-08", ...(kind === "mta" ? { rates_basis: "Inception" } : {}), stage: quote.stage, validation_passed: true }
   return { ...quote, details: overrides.details ?? { ...quote.details, ...held } }
 }
 
@@ -160,8 +178,9 @@ export function policyOf(quotes: WorkbenchAppQuote[], overrides: Partial<Workben
 }
 
 /**
- * A quote's answer as the server gives it: the quote, its values, its prices (none while it
- * is unpriced), the request its values price as, and the rows with no place on the sheets.
+ * A quote's answer as the server gives it: the quote, its values, its prices and what it
+ * charges (none while it is unpriced), the request its values price as, and the rows with no
+ * place on the sheets.
  */
 export function answer(quote: Partial<WorkbenchAppQuote> = {}, extra: Partial<Omit<WorkbenchAppQuoteResponse, "quote">> = {}): WorkbenchAppQuoteResponse {
   const made = appQuote(quote)
@@ -169,6 +188,7 @@ export function answer(quote: Partial<WorkbenchAppQuote> = {}, extra: Partial<Om
     quote: made,
     values: VALUES,
     tables: made.priced ? TABLES : null,
+    charge: made.priced ? charging(120) : null,
     request: { policy: { state: "NY" } },
     dropped: [],
     moved: false,

@@ -5,7 +5,7 @@ keeps on both apps, the release staging runs and the release production runs, an
 the answers on the output fields the two releases share, for whoever approves production. It
 changes nothing: production's quotes are listed and opened, and each one's values, with the
 version of the policy a change is made of, are priced through the apps' own routes (a pricing
-saves nothing), signed in as the CI service principal
+saves nothing), what each charges compared with its tables, signed in as the CI service principal
 ``haute app rollout`` signs in as. A price that moves never fails the run; staging failing on
 a quote production prices does, once the report is written.
 
@@ -26,9 +26,11 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, TypeGuard
 
 from haute import _workbench_rollout as rollouts
+from haute._workbench_amounts import TOTAL_CHARGED, charged_of
 from haute._workbench_compare import (
     Move,
     SharedFields,
+    compare_charges,
     compare_quote,
     is_number,
     shared_fields,
@@ -437,6 +439,23 @@ def _tables(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
     raise _StoppedError(f"{side.environment}'s app answered a pricing without its tables.")
 
 
+def _charge(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
+    """What a pricing says the quote charges, by the ``transaction_amounts`` column each amount
+    is kept in; nothing from an app of an earlier Haute, which charges nothing."""
+    charge = _body(answer).get("charge")
+    if charge is None:
+        return {}
+    lines = charge.get("lines") if isinstance(charge, Mapping) else None
+    if not isinstance(lines, list) or not all(
+        isinstance(line, Mapping) and _named(line.get("field")) for line in lines
+    ):
+        raise _StoppedError(f"{side.environment}'s app answered a pricing without its charges.")
+    return {
+        **{charged_of(line["field"]): line.get("charged") for line in lines},
+        TOTAL_CHARGED: charge.get("total"),
+    }
+
+
 def _reference_name(form: Mapping[str, Any]) -> str:
     """The name a release's form document gives the quote's reference."""
     schema = form.get("schema")
@@ -502,6 +521,13 @@ def _quote(
                 reference, option, "baseline_failed", reason=_quote_reason(version, baseline)
             )
         previous = _body(version)
+        if not isinstance(previous.get("charges"), list):
+            return QuoteImpact(
+                reference,
+                option,
+                "not_compared",
+                reason="prod's app is of an earlier Haute, which charges no MTA or cancellation",
+            )
     before = _priced(baseline, values, previous, send, budget)
     if before.status != 200:
         return QuoteImpact(
@@ -521,8 +547,12 @@ def _quote(
     )
     if compared.why is not None:
         return QuoteImpact(reference, option, "no_longer_compares", reason=compared.why)
-    outcome: Outcome = "moved" if compared.moves else "unchanged"
-    return QuoteImpact(reference, option, outcome, moves=compared.moves)
+    moves = (
+        *compared.moves,
+        *compare_charges(_charge(baseline, before), _charge(candidate, after)),
+    )
+    outcome: Outcome = "moved" if moves else "unchanged"
+    return QuoteImpact(reference, option, outcome, moves=moves)
 
 
 def _post_pricing(url: str, headers: Mapping[str, str], body: bytes) -> HttpAnswer:

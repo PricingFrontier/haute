@@ -77,16 +77,24 @@ WHERE d.stage IN ('bound', 'actioned')
 
 A term's changes are made in the order of their dates, so the one in force is the highest option to have started in the newest term to have begun. A policy is not in force on the day its cancellation takes effect. Join your other tables on the reference and **quote_option** to read what the policy covered that day.
 
-What each term of a policy has cost in all is the sum of what its bound quote and its actioned changes each charged. With `amount` in a `pricing` table, as in [the example pipeline](../../building-the-workbench/mtas-and-cancellations.md#the-example):
+What each term of a policy has cost in all is the sum of what its bound quote and its actioned changes each charged:
 
 ```sql
-SELECT d.quote_reference, COALESCE(d.term, 1) AS term, SUM(p.amount) AS premium
+SELECT d.quote_reference, COALESCE(d.term, 1) AS term,
+       CASE WHEN COUNT(*) = COUNT(CASE WHEN d.charge_version = d.content_version
+                                       THEN a.total_charged END)
+            THEN SUM(a.premium_charged) END AS premium,
+       CASE WHEN COUNT(*) = COUNT(CASE WHEN d.charge_version = d.content_version
+                                       THEN a.total_charged END)
+            THEN SUM(a.total_charged) END AS total
 FROM quote_details AS d
-JOIN pricing AS p ON p.quote_reference = d.quote_reference
-                 AND p.quote_option = d.quote_option
+LEFT JOIN transaction_amounts AS a
+  ON a.quote_reference = d.quote_reference AND a.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
 GROUP BY d.quote_reference, COALESCE(d.term, 1);
 ```
+
+Both are empty for a term with an entry whose amounts are missing or are of an earlier save, so a cost is never understated.
 
 ## How quotes ended
 

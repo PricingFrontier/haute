@@ -3,25 +3,26 @@
  * passes every check marking it final, or actioning it, makes, red while it fails any, saying how many fail,
  * and the box it opens under it, as Display opens one: the checks failing, each by its table
  * and its column's label with what it asks for, or that nothing is failing. The checks
- * are `quoteChecks`' on the `values` typed and the `tables` their price gave as last made
- * (null for none). Pressing outside the box, or Escape, closes it, Escape
- * giving the focus back to the button.
+ * are `quoteChecks`' on the `values` typed and the `price` they were last given (null for
+ * none). Pressing outside the box, or Escape, closes it, Escape giving the focus back to the
+ * button.
  */
 import { ShieldAlert, ShieldCheck } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import type { FormSpec } from "../api/types"
+import type { PricedQuote } from "../api/workbench"
 import { EditorLabel } from "../components/form"
 import { ToolbarButton } from "../haute-ui"
 import useClickOutside from "../hooks/useClickOutside"
-import { checkLine, quoteChecks, type QuoteCheck } from "../utils/quoteChecks"
+import { checkedPrice, checkLine, quoteChecks, type QuoteCheck } from "../utils/quoteChecks"
 import { transactionType } from "../utils/quoteIdentity"
-import type { PricedRows, RowsByTable } from "../utils/sheetValues"
+import type { RowsByTable } from "../utils/sheetValues"
 
 interface ValidationButtonProps {
   /** The form whose checks are made; null until it is read. */
   form: FormSpec | null
   values: RowsByTable
-  tables: Readonly<Record<string, PricedRows>> | null
+  price: PricedQuote | null
   /** The earliest day the quote, an MTA or a cancellation, can take effect on; null for any other. */
   earliest: string | null
   disabled?: boolean
@@ -29,8 +30,8 @@ interface ValidationButtonProps {
 
 const NO_CHECKS: QuoteCheck[] = []
 
-export default function ValidationButton({ form, values, tables, earliest, disabled = false }: ValidationButtonProps) {
-  const checks = useMemo(() => (form === null ? NO_CHECKS : quoteChecks(form, values, tables, earliest)), [form, values, tables, earliest])
+export default function ValidationButton({ form, values, price, earliest, disabled = false }: ValidationButtonProps) {
+  const checks = useMemo(() => (form === null ? NO_CHECKS : quoteChecks(form, values, checkedPrice(price), earliest)), [form, values, price, earliest])
   const failing = checks.filter((check) => !check.passed)
   const [open, setOpen] = useState(false)
   if (disabled && open) setOpen(false)

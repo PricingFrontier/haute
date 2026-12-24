@@ -78,7 +78,7 @@ import {
   withIdentityPlaced,
 } from "./quoteIdentity"
 import { canonicalJson } from "./canonicalJson"
-import { keptWhole, typedOn } from "./entryTyping"
+import { keptWhole, takesRule, typedOn } from "./entryTyping"
 import { indexTextLimit } from "./indexText"
 import { isDay } from "./isoDate"
 import {
@@ -276,41 +276,17 @@ export const nameTaken = (names: readonly string[], name: string, own: string): 
  * version the sample changes count as its own do.
  */
 export const sampleHolds = (spec: FormSpec, tableName: string, name: string): boolean =>
-  [...(spec.sample[tableName] ?? []), ...previousParts(spec).flatMap((part) => previousRows(part[tableName]))].some((row) => name in row)
+  [...(spec.sample[tableName] ?? []), ...previousRows(spec, tableName), ...(tableName === AMOUNTS_NAME ? previousAmounts(spec) : [])].some((row) => name in row)
 
-/** The two blocks of the version the sample changes, its inputs and its outputs by table; none while it is a new quote. */
-const previousParts = (spec: FormSpec): Record<string, unknown>[] => (spec.previous === null ? [] : [spec.previous.inputs, spec.previous.outputs])
-
-/**
- * Moves the values of the column `columnId` of `table`, as the table was, from one of its
- * blocks to the other in the version the sample changes: each onto the row of the same
- * index, as the quote store keeps a row's inputs and outputs together, or in the same place
- * where the rows hold no index, as a table made one row and many again leaves them. No row
- * takes two, and the rows are a list where either block's are, whatever the table has become
- * since: so no value is lost, and rows that no longer fit still say so when they are priced.
- */
-function carryPrevious({ previous }: FormSpec, table: SchemaTable, columnId: string, from: Block, to: Block): void {
-  if (previous === null) return
-  const rows = previousRows(previous[to][table.name])
-  const many = Array.isArray(previous[from][table.name]) || Array.isArray(previous[to][table.name])
-  const index = many ? tableIndex(table)?.name : undefined
-  const taken = new Set<Record<string, unknown>>()
-  previousRows(previous[from][table.name]).forEach((row, at) => {
-    const key = index === undefined ? undefined : row[index]
-    const keyed = index !== undefined && key !== undefined && key !== null
-    const free = rows.filter((each, place) => !taken.has(each) && (keyed ? String(each[index]) === String(key) : place === at))
-    const kept = free[0] ?? (keyed ? { [index]: key } : {})
-    if (free.length === 0) rows.push(kept)
-    taken.add(kept)
-    if (columnId in row) kept[columnId] = row[columnId]
-    delete row[columnId]
-  })
-  if (rows.length > 0) previous[to][table.name] = many ? rows : rows[0]
+/** The rows of the table `name` in the version the sample changes: a one-row table's object, or a list of them; none while the sample is a new quote. */
+function previousRows({ previous }: FormSpec, name: string): Record<string, unknown>[] {
+  const part = previous?.inputs[name]
+  return (Array.isArray(part) ? part : [part]).filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
 }
 
-/** A table's rows in one of those blocks: its one row's object, or its list of them. */
-const previousRows = (part: unknown): Record<string, unknown>[] =>
-  (Array.isArray(part) ? part : [part]).filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
+/** What the version the sample changes was priced at, and each entry of its term charged, by the fields of `transaction_amounts`. */
+const previousAmounts = ({ previous }: FormSpec): Record<string, unknown>[] =>
+  previous === null ? [] : [previous.priced, ...(previous.charges ?? []).map((entry) => entry.amounts)].filter((amounts) => amounts !== null)
 
 /** `sum_insured` as "Sum insured": what a column is called until it has a label. */
 export const readableName = (name: string): string =>
@@ -434,8 +410,12 @@ function dropColumnUses(draft: FormSpec, tableId: string, columnId: string): voi
   dropFields(draft, gone)
   dropConditions(draft, (condition) => withoutColumn(condition, tableId, columnId))
   for (const widget of allWidgets(draft)) dropButtonUses(widget, () => false, gone)
-  for (const row of draft.sample[tableId] ?? []) delete row[columnId]
-  for (const part of previousParts(draft)) for (const row of previousRows(part[tableId])) delete row[columnId]
+  dropColumnValues(draft, tableId, columnId)
+}
+
+/** Take the values typed in a column out of the sample and of the version it changes. */
+function dropColumnValues(draft: FormSpec, tableId: string, columnId: string): void {
+  for (const row of [...(draft.sample[tableId] ?? []), ...previousRows(draft, tableId)]) delete row[columnId]
 }
 
 /**
@@ -485,7 +465,7 @@ export const withIndexAsNeeded = (spec: FormSpec, tableId: string): FormSpec => 
  * Within an edit: the index placed, then the identity, as Control flow 18 orders
  * them; and a table left with no inputs, its last moved to the outputs or removed, gives up
  * its rows in the sample, which holds input tables' alone, as the form folder's save does, and
- * in the inputs of the version the sample changes, as one left with no outputs does in its outputs.
+ * in the version the sample changes.
  * `transaction_amounts` holds the columns Haute makes for its fields as they now are.
  */
 const settleBlocks = (draft: FormSpec, tableId: string): void => {
@@ -496,7 +476,6 @@ const settleBlocks = (draft: FormSpec, tableId: string): void => {
     delete draft.sample[tableId]
     delete draft.previous?.inputs[tableId]
   }
-  if (!hasOutputs(table)) delete draft.previous?.outputs[tableId]
   if (isAmounts(table)) draft.schema.tables = draft.schema.tables.map((held) => (held === table ? withMadeColumns(table) : held))
 }
 
@@ -531,7 +510,7 @@ function renameTableUses(draft: FormSpec, from: string, to: string): void {
       ? { ...condition, table: renamed(condition.table) }
       : { ...condition, table: renamed(condition.table), field: condition.field === null ? null : field(condition.field) },
   )
-  for (const held of [draft.sample, ...previousParts(draft)] as Record<string, unknown>[]) {
+  for (const held of [draft.sample, draft.previous?.inputs ?? {}] as Record<string, unknown>[]) {
     if (from in held) {
       held[to] = held[from]
       delete held[from]
@@ -543,8 +522,9 @@ function renameTableUses(draft: FormSpec, from: string, to: string): void {
  * Each use of the column `from` of the table `tableName` made a use of `to`, its new name
  * (READ-23): where it is shown, labels a Chart's rows or has a look, what the conditions
  * test of it, what Imports read of it, give a parameter or look up beside, the Exports' cells it is
- * written into, and its sample values; and, for a column of quote_details, which alone an
- * Export's file is named by, its `{name}` in every Export's file name.
+ * written into, and its sample values; for a column of quote_details, which alone an
+ * Export's file is named by, its `{name}` in every Export's file name; and, for a field of
+ * `transaction_amounts`, what the version the sample changes was charged for it.
  */
 /**
  * A block's columns' texts once its column `from` is renamed `to`: the column's own go with
@@ -586,12 +566,16 @@ function renameColumnUses(draft: FormSpec, tableName: string, from: string, to: 
     const where = condition.where.map((test) => ({ ...test, column: own(test.column), field: test.field === null ? null : own(test.field) }))
     return isRowTotal(condition) ? { ...condition, where, column: own(condition.column) } : { ...condition, where }
   })
-  for (const row of [...(draft.sample[tableName] ?? []), ...previousParts(draft).flatMap((part) => previousRows(part[tableName]))]) {
+  const amounts = tableName === AMOUNTS_NAME ? previousAmounts(draft) : []
+  for (const row of [...(draft.sample[tableName] ?? []), ...previousRows(draft, tableName), ...amounts]) {
     if (from in row) {
       row[to] = row[from]
       delete row[from]
     }
   }
+  if (tableName !== AMOUNTS_NAME) return
+  // The names each entry's total was made of, in order as Haute keeps them.
+  for (const entry of draft.previous?.charges ?? []) if (entry.counted !== null) entry.counted = entry.counted.map(own).sort()
 }
 
 /** The settings only an input column takes, each as a column without it holds it. */
@@ -737,7 +721,7 @@ export const removeSchemaTable = (spec: FormSpec, id: string): FormSpec =>
         dropFields(draft, (field) => field.table === id)
         dropConditions(draft, (condition) => (conditionTables(condition).includes(id) ? null : condition))
         for (const widget of allWidgets(draft)) dropButtonUses(widget, (table) => table === id, (field) => field.table === id)
-        for (const held of [draft.sample, ...previousParts(draft)]) delete held[id]
+        for (const held of [draft.sample, draft.previous?.inputs ?? {}]) delete held[id]
       })
 
 /**
@@ -813,10 +797,9 @@ const fixedHead = (table: SchemaTable, block: Block): number => {
  * and the index after it stay where they are, nothing goes above them, and the index is
  * never moved by this, only with the blocks (`withIndexAsNeeded`). A column reaching the
  * outputs loses what only an input takes (`INPUT_ONLY_RULES`: its rules but Required and
- * its default) and its values in the sample, which only what is typed takes; one reaching
- * the inputs loses its validation and its message (`NO_VALIDATION`). Either keeps its values
- * in the version the sample changes, which move with it (`carryPrevious`). Then the table
- * holds its index as the server holds it (`withIndexAsNeeded`), and the identity heads its first block
+ * its default) and its values in the sample and in the version it changes, which hold only what
+ * is typed; one reaching the inputs loses its validation and its message (`NO_VALIDATION`). Then
+ * the table holds its index as the server holds it (`withIndexAsNeeded`), and the identity heads its first block
  * (`withIdentityPlaced`), so a table whose last typed input moves to its outputs has no
  * inputs left, the identity and then its index heading its outputs: Control flow 18. A field of
  * `transaction_amounts` moved to the other block is charged as a new one there where how it was
@@ -834,14 +817,13 @@ export const moveSchemaColumn = (spec: FormSpec, tableId: string, columnId: stri
     const [column] = held[own].splice(from, 1)
     if (own !== block && block === "outputs") {
       Object.assign(column, INPUT_ONLY_RULES)
-      for (const row of draft.sample[tableId] ?? []) delete row[columnId]
+      dropColumnValues(draft, tableId, columnId)
     }
     if (own !== block && block === "inputs") Object.assign(column, NO_VALIDATION)
     if (own !== block && column.charge !== null) {
       if (block === "outputs") Object.assign(column, { required: false, placeholder: "" })
       if (!takesCharge(block, column.charge)) column.charge = newCharge(block)
     }
-    if (own !== block) carryPrevious(draft, table, columnId, own, block)
     held[block].splice(at, 0, column)
     settleBlocks(draft, tableId)
   })
@@ -3607,7 +3589,8 @@ export function schemaProblems(spec: FormSpec, reservedLabels: ReadonlySet<strin
       if (!takesOptions(column.type) && column.options.length > 0) {
         const kind = column.type === "bool" ? "a tick box" : "a date"
         problems.push({ tableId: table.name, message: `${columnName} allows values, which ${kind} cannot` })
-      } else if (column.options.length > 0 && column.options_source === null) {
+      } else if (column.options.length > 0 && column.options_source === null && takesRule(table, column, "options")) {
+        // Those of a column that takes none of the project's are Haute's own, as `rates_basis`'s are.
         problems.push({ tableId: table.name, message: `${columnName} has allowed values typed in, not read from a params file` })
       }
       if (column.type === "int" || column.type === "float") {
@@ -3685,13 +3668,14 @@ const STORE_OWN_NAMES: ReadonlySet<string> = new Set([
   "note",
   "reason",
   "changes",
+  "charge",
 ])
 
 /**
  * The columns an earlier Haute's quote_details held that it makes no more, which a form drops
  * (`QUOTE_DETAILS_RETIRED` in `src/haute/_workbench_form.py`, which a test holds this to).
  */
-const QUOTE_DETAILS_RETIRED: ReadonlySet<string> = new Set(["valid_until", "currency"])
+const QUOTE_DETAILS_RETIRED: ReadonlySet<string> = new Set(["valid_until", "currency", "cancellation_fee"])
 
 /**
  * Why the quote's reference cannot be named `name` in `spec`, or null when it can. It

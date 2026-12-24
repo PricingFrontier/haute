@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect } from "react"
 import type { PreparedGraph } from "../api/types"
+import { priceWorkbenchSample } from "../api/workbench"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import useSettingsStore from "../stores/useSettingsStore"
 import useUIStore from "../stores/useUIStore"
@@ -10,7 +11,6 @@ import useWorkbenchTestQuotesStore from "../stores/useWorkbenchTestQuotesStore"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
 import { pricingBasis } from "../utils/workbenchForm"
 import PageTabs from "./PageTabs"
-import { priceSample } from "./priceSample"
 import PropertiesPanel from "./PropertiesPanel"
 import SchemaPane from "./SchemaPane"
 import SheetCanvas from "./SheetCanvas"
@@ -89,7 +89,7 @@ export default function WorkbenchView({ onSave, onSaveShortcut, isInsideSubmodel
   }, [onSave, setSaveProject])
   // The pricer prices on the document and the source as they are when it is called.
   useEffect(() => {
-    setPricer((form, workbench) => priceSample(resolveGraph(), form, workbench, useSettingsStore.getState().activeSource))
+    setPricer((form) => priceWorkbenchSample(resolveGraph(), form, useSettingsStore.getState().activeSource))
     return () => setPricer(null)
   }, [resolveGraph, setPricer])
   // Preview prices the sample; leaving it drops what waits to be priced, so nothing is

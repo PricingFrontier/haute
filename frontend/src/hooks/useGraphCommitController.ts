@@ -2,7 +2,6 @@ import useGraphStore, { canvasGraph } from "../stores/useGraphStore"
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { commitOpenDrafts } from "../components/form/useCommittedDraft"
 import useDocumentStatusStore from "../stores/useDocumentStatusStore"
-import useWorkbenchStore from "../stores/useWorkbenchStore"
 import { answer, type Part } from "../utils/answers"
 import { EditorNameCollisionError } from "../utils/editorIdentities"
 import type { Edge, Node } from "@xyflow/react"
@@ -189,7 +188,6 @@ export default function useGraphCommitController({
     graph: canvasGraph(),
     submodels: useGraphStore.getState().submodels,
     reservedApiInputFrameLabels,
-    workbench: useWorkbenchStore.getState().tables,
   }), [reservedApiInputFrameLabels])
 
   // What an identity resolution depends on: the node's own authored fields and

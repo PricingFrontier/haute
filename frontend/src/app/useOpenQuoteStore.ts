@@ -32,6 +32,7 @@ import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { answer, ask, newest, requestKind, under, watch, type Part } from "../utils/answers"
 import { QUOTE_DETAILS, referenceName, transactionType } from "../utils/quoteIdentity"
 import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
+import { chargedAmounts } from "../utils/transactionAmounts"
 import {
   applyBlock,
   endorsementKey,
@@ -46,7 +47,7 @@ import {
   type EndorsementWrite,
   type Endorsing,
 } from "./endorsing"
-import { endorseBlock, ownEarliest, takesEndorsement } from "./quoteActions"
+import { endorseBlock, ownEarliest, savedBlock, takesEndorsement } from "./quoteActions"
 import { sendChange } from "./quoteChanges"
 import {
   appDetails,
@@ -62,6 +63,7 @@ import {
   refusalOf,
   releaseMoved,
   sameQuote,
+  savedAt,
   savedPrice,
   storeRefused,
   valuesKey,
@@ -74,6 +76,7 @@ import {
   type PendingWrite,
   type QuoteWrite,
   type Refusal,
+  type SavedAt,
   type Values,
 } from "./quoteValues"
 import { editPath, navigate, routePart, type QuoteMode } from "./route"
@@ -106,8 +109,8 @@ interface OpenQuoteState {
   savedValues: Values
   /** `savedValues` as a quote (`valuesKey`), which the values on the sheets are compared with. */
   baseline: string
-  /** The output tables the quote holds, as its pricing rendered them; null while it is unpriced. */
-  savedTables: WorkbenchAppQuoteResponse["tables"]
+  /** What the quote was last saved at: its output tables, as its pricing rendered them, and what it charges; null while it was saved unpriced. */
+  savedAt: SavedAt | null
   saving: boolean
   /** A change other than a save is being made. */
   changing: boolean
@@ -216,7 +219,7 @@ const CLOSED: Closed = {
   base: null,
   savedValues: {},
   baseline: valuesKey({}),
-  savedTables: null,
+  savedAt: null,
   saving: false,
   changing: false,
   error: null,
@@ -316,9 +319,9 @@ function conflictQuote(error: unknown): WorkbenchAppQuote | null {
   return typeof quote === "object" && quote !== null && "reference" in quote && "version" in quote ? (quote as WorkbenchAppQuote) : null
 }
 
-/** What `answer` says the quote holds: its values, `values` when given, as a quote's key too, and its output tables. */
-function holding(answer: WorkbenchAppQuoteResponse, values: Values = answer.values as Values): Pick<OpenQuoteState, "savedValues" | "baseline" | "savedTables"> {
-  return { savedValues: values, baseline: valuesKey(values), savedTables: answer.tables }
+/** What `answer` says the quote holds: its values, `values` when given, as a quote's key too, and what it was saved at. */
+function holding(answer: WorkbenchAppQuoteResponse, values: Values = answer.values as Values): Pick<OpenQuoteState, "savedValues" | "baseline" | "savedAt"> {
+  return { savedValues: values, baseline: valuesKey(values), savedAt: savedAt(values, answer) }
 }
 
 /**
@@ -394,7 +397,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     // A quote that may change shows this release's price: one priced on another release is
     // priced again as it opens, as an unpriced one is.
     const ownPrice = readOnly || answer.quote.priced_release === release?.id
-    useWorkbenchPreviewStore.getState().open(values, ownPrice ? savedPrice(form, values, answer.tables, answer.request) : null, readOnly)
+    useWorkbenchPreviewStore.getState().open(values, ownPrice ? savedPrice(form, values, answer) : null, readOnly)
     set({ quote: answer.quote, base: answer.quote.version, ...holding(answer), dropped: answer.dropped })
   }
 
@@ -577,7 +580,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
           return
         }
         const back = kept === undefined ? { values, dropped: [] } : restored(form, values, kept)
-        useWorkbenchPreviewStore.getState().endorse(back.values, savedPrice(form, values, opened.tables, opened.request), endorsingSheets(form, values))
+        useWorkbenchPreviewStore.getState().endorse(back.values, savedPrice(form, values, opened), endorsingSheets(form, values))
         set((state) => ({
           quote: opened.quote,
           base: opened.quote.version,
@@ -610,7 +613,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     const key = openEndorsementKey(get())
     if (key !== null) clearDraft(key)
     const values = opened.values as Values
-    if (form !== null) useWorkbenchPreviewStore.getState().adopt(values, savedPrice(form, values, opened.tables, opened.request), true)
+    if (form !== null) useWorkbenchPreviewStore.getState().adopt(values, savedPrice(form, values, opened), true)
     set({
       quote: opened.quote,
       base: opened.quote.version,
@@ -640,11 +643,13 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
     if (!quoteEligible(form, values, appSetColumns(form, transactionType(values))) || quoteIndexProblems(form, values).length > 0) return null
     const price = preview.price
-    const shown = price !== null && price.basis === basisOf(form, values) ? (price.tables as QuoteWrite["body"]["shown"]) : null
+    const priced = price !== null && price.basis === basisOf(form, values) ? price : null
+    const shown = priced === null ? null : (priced.tables as QuoteWrite["body"]["shown"])
+    const shown_charge = priced?.charge ? chargedAmounts(priced.charge) : null
     const basis = `${valuesKey(values)}|${to}|${shown === null ? "unpriced" : "priced"}`
     const pending = heldWrite()
     const operation = pending !== null && pending.basis === basis ? pending.write.body.operation : operationKey()
-    return { basis, write: write({ operation, form_revision: revision, release: release.id, values, shown }) }
+    return { basis, write: write({ operation, form_revision: revision, release: release.id, values, shown, shown_charge }) }
   }
 
   /** The values on the sheets saved over the version they are edited over. */
@@ -756,7 +761,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     if (form !== null && valuesKey(preview.quote) === valuesKey(sent)) {
       // Read only still, when someone else took the quote while the save was made; the
       // sections the underwriter opened and closed stay so.
-      preview.adopt(values, savedPrice(form, values, answer.tables, answer.request), readOnlyReason(get()) !== null)
+      preview.adopt(values, savedPrice(form, values, answer), readOnlyReason(get()) !== null)
     } else if (form !== null) {
       // Typed over since: what was typed stays, and the details the app set reach the sheets.
       takeAppDetails(form, values)
@@ -1110,14 +1115,14 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
 /**
  * What runs an Export of `quote` on the sheets, at the version open: that of a quote final, bound,
  * actioned or not taken up, and an MTA's or a cancellation's at quote that could be actioned as it
- * stands, priced on this release with every check passed, in date, and with nothing typed
- * since it was saved (`edited`); null for any other, and while the quote is being endorsed.
+ * stands (`savedBlock`), in date, and with nothing typed since it was saved (`edited`); null for
+ * any other, and while the quote is being endorsed.
  */
 export function quoteExporter(quote: WorkbenchAppQuote | null, edited: boolean): CellsExporter | null {
   if (quote === null || quote.stage === "draft" || quote.stage === "declined") return null
   if (quote.stage === "quote") {
     const ready = !edited && !quote.archived && quote.out_of_date === null && quote.details[QUOTE_DETAILS.validation_passed] === true
-    if (!ready || quote.priced_release !== useAppStore.getState().release?.id) return null
+    if (!ready || savedBlock(quote, useAppStore.getState().release?.id) !== null) return null
   }
   return (componentId) => exportAppQuote(quote.reference, quote.option, componentId, quote.version)
 }

@@ -24,7 +24,8 @@ export type DetailRule = "required" | "min" | "max" | "options" | "options_sourc
 const CHANGE_DETAILS: Readonly<Partial<Record<QuoteDetailName, { typedOn: readonly TransactionType[]; rules: readonly DetailRule[] }>>> = {
   effective_date: { typedOn: ["mta", "cancellation"], rules: [] },
   cancellation_reason: { typedOn: ["cancellation"], rules: ["options", "options_source"] },
-  cancellation_fee: { typedOn: ["cancellation"], rules: ["min", "max"] },
+  cancelled_from_inception: { typedOn: ["cancellation"], rules: [] },
+  rates_basis: { typedOn: ["mta"], rules: [] },
 }
 
 /** The columns of quote_details an MTA and a cancellation take from the version of the policy each changes (`VERSION_DETAILS`). */

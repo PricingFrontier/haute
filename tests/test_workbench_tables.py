@@ -137,7 +137,6 @@ def side(
     return {
         "name": name,
         "side": of,
-        "previous": False,
         "port": f"{name}_{of}",
         "rows": rows,
         "columns": list(columns),
@@ -220,7 +219,6 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "equipment",
             "side": "input",
-            "previous": False,
             "port": "equipment_input",
             "rows": "many",
             "columns": [
@@ -237,7 +235,6 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "perils",
             "side": "input",
-            "previous": False,
             "port": "perils_input",
             "rows": "many",
             "columns": [
@@ -254,7 +251,6 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "policy_details",
             "side": "input",
-            "previous": False,
             "port": "policy_details_input",
             "rows": "one",
             "columns": [
@@ -271,7 +267,6 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "pricing",
             "side": "input",
-            "previous": False,
             "port": "pricing_input",
             "rows": "one",
             "columns": [*IDENTITY, {"name": "discount", "type": "float"}],
@@ -294,7 +289,6 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "equipment",
             "side": "output",
-            "previous": False,
             "port": "equipment_output",
             "rows": "many",
             "columns": [
@@ -311,7 +305,6 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "perils",
             "side": "output",
-            "previous": False,
             "port": "perils_output",
             "rows": "many",
             "columns": [
@@ -328,7 +321,6 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "layers",
             "side": "output",
-            "previous": False,
             "port": "layers_output",
             "rows": "many",
             "columns": [
@@ -346,7 +338,6 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "pricing",
             "side": "output",
-            "previous": False,
             "port": "pricing_output",
             "rows": "one",
             "columns": [*IDENTITY, {"name": "charged", "type": "float"}],
@@ -470,12 +461,9 @@ def test_a_many_row_side_that_does_not_name_its_index_as_its_kind_takes_is_refus
         )
 
 
-def test_only_the_inputs_of_the_version_a_quote_changes_hold_an_input_indexs_values() -> None:
+def test_an_input_side_holds_none_of_its_indexs_values() -> None:
     columns = [{"name": "line", "type": "int"}, {"name": "value", "type": "float"}]
     given = {"key": "line", "index_values": [1]}
-    held = {"previous": True, "port": "previous_t_input", **given}
-    [table] = parse_workbench_tables([side("t", "many", *columns, **held)], owner="Workbench Input")
-    assert table.index_values == [1]
     with pytest.raises(WorkbenchTablesError, match="holds its index's values exactly when"):
         parse_workbench_tables([side("t", "many", *columns, **given)], owner="Workbench Input")
 
@@ -781,19 +769,15 @@ def test_an_answer_of_no_rows_fits_and_a_numbered_index_of_outputs_alone_never_m
     assert output_misfit(table, [None, 1, 1], []) is None
 
 
-#: Whether a pricing's answer fits its quote's rows, which the view's ``outputMisfit`` holds
-#: itself to as well: each case's output side, its answer's keys and its request's, and the
-#: message, null when the answer fits.
+#: Whether a pricing's answer fits its quote's rows: each case's output side, its answer's
+#: keys and its request's, and the message, null when the answer fits.
 OUTPUT_MISFITS: list[dict[str, Any]] = json.loads(
-    (
-        Path(__file__).resolve().parents[1]
-        / "frontend/src/utils/__tests__/fixtures/outputMisfit.json"
-    ).read_text(encoding="utf-8")
+    (Path(__file__).parent / "fixtures/output_misfit.json").read_text(encoding="utf-8")
 )["cases"]
 
 
 @pytest.mark.parametrize("case", OUTPUT_MISFITS, ids=[case["name"] for case in OUTPUT_MISFITS])
-def test_an_answer_misfitting_its_quotes_rows_is_said_by_the_rule_the_view_applies(
+def test_an_answer_misfitting_its_quotes_rows_is_said(
     case: dict[str, Any],
 ) -> None:
     (table,) = parse_workbench_tables([case["table"]], owner="Workbench Output")
@@ -954,7 +938,7 @@ _REFUSED = {
         "(tables[0].path: Extra inputs are not permitted)",
     ),
     "a key missing": (
-        [{"name": "a", "side": "input", "previous": False, "port": "a_input", "reference": None}],
+        [{"name": "a", "side": "input", "port": "a_input", "reference": None}],
         "(tables[0].rows: Field required)",
     ),
     "a side missing": (
@@ -1521,7 +1505,9 @@ def test_quote_details_reaches_the_pipeline_without_the_details_the_app_changes(
         "transaction_type",
         "effective_date",
         "cancellation_reason",
-        "cancellation_fee",
+        "cancelled_from_inception",
+        "rates_basis",
+        "rating_date",
         "created_date",
         "created_by",
     ]
@@ -1881,7 +1867,6 @@ def test_output_tables_become_the_workbench_outputs_tables_in_schema_order() -> 
         {
             "name": "layer_premiums",
             "side": "output",
-            "previous": False,
             "port": "layer_premiums_output",
             "rows": "many",
             "columns": [
@@ -1899,7 +1884,6 @@ def test_output_tables_become_the_workbench_outputs_tables_in_schema_order() -> 
         {
             "name": "pricing_output",
             "side": "output",
-            "previous": False,
             "port": "pricing_output_output",
             "rows": "one",
             "columns": [*IDENTITY, {"name": "charged_premium", "type": "float"}],

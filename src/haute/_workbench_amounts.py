@@ -165,8 +165,8 @@ def amount_kind(name: str, fields: Mapping[str, bool]) -> AmountKind | None:
 def amount_typed_on(name: str, fields: Mapping[str, Charge]) -> frozenset[TransactionType]:
     """The entries an underwriter types the column *name* on, in a table whose typed fields are
     *fields*, each with how it is charged; none for a column the pipeline or Haute fills. A
-    field typed on an MTA has its own box there, so its override is typed on a cancellation
-    alone."""
+    field typed on an MTA has its own box there, and one charged on cancellations is no charge
+    of an MTA's, so the override of either is typed on a cancellation alone."""
     if name in fields:
         return frozenset(fields[name].on)
     if name == REFUND_FEES:
@@ -176,7 +176,7 @@ def amount_typed_on(name: str, fields: Mapping[str, Charge]) -> frozenset[Transa
     if not name.endswith(OVERRIDE):
         return frozenset()
     own = fields.get(name.removesuffix(OVERRIDE))
-    if own is not None and "mta" in own.on:
+    if own is not None and {"mta", "cancellation"} & {*own.on}:
         return frozenset({"cancellation"})
     return frozenset({"mta", "cancellation"})
 

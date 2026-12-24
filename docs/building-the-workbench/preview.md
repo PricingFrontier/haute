@@ -104,12 +104,11 @@ When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a
 
 Make the sample a change to the policy it holds, to see the pipeline price a mid-term adjustment (MTA) or a cancellation ([MTAs and Cancellations](mtas-and-cancellations.md) builds a pipeline that does):
 
-1. Turn on **Previous version** in the [Workbench Input](../building-models/nodes/workbench-input.md#previous-version)'s panel.
-2. In Preview, type a quote with its inception and expiry dates, and wait for its price.
-3. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the expiry date.
-4. Type the change. The price is now the change's.
+1. In Preview, type a quote with its inception and expiry dates, and wait for its price.
+2. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the expiry date.
+3. Type the change. The price is now the changed policy's, for the full term.
 
-The quote as it was priced becomes the previous version. The button you pressed now says **Close MTA** or **Close cancellation**. Press it to make the sample a new quote again, with everything you've typed kept. To go back to the quote as it was before the change, press **Undo** instead.
+The quote as it was priced becomes the policy being changed. The button you pressed now says **Close MTA** or **Close cancellation**. Press it to make the sample a new quote again, with everything you've typed kept. To go back to the quote as it was before the change, press **Undo** instead.
 
 | | What you can type |
 |---|---|
@@ -117,11 +116,10 @@ The quote as it was priced becomes the previous version. The button you pressed 
 | **Cancel policy** | The effective date, the cancellation reason and the cancellation fee, where a sheet shows them |
 
 - Press **Cancel policy** on a priced MTA to cancel the policy as the MTA left it, from the MTA's effective date onwards. A cancellation can't be changed.
-- If you turn **Previous version** off while the sample is an MTA or a cancellation, pricing fails until you close it.
 - **Reset** clears the sheets as well, for an empty new quote.
-- Renaming, moving or removing a table or a column does the same to the previous version. After another change to the schema, such as a column's type, the previous version may no longer fit it, and pricing says where. Press **Reset** and make the change again.
+- Renaming, moving or removing a table or a column does the same to the policy being changed. After another change to the schema, such as a column's type, that policy may no longer fit it, and pricing says where. Press **Reset** and make the change again.
 
-**MTA** and **Cancel policy** are greyed out until **Previous version** is on and the sample is priced with both its dates.
+**MTA** and **Cancel policy** are greyed out until the sample is priced with both its dates.
 
 ## Validation
 

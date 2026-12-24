@@ -596,27 +596,11 @@ describe("client runtime contracts", () => {
     })
   })
 
-  it("previewNode sends workbench_form when given a form, omits it otherwise", async () => {
-    const form = { name: "Commercial property" } as unknown as FormSpec
-    mockFetch.mockReturnValue(jsonResponse(loadUiContractFixture("preview_node")))
-    await previewNode({ graph: dummyGraph, target: nodeTarget("n1", { portLabels: ["pricing_output"] }), rowLimit: 10, workbenchForm: form })
-    expect(JSON.parse(String(mockFetch.mock.calls[0][1]?.body))).toMatchObject({
-      graph: dummyGraph,
-      target: { kind: "node", occurrence: null, node_id: "n1", port_label: null, port_labels: ["pricing_output"] },
-      workbench_form: form,
-    })
-
-    mockFetch.mockClear()
-    mockFetch.mockReturnValue(jsonResponse(loadUiContractFixture("preview_node")))
-    await previewNode({ graph: dummyGraph, target: nodeTarget("n1"), rowLimit: 10 })
-    expect(JSON.parse(String(mockFetch.mock.calls[0][1]?.body))).not.toHaveProperty("workbench_form")
-  })
-
   describe("the sample the workbench view holds", () => {
     const sample = { values: { policy: [{ state: "TX", limit: "7" }] }, previous: null }
     afterEach(() => setWorkbenchSample(null))
 
-    it("goes with a preview while one is held, and never beside the form Preview prices", async () => {
+    it("goes with a preview while one is held", async () => {
       mockFetch.mockReturnValue(jsonResponse(loadUiContractFixture("preview_node")))
       await previewNode({ graph: dummyGraph, target: nodeTarget("n1"), rowLimit: 10 })
       expect(JSON.parse(String(mockFetch.mock.calls[0][1]?.body))).not.toHaveProperty("workbench_sample")
@@ -626,14 +610,6 @@ describe("client runtime contracts", () => {
       mockFetch.mockReturnValue(jsonResponse(loadUiContractFixture("preview_node")))
       await previewNode({ graph: dummyGraph, target: nodeTarget("n1"), rowLimit: 10 })
       expect(JSON.parse(String(mockFetch.mock.calls[0][1]?.body))).toMatchObject({ workbench_sample: sample })
-
-      const form = { name: "Commercial property" } as unknown as FormSpec
-      mockFetch.mockClear()
-      mockFetch.mockReturnValue(jsonResponse(loadUiContractFixture("preview_node")))
-      await previewNode({ graph: dummyGraph, target: nodeTarget("n1"), rowLimit: 10, workbenchForm: form })
-      const priced = JSON.parse(String(mockFetch.mock.calls[0][1]?.body))
-      expect(priced).toMatchObject({ workbench_form: form })
-      expect(priced).not.toHaveProperty("workbench_sample")
     })
 
     it("goes with a trace and with the Rating Step's levels", async () => {

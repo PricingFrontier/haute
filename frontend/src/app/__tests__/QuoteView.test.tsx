@@ -38,7 +38,7 @@ import QuestionDialog from "../../components/QuestionDialog"
 import useQuestionStore from "../../stores/useQuestionStore"
 import useAppStore from "../useAppStore"
 import useOpenQuoteStore from "../useOpenQuoteStore"
-import { answer, appQuote, changed, changeQuote, release, VALUES } from "./fixtures"
+import { answer, appQuote, changed, changeQuote, charging, release, TABLES, VALUES } from "./fixtures"
 import { ServerUnreachableError } from "../../api/transportErrors"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
@@ -258,8 +258,8 @@ describe("QuoteView", () => {
     const MTA: QuoteRoute = { page: "quote", reference: "ABC-1", option: 2, mode: "edit" }
     const held = (quote: WorkbenchAppQuote) => {
       const { inception_date, expiry_date, transaction_type, effective_date } = quote.details as Record<string, string>
-      const reason: Record<string, string> = transaction_type === "cancellation" ? { cancellation_reason: "Sold" } : {}
-      return answer(quote, { values: { ...VALUES, quote_details: [{ quote_reference: "ABC-1", quote_option: String(quote.option), inception_date, expiry_date, transaction_type, effective_date, ...reason }] } })
+      const asked: Record<string, string> = transaction_type === "cancellation" ? { cancellation_reason: "Sold" } : { rates_basis: "Inception" }
+      return answer(quote, { values: { ...VALUES, quote_details: [{ quote_reference: "ABC-1", quote_option: String(quote.option), inception_date, expiry_date, transaction_type, effective_date, ...asked }] } })
     }
 
     it("actions it once asked, in place of marking it final, and undoes it giving a reason", async () => {
@@ -600,6 +600,17 @@ describe("QuoteView", () => {
     act(() => {
       const { price } = useWorkbenchPreviewStore.getState()
       if (price !== null) useWorkbenchPreviewStore.setState({ price: { ...price, tables: { premiums: [{ item: "Crane", premium: 130 }] } } })
+    })
+    expect(save).toBeEnabled()
+    // As it was, but for what it charges.
+    act(() => {
+      const { price } = useWorkbenchPreviewStore.getState()
+      if (price !== null) useWorkbenchPreviewStore.setState({ price: { ...price, tables: TABLES } })
+    })
+    expect(save).toBeDisabled()
+    act(() => {
+      const { price } = useWorkbenchPreviewStore.getState()
+      if (price !== null) useWorkbenchPreviewStore.setState({ price: { ...price, charge: charging(90) } })
     })
     expect(save).toBeEnabled()
 

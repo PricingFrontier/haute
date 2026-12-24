@@ -23,7 +23,7 @@ from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_tables, previewed_quote
 from haute._workbench_visibility import visibility
-from tests._workbench_helpers import AMOUNTS
+from tests._workbench_helpers import AMOUNTS, charge_of
 
 FIXTURE = (
     Path(__file__).resolve().parents[1] / "frontend/src/utils/__tests__/fixtures/quoteChecks.json"
@@ -46,11 +46,15 @@ def test_the_fixtures_form_is_canonical_so_the_cases_cannot_drift_from_the_files
 
 
 def stored(
-    values: dict[str, Any], tables: dict[str, list[Any]] | None, on: FormSpec = FORM
+    values: dict[str, Any],
+    tables: dict[str, list[Any]] | None,
+    on: FormSpec = FORM,
+    charged: dict[str, float | None] | None = None,
 ) -> dict[str, Any]:
-    """The rows the store writes for *values* typed *on* a form and the *tables* their price
-    gave, as a save makes them: a number the price left not finite, which Preview's rows carry
-    as JSON's marker, kept empty, as the app keeps a pricing (``finite_document``)."""
+    """The rows the store writes for *values* typed *on* a form, the *tables* their price
+    gave and what they *charged*, as a save makes them: a number the price left not finite, which
+    Preview's rows carry as JSON's marker, kept empty, as the app keeps a pricing
+    (``finite_document``)."""
     form = with_own_tables(on)
     document = None
     if tables is not None:
@@ -59,11 +63,13 @@ def stored(
         document = {
             name: rows[0] if name in one_row else rows for name, rows in tables.items() if rows
         }
-    return with_outputs(
+    rows = with_outputs(
         form,
         {**input_rows(form, values, IDENTITY), **output_rows(form, document, IDENTITY)},
         document,
     )
+    [amounts] = rows[AMOUNTS_NAME]
+    return {**rows, AMOUNTS_NAME: [{**amounts, **(charged or {})}]}
 
 
 def said(check: Check) -> dict[str, Any]:
@@ -80,7 +86,7 @@ def said(check: Check) -> dict[str, Any]:
 def test_a_stored_quotes_checks_are_what_the_shared_cases_say(
     on: FormSpec, case: dict[str, Any]
 ) -> None:
-    rows = stored(case["values"], case["tables"], on)
+    rows = stored(case["values"], case["tables"], on, case.get("charged"))
     hidden = visibility(on, case["values"]).hidden
 
     checks = quote_checks(on, rows, hidden, case.get("earliest"))
@@ -125,14 +131,24 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
     document["sample"] = case["values"]
     if case.get("earliest") is not None:
         # The version the sample changes says the first day it can take effect on.
-        changed = {"inputs": {"quote_details": {"effective_date": case["earliest"]}}, "outputs": {}}
-        document["previous"] = changed
+        document["previous"] = {
+            "inputs": {"quote_details": {}},
+            "earliest": case["earliest"],
+            "priced": {},
+            "charges": [],
+        }
     form = FormSpec.model_validate(document)
     priced = to_json_safe(previewed_quote(with_own_tables(form)))
     # A form without Haute's transaction_amounts is given it, and so its pipeline's answer.
     own = {} if on is CHANGE_FORM else {AMOUNTS_NAME: [AMOUNTS]}
 
-    _, data = preview_export(form, "w_slip", priced, {**own, **(case["tables"] or {})})
+    _, data = preview_export(
+        form,
+        "w_slip",
+        priced,
+        {**own, **(case["tables"] or {})},
+        charge_of(case.get("charged") or {}),
+    )
 
     said = load_workbook(io.BytesIO(data))["Slip"]["A1"].value
     assert said is all(check["passed"] for check in case["expected"])
@@ -173,6 +189,14 @@ def test_a_period_is_said_by_its_days(period: Any, text: str) -> None:
     check = Check("period", "quote_details", "effective_date", False, period=period)
 
     assert check_text(CHANGE_FORM, check) == f"quote_details.Effective from {text}"
+
+
+def test_what_could_not_be_worked_out_says_what_to_type() -> None:
+    check = Check("charged", AMOUNTS_NAME, "policy_fee_charged", False)
+
+    assert check_text(CHANGE_FORM, check) == (
+        "its policy fee could not be worked out: type what it charges"
+    )
 
 
 @pytest.mark.parametrize(

@@ -31,7 +31,6 @@ import type {
   ExplorePivotRunResponse,
   ExplorePivotStatusResponse,
   BrowseFilesResponse,
-  FormSpec,
   ModelFileInspectionResponse,
   FrontierAutoRangeStartResponse,
   FrontierAutoRangeStatusResponse,
@@ -984,14 +983,6 @@ export interface PreviewNodeArgs {
   rowLimit: number
   source?: string
   requestedPreviewColumns?: string[]
-  /** A workbench form, saved or not, whose tables and sample every Workbench Input and
-   * Workbench Output of the request takes in place of the form folder's. Sent as
-   * `workbench_form`. */
-  workbenchForm?: FormSpec
-  /** False asks for the target's own result only (the workbench's pricing): no per-node
-   * maps, timings or execution metrics, which the canvas reads from its own previews.
-   * Sent as `canvas_details` only when false. */
-  canvasDetails?: boolean
   /** Chosen by the caller so it can poll this request's step progress. */
   requestId?: string
   signal?: AbortSignal
@@ -1005,8 +996,6 @@ export function previewNode(args: PreviewNodeArgs): Promise<PreviewNodeResponse>
     rowLimit,
     source,
     requestedPreviewColumns,
-    workbenchForm,
-    canvasDetails = true,
     requestId,
     signal,
     timeout = null,
@@ -1019,9 +1008,8 @@ export function previewNode(args: PreviewNodeArgs): Promise<PreviewNodeResponse>
       row_limit: rowLimit,
       source: source ?? "live",
       ...(requestedPreviewColumns ? { requested_preview_columns: requestedPreviewColumns } : {}),
-      // The form Preview prices, or else the sample the workbench view holds (specs/workbench).
-      ...(workbenchForm !== undefined ? { workbench_form: workbenchForm } : workbenchSampleField()),
-      ...(canvasDetails ? {} : { canvas_details: false }),
+      // The sample the workbench view holds (specs/workbench).
+      ...workbenchSampleField(),
       ...(requestId !== undefined ? { request_id: requestId } : {}),
     },
     { signal, timeout },

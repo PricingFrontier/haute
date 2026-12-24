@@ -5,13 +5,14 @@ writes them."""
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from haute._config_validation import FORM_GIVEN_KEYS
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_change import ChargeLine, EntryCharge
 from haute._workbench_folder import folder_files
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import WorkbenchTables, output_tables, parse_workbench_tables
@@ -94,9 +95,12 @@ def without_form_tables(graph: PipelineGraph) -> PipelineGraph:
 AMOUNTS: dict[str, float] = {"premium": 500.0, "policy_fee": 0.0}
 
 
-def with_amounts(graph: PipelineGraph, source: str, frame: str) -> PipelineGraph:
+def with_amounts(
+    graph: PipelineGraph, source: str, frame: str, *others: str, code: str | None = None
+) -> PipelineGraph:
     """*graph* with a node filling :data:`AMOUNTS`, read from the one row of *frame* of its
-    Workbench Input *source*, and its Workbench Output holding their table."""
+    Workbench Input *source*, and its Workbench Output holding their table; or filling what
+    *code* selects, from that frame and *others*."""
     table = next(table for table in output_tables(tables_form([])) if table.name == AMOUNTS_NAME)
     [output] = [n for n in graph.nodes if n.data.nodeType is NodeType.WORKBENCH_OUTPUT]
     config = output.data.config
@@ -108,16 +112,49 @@ def with_amounts(graph: PipelineGraph, source: str, frame: str) -> PipelineGraph
         data=NodeData(
             label="amounts",
             nodeType=NodeType.POLARS,
-            config={"code": f"df = {frame}.select({filled})"},
+            config={"code": code or f"df = {frame}.select({filled})"},
         ),
     )
     edges = [
-        GraphEdge(id="amounts_in", source=source, target="amounts", sourceHandle=frame),
+        *(
+            GraphEdge(id=f"amounts_in_{port}", source=source, target="amounts", sourceHandle=port)
+            for port in (frame, *others)
+        ),
         GraphEdge(id="amounts_out", source="amounts", target=output.id, targetHandle=table.port),
     ]
     nodes = [each for each in graph.nodes if each is not output]
     return graph.model_copy(
         update={"nodes": [*nodes, node, output], "edges": [*graph.edges, *edges]}
+    )
+
+
+def charge_of(charged: Mapping[str, float | None]) -> EntryCharge:
+    """What a pricing answers of an entry that *charged* that, by the columns that hold it."""
+    return EntryCharge(
+        kind="new",
+        rates_basis=None,
+        rating_date=None,
+        days=None,
+        days_left=None,
+        lines=[
+            ChargeLine(
+                field=name.removesuffix("_charged"),
+                before=None,
+                after=None,
+                worked_out=amount,
+                why=None,
+                override=None,
+                charged=amount,
+                in_total=True,
+            )
+            for name, amount in charged.items()
+        ],
+        total=None,
+        reason=None,
+        term=[],
+        other=None,
+        changed=[],
+        notices=[],
     )
 
 
@@ -133,7 +170,6 @@ def held_tables(graph: PipelineGraph) -> WorkbenchTables:
     )
     return WorkbenchTables(
         parse_workbench_tables(inputs.get("tables", []), owner="Workbench Input"),
-        (),
         inputs.get("sample", {}),
         parse_workbench_tables(outputs.get("tables", []), owner="Workbench Output"),
     )

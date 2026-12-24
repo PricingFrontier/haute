@@ -12,9 +12,8 @@
  * sheet are not drawn again. Preview and the app lock the same cells, the quote_details
  * columns the app sets (`appSetColumns`), with those that are the earlier version's on an MTA
  * and a cancellation (`lockedColumns`), a quote being endorsed taking what the app says and
- * keeping its price (`EndorsingSheets`), and in both the validation_passed cell is
- * worked out, whatever the values hold for it: whether they and their price pass every
- * check, as Validation says it (`withValidationPassed`). Preview shows the identity its
+ * keeping its price (`EndorsingSheets`), and in both the cells Haute works out are worked
+ * out, whatever the values hold for them (`withWorkedOut`). Preview shows the identity its
  * sample is priced under and what change it is (`withStandIn`).
  */
 import { createContext, useContext, useMemo, useState } from "react"
@@ -26,11 +25,12 @@ import useWorkbenchPreviewStore, { NOTHING_LOCKED, type EndorsingSheets } from "
 import useWorkbenchPricingStore, { previewBasis, usePricingContext, type SamplePrice } from "../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewStore"
 import { watch, type Part } from "../utils/answers"
-import { quoteChecks } from "../utils/quoteChecks"
-import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, transactionType } from "../utils/quoteIdentity"
+import { checkedPrice, quoteChecks } from "../utils/quoteChecks"
+import { AMOUNTS_NAME, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, transactionType } from "../utils/quoteIdentity"
 import { sampleEarliest } from "../utils/policyChange"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
+import { amountKind, chargedAmounts, isAmounts } from "../utils/transactionAmounts"
 import { withSampleCell, withSampleRows, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 
 export interface SheetValues {
@@ -140,14 +140,23 @@ function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
 }
 
 /**
- * `rows` with quote_details' validation_passed as the checks on `values`, the price they
- * were given and the earliest day a change can take effect on come to (`quoteChecks`, which
- * Validation reads too): ticked while every one passes, whatever the cell held.
+ * `rows` with the cells Haute works out from `values` and the price they were given, whatever
+ * each held: quote_details' validation_passed, ticked while every check passes (`quoteChecks`,
+ * which Validation reads too, with the earliest day a change can take effect on), and its
+ * rating_date (`ratingDate`); and what the entry charges (`chargedAmounts`), empty where that
+ * is not known. A quote held to reading with no charge worked out shows what it was kept with.
  */
-function withValidationPassed(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null, earliest: string | null): RowsByTable {
-  const passed = quoteChecks(form, values, price?.tables ?? null, earliest).every((check) => check.passed)
+function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null, earliest: string | null, readOnly: boolean): RowsByTable {
+  const passed = quoteChecks(form, values, checkedPrice(price), earliest).every((check) => check.passed)
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
-  return { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, [QUOTE_DETAILS.validation_passed]: passed }, ...rest] }
+  const worked = { ...details, [QUOTE_DETAILS.validation_passed]: passed, [QUOTE_DETAILS.rating_date]: ratingDate(details) ?? "" }
+  const settled = { ...rows, [QUOTE_DETAILS_NAME]: [worked, ...rest] }
+  const table = form.schema.tables.find(isAmounts)
+  const charge = price?.charge ?? null
+  if (table === undefined || (charge === null && readOnly)) return settled
+  const amounts = chargedAmounts(charge)
+  const charged = table.inputs.filter(({ name }) => amountKind(table, name) === "worked_out").map(({ name }) => [name, String(amounts[name] ?? "")])
+  return { ...settled, [AMOUNTS_NAME]: [{ ...rows[AMOUNTS_NAME]?.[0], ...Object.fromEntries(charged) }] }
 }
 
 /** The schema as a quote with `visibility` reads it, made again only when either changes. */
@@ -213,7 +222,7 @@ export function useSampleValues(active = true): SheetValues {
   const schema = form?.schema ?? null
   const sample = form?.sample ?? null
   const rows = useMemo(
-    () => (form === null || schema === null || sample === null ? NO_ROWS : withStandIn(form, withValidationPassed(form, sample, withPresetRows(schema, sample), price, sampleEarliest(form)))),
+    () => (form === null || schema === null || sample === null ? NO_ROWS : withStandIn(form, withWorkedOut(form, sample, withPresetRows(schema, sample), price, sampleEarliest(form), false))),
     [form, schema, sample, price],
   )
   // What takes no typing on the sample as in the app: one set for the same schema and change.
@@ -263,7 +272,7 @@ export function useSampleValues(active = true): SheetValues {
  * The underwriter app's quote: priced as it is entered, whatever its cells hold, checked
  * against the columns' rules once anything beyond its defaults is typed while it may
  * change, and read as the server makes the quote, without the values the sheets hide. One
- * being endorsed keeps its price for whatever is typed, and its validation_passed.
+ * being endorsed keeps its price for whatever is typed, and the cells Haute works out.
  */
 export function useQuoteValues(active = true): SheetValues {
   const form = useWorkbenchFormStore((s) => (active ? s.form : null))
@@ -281,9 +290,9 @@ export function useQuoteValues(active = true): SheetValues {
     () => {
       if (form === null || schema === null) return quote
       const placed = withPresetRows(schema, quote)
-      return endorsing === null ? withValidationPassed(form, quote, placed, price, earliest) : placed
+      return endorsing === null ? withWorkedOut(form, quote, placed, price, earliest, readOnly) : placed
     },
-    [form, schema, quote, price, earliest, endorsing],
+    [form, schema, quote, price, earliest, readOnly, endorsing],
   )
   const shown = useMemo(() => (form === null ? NO_VISIBILITY : withPrice(form, quote, sheetVisibility(form, quote), price)), [form, quote, price])
   const visibility = useSteadyVisibility(shown)

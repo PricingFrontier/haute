@@ -43,13 +43,13 @@ describe("typedOn", () => {
 
 describe("isLockedInput", () => {
   const locked = (type: TransactionType, names: readonly string[]) => names.filter((name) => isLockedInput(DETAILS, { name }, type))
-  const details = ["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "effective_date", "cancellation_reason", "cancellation_fee"]
+  const details = ["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "effective_date", "rates_basis", "cancellation_reason", "cancelled_from_inception"]
 
   it("locks a policy's name and dates on an MTA, and everything but what says it is one on a cancellation", () => {
     // What says what a change is is typed on one alone.
-    expect(locked("new", details)).toEqual(["effective_date", "cancellation_reason", "cancellation_fee"])
-    expect(locked("mta", details)).toEqual(["quote_name", "inception_date", "expiry_date", "cancellation_reason", "cancellation_fee"])
-    expect(locked("cancellation", details)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
+    expect(locked("new", details)).toEqual(["effective_date", "rates_basis", "cancellation_reason", "cancelled_from_inception"])
+    expect(locked("mta", details)).toEqual(["quote_name", "inception_date", "expiry_date", "cancellation_reason", "cancelled_from_inception"])
+    expect(locked("cancellation", details)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "rates_basis"])
   })
 
   it("locks a pricing table's inputs on a cancellation alone, whatever they are named", () => {

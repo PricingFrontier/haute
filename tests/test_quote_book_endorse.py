@@ -187,6 +187,8 @@ VALUES: dict[str, Any] = {
     "covers": [{"peril": "Fire", "extent": "Full"}, {"peril": "Theft", "extent": "Part"}],
     "items": [{"described": "Crane", "value": "10"}, {"described": "Truck", "value": "20"}],
 }
+#: The details an MTA's sheets hold of what it changes.
+AS_AN_MTA = {"effective_date": MIDYEAR, "rates_basis": "Inception", "insured": "Acme"}
 DOCUMENT = {
     "premium": {"total_premium": 512.4},
     "items": [{"item": 1, "item_premium": 200.0}, {"item": 2, "item_premium": 312.4}],
@@ -247,7 +249,7 @@ def of(changes: list[dict[str, Any]], table: str) -> list[tuple[Any, ...]]:
 def _mta(book: QuoteBook) -> Any:
     bound = bind(book, final(book))
     made = change(book, bound)
-    typed = {**VALUES, "quote_details": [{"effective_date": MIDYEAR, "insured": "Acme"}]}
+    typed = {**VALUES, "quote_details": [AS_AN_MTA]}
     return action(book, save(book, made, values=typed, document=DOCUMENT))
 
 
@@ -536,7 +538,7 @@ def test_what_a_quote_charges_is_no_endorsements_to_change(book: QuoteBook, stor
     made = change(book, bind(book, final(book)))
     typed = {
         **VALUES,
-        "quote_details": [{"effective_date": MIDYEAR, "insured": "Acme"}],
+        "quote_details": [AS_AN_MTA],
         "transaction_amounts": [{"mta_fee": "25", "override_reason": "Agreed"}],
     }
     quote = action(book, save(book, made, values=typed, document=DOCUMENT))
@@ -634,7 +636,7 @@ def test_the_policys_current_version_and_a_final_option_before_a_bind_take_one(
     take(second, "amend it rather than A-1/2")
     changed = change(book, bound)
     take(changed, "A-1/3 still takes changes")
-    typed = {**VALUES, "quote_details": [{"effective_date": MIDYEAR, "insured": "Acme"}]}
+    typed = {**VALUES, "quote_details": [AS_AN_MTA]}
     mta = action(book, save(book, changed, values=typed, document=DOCUMENT))
     take(book.get("A-1", 1), "amend it rather than A-1/1")
     ended = {**typed, "quote_details": [{"effective_date": MIDYEAR, "cancellation_reason": "Sold"}]}
@@ -713,7 +715,7 @@ def test_an_endorsement_sent_again_writes_once_and_one_overtaken_writes_nothing(
 
 def _an_endorsement_and_an_action_at_once_never_lose_the_wording(target: Target) -> None:
     target.make(FORM)
-    typed = {**VALUES, "quote_details": [{"effective_date": MIDYEAR, "insured": "Acme"}]}
+    typed = {**VALUES, "quote_details": [AS_AN_MTA]}
     with opened_on(target, FORM) as setting:
         policies = []
         for reference in ("A-1", "B-1"):

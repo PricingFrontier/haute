@@ -12,14 +12,17 @@
  * allowed values. The rules of an input the sheets hide for the values are not checked;
  * an output's always are, and one of `transaction_amounts` is Required on the entries it is
  * charged on and no other. An MTA and a cancellation have checks of their own, made whatever
- * the sheets hide: that its effective date, and a cancellation's reason, hold a value, and that
- * the date is in the period a change can take effect in; and the rules of an input either
- * takes from the version it changes are not checked.
+ * the sheets hide: that its effective date, an MTA's rates and a cancellation's reason hold a
+ * value, that the date is in the period a change can take effect in, that what it charges for
+ * each field it can is known, and that anything typed over has its reason. The rules of an input
+ * either takes from the version it changes are not checked, and none of a cancellation's outputs
+ * is, as no pipeline runs on one.
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
+import type { PricedQuote } from "../api/workbench"
 import { earliestChange, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
-import { isAmounts, isChargedOn, roundedAmount } from "./transactionAmounts"
+import { amountFields, chargedAmounts, type ChargedAmounts, isAmounts, isChargedOn, madeFor, OVERRIDE_REASON, roundedAmount } from "./transactionAmounts"
 import { dayText } from "./isoDate"
 import { KEPT_KEY, rowFilled, typedIndexValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"
@@ -27,8 +30,8 @@ import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { readableName, type SampleRow, type SampleValue } from "./workbenchForm"
 import { holdsOutput } from "./workbenchTables"
 
-/** Which of a column's rules a check is of, or the period a change's effective date is in. */
-export type CheckKind = "required" | "range" | "allowed" | "validation" | "period"
+/** Which of a column's rules a check is of, the period a change's effective date is in, or that a change has what it charges for a field. */
+export type CheckKind = "required" | "range" | "allowed" | "validation" | "period" | "charged"
 
 /** The first and last day of a period, as ISO text, each null where there is none to hold a date to. */
 export type Period = readonly [first: string | null, last: string | null]
@@ -36,7 +39,7 @@ export type Period = readonly [first: string | null, last: string | null]
 /** The checks an entry has of its own by what it is, each column of quote_details with its checks, which come before those of the column's rules (`CHANGE_CHECKS`). */
 export const CHANGE_CHECKS: Readonly<Record<TransactionType, Readonly<Record<string, readonly CheckKind[]>>>> = {
   new: {},
-  mta: { [QUOTE_DETAILS.effective_date]: ["required", "period"] },
+  mta: { [QUOTE_DETAILS.effective_date]: ["required", "period"], [QUOTE_DETAILS.rates_basis]: ["required"] },
   cancellation: { [QUOTE_DETAILS.effective_date]: ["required", "period"], [QUOTE_DETAILS.cancellation_reason]: ["required"] },
 }
 
@@ -109,9 +112,23 @@ function rowName(index: SchemaColumn, row: SampleRow, place: number): string {
   return typeof value === "string" ? String(typedIndexValue(index.type, trimTyped(value))) : ""
 }
 
-/** A quote_details cell's text, null for none. */
-const detailText = (details: SampleRow, name: string): string | null => {
-  const value = details[name]
+/**
+ * The checks a change, an entry of `type`, has of `table`, its `transaction_amounts`, by column:
+ * that each field it can charge has what it charges, and, once its `row` has anything typed
+ * over, the reason (`_amount_checks`). A cancellation can refund any field, and an MTA charges
+ * those over the term and those charged on one.
+ */
+function amountChecks(table: SchemaTable, row: SampleRow, type: TransactionType): Record<string, readonly CheckKind[]> {
+  const fields = amountFields(table)
+  const own: Record<string, readonly CheckKind[]> = {}
+  for (const { name, charge } of fields) if (charge !== null && (type === "cancellation" || isChargedOn(charge, type))) own[madeFor(name)[1]] = ["charged"]
+  if (fields.some(({ name }) => cellText(row, madeFor(name)[0]) !== null)) own[OVERRIDE_REASON] = ["required"]
+  return own
+}
+
+/** A cell's text, null for none. */
+const cellText = (row: SampleRow, name: string): string | null => {
+  const value = row[name]
   return typeof value === "string" && trimTyped(value) !== "" ? trimTyped(value) : null
 }
 
@@ -121,19 +138,28 @@ const detailText = (details: SampleRow, name: string): string | null => {
  * can (`earliestChange`), to its policy's expiry.
  */
 export function changePeriod(details: SampleRow, earliest: string | null): Period {
-  return [earliestChange({ inception_date: detailText(details, QUOTE_DETAILS.inception_date), effective_date: earliest }), detailText(details, QUOTE_DETAILS.expiry_date)]
+  return [earliestChange({ inception_date: cellText(details, QUOTE_DETAILS.inception_date), effective_date: earliest }), cellText(details, QUOTE_DETAILS.expiry_date)]
 }
 
 /** Whether `day` is within the period, an end that is null holding it to nothing; no day at all is, as Required asks for one. */
 export const inPeriod = (day: string | null, [first, last]: Period): boolean => day === null || ((first === null || first <= day) && (last === null || day <= last))
 
+/** What pricing a quote gave, as its checks read it: its output tables by name, and what it charges (`chargedAmounts`). */
+export interface CheckedPrice {
+  tables: Readonly<Record<string, PricedRows>>
+  charged: ChargedAmounts
+}
+
+/** `price`, a pricing's answer, as the checks read it; null for none. */
+export const checkedPrice = (price: Pick<PricedQuote, "tables" | "charge"> | null): CheckedPrice | null =>
+  price === null ? null : { tables: price.tables, charged: chargedAmounts(price.charge) }
+
 /**
- * Every check of `form` on the `values` typed into its sheets and the `tables` their price
- * gave, by table name (null for no price), passed or not; `earliest` is, on an MTA or a
- * cancellation, the earliest day a change of the version it is made from can take effect on,
- * null when it is not known.
+ * Every check of `form` on the `values` typed into its sheets and the `price` they were given
+ * (null for none), passed or not; `earliest` is, on an MTA or a cancellation, the earliest day a
+ * change of the version it is made from can take effect on, null when it is not known.
  */
-export function quoteChecks(form: FormSpec, values: RowsByTable, tables: Readonly<Record<string, PricedRows>> | null, earliest: string | null): QuoteCheck[] {
+export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedPrice | null, earliest: string | null): QuoteCheck[] {
   const hidden = sheetVisibility(form, values).hidden
   const type = transactionType(values)
   const [details = {}] = values[QUOTE_DETAILS_NAME] ?? []
@@ -148,7 +174,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, tables: Readonl
     // Whether the store writes the row's cells: something is typed in a column it is sent.
     const written = (row: SampleRow | undefined): boolean => rowFilled(sent.get(table.name) ?? table, row)
     const typed = rows[table.name] ?? []
-    const answered = tables?.[table.name] ?? []
+    const answered = price?.tables[table.name] ?? []
     // The rows the quote holds: a one-row table's one, a many-row input table's filled
     // rows, each by its name, and a table of outputs alone's rows as pricing gave them.
     // `filled` is whether the store writes the row's cells, a tick box among them.
@@ -167,13 +193,15 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, tables: Readonl
     } else if (index !== null) {
       for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, priced: row })
     }
-    const own = table.name === QUOTE_DETAILS_NAME ? CHANGE_CHECKS[type] : {}
+    const row = typed[0] ?? {}
+    const own = table.name === QUOTE_DETAILS_NAME ? CHANGE_CHECKS[type] : isAmounts(table) && type !== "new" ? amountChecks(table, row, type) : {}
     for (const column of tableColumns(table)) {
       const output = isOutputColumn(table, column)
+      if (output && type === "cancellation") continue
       for (const kind of own[column.name] ?? []) {
-        const day = detailText(details, column.name)
         const check = { kind, table: table.name, column: column.name, rows: [] }
-        checks.push(kind === "period" ? { ...check, passed: inPeriod(day, period), period } : { ...check, passed: day !== null })
+        if (kind === "period") checks.push({ ...check, passed: inPeriod(cellText(row, column.name), period), period })
+        else checks.push({ ...check, passed: kind === "charged" ? (price?.charged[column.name] ?? null) !== null : cellText(row, column.name) !== null })
       }
       const off = !output && (hidden.has(columnKey(table.name, column.name)) || isLockedInput(table, column, type))
       const charged = output && column.charge !== null && isChargedOn(column.charge, type)
@@ -200,7 +228,7 @@ export const periodText = ([first, last]: Period): string => between(first === n
 export interface CheckLine {
   /** `policy · Age`. */
   name: string
-  /** What the rule asks: `Needs a value`, `17 to 99`, `One of its allowed values`, `8 Aug 2026 to 31 Dec 2026`, or a validation's message. */
+  /** What the rule asks: `Needs a value`, `17 to 99`, `One of its allowed values`, `8 Aug 2026 to 31 Dec 2026`, a validation's message, or a charge to be typed. */
   rule: string
   /** The rows failing it, said: `Rows 2 and 5`; "" for none. */
   rows: string
@@ -209,6 +237,7 @@ export interface CheckLine {
 /** What `check`, a rule of `column`, asks for. */
 function ruleText(check: QuoteCheck, column: SchemaColumn): string {
   if (check.kind === "required") return "Needs a value"
+  if (check.kind === "charged") return "Could not be worked out: type what it charges"
   if (check.kind === "allowed") return "One of its allowed values"
   if (check.kind === "validation") return column.validation_message
   if (check.period !== undefined) return periodText(check.period)

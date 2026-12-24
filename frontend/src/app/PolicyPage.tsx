@@ -14,7 +14,6 @@ import { useRequestKind } from "../hooks/useRequestKind"
 import useToastStore from "../stores/useToastStore"
 import { answer, under } from "../utils/answers"
 import { dayText } from "../utils/isoDate"
-import type { PolicyChange } from "../utils/policyChange"
 import { relativeTime } from "../utils/relativeTime"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
@@ -212,7 +211,6 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
   const form = useAppStore((s) => s.form)
   const principal = useAppStore((s) => s.release?.principal ?? "")
   const editor = useAppStore((s) => s.release?.can_edit ?? true)
-  const changesPolicies = useAppStore((s) => s.release?.previous_version ?? false)
   const addToast = useToastStore((s) => s.addToast)
   const derive = useDerive(entry)
   const page = useRequestKind()
@@ -263,8 +261,6 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
     const why = stageBlock(entry, name) ?? (entry.archived ? "Restore it first" : rule)
     return { run, disabled: why !== null, title: why ?? title }
   }
-  /** A change of the policy made from the entry, off where the release prices none. */
-  const ofPolicy = (relation: PolicyChange, title: string, unpriced: string) => ({ ...derive(relation, title), ...(changesPolicies ? {} : { disabled: true, title: unpriced }) })
   const undoWhy = undoBlock(entry) ?? restingBlock(entry, policy)
   // The same list for every entry, what it does not take off and saying why; one who may only read quotes has no menu.
   const items: MenuItem[] = [
@@ -281,8 +277,8 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
           step("amend", () => void editQuote(entry, true), endorseBlock(entry), "Change its wording at its agreed price")
         : step("amend", () => void ask("amend"), null, "Take it back to draft, giving a reason")),
     },
-    { label: "MTA", icon: FilePenLine, ...ofPolicy("mta", "A mid-term adjustment of this policy", "This app does not price MTAs") },
-    { label: "Cancel policy", icon: CalendarX2, ...ofPolicy("cancellation", "A cancellation of this policy", "This app does not price cancellations") },
+    { label: "MTA", icon: FilePenLine, ...derive("mta", "A mid-term adjustment of this policy") },
+    { label: "Cancel policy", icon: CalendarX2, ...derive("cancellation", "A cancellation of this policy") },
     { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
     { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
     { label: "Undo bind", icon: Undo2, ...step("undo bind", () => void ask("undo"), undoWhy, "Take it back to final, giving a reason") },

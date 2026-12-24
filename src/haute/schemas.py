@@ -71,7 +71,8 @@ from haute._types import GraphNode as GraphNode
 from haute._types import NodeData as GraphNodeData  # noqa: F401
 from haute._types import NodeEditorState, NodeType
 from haute._types import PipelineGraph as Graph
-from haute._workbench_form import Cell, FormSpec, HeldSample, PreviousVersion
+from haute._workbench_change import EntryCharge
+from haute._workbench_form import Cell, FormSpec, HeldSample, PreviousVersion, TermEntry
 from haute._workbench_tables import WorkbenchTable
 
 
@@ -285,14 +286,12 @@ class WorkbenchStatusResponse(BaseModel):
 class WorkbenchTablesResponse(BaseModel):
     """The workbench's tables, as the pipeline holds them, as its form defines them now.
 
-    ``tables`` are the Workbench Input's, and ``previous_tables`` those it holds beside them
-    with Previous version on; ``sample`` is the sample quote typed while building, as a
-    request holds it: ``{}`` for none; ``response_tables`` are the tables a priced quote
-    fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
+    ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while building,
+    as the pipeline is sent it: ``{}`` for none; ``response_tables`` are the tables a priced
+    quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
     """
 
     tables: list[WorkbenchTable]
-    previous_tables: list[WorkbenchTable] = Field(default_factory=list)
     sample: dict[str, Any] = Field(default_factory=dict)
     response_tables: list[WorkbenchTable] = Field(default_factory=list)
 
@@ -300,8 +299,8 @@ class WorkbenchTablesResponse(BaseModel):
 class WorkbenchExportRequest(BaseModel):
     """An Export of a form the Workbench view holds, saved or not, run on what Preview's last
     pricing gave: the Export by its id (``component``), the sample as the server typed it for
-    that pricing (``WorkbenchTablesResponse.sample``) and the priced rows of each table, by
-    its name (``tables``)."""
+    that pricing (``WorkbenchPriceResponse.sample``), the priced rows of each table, by its name
+    (``tables``), and what the sample charges (``charge``)."""
 
     form: FormSpec
     component: BoundedName
@@ -309,6 +308,7 @@ class WorkbenchExportRequest(BaseModel):
     tables: dict[
         BoundedName, Annotated[list[RequestEntry], Field(max_length=MAX_REQUEST_ITEMS)]
     ] = Field(max_length=MAX_REQUEST_ITEMS)
+    charge: EntryCharge
 
 
 #: The most of a file an Import is sent, as base64 text: 10 MiB of the file's bytes.
@@ -550,6 +550,17 @@ class WorkbenchFormTablesRequest(BaseModel):
     form: FormSpec
 
 
+class WorkbenchPriceRequest(DocumentRequest):
+    """The sample of a form the Workbench view holds, saved or not, priced and charged on the
+    pipeline open in the editor: its document (``graph``) and the data source it is on."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    graph: Graph
+    form: FormSpec
+    source: BoundedName = "live"
+
+
 class WorkbenchParamFileResponse(BaseModel):
     """A params file's header, and the distinct values of the column asked for: the allowed
     values a schema column copies in, ``[]`` while no column was asked for."""
@@ -580,11 +591,22 @@ RequestWorkbenchPricedTables = dict[
 ]
 
 
+class WorkbenchPriceResponse(BaseModel):
+    """What pricing a form's sample gave: the sample as the server typed it, with the version it
+    changes (``sample``), each output table's rows by its name (``tables``), none for a
+    cancellation, which no pipeline prices, and what it charges (``charge``). Where the pipeline
+    could not price it they are empty and ``error`` says why."""
+
+    sample: dict[str, Any] = Field(default_factory=dict)
+    tables: WorkbenchPricedTables = Field(default_factory=dict)
+    charge: EntryCharge | None = None
+    error: str | None = None
+
+
 class WorkbenchHeldPreviousVersion(PreviousVersion):
     """The version a sample changes as a request carries it, its tables bounded."""
 
     inputs: RequestEntry
-    outputs: RequestEntry
 
 
 class WorkbenchHeldSample(HeldSample):
@@ -742,9 +764,6 @@ class WorkbenchAppReleaseResponse(BaseModel):
     #: The environment whose quote store the app keeps quotes in (dev, test, prod), when one
     #: is named.
     environment: str | None = None
-    #: Whether the release's pipeline reads the version of a policy an MTA or a cancellation
-    #: changes: without it the app makes neither.
-    previous_version: bool
 
 
 class WorkbenchAppFormResponse(BaseModel):
@@ -778,10 +797,17 @@ class WorkbenchAppImportRequest(BaseModel):
 
 class WorkbenchAppPreviousVersion(BaseModel):
     """The version of the policy an MTA or a cancellation changes, as a request holds it under
-    ``haute_previous``: its inputs and its outputs, each table's under its name."""
+    ``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's
+    under its name, the first day a change of it can take effect on, what it was priced at, on an
+    MTA alone, and what each entry of its term charged, which one an earlier Haute kept lacks. Its
+    whole numbers are as they are, so it is read by no browser."""
 
     inputs: RequestEntry
-    outputs: RequestEntry
+    earliest: BoundedName | None = None
+    priced: dict[BoundedName, float | None] | None = Field(
+        default=None, max_length=MAX_REQUEST_ITEMS
+    )
+    charges: list[TermEntry] | None = Field(default=None, max_length=MAX_REQUEST_ITEMS)
 
 
 class WorkbenchAppQuoteEntry(BaseModel):
@@ -810,10 +836,12 @@ class WorkbenchAppPriceRequest(BaseModel):
 
 
 class WorkbenchAppPriceResponse(BaseModel):
-    """The quote priced: each output table's rows by name, and the request that was priced."""
+    """The quote priced: each output table's rows by name, none for a cancellation, which nothing
+    prices, the request that was priced and what the quote charges."""
 
     tables: WorkbenchPricedTables
     request: dict[str, Any]
+    charge: EntryCharge
 
 
 WorkbenchAppQuoteStage = Literal[
@@ -980,14 +1008,16 @@ class WorkbenchAppPolicyResponse(WorkbenchAppPolicyRow):
 class WorkbenchAppQuoteResponse(BaseModel):
     """A quote with what it holds: its values as on the release's sheets, its output tables
     as the pricing rendered them (null while unpriced), the request its values price as, and
-    each row that no longer fits the sheets, ``table row N (value)``. ``moved`` says a save's
-    prices, made again on the server, are not the ones the page showed."""
+    each row that no longer fits the sheets, ``table row N (value)``. ``charge`` is what its last
+    save worked out that it charges, null when that was nothing. ``moved`` says a save's prices or
+    charges, made again on the server, are not the ones the page showed."""
 
     quote: WorkbenchAppQuote
     values: WorkbenchValues
     tables: WorkbenchPricedTables | None = None
     request: dict[str, Any]
     dropped: list[str] = Field(default_factory=list)
+    charge: EntryCharge | None = None
     moved: bool = False
 
 
@@ -1036,7 +1066,8 @@ class WorkbenchAppQuoteCreateRequest(BaseModel):
 class WorkbenchAppQuoteSaveRequest(BaseModel):
     """The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated
     save write once; ``shown`` is the prices the page showed for these values, priced again
-    on the server and kept, or null to save the quote unpriced."""
+    on the server and kept, or null to save the quote unpriced; ``shown_charge`` is what it showed
+    each field charging, by the name of the column that holds it, null when it showed none."""
 
     operation: str = Field(min_length=8, max_length=64)
     form_revision: BoundedName
@@ -1044,6 +1075,9 @@ class WorkbenchAppQuoteSaveRequest(BaseModel):
     version: int = Field(ge=1)
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
     shown: RequestWorkbenchPricedTables | None = Field(default=None, max_length=MAX_REQUEST_ITEMS)
+    shown_charge: dict[BoundedName, float | None] | None = Field(
+        default=None, max_length=MAX_REQUEST_ITEMS
+    )
 
 
 class WorkbenchAppQuoteChange(BaseModel):
@@ -2622,25 +2656,6 @@ class PreviewNodeRequest(EditorSampleRequest, DocumentRequest):
     # Chosen by the client so it can poll this request's step progress. Not part
     # of any cache or supersession identity.
     request_id: BoundedName | None = Field(default=None, pattern=PREVIEW_REQUEST_ID_PATTERN)
-    # The form the workbench view holds, saved or not: the workbench nodes run on its
-    # tables and sample in this request rather than the form folder's (the workbench's
-    # Preview pricing its sample). In the cache identity through the nodes' configs. Not
-    # with ``workbench_sample``.
-    workbench_form: FormSpec | None = None
-    # False asks for the target's own result only, as the workbench's pricing does: no
-    # per-node maps, timings, memory, node addresses or execution metrics, and no
-    # diagnostic re-plan. The canvas takes those from its own previews. Part of the
-    # supersession identity, not the cache's or the worker's.
-    canvas_details: bool = True
-
-    @model_validator(mode="after")
-    def _one_form_or_a_sample(self) -> PreviewNodeRequest:
-        if self.workbench_form is not None and self.workbench_sample is not None:
-            raise ValueError(
-                "Give workbench_form for a whole form or workbench_sample for a sample over "
-                "the saved one, not both."
-            )
-        return self
 
 
 class PreviewProgressResponse(BaseModel):
@@ -2723,9 +2738,7 @@ class PreviewNodeResponse(NodeResult):
     and adds ``timings``, ``memory``, and ``node_statuses`` for the full graph
     context. It names nodes by runtime key, each addressed in ``node_addresses``
     (specs/server-api/low-level.md, "Node addresses"); it belongs to its request's
-    target, so it does not name that again. A request with ``canvas_details`` false
-    is answered with the target's own fields, its port previews and seed plan only:
-    the graph-wide lists and maps are empty and there are no execution metrics.
+    target, so it does not name that again.
     """
 
     timings: list[NodeTimingInfo] = Field(default_factory=list)

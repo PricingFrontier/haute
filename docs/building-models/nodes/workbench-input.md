@@ -46,27 +46,16 @@ A Workbench Input inside a submodel takes the same tables.
 
 A Workbench Input needs the project's workbench: in a project whose workbench is not enabled, its previews and runs stop with "The Workbench Input reads its tables from the project's workbench, which haute.toml does not enable."
 
-## Previous version
+## MTAs and cancellations
 
-Turn on **Previous version** when the pipeline prices mid-term adjustments (MTAs) or cancellations. Each is priced from the version of the policy it changes: an MTA charges for what changed, and a cancellation returns what is left.
+The node reads one quote, whatever change it is part of. Haute prices a mid-term adjustment (MTA) by running the pipeline on the policy as changed and as it was, each for the full term, and works out what to charge from the two. It never runs the pipeline for a cancellation. So the pipeline prices every quote for the full term and needs no steps of its own for either.
 
-The node then also gives each of the workbench's tables as that version held it:
+`quote_details` says what a pipeline may need to know:
 
-| Output | What it holds |
-|---|---|
-| The table's name between `previous_` and `_input` (`previous_ce_equipment_input`) | The table's inputs in the version being changed |
-| The table's name between `previous_` and `_output` (`previous_premium_output`) | The table's outputs in that version, as they were priced |
+- **transaction_type** is `new` or `mta`.
+- **rating_date** is the day whose rates price the quote. Use it, not today's date, to choose the rates.
 
-- **Joining them.** Every row carries the reference and option of the quote being priced. Join a previous table to the current one on the reference, **quote_option** and, for a table with many rows, its index. Say how the keys match (`validate="1:1"`), without which a quote with many rows is refused when it is priced. The rows come in the index's order.
-- **On a new quote.** There is no earlier version. A table with one row per quote is one row of nulls, and a table with many rows has none. Fill the nulls (a previous premium of 0, for example), so one set of steps prices a new quote and an MTA alike.
-- **What a quote is.** `quote_details.transaction_type` says it: `new`, `mta` or `cancellation`.
-- **Turning it off.** The outputs go, with the connections to them. **Undo** brings both back.
-
-[MTAs and Cancellations](../../building-the-workbench/mtas-and-cancellations.md) builds a pipeline that prices all three, step by step. Preview the pipeline on one by making the sample an MTA or a cancellation in the workbench's Preview ([An MTA or a cancellation](../../building-the-workbench/preview.md#an-mta-or-a-cancellation)).
-
-Building the app and deploying stop while **Previous version** is on and nothing the response is made from reads one of these outputs, since an MTA would then be priced as a new quote. Connect one, or turn the setting off.
-
-If a table of your own is named like one of them (`previous_policy` beside `policy`), the two outputs have the same name and the message names both. Rename the table, or turn the setting off.
+[MTAs and Cancellations](../../building-the-workbench/mtas-and-cancellations.md) covers what Haute charges.
 
 ## The sample quote
 
@@ -109,32 +98,7 @@ A value that doesn't fit its column, such as text in a number column, stops the 
 
 A live request never uses the sample. It holds one quote the same way, each table under its name: an object for a table with one row per quote, a list of objects for one with many. It is read into the tables the same way.
 
-A request for an MTA or a cancellation says so in its `quote_details`, and gives the version it changes under `haute_previous`, its inputs and its outputs by table:
-
-```json
-{
-  "quote_details": {
-    "quote_reference": "ABC-1",
-    "quote_option": 3,
-    "transaction_type": "mta",
-    "effective_date": "2026-08-08"
-  },
-  "policy": {"sum_insured": 500000},
-  "haute_previous": {
-    "inputs": {
-      "quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"},
-      "policy": {"sum_insured": 400000}
-    },
-    "outputs": {"premium": {"annual_premium": 12000}}
-  }
-}
-```
-
-The two go together, so a change is never priced as a whole new policy. A request is refused when it is:
-
-- an MTA or a cancellation without `haute_previous`, or with one that lacks either policy date or holds no output;
-- an MTA or a cancellation while **Previous version** is off;
-- a new quote with `haute_previous`.
+A live request prices a new quote. One that asks for an MTA or a cancellation, or that holds `transaction_amounts`, is refused: the underwriter app prices those.
 
 ## The quote's reference and option
 
@@ -164,7 +128,6 @@ A quote and its rating tables are small, so pricing one gains nothing from writi
 
     | Setting in the editor | Stored as |
     |---|---|
-    | Previous version | `previous_version` in the sidecar |
     | The tables | the workbench's files, a table each in `workbench/schema/`, never the sidecar |
     | The sample | the workbench's files, a table's rows each in `workbench/sample/`, never the sidecar |
 
@@ -178,7 +141,6 @@ A quote and its rating tables are small, so pricing one gains nothing from writi
 
     | Key | Type | Description |
     |---|---|---|
-    | `previous_version` | `true` or `false` | Whether the node also gives the version of the policy an MTA or a cancellation is made from, each of the form's tables again under `previous_<table>_input` and `previous_<table>_output`. Off unless `true`. |
     | `input_mapping` | map of text to text | The input names the node's code uses, each mapped to the connected input it reads. |
     | `contract` | `"opaque"` or object | The node's column contract as its decorator declares it: `"opaque"`, or the columns it reads and produces. |
     | `selected_columns` | list of text | The columns the node passes downstream, chosen on its **Columns** tab; absent passes all. |

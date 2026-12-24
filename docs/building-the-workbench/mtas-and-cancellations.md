@@ -10,11 +10,7 @@ This page builds a pipeline that prices a new quote, an MTA and a cancellation w
 
 ## Turning them on
 
-1. Turn on **Previous version** in the [Workbench Input](../building-models/nodes/workbench-input.md#previous-version)'s panel. The node then also gives each table as the version being changed held it.
-2. Connect at least one of those outputs, so that the change is priced from it.
-3. Put **effective_date**, **cancellation_reason** and **cancellation_fee** from [quote_details](schema.md#quote-details) on a sheet, so underwriters can see and change them. The app also asks for them in the window that makes the change.
-
-The app offers **MTA** and **Cancel policy** once it runs a release with the setting on.
+1. Put **effective_date**, **cancellation_reason** and **cancellation_fee** from [quote_details](schema.md#quote-details) on a sheet, so underwriters can see and change them. The app also asks for them in the window that makes the change.
 
 ## The example
 

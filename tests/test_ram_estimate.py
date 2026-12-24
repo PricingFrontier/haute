@@ -3255,7 +3255,6 @@ def test_a_workbench_input_s_sample_is_read_once_for_all_of_its_ports(
         return {
             "name": name,
             "side": "input",
-            "previous": False,
             "port": f"{name}_input",
             "rows": "one",
             "columns": [column],

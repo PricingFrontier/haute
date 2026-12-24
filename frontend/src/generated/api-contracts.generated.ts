@@ -3373,12 +3373,6 @@ export interface WorkbenchInputConfig {
     [k: string]: string;
   };
   /**
-   * Whether the node also gives the version of the policy an MTA or a cancellation is made
-   * from, each of the form's tables again under `previous_<table>_input` and
-   * `previous_<table>_output`. Off unless `true`.
-   */
-  previous_version?: boolean;
-  /**
    * The form's sample quote, given to the node where it runs; never stored in its config file.
    */
   sample?: {
@@ -5103,9 +5097,7 @@ export interface DissolveSubmodelResponse {
  * and adds ``timings``, ``memory``, and ``node_statuses`` for the full graph
  * context. It names nodes by runtime key, each addressed in ``node_addresses``
  * (specs/server-api/low-level.md, "Node addresses"); it belongs to its request's
- * target, so it does not name that again. A request with ``canvas_details`` false
- * is answered with the target's own fields, its port previews and seed plan only:
- * the graph-wide lists and maps are empty and there are no execution metrics.
+ * target, so it does not name that again.
  */
 export interface PreviewNodeResponse {
   available_columns: ColumnInfo[];
@@ -5844,13 +5836,11 @@ export interface WorkbenchStatusResponse {
 /**
  * The workbench's tables, as the pipeline holds them, as its form defines them now.
  *
- * ``tables`` are the Workbench Input's, and ``previous_tables`` those it holds beside them
- * with Previous version on; ``sample`` is the sample quote typed while building, as a
- * request holds it: ``{}`` for none; ``response_tables`` are the tables a priced quote
- * fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
+ * ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while building,
+ * as the pipeline is sent it: ``{}`` for none; ``response_tables`` are the tables a priced
+ * quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
  */
 export interface WorkbenchTablesResponse {
-  previous_tables: WorkbenchTable[];
   response_tables: WorkbenchTable[];
   sample: {
     [k: string]: unknown;
@@ -5869,7 +5859,6 @@ export interface WorkbenchTable {
   name: string;
   null_key: string | number | null;
   port: string;
-  previous: boolean;
   reference: string | null;
   rows: 'one' | 'many';
   side: 'input' | 'output';
@@ -6413,20 +6402,39 @@ export interface ExportCell {
   true_false: TrueFalseText | null;
 }
 /**
- * The version of the policy an MTA or a cancellation is made from, as a request's
- * :data:`PREVIOUS_KEY` holds it: its inputs and its outputs, each table's under its name,
- * an object for a one-row table and a list for a many-row one. Read through the tables
- * (``haute._workbench_input.read_quote``), which say what does not fit them. The editor
- * carries it, so a whole number past 2^53, which a browser would round, is its text, and
- * :func:`haute._workbench_tables.previewed_quote` reads it back.
+ * The version of the policy an MTA or a cancellation changes, as a request's
+ * :data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its
+ * inputs, each table's under its name, an object for a one-row table and a list for a many-row
+ * one; the first day a change of it can take effect on; what the pipeline priced it at, of the
+ * outputs of ``transaction_amounts``; and what each bound and actioned entry of its term
+ * charged, in the order they were made. The editor carries it, so a whole number past 2^53,
+ * which a browser would round, is its text, and
+ * :func:`haute._workbench_tables.version_in_request` reads it back.
+ *
+ * One an earlier Haute kept, with the version's outputs and no charges, is read as holding
+ * neither (``charges`` None), so that the project opens: nothing prices a change of it.
  */
 export interface PreviousVersion {
+  charges: TermEntryOutput[] | null;
+  earliest: string | null;
   inputs: {
     [k: string]: unknown;
   };
-  outputs: {
-    [k: string]: unknown;
-  };
+  priced: {
+    [k: string]: number | null;
+  } | null;
+}
+/**
+ * What one bound or actioned entry of a policy's term charged, as a request's
+ * :data:`PREVIOUS_KEY` holds it.
+ */
+export interface TermEntryOutput {
+  amounts: {
+    [k: string]: number | null;
+  } | null;
+  counted: string[] | null;
+  from: string;
+  option: number;
 }
 /**
  * The data the sheets work with: tables of named, typed columns.
@@ -6511,6 +6519,74 @@ export interface WorkbenchFormSaveResponse {
 export interface WorkbenchParamFileResponse {
   columns: string[];
   values: string[];
+}
+/**
+ * What pricing a form's sample gave: the sample as the server typed it, with the version it
+ * changes (``sample``), each output table's rows by its name (``tables``), none for a
+ * cancellation, which no pipeline prices, and what it charges (``charge``). Where the pipeline
+ * could not price it they are empty and ``error`` says why.
+ */
+export interface WorkbenchPriceResponse {
+  charge: EntryCharge | null;
+  error: string | null;
+  sample: {
+    [k: string]: unknown;
+  };
+  tables: {
+    [k: string]: {
+      [k: string]: unknown;
+    }[];
+  };
+}
+/**
+ * What an entry charges and what that was worked out from: a pricing answers it, and the
+ * history keeps it of each save.
+ */
+export interface EntryCharge {
+  changed: ChangedInput[];
+  days: number | null;
+  days_left: number | null;
+  kind: 'new' | 'mta' | 'cancellation';
+  lines: ChargeLine[];
+  notices: string[];
+  other: OtherRates | null;
+  rates_basis: 'Inception' | 'Effective date' | null;
+  rating_date: string | null;
+  reason: string | null;
+  term: TermEntryOutput[];
+  total: number | null;
+}
+/**
+ * One input that differs between two versions, or a row that only one of them has.
+ */
+export interface ChangedInput {
+  after: string | number | boolean | null;
+  before: string | number | boolean | null;
+  change: 'changed' | 'added' | 'removed';
+  column: string | null;
+  row: string | null;
+  table: string;
+}
+/**
+ * What an entry charges for one field of ``transaction_amounts``.
+ */
+export interface ChargeLine {
+  after: number | null;
+  before: number | null;
+  charged: number | null;
+  field: string;
+  in_total: boolean;
+  override: number | null;
+  why: string | null;
+  worked_out: number | null;
+}
+/**
+ * What an MTA would charge in all on the rates it is not at, or why that is not known.
+ */
+export interface OtherRates {
+  rates_basis: 'Inception' | 'Effective date';
+  total: number | null;
+  why: string | null;
 }
 /**
  * The SQL for each environment the project declares, and the default branch whose form
@@ -6781,7 +6857,6 @@ export interface WorkbenchAppReleaseResponse {
   host: string | null;
   id: string;
   pipeline_name: string;
-  previous_version: boolean;
   principal: string;
   quotes: WorkbenchAppQuoteStore;
 }
@@ -6803,9 +6878,11 @@ export interface WorkbenchAppFormResponse {
   revision: string;
 }
 /**
- * The quote priced: each output table's rows by name, and the request that was priced.
+ * The quote priced: each output table's rows by name, none for a cancellation, which nothing
+ * prices, the request that was priced and what the quote charges.
  */
 export interface WorkbenchAppPriceResponse {
+  charge: EntryCharge;
   request: {
     [k: string]: unknown;
   };
@@ -6939,10 +7016,12 @@ export interface WorkbenchAppPolicyRenewal {
 /**
  * A quote with what it holds: its values as on the release's sheets, its output tables
  * as the pricing rendered them (null while unpriced), the request its values price as, and
- * each row that no longer fits the sheets, ``table row N (value)``. ``moved`` says a save's
- * prices, made again on the server, are not the ones the page showed.
+ * each row that no longer fits the sheets, ``table row N (value)``. ``charge`` is what its last
+ * save worked out that it charges, null when that was nothing. ``moved`` says a save's prices or
+ * charges, made again on the server, are not the ones the page showed.
  */
 export interface WorkbenchAppQuoteResponse {
+  charge: EntryCharge | null;
   dropped: string[];
   moved: boolean;
   quote: WorkbenchAppQuote;
@@ -7021,6 +7100,7 @@ export interface WorkbenchAppQuoteChangeResponse {
  * date.
  */
 export interface WorkbenchAppQuoteEndorsing {
+  charge: EntryCharge | null;
   dropped: string[];
   leaves: string[];
   moved: boolean;
@@ -7364,15 +7444,35 @@ export interface WorkbenchAppQuoteEntry {
 }
 /**
  * The version of the policy an MTA or a cancellation changes, as a request holds it under
- * ``haute_previous``: its inputs and its outputs, each table's under its name.
+ * ``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's
+ * under its name, the first day a change of it can take effect on, what it was priced at, on an
+ * MTA alone, and what each entry of its term charged, which one an earlier Haute kept lacks. Its
+ * whole numbers are as they are, so it is read by no browser.
  */
 export interface WorkbenchAppPreviousVersion {
+  /**
+   * @maxItems 10000
+   */
+  charges?: TermEntry[] | null;
+  earliest?: string | null;
   inputs: {
     [k: string]: unknown;
   };
-  outputs: {
-    [k: string]: unknown;
-  };
+  priced?: {
+    [k: string]: number | null;
+  } | null;
+}
+/**
+ * What one bound or actioned entry of a policy's term charged, as a request's
+ * :data:`PREVIOUS_KEY` holds it.
+ */
+export interface TermEntry {
+  amounts?: {
+    [k: string]: number | null;
+  } | null;
+  counted?: string[] | null;
+  from: string;
+  option: number;
 }
 /**
  * A new quote, made unpriced from the values on the sheets and priced as it opens.
@@ -7408,7 +7508,8 @@ export interface WorkbenchAppQuoteSource {
 /**
  * The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated
  * save write once; ``shown`` is the prices the page showed for these values, priced again
- * on the server and kept, or null to save the quote unpriced.
+ * on the server and kept, or null to save the quote unpriced; ``shown_charge`` is what it showed
+ * each field charging, by the name of the column that holds it, null when it showed none.
  */
 export interface WorkbenchAppQuoteSaveRequest {
   form_revision: string;
@@ -7421,6 +7522,9 @@ export interface WorkbenchAppQuoteSaveRequest {
     [k: string]: {
       [k: string]: unknown;
     }[];
+  } | null;
+  shown_charge?: {
+    [k: string]: number | null;
   } | null;
   values: {
     /**

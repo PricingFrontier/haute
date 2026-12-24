@@ -29,6 +29,7 @@ from urllib.parse import quote as escaped
 from haute._quote_store import SignIn, StoreLocation, offline_plan, render_sql, store_url
 from haute._quote_store._migrate import PROVIDER_DIALECTS
 from haute._quote_store._providers import provider_of
+from haute._workbench_change import EntryCharge, charged_amounts
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
     PREVIOUS_KEY,
@@ -322,6 +323,11 @@ def _change_run(
     report.passed.append(f"{name}: priced on the version it changes")
 
 
+def _shown_charge(charge: Mapping[str, Any]) -> dict[str, float | None]:
+    """What the page shows a quote charges, a pricing's *charge*, as its save sends it."""
+    return charged_amounts(EntryCharge.model_validate(charge))
+
+
 def _quote_run(
     app: _App,
     form: FormSpec,
@@ -366,6 +372,7 @@ def _quote_run(
             "version": quote["version"],
             "values": held,
             "shown": _body(priced)["tables"],
+            "shown_charge": _shown_charge(_body(priced)["charge"]),
         },
     )
     if saved.status != 200:

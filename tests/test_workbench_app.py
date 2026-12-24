@@ -81,7 +81,6 @@ def _graph() -> PipelineGraph:
     policy = {
         "name": "policy_details",
         "side": "input",
-        "previous": False,
         "port": "policy_details_input",
         "rows": "one",
         "columns": [{"name": "state", "type": "str"}, {"name": "exposure", "type": "float"}],
@@ -90,7 +89,6 @@ def _graph() -> PipelineGraph:
     pricing = {
         "name": "pricing_output",
         "side": "output",
-        "previous": False,
         "port": "pricing_output_output",
         "rows": "one",
         "columns": [{"name": "premium", "type": "float"}],
@@ -490,13 +488,16 @@ def test_a_quote_is_priced_through_the_releases_pipeline(release: Any) -> None:
 
     assert priced.status_code == 200, priced.text
     # The number typed with a currency sign and a separator is read as Price reads it.
-    assert priced.json() == {
-        "tables": {"pricing_output": [{"premium": 500.0}]},
-        "request": {
-            "policy_details": {"state": "NY", "exposure": 1000.0},
-            "quote_details": {"quote_reference": "A-1", "quote_option": 1, "is_renewal": False},
-        },
+    answered = priced.json()
+    assert answered["tables"] == {"pricing_output": [{"premium": 500.0}]}
+    assert answered["request"] == {
+        "policy_details": {"state": "NY", "exposure": 1000.0},
+        "quote_details": {"quote_reference": "A-1", "quote_option": 1, "is_renewal": False},
     }
+    # Its pipeline fills no transaction_amounts, so what it charges is not known.
+    assert (answered["charge"]["kind"], answered["charge"]["total"]) == ("new", None)
+    [premium] = [line for line in answered["charge"]["lines"] if line["field"] == "premium"]
+    assert premium["why"]
 
 
 def test_a_quote_whose_answer_is_all_empty_is_priced_to_nothing(

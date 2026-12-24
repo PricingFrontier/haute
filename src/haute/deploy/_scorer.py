@@ -101,6 +101,9 @@ class QuoteRequest:
     """
 
     records: tuple[Mapping[str, Any], ...]
+    #: That Haute itself prices it, for an MTA among others (``haute._workbench_change``): a
+    #: deployed endpoint never says so, and refuses its caller's MTA.
+    of_change: bool = False
 
     @property
     def height(self) -> int:
@@ -695,8 +698,9 @@ def _with_answer_per_row(graph: PipelineGraph, output_node_id: str) -> PipelineG
 
 def _quotes_of(input_df: DeployInput) -> Iterator[QuoteRequest]:
     """Each quote of a request as a request of its own, holding its record."""
+    of_change = isinstance(input_df, QuoteRequest) and input_df.of_change
     for record in request_records(input_df):
-        yield QuoteRequest((record,))
+        yield QuoteRequest((record,), of_change=of_change)
 
 
 def score_quote_by_quote(
@@ -850,7 +854,9 @@ def _score_graph_lazy(
             continue
         if is_workbench_input(node.data.nodeType):
             quote_tables[node.id] = workbench_request_frames(
-                node.data.config, request_records(input_df)
+                node.data.config,
+                request_records(input_df),
+                of_change=isinstance(input_df, QuoteRequest) and input_df.of_change,
             )
         elif quote_input_with_tables(node):
             from haute._json_shred._shred import shred_request

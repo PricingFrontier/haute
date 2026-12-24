@@ -21,7 +21,7 @@ from haute._workbench_app import EASY_AUTH_NAME, create_app, read_release, write
 from haute._workbench_config import StoreEnvironment
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_rollout import AppState, HttpAnswer, _recorded
-from haute._workbench_tables import input_tables, output_tables, previous_tables
+from haute._workbench_tables import input_tables, output_tables
 from haute.deploy._utils import shipped_graph
 from tests._project import use_project
 from tests._store_servers import Target
@@ -74,12 +74,7 @@ PROD_FORM = form_of(
     [column("state"), column("exposure", "float"), column("vehicles"), column("note")],
     [column("premium", "float")],
 )
-#: A change charges what its own price is more than the version it changes was charged.
-_BESIDE = (
-    "df = policy_details_input.join(previous_pricing_output_output, "
-    "on=['quote_reference', 'quote_option'], how='left', validate='1:1').select("
-)
-PROD_CODE = _BESIDE + "premium=pl.col('exposure') / 2 - pl.col('premium').fill_null(0))"
+PROD_CODE = "df = policy_details_input.select(premium=pl.col('exposure') / 2)"
 #: Staging drops the note, adds an age, takes the vehicles as a number and prices a quarter
 #: of the exposure, with a fee beside the premium.
 STAGING_FORM = form_of(
@@ -91,39 +86,34 @@ STAGING_FORM = form_of(
     ],
     [column("premium", "float"), column("fee", "float")],
 )
-STAGING_CODE = (
-    _BESIDE + "premium=pl.col('exposure') / 4 - pl.col('premium').fill_null(0), fee=pl.lit(25.0))"
-)
+STAGING_CODE = "df = policy_details_input.select(premium=pl.col('exposure') / 4, fee=pl.lit(25.0))"
+
+
+def amounts_code(premium: str, policy_fee: str = "0.0") -> str:
+    """What fills ``transaction_amounts`` with a *premium* of a column of the policy's, for a
+    pipeline that also reads the day whose rates price it."""
+    return (
+        "df = policy_details_input.join(quote_details_input, "
+        "on=['quote_reference', 'quote_option'], how='left', validate='1:1').select("
+        f"premium={premium}, policy_fee=pl.lit({policy_fee}))"
+    )
 
 
 def _node(nid: str, node_type: NodeType, config: dict[str, Any]) -> GraphNode:
     return GraphNode(id=nid, data=NodeData(label=nid, nodeType=node_type, config=config))
 
 
-def _graph(spec: dict[str, Any], code: str, *, previous_version: bool) -> PipelineGraph:
-    """*spec*'s policy priced by *code*, which reads the price of the version a change is made of
-    too when the Workbench Input's *previous_version* is on."""
+def _graph(spec: dict[str, Any], code: str, amounts: str) -> PipelineGraph:
+    """*spec*'s policy priced by *code*, and what it charges by *amounts*."""
     form = FormSpec.model_validate(spec)
-    tables = input_tables(form)
-    if previous_version:
-        tables = [*tables, *previous_tables(form)]
-    before = [
-        GraphEdge(
-            id="e0",
-            source="request",
-            target="priced",
-            sourceHandle="previous_pricing_output_output",
-        )
-    ]
     graph = PipelineGraph(
         nodes=[
             _node(
                 "request",
                 NodeType.WORKBENCH_INPUT,
                 {
-                    "tables": [t.model_dump(mode="json") for t in tables],
+                    "tables": [t.model_dump(mode="json") for t in input_tables(form)],
                     "sample": {},
-                    **({"previous_version": True} if previous_version else {}),
                 },
             ),
             _node("priced", NodeType.POLARS, {"code": code}),
@@ -141,16 +131,18 @@ def _graph(spec: dict[str, Any], code: str, *, previous_version: bool) -> Pipeli
             GraphEdge(
                 id="e2", source="priced", target="response", targetHandle="pricing_output_output"
             ),
-            *(before if previous_version else []),
         ],
     )
-    return with_amounts(graph, "request", "policy_details_input")
+    return with_amounts(
+        graph, "request", "policy_details_input", "quote_details_input", code=amounts
+    )
 
 
 def written_release(
-    directory: Path, spec: dict[str, Any], code: str, *, previous_version: bool = True
+    directory: Path, spec: dict[str, Any], code: str, amounts: str | None = None
 ) -> Path:
-    """A release of *spec* priced by *code*, as a build writes one in *directory*."""
+    """A release of *spec* priced by *code*, as a build writes one in *directory*, charging
+    half the exposure unless *amounts* says otherwise."""
     directory.mkdir()
     manifest = {
         "haute_version": "9.9.9",
@@ -161,7 +153,9 @@ def written_release(
         "output_node_id": "response",
         "output_fields": None,
         "artifacts": {},
-        "pruned_graph": shipped_graph(_graph(spec, code, previous_version=previous_version)),
+        "pruned_graph": shipped_graph(
+            _graph(spec, code, amounts or amounts_code("pl.col('exposure') / 2"))
+        ),
     }
     (directory / "deploy_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     write_release(
@@ -220,7 +214,12 @@ class TwoApps:
     def __enter__(self) -> TwoApps:
         use_project(self._tmp)
         prod = written_release(self._tmp / "prod", PROD_FORM, PROD_CODE)
-        staging = written_release(self._tmp / "staging", STAGING_FORM, STAGING_CODE)
+        staging = written_release(
+            self._tmp / "staging",
+            STAGING_FORM,
+            STAGING_CODE,
+            amounts_code("pl.col('exposure') / 4"),
+        )
         self.prod = client_of(prod, self._tmp / "prod.sqlite").__enter__()
         self.staging = client_of(staging, self._tmp / "staging.sqlite").__enter__()
         return self
@@ -286,7 +285,11 @@ class TwoApps:
         production and actioned."""
         address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}"
         opened = self.prod.get(f"{address}/1", headers=SIGNED_IN).json()
-        details = {**opened["values"]["quote_details"][0], "effective_date": "2027-03-01"}
+        details = {
+            **opened["values"]["quote_details"][0],
+            "effective_date": "2027-03-01",
+            "rates_basis": "Inception",
+        }
         policy = {**opened["values"]["policy_details"][0], "exposure": "1600"}
         values = {"quote_details": [details], "policy_details": [policy]}
         source = {
@@ -295,7 +298,7 @@ class TwoApps:
             "relation": "mta",
             "content_version": opened["quote"]["content_version"],
         }
-        saved = self._saved(reference, values, 300.0, {"source": source})
+        saved = self._saved(reference, values, 800.0, {"source": source})
         body = {"operation": f"action-{reference}", "version": saved["version"]}
         self._sent(f"{address}/2/action", body)
 

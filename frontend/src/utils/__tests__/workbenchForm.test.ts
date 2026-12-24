@@ -193,6 +193,7 @@ import {
 } from "../quoteIdentity"
 import { columnKey, sheetVisibility, testableColumns } from "../sheetVisibility"
 import { amountFields, type Charge, withMadeColumns } from "../transactionAmounts"
+import policyChange from "./fixtures/policyChange.json"
 
 
 /** A section `height` tall holding `widgets`, always shown unless `showWhen` says otherwise. */
@@ -711,6 +712,10 @@ describe("problems", () => {
     ])
     // Outputs take no rules but Required: the same columns among a table's outputs are no problem.
     expect(messages(asOutputs(spec))).toEqual([])
+    // Nor are the choices of a column of Haute's own, in a form as the server makes it.
+    const made = policyChange.form as unknown as FormSpec
+    expect(made.schema.tables[0].inputs.find((each) => each.name === "rates_basis")?.options).toEqual(["Inception", "Effective date"])
+    expect(messages(made)).toEqual([])
   })
 
   it("tells an Integer's allowed value is whole from its digits, as the server does", () => {
@@ -1059,117 +1064,47 @@ describe("what the sheets show", () => {
     expect(Object.keys(spec.sample)).toEqual(["equipment"])
   })
 
-  it("carries a rename, a removal and a move between the blocks to the version the sample changes", () => {
-    const previous = {
-      inputs: { policy: { state: "NY" }, equipment: [{ table_index: 1, item: "A", value: 100 }, { table_index: 2, item: "B", value: null }] },
-      outputs: { equipment: [{ table_index: 1, premium: 20 }, { table_index: 2, premium: null }], pricing: { total: 20 } },
-    }
+  it("carries a rename, a removal and a move out of the inputs to what the version the sample changes was typed", () => {
+    const equipment = [{ table_index: 1, item: "A", value: 100 }, { table_index: 2, item: "B", value: null }]
+    const previous = { inputs: { policy: { state: "NY" }, equipment }, earliest: null, priced: null, charges: [] }
     const spec = { ...sheet(), previous }
+    const inputs = (changed: FormSpec) => changed.previous?.inputs
 
-    expect(updateSchemaTable(spec, "equipment", { name: "plant" }).previous).toEqual({
-      inputs: { policy: previous.inputs.policy, plant: previous.inputs.equipment },
-      outputs: { pricing: previous.outputs.pricing, plant: previous.outputs.equipment },
-    })
-    expect(updateSchemaColumn(spec, "equipment", "value", { name: "sum_insured" }).previous?.inputs.equipment).toEqual([{ table_index: 1, item: "A", sum_insured: 100 }, { table_index: 2, item: "B", sum_insured: null }])
-    expect(removeSchemaColumn(spec, "policy", "state").previous?.inputs).toEqual({ equipment: previous.inputs.equipment })
-    expect(removeSchemaTable(spec, "equipment").previous).toEqual({ inputs: { policy: previous.inputs.policy }, outputs: { pricing: previous.outputs.pricing } })
-    // Each value goes with its column to the row of the same index, as the store keeps them together.
+    expect(updateSchemaTable(spec, "equipment", { name: "plant" }).previous).toEqual({ ...previous, inputs: { policy: { state: "NY" }, plant: equipment } })
+    expect(inputs(updateSchemaColumn(spec, "equipment", "value", { name: "sum_insured" }))?.equipment).toEqual([{ table_index: 1, item: "A", sum_insured: 100 }, { table_index: 2, item: "B", sum_insured: null }])
+    expect(inputs(removeSchemaColumn(spec, "policy", "state"))).toEqual({ equipment })
+    expect(inputs(removeSchemaTable(spec, "equipment"))).toEqual({ policy: { state: "NY" } })
+    // An output is typed no longer, so what was typed in it goes, as the sample's does; an input again starts empty.
     const moved = moveSchemaColumn(spec, "equipment", "value", "outputs", 0)
-    expect(moved.previous?.inputs.equipment).toEqual([{ table_index: 1, item: "A" }, { table_index: 2, item: "B" }])
-    expect(moved.previous?.outputs.equipment).toEqual([{ table_index: 1, premium: 20, value: 100 }, { table_index: 2, premium: null, value: null }])
-    const end = moved.schema.tables.find((each) => each.name === "equipment")?.inputs.length ?? 0
-    expect(moveSchemaColumn(moved, "equipment", "value", "inputs", end).previous?.inputs).toEqual(previous.inputs)
-    // The first column of its block takes its rows, or its one row, with it, and a block left empty goes.
-    const alone = moveSchemaColumn(spec, "policy", "state", "outputs", 0).previous
-    expect(alone?.inputs).toEqual({ equipment: previous.inputs.equipment })
-    expect(alone?.outputs.policy).toEqual({ state: "NY" })
-    const unpriced = { ...spec, previous: { inputs: previous.inputs, outputs: {} } }
-    expect(moveSchemaColumn(unpriced, "equipment", "value", "outputs", 0).previous?.outputs.equipment).toEqual([{ table_index: 1, value: 100 }, { table_index: 2, value: null }])
+    expect(inputs(moved)?.equipment).toEqual([{ table_index: 1, item: "A" }, { table_index: 2, item: "B" }])
+    expect(inputs(moveSchemaColumn(spec, "policy", "state", "outputs", 0))).toEqual({ equipment })
     // A name its rows hold a value under takes no other column's, as the sample's does not.
     const kept = { ...spec, previous: { ...previous, inputs: { ...previous.inputs, policy: { state: "NY", region: "East" } } } }
     expect(updateSchemaColumn(kept, "policy", "state", { name: "region" })).toBe(kept)
     expect(spec.previous).toEqual(previous)
   })
 
-  it("keeps a table's part of the version a list or one row through a move, though the table's rows changed since, so pricing still refuses it", () => {
-    const previous = { inputs: { policy: { state: "NY" }, equipment: [{ table_index: 1, item: "A", value: 60 }, { table_index: 2, item: "B", value: 40 }] }, outputs: {} }
-    const spec = { ...sheet(), previous }
+  it("carries a rename of a field charged to what the version was priced at and each entry of its term charged, and nothing else to them", () => {
+    const base = policyChange.form as unknown as FormSpec
+    const premium = base.schema.tables.find((each) => each.name === "transaction_amounts")!.outputs.find((each) => each.name === "premium")!
+    const entry = { option: 1, from: "2026-01-01", counted: ["policy_fee", "premium", "survey_fee"], amounts: { premium: 1200, policy_fee: 25, survey_fee: 5 } }
+    const earlier = { option: 2, from: "2026-09-09", counted: null, amounts: null }
+    const previous = { inputs: {}, earliest: "2026-01-01", priced: { premium: 1200, survey_fee: 5 }, charges: [entry, earlier] }
+    const spec = { ...addSchemaColumn(base, "transaction_amounts", "outputs", { ...premium, name: "survey_fee" }), previous }
 
-    let one = setSchemaTableRows(spec, "equipment", "one")
-    for (const name of ["item", "value"]) one = moveSchemaColumn(one, "equipment", name, "outputs", 0)
-    expect(one.previous?.inputs).toEqual({ policy: { state: "NY" } })
-    expect(one.previous?.outputs.equipment).toEqual([{ item: "A", value: 60 }, { item: "B", value: 40 }])
-    const many = moveSchemaColumn(setSchemaTableRows(spec, "policy", "many"), "policy", "state", "outputs", 0)
-    expect(many.previous?.outputs.policy).toEqual({ state: "NY" })
-  })
-
-  describe("a column moved between the blocks of a version in any shape", () => {
-    const one = (column: string) => ({ [column]: 1 })
-    const list = (column: string) => [{ table_index: 1, [column]: 1 }, { table_index: 2, [column]: 2 }]
-    const parts = { absent: () => undefined, "one row": one, "a list": list }
-    const shapes = Object.keys(parts) as (keyof typeof parts)[]
-    const cases = (["one", "many"] as const).flatMap((rows) => shapes.flatMap((from) => shapes.map((to) => ({ rows, from, to }))))
-    /** Every value the version holds of the table but its index, by column. */
-    const values = (spec: FormSpec) =>
-      [spec.previous?.inputs.equipment, spec.previous?.outputs.equipment]
-        .flat()
-        .flatMap((row) => Object.entries((row ?? {}) as Record<string, unknown>))
-        .filter(([name]) => name !== "table_index")
-        .map(([name, value]) => `${name} ${value}`)
-        .sort()
-
-    it.each(cases)("of a table of $rows, $from moved to $to, loses no value and folds no list", ({ rows, from, to }) => {
-      const table = { ...parts }
-      const inputs = table[from]("value")
-      const outputs = table[to]("premium")
-      const previous = { inputs: inputs === undefined ? {} : { equipment: inputs }, outputs: outputs === undefined ? {} : { equipment: outputs } }
-      const spec = { ...setSchemaTableRows(sheet(), "equipment", rows), previous }
-
-      const moved = moveSchemaColumn(spec, "equipment", "value", "outputs", 0)
-
-      expect(values(moved)).toEqual(values(spec))
-      const held = moved.previous?.outputs.equipment
-      if (inputs === undefined && outputs === undefined) expect(held).toBeUndefined()
-      else expect(Array.isArray(held)).toBe(Array.isArray(inputs) || Array.isArray(outputs))
-      if (inputs === undefined) expect(held).toEqual(outputs)
+    // The names a total was made of stay in order, as Haute keeps them; an entry of an earlier Haute's holds none.
+    expect(updateSchemaColumn(spec, "transaction_amounts", "survey_fee", { name: "inspection_fee" }).previous).toEqual({
+      ...previous,
+      priced: { premium: 1200, inspection_fee: 5 },
+      charges: [{ ...entry, counted: ["inspection_fee", "policy_fee", "premium"], amounts: { premium: 1200, policy_fee: 25, inspection_fee: 5 } }, earlier],
     })
-  })
-
-  it("loses no value of the version, and parts no row's, through any four changes of a table's rows and blocks", () => {
-    const pairs = [{ value: 100, premium: 20 }, { value: 200, premium: 40 }]
-    const start: FormSpec = {
-      ...addSchemaColumn(sheet(), "equipment", "outputs", column("premium", { type: "float" })),
-      previous: {
-        inputs: { equipment: pairs.map(({ value }, at) => ({ table_index: at + 1, value })) },
-        outputs: { equipment: pairs.map(({ premium }, at) => ({ table_index: at + 1, premium })) },
-      },
-    }
-    const end = (spec: FormSpec, block: "inputs" | "outputs") => spec.schema.tables.find((each) => each.name === "equipment")?.[block].length ?? 0
-    const changes: ((spec: FormSpec) => FormSpec)[] = [
-      (spec) => setSchemaTableRows(spec, "equipment", "one"),
-      (spec) => setSchemaTableRows(spec, "equipment", "many"),
-      ...["value", "premium"].flatMap((name) =>
-        (["inputs", "outputs"] as const).map((block) => (spec: FormSpec) => moveSchemaColumn(spec, "equipment", name, block, end(spec, block)))),
-    ]
-    const rowsOf = (spec: FormSpec) =>
-      [spec.previous?.inputs.equipment, spec.previous?.outputs.equipment].flat().filter((row) => row !== undefined) as Record<string, unknown>[]
-    const held = (spec: FormSpec, name: string) => rowsOf(spec).flatMap((row) => (name in row ? [row[name]] : []))
-
-    let specs = [start]
-    for (let depth = 0; depth < 4; depth += 1) {
-      specs = specs.flatMap((spec) => changes.map((change) => change(spec)))
-      for (const spec of specs) {
-        expect(held(spec, "value")).toEqual([100, 200])
-        expect(held(spec, "premium")).toEqual([20, 40])
-        for (const { value, premium } of rowsOf(spec)) if (value !== undefined && premium !== undefined) expect(pairs).toContainEqual({ value, premium })
-      }
-    }
-    expect(specs).toHaveLength(6 ** 4)
+    // What was charged stays so with its field gone: a policy's history is not the form's.
+    expect(removeSchemaColumn(spec, "transaction_amounts", "survey_fee").previous).toEqual(previous)
   })
 
   it("starts the sample again with no version to change, and prices one changing another as another sample", () => {
     const fresh = newQuoteSample(sheet())
-    const previous = { inputs: {}, outputs: { equipment: [] } }
+    const previous = { inputs: { equipment: [] }, earliest: null, priced: null, charges: [] }
     const changing = { ...fresh, previous }
 
     expect(isNewQuoteSample(fresh)).toBe(true)
@@ -3873,12 +3808,12 @@ describe("the quote's reference under the project's own name", () => {
       expect(ownInputs(details)).toEqual(details.inputs)
       expect(details.inputs.filter((held) => isQuoteKey(details, held)).map((held) => held.name)).toEqual(["policy_number", "quote_option"])
       expect(details.inputs.filter((held) => !isManagedDetail(details, held)).map((held) => held.name)).toEqual([
-        "quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "effective_date", "cancellation_reason", "cancellation_fee",
+        "quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "effective_date", "cancellation_reason", "cancelled_from_inception", "rates_basis",
       ])
       expect(isManagedDetail(table("policy", { inputs: identity("policy_number") }), { name: "policy_number" })).toBe(false)
       // What an Import fills and a Text Box takes leave the app's own out under that name, and an Import what a change is.
       expect(importColumns(details).map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
-      expect(textBoxColumns({ tables: [details] })[0].columns.map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "cancellation_reason"])
+      expect(textBoxColumns({ tables: [details] })[0].columns.map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "cancellation_reason", "rates_basis"])
     })
 
     it("names a table led by the identity under another name among the schema's problems, in the server's words, and leaves it as it is", () => {

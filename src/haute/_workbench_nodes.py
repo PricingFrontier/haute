@@ -22,7 +22,12 @@ from typing import TYPE_CHECKING, Any
 from haute._node_specs import WORKBENCH_NODE_TYPES, node_spec, node_type_table
 from haute._types import GraphNode, NodeType, PipelineGraph
 from haute._workbench_config import WorkbenchConfigError, read_workbench_config
-from haute._workbench_tables import WorkbenchTables, workbench_tables
+from haute._workbench_tables import (
+    WorkbenchTables,
+    parse_workbench_tables,
+    port_tables,
+    workbench_tables,
+)
 
 if TYPE_CHECKING:
     from haute._workbench_form import FormDocument, FormSpec, HeldSample
@@ -65,10 +70,9 @@ def project_form_tables(
 
 
 def _given_input(config: Mapping[str, Any], tables: WorkbenchTables) -> dict[str, Any]:
-    previous = tables.previous_tables if config.get("previous_version") else ()
     return {
         **config,
-        "tables": [table.model_dump(mode="json") for table in (*tables.tables, *previous)],
+        "tables": [table.model_dump(mode="json") for table in tables.tables],
         "sample": tables.sample,
     }
 
@@ -185,55 +189,24 @@ def with_form_tables(
     return with_tables(graph, workbench_tables(form))
 
 
-def _previous_ports(graph: PipelineGraph) -> dict[str, set[str]]:
-    """Each node of *graph* with Previous version on, a setting only a Workbench Input has,
-    its nodes given their tables, and the ports that gives it."""
-    return {
-        node.id: {table["port"] for table in node.data.config["tables"] if table["previous"]}
-        for node in graph.nodes
-        if node.data.config.get("previous_version")
-    }
-
-
-def reads_previous_version(graph: PipelineGraph) -> bool:
-    """Whether a Workbench Input of *graph*, the nodes a quote is priced through, has Previous
-    version on, so the pipeline prices an MTA or a cancellation from the version it changes."""
-    return any(node.data.config.get("previous_version") for node in graph.nodes)
-
-
-def unread_previous_version(graph: PipelineGraph) -> list[str]:
-    """Each Workbench Input of *graph*, the nodes a quote is priced through, with Previous
-    version on and nothing reading one of the ports it gives, said with what to do: every
-    MTA and cancellation would be priced as a new quote."""
-    return [
-        f"Workbench Input {node_id!r} has Previous version on, and nothing the response is made "
-        "from reads one of its previous tables, so an MTA would be priced as a new quote: "
-        "connect one, or turn Previous version off."
-        for node_id, ports in _previous_ports(graph).items()
-        if not any(edge.source == node_id and edge.sourceHandle in ports for edge in graph.edges)
-    ]
-
-
 def connection_errors(graph: PipelineGraph, form: str) -> list[str]:
     """Each connection of *graph*, its workbench nodes given their tables, out of a Workbench
     Input or into a Workbench Output on a port *form*, the form folder's path, does not
     have: a pipeline file written by hand, or saved before the form dropped the table, can
     hold one."""
     ports: dict[str, set[str]] = {}
-    previous = set(_previous_ports(graph))
     for node in graph.nodes:
         if node.data.nodeType in WORKBENCH_NODE_TYPES:
-            tables = node.data.config["tables"]
-            ports[node.id] = {table["port"] for table in tables if table["columns"]}
+            tables = parse_workbench_tables(
+                node.data.config["tables"], owner=node_spec(node.data.nodeType).display_name
+            )
+            ports[node.id] = {table.port for table in port_tables(tables)}
     errors: list[str] = []
     for edge in graph.edges:
         if edge.source in ports and edge.sourceHandle not in ports[edge.source]:
-            handle, off = str(edge.sourceHandle), ""
-            if handle.startswith("previous_") and edge.source not in previous:
-                off = " while the node's Previous version is off"
             errors.append(
                 f"{edge.target!r} takes table {edge.sourceHandle!r} of Workbench Input "
-                f"{edge.source!r}, which {form} does not have{off}."
+                f"{edge.source!r}, which {form} does not have."
             )
         if edge.target in ports and edge.targetHandle not in ports[edge.target]:
             errors.append(

@@ -38,6 +38,7 @@ from haute._workbench_form import (
     entry_type,
     identity_names,
     kept_whole,
+    worked_out,
 )
 from haute._workbench_tables import (
     WorkbenchTable,
@@ -49,7 +50,6 @@ from haute._workbench_tables import (
     numbered_value,
     output_tables,
     preset_rows,
-    previous_tables,
     priced_tables,
     quote_request_rows,
     request_columns,
@@ -383,10 +383,22 @@ def with_outputs(
     return given
 
 
+def without_charges(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Rows]:
+    """*rows*, a quote's as the store holds them, without what its ``transaction_amounts`` row
+    says it charges: those of a quote whose amounts do not count, saved since by a Haute that
+    left them as they were."""
+    table = next(table for table in form.data_schema.tables if table.name == AMOUNTS_NAME)
+    held = [
+        {name: None if worked_out(table, name) else value for name, value in row.items()}
+        for row in rows.get(AMOUNTS_NAME, [])
+    ]
+    return {**rows, AMOUNTS_NAME: held}
+
+
 def with_charges(rows: Mapping[str, Rows], charges: Charges | None) -> dict[str, Rows]:
-    """*rows*, the quote's with its outputs, its ``transaction_amounts`` row given what Haute
-    works out: what each field charges and their total, each null where it cannot be, and all of
-    them for a quote without *charges*, as one unpriced."""
+    """*rows*, the quote's, its ``transaction_amounts`` row given what Haute works out: what each
+    field charges and their total, each null where it cannot be, and all of them for a quote
+    without *charges*, as one unpriced."""
     worked = {} if charges is None else {line.name: line.charged for line in charges.lines}
     total = None if charges is None else charges.total
     return {
@@ -433,19 +445,21 @@ def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
     return priced_tables(prune_document(document))
 
 
-def version_section(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, dict[str, Any]]:
-    """The version of a policy *rows* hold, by table name, as a request holds the version a
-    change is made from (``PREVIOUS_KEY``): its inputs and its outputs, each table's under its
-    name, of the columns a request gives it, so none of the quote's identity and none the app
-    changes over an entry's life. Every row is there as it was stored, one the form no longer
-    allows and one without an output among them, with no default filled in and nothing hidden
-    left out; a date is its ISO text and a whole number itself, however large."""
-    section: dict[str, dict[str, Any]] = {"inputs": {}, "outputs": {}}
-    for table in previous_tables(form):
+def version_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
+    """The inputs of the version of a policy *rows* hold, by table name, as a request holds the
+    version a change is made from (``PREVIOUS_KEY``): each table's but ``transaction_amounts``,
+    of the columns a request gives it, so none of the quote's identity and none the app changes
+    over an entry's life. Every row is there as it was stored, one the form no longer allows
+    among them, with no default filled in and nothing hidden left out; a date is its ISO text and
+    a whole number itself, however large."""
+    inputs: dict[str, Any] = {}
+    for table in input_tables(form):
+        if table.name == AMOUNTS_NAME:
+            continue
         names = [column.name for column in request_columns(table)]
         held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
-        section[table.block][table.name] = (held[0] if held else {}) if table.one_row else held
-    return section
+        inputs[table.name] = (held[0] if held else {}) if table.one_row else held
+    return inputs
 
 
 def _sent(value: Any) -> Any:

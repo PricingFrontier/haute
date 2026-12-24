@@ -26,10 +26,10 @@ import os
 import threading
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -51,6 +51,16 @@ from haute._project_context import ProjectContext, ProjectContextMiddleware, pro
 from haute._project_settings import settings_path
 from haute._types import PipelineGraph
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate, no_environment
+from haute._workbench_change import (
+    EntryCharge,
+    OtherRates,
+    Priced,
+    compare_rates,
+    details_alone,
+    entry_of,
+    price_entry,
+    work_out,
+)
 from haute._workbench_config import ENVIRONMENT_ENV, StoreEnvironment, store_environments
 from haute._workbench_form import (
     PREVIOUS_KEY,
@@ -66,13 +76,10 @@ from haute._workbench_import import (
     hosted_source,
     run_import,
 )
-from haute._workbench_nodes import reads_previous_version
 from haute._workbench_tables import (
     finite_document,
-    previous_tables,
     priced_tables,
     quote_request,
-    unplaced_problem,
     version_as_held,
 )
 from haute.deploy._request_limits import (
@@ -111,6 +118,8 @@ if TYPE_CHECKING:
     from haute._workbench_form import FormDocument
     from haute._workbench_test_quotes import Checked
     from haute.deploy._config import DeployConfig, ResolvedDeploy
+
+T = TypeVar("T")
 
 RELEASE_FILE = "release.json"
 FORM_FILE = "form.json"
@@ -195,12 +204,13 @@ class Release:
 @dataclass(frozen=True)
 class Pricing:
     """A quote's values priced through the release's pipeline: the output tables as the page
-    shows them, the request priced, and the response's document, every value that is not
-    finite null, which the quote store keeps."""
+    shows them, the request priced, what the pipeline gave, every value that is not finite null,
+    which the quote store works from, and what the quote charges."""
 
     tables: WorkbenchPricedTables
     request: dict[str, Any]
-    document: Mapping[str, Any]
+    priced: Priced
+    charge: EntryCharge
 
 
 #: What of a bundle's manifest prices a quote, and so names the release; when, by whom, from
@@ -749,6 +759,13 @@ def hosted_store(release_dir: Path) -> StoreLocation | None:
     return resolve_store(release.store_environments(), name, os.environ)
 
 
+async def _by(running: Future[T], until: float) -> T:
+    """What *running* gives by *until*, a time of the event loop's clock; ``TimeoutError`` when
+    it has given nothing by then, which leaves it running."""
+    left = until - asyncio.get_running_loop().time()
+    return await asyncio.wait_for(asyncio.wrap_future(running), max(left, 0))
+
+
 def _cross_site(request: Request) -> bool:
     """A write sent by a page of another site: the browser says so or, from a browser that
     does not say, its origin is not this host. What the browser says is taken as it is: a
@@ -803,7 +820,6 @@ def create_app(
         if each.get("source_file"):
             each["source_file"] = str(release_dir.resolve() / Path(each["source_file"]).name)
     graph = PipelineGraph.model_validate(shipped_graph)
-    previous_version = reads_previous_version(graph)
     input_node_ids: list[str] = manifest["input_node_ids"]
     output_node_id: str = manifest["output_node_id"]
     output_fields: list[str] | None = manifest.get("output_fields")
@@ -939,7 +955,6 @@ def create_app(
             quotes=await run_in_threadpool(gate.state),
             can_edit=request.state.can_edit,
             environment=environment_name(),
-            previous_version=previous_version,
         )
 
     @app.get("/api/app/form", response_model=WorkbenchAppFormResponse)
@@ -950,62 +965,63 @@ def create_app(
     # parsed: an oversized body is refused before it is held in memory whole.
     body_limit = deploy_quote_request_body_limit_bytes()
 
-    async def price_values(values: WorkbenchValues, previous: Mapping[str, Any] | None) -> Pricing:
-        """*values* priced through the release's pipeline, on the *previous* version of the
-        policy they change as a request holds it, None for a new quote's; or an HTTP error saying
-        why not."""
-        request = quote_request(form, values)
-        if not request:
-            raise UnprocessableError("Type the quote first")
-        sent = request if previous is None else {**request, PREVIOUS_KEY: previous}
+    def price_one(request: Mapping[str, Any]) -> Mapping[str, Any]:
+        """*request*, a quote's details, priced for the full term as the deployed pipeline prices
+        them, but an MTA's too, which Haute alone asks of it."""
+        # The admission is held until the answer is the document sent back: rendering it is
+        # the pricing's too, as the MLflow model keeps its admission through its conversion.
+        context = admit_deploy_execution(operation="workbench_app_price", row_count=1)
+        failed = False
+        try:
+            result = score_graph(
+                graph=graph,
+                input_df=QuoteRequest((request,), of_change=True),
+                input_node_ids=input_node_ids,
+                output_node_id=output_node_id,
+                artifact_paths=artifact_paths,
+                output_fields=output_fields,
+                execution_context=context,
+                retain_admission_on_success=True,
+            )
+            [document] = render_output_document(result)
+            finite: Mapping[str, Any] = finite_document(document)
+            return finite
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            context.release_admission(preserve_primary_error=failed)
 
-        def score() -> Mapping[str, Any]:
-            # The admission is held until the answer is the document sent back: rendering
-            # it is the pricing's too, as the MLflow model keeps its admission through its
-            # conversion.
-            context = admit_deploy_execution(operation="workbench_app_price", row_count=1)
-            failed = False
-            try:
-                result = score_graph(
-                    graph=graph,
-                    input_df=QuoteRequest((sent,)),
-                    input_node_ids=input_node_ids,
-                    output_node_id=output_node_id,
-                    artifact_paths=artifact_paths,
-                    output_fields=output_fields,
-                    execution_context=context,
-                    retain_admission_on_success=True,
-                )
-                [document] = render_output_document(result)
-                finite: Mapping[str, Any] = finite_document(document)
-                return finite
-            except BaseException:
-                failed = True
-                raise
-            finally:
-                context.release_admission(preserve_primary_error=failed)
+    def said(exc: Exception) -> str:
+        """Why a pricing a quote can be charged without failed, as an underwriter is told."""
+        return answer_app_pricing_failure(exc, operation="workbench_app_price").message
 
+    def in_a_place(job: Callable[[], T]) -> Future[T]:
+        """*job*, one quote's pricings, begun in one of the app's places, which it keeps until it
+        ends, whoever stopped waiting for it: refused as busy when every place is taken."""
         if not places.acquire(blocking=False):
             raise RequestRefusedError(
                 "The app is busy pricing other quotes: try again in a few seconds.",
                 status_code=503,
                 headers={"Retry-After": str(BUSY_RETRY_SECONDS)},
             )
-        # The request gives up waiting at the timeout; the pricing left running ends on its
-        # own and gives back its admission and its place then.
-        running = pricing_pool.submit(contextvars.copy_context().run, score)
+        running = pricing_pool.submit(contextvars.copy_context().run, job)
         running.add_done_callback(lambda _: places.release())
+        return running
+
+    async def answered(running: Future[T], until: float) -> T:
+        """What *running* gives by *until*, or an HTTP error saying why it gave nothing."""
         try:
-            document = await asyncio.wait_for(asyncio.wrap_future(running), PRICE_TIMEOUT_SECONDS)
+            return await _by(running, until)
         except TimeoutError:
             raise RequestRefusedError(
                 "Pricing the quote took too long; try again.", status_code=504
             ) from None
         except ExecutionAdmissionError as exc:
             # Busy, not out of memory for good: the same pricing can be sent again shortly.
-            said = answer_failure(exc, operation="workbench_app_price").message
+            busy = answer_failure(exc, operation="workbench_app_price").message
             raise RequestRefusedError(
-                f"The app is busy pricing other quotes: {said}",
+                f"The app is busy pricing other quotes: {busy}",
                 status_code=503,
                 headers={"Retry-After": str(BUSY_RETRY_SECONDS)},
             ) from None
@@ -1015,9 +1031,68 @@ def create_app(
             raise answer_app_pricing_failure(
                 exc, operation="workbench_app_price"
             ).refusal() from exc
+
+    def typed_request(values: WorkbenchValues) -> dict[str, Any]:
+        request = quote_request(form, values)
+        if not request:
+            raise UnprocessableError("Type the quote first")
+        return request
+
+    async def price_values(
+        values: WorkbenchValues, previous: Mapping[str, Any] | None, *, compare: bool = False
+    ) -> Pricing:
+        """What a quote holding *values* prices at and charges, through the release's pipeline,
+        a change's worked out from the *previous* version of the policy as a request holds it,
+        None for a new quote's; or an HTTP error saying why not. With *compare*, an MTA says too
+        what it would charge on the other rates, priced after it in the time that is left."""
+        until = asyncio.get_running_loop().time() + PRICE_TIMEOUT_SECONDS
+        request = typed_request(values)
+        sent = request if previous is None else {**request, PREVIOUS_KEY: previous}
+        try:
+            entry = await run_in_threadpool(entry_of, form, sent)
+        except Exception as exc:
+            raise answer_app_pricing_failure(
+                exc, operation="workbench_app_price"
+            ).refusal() from exc
+        other: OtherRates | None = None
+        if entry.kind == "cancellation":
+            # Nothing prices it, so it takes no place and fails with no pipeline.
+            priced = price_entry(entry, price_one, said)
+        else:
+            chosen: Future[Priced] = Future()
+            # Never cancelled by a request that stopped waiting: the job answers it.
+            chosen.set_running_or_notify_cancel()
+
+            def both() -> OtherRates | None:
+                try:
+                    chosen.set_result(price_entry(entry, price_one, said))
+                except BaseException as exc:
+                    chosen.set_exception(exc)
+                    return None
+                return compare_rates(entry, price_one, said) if compare else None
+
+            running = in_a_place(both)
+            priced = await answered(chosen, until)
+            rates = entry.compared
+            if compare and rates is not None:
+                try:
+                    other = await _by(running, until)
+                except TimeoutError:
+                    other = OtherRates(rates_basis=rates, total=None, why="it took too long")
+        worked = await run_in_threadpool(work_out, entry, priced, other)
         return Pricing(
-            tables=priced_tables(document), request=to_json_safe(request), document=document
+            tables=priced_tables(priced.document),
+            request=to_json_safe(request),
+            priced=priced,
+            charge=worked.answer,
         )
+
+    async def price_details(values: WorkbenchValues) -> Mapping[str, Any]:
+        """What the details of a quote holding *values* price at for the full term, on its own
+        rating date, whatever change it is; or an HTTP error saying why not."""
+        until = asyncio.get_running_loop().time() + PRICE_TIMEOUT_SECONDS
+        request = details_alone(typed_request(values))
+        return await answered(in_a_place(lambda: price_one(request)), until)
 
     from haute._workbench_app_quotes import QuoteApp, change_priced, quote_router
 
@@ -1027,7 +1102,7 @@ def create_app(
         form=form,
         gate=gate,
         price=price_values,
-        previous_version=previous_version,
+        price_details=price_details,
     )
 
     @app.post("/api/app/price", response_model=WorkbenchAppPriceResponse)
@@ -1060,17 +1135,16 @@ def create_app(
         values = body.values
         previous: Mapping[str, Any] | None = None
         if body.previous is not None:
-            previous = version_as_held(form, body.previous.model_dump())
-            unplaced = unplaced_problem(previous_tables(form), previous["inputs"])
-            if unplaced is not None:
-                raise UnprocessableError(f"The quote cannot be priced: {unplaced}.")
+            previous = version_as_held(form, body.previous.model_dump(mode="json"))
         if body.entry is not None:
             named = body.entry
             values, previous = await change_priced(
                 quote_app, named.reference, named.option, values, http.state.principal
             )
-        pricing = await price_values(values, previous)
-        return WorkbenchAppPriceResponse(tables=pricing.tables, request=pricing.request)
+        pricing = await price_values(values, previous, compare=body.entry is not None)
+        return WorkbenchAppPriceResponse(
+            tables=pricing.tables, request=pricing.request, charge=pricing.charge
+        )
 
     reach: Callable[[str], Source] = (
         sources if sources is not None else (lambda name: hosted_source(name, os.environ))

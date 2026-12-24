@@ -4,7 +4,7 @@
  * it, so a field the server renames fails here and not in an underwriter's browser.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { answer, changed } from "../../app/__tests__/fixtures"
+import { answer, changed, charging } from "../../app/__tests__/fixtures"
 import {
   validateWorkbenchAppPriceRequest,
   validateWorkbenchAppQuoteAmend,
@@ -26,7 +26,7 @@ const CREATION: QuoteCreation = {
   release: "rel-1",
   values: { policy: [{ "policy.state": "NY" }] },
 }
-const SAVE: QuoteSave = { ...CREATION, shown: { premiums: [{ item: "Crane", premium: 120 }] } }
+const SAVE: QuoteSave = { ...CREATION, shown: { premiums: [{ item: "Crane", premium: 120 }] }, shown_charge: { premium_charged: 120, total_charged: 120 } }
 
 let fetchMock: ReturnType<typeof vi.fn>
 
@@ -49,7 +49,7 @@ describe("the app's quote routes on the wire", () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it("prices the values typed on the sheets of a revision and a release", async () => {
-    answering({ tables: {}, request: {} })
+    answering({ tables: {}, request: {}, charge: charging(120) })
 
     await priceAppQuote("rev-9", "rel-1", SAVE.values, null)
 
@@ -57,11 +57,10 @@ describe("the app's quote routes on the wire", () => {
     expect([method, url]).toEqual(["POST", "/api/app/price"])
     expect(validateWorkbenchAppPriceRequest(body)).toBe(true)
     expect(body).toEqual({ form_revision: "rev-9", release: "rel-1", values: SAVE.values, entry: null })
-
   })
 
   it("names the MTA or the cancellation it prices, for the version of the policy it changes", async () => {
-    answering({ tables: {}, request: {} })
+    answering({ tables: {}, request: {}, charge: charging(120) })
 
     await priceAppQuote("rev-9", "rel-1", SAVE.values, { reference: "ABC 1", option: 2 })
     const { body } = sent()

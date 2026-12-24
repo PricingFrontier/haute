@@ -1,16 +1,9 @@
 {
-  "note": "Preview's sample as priced, and made an MTA from 2026-08-08: the browser makes `changed` (policyChange.test.ts) and the server prices it (tests/test_workbench_previous.py).",
+  "note": "Preview's sample as priced; made an MTA from 2026-08-08, typed on and priced; and that made a cancellation from 2026-10-01. The browser makes `changed` and `cancelled` (policyChange.test.ts), and the server prices and charges each (tests/test_workbench_previous.py).",
   "form": {
     "version": 1,
     "name": "x",
-    "theme": {
-      "sheet_color": null,
-      "background_color": null,
-      "border_color": null,
-      "font_color": null,
-      "input_cell_color": null,
-      "output_cell_color": null
-    },
+    "theme": {"sheet_color": null, "background_color": null, "border_color": null, "font_color": null, "input_cell_color": null, "output_cell_color": null},
     "schema": {
       "tables": [
         {
@@ -28,7 +21,29 @@
             {"name": "transaction_type", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "effective_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "cancellation_reason", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
-            {"name": "cancellation_fee", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {"name": "cancelled_from_inception", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
+            {
+              "name": "rates_basis",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": ["Inception", "Effective date"],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true,
+              "charge": null
+            },
+            {"name": "rating_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "stage", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "assignee", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
             {"name": "archived", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true, "charge": null},
@@ -225,17 +240,12 @@
   },
   "price": {
     "sample": {
-      "quote_details": {
-        "quote_name": "Fleet",
-        "insured": "Acme",
-        "inception_date": "2026-01-01",
-        "expiry_date": "2026-12-31",
-        "is_renewal": false
-      },
+      "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "rating_date": "2026-01-01"},
       "policy": {"state": "NY", "limit": 1000.0},
       "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
     },
     "tables": {
+      "transaction_amounts": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 1200.0, "policy_fee": 25.0}],
       "policy": [
         {
           "quote_reference": "PREVIEW",
@@ -250,41 +260,159 @@
         {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "layer_premium": 60.0},
         {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 2, "layer_premium": 40.0}
       ]
+    },
+    "charge": {
+      "kind": "new",
+      "rates_basis": null,
+      "rating_date": "2026-01-01",
+      "days": null,
+      "days_left": null,
+      "lines": [
+        {"field": "premium", "before": null, "after": 1200.0, "worked_out": 1200.0, "why": null, "override": null, "charged": 1200.0, "in_total": true},
+        {"field": "policy_fee", "before": null, "after": 25.0, "worked_out": 25.0, "why": null, "override": null, "charged": 25.0, "in_total": true},
+        {"field": "mta_fee", "before": null, "after": null, "worked_out": 0.0, "why": null, "override": null, "charged": 0.0, "in_total": true},
+        {"field": "cancellation_fee", "before": null, "after": null, "worked_out": 0.0, "why": null, "override": null, "charged": 0.0, "in_total": true}
+      ],
+      "total": 1225.0,
+      "reason": null,
+      "term": [],
+      "other": null,
+      "changed": [],
+      "notices": []
     }
   },
   "changed": {
     "sample": {
       "quote_details": [
-        {
-          "quote_name": "Fleet",
-          "insured": "Acme",
-          "inception_date": "2026-01-01",
-          "expiry_date": "2026-12-31",
-          "transaction_type": "mta",
-          "effective_date": "2026-08-08"
-        }
+        {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception"}
       ],
       "policy": [{"state": "NY", "limit": "1,000"}],
       "items": [{"value": "10"}, {}, {"value": "30"}]
     },
     "previous": {
       "inputs": {
-        "quote_details": {
-          "quote_name": "Fleet",
-          "insured": "Acme",
-          "inception_date": "2026-01-01",
-          "expiry_date": "2026-12-31",
-          "is_renewal": false
-        },
+        "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "rating_date": "2026-01-01"},
         "policy": {"state": "NY", "limit": 1000.0},
         "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
       },
-      "outputs": {
-        "policy": {"base_premium": 80.0, "loading": null},
-        "items": [{"row_number": 1, "item_premium": 20.0}, {"row_number": 3, "item_premium": null}],
-        "pricing": {"premium": 100.0, "factor": "1152921504606846977"},
-        "layers": [{"row_number": 1, "layer_premium": 60.0}, {"row_number": 2, "layer_premium": 40.0}]
+      "earliest": "2026-01-01",
+      "priced": {"premium": 1200.0, "policy_fee": 25.0},
+      "charges": [
+        {
+          "option": 1,
+          "from": "2026-01-01",
+          "counted": ["policy_fee", "premium"],
+          "amounts": {"premium": 1200.0, "policy_fee": 25.0, "mta_fee": 0.0, "cancellation_fee": 0.0}
+        }
+      ]
+    }
+  },
+  "typed": {
+    "quote_details": [
+      {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception"}
+    ],
+    "policy": [{"state": "NY", "limit": "2,000"}],
+    "items": [{"value": "10"}, {}, {"value": "30"}],
+    "transaction_amounts": [{"mta_fee": "10"}]
+  },
+  "typed_price": {
+    "sample": {
+      "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"},
+      "transaction_amounts": {"mta_fee": 10.0},
+      "policy": {"state": "NY", "limit": 2000.0},
+      "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}],
+      "haute_previous": {
+        "inputs": {
+          "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "rating_date": "2026-01-01"},
+          "policy": {"state": "NY", "limit": 1000.0},
+          "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
+        },
+        "earliest": "2026-01-01",
+        "priced": {"premium": 1200.0, "policy_fee": 25.0},
+        "charges": [
+          {
+            "option": 1,
+            "from": "2026-01-01",
+            "counted": ["policy_fee", "premium"],
+            "amounts": {"premium": 1200.0, "policy_fee": 25.0, "mta_fee": 0.0, "cancellation_fee": 0.0}
+          }
+        ]
       }
+    },
+    "tables": {
+      "transaction_amounts": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 2400.0, "policy_fee": 25.0}],
+      "policy": [
+        {
+          "quote_reference": "PREVIEW",
+          "quote_option": 1,
+          "base_premium": 80.0,
+          "loading": {"__haute_type__": "non_finite_float", "value": "nan"}
+        }
+      ],
+      "items": [{"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "item_premium": 20.0}],
+      "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "factor": "1152921504606846977"}],
+      "layers": [
+        {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "layer_premium": 60.0},
+        {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 2, "layer_premium": 40.0}
+      ]
+    },
+    "charge": {
+      "kind": "mta",
+      "rates_basis": "Inception",
+      "rating_date": "2026-01-01",
+      "days": 365,
+      "days_left": 146,
+      "lines": [
+        {"field": "premium", "before": 1200.0, "after": 2400.0, "worked_out": 480.0, "why": null, "override": null, "charged": 480.0, "in_total": true},
+        {"field": "policy_fee", "before": null, "after": null, "worked_out": 0.0, "why": null, "override": null, "charged": 0.0, "in_total": true},
+        {"field": "mta_fee", "before": null, "after": 10.0, "worked_out": 10.0, "why": null, "override": null, "charged": 10.0, "in_total": true},
+        {"field": "cancellation_fee", "before": null, "after": null, "worked_out": 0.0, "why": null, "override": null, "charged": 0.0, "in_total": true}
+      ],
+      "total": 490.0,
+      "reason": null,
+      "term": [
+        {
+          "option": 1,
+          "from": "2026-01-01",
+          "counted": ["policy_fee", "premium"],
+          "amounts": {"premium": 1200.0, "policy_fee": 25.0, "mta_fee": 0.0, "cancellation_fee": 0.0}
+        }
+      ],
+      "other": null,
+      "changed": [{"table": "policy", "row": null, "change": "changed", "column": "limit", "before": 1000.0, "after": 2000.0}],
+      "notices": []
+    }
+  },
+  "cancelled": {
+    "sample": {
+      "quote_details": [
+        {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "transaction_type": "cancellation", "effective_date": "2026-10-01", "is_renewal": false}
+      ],
+      "policy": [{"state": "NY", "limit": "2,000"}],
+      "items": [{"value": "10"}, {}, {"value": "30"}]
+    },
+    "previous": {
+      "inputs": {
+        "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"},
+        "policy": {"state": "NY", "limit": 2000.0},
+        "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
+      },
+      "earliest": "2026-08-08",
+      "priced": null,
+      "charges": [
+        {
+          "option": 1,
+          "from": "2026-01-01",
+          "counted": ["policy_fee", "premium"],
+          "amounts": {"premium": 1200.0, "policy_fee": 25.0, "mta_fee": 0.0, "cancellation_fee": 0.0}
+        },
+        {
+          "option": 2,
+          "from": "2026-08-08",
+          "counted": ["mta_fee", "premium"],
+          "amounts": {"premium": 480.0, "policy_fee": 0.0, "mta_fee": 10.0, "cancellation_fee": 0.0}
+        }
+      ]
     }
   }
 }

@@ -1,14 +1,11 @@
 /**
- * MTA and Cancel policy in Preview's toolbar (specs/workbench): on while a Workbench Input
- * has Previous version on and the sample is priced as it stands with both its dates, each
- * asking the effective date and making the sample a change in one undo step, and then closing
- * the change it made, whatever stops it being priced.
+ * MTA and Cancel policy in Preview's toolbar (specs/workbench): on while the sample is priced
+ * as it stands with both its dates, each asking the effective date and making the sample a
+ * change in one undo step, and then closing the change it made, whatever stops it being priced.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
-import type { Node } from "@xyflow/react"
 import type { FormSpec } from "../../api/types"
-import useGraphStore, { resetGraphStoreForTests } from "../../stores/useGraphStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPricingStore, { previewBasis, type SamplePrice } from "../../stores/useWorkbenchPricingStore"
 import fixture from "../../utils/__tests__/fixtures/policyChange.json"
@@ -17,9 +14,8 @@ import PolicyChangeButtons from "../PolicyChangeButtons"
 const form = fixture.form as unknown as FormSpec
 const initial = { form: useWorkbenchFormStore.getState(), pricing: useWorkbenchPricingStore.getState() }
 
-const workbenchInput = (on: boolean): Node => ({ id: "wb", type: "workbenchInput", position: { x: 0, y: 0 }, data: { label: "wb", nodeType: "workbenchInput", config: { previous_version: on } } })
 const priced = (spec: FormSpec, sample: Record<string, unknown> = fixture.price.sample) =>
-  useWorkbenchPricingStore.setState({ price: { basis: previewBasis(spec), sample, tables: fixture.price.tables } as unknown as SamplePrice })
+  useWorkbenchPricingStore.setState({ price: { ...fixture.price, basis: previewBasis(spec), sample } as unknown as SamplePrice })
 const mta = () => screen.getByRole("button", { name: "MTA" })
 const cancel = () => screen.getByRole("button", { name: "Cancel policy" })
 const close = (what: string) => screen.getByRole("button", { name: `Close ${what}` })
@@ -28,13 +24,11 @@ const cancelled = { ...changed, sample: { ...changed.sample, quote_details: [{ .
 const date = () => screen.getByLabelText<HTMLInputElement>("Effective date")
 
 beforeEach(() => {
-  useGraphStore.setState({ nodes: [workbenchInput(true)] })
   useWorkbenchFormStore.setState({ form, status: "ready", undoStack: [], redoStack: [] })
   priced(form)
 })
 afterEach(() => {
   cleanup()
-  resetGraphStoreForTests()
   useWorkbenchFormStore.setState(initial.form, true)
   useWorkbenchPricingStore.setState(initial.pricing, true)
 })
@@ -71,8 +65,7 @@ describe("PolicyChangeButtons", () => {
   it.each([
     ["an MTA", changed, "MTA", "Cancel policy"],
     ["a cancellation", cancelled, "cancellation", "MTA"],
-  ])("closes %s that is not priced while Previous version is off", (_what, spec, name, other) => {
-    useGraphStore.setState({ nodes: [workbenchInput(false)] })
+  ])("closes %s that is not priced", (_what, spec, name, other) => {
     useWorkbenchFormStore.setState({ form: spec })
     useWorkbenchPricingStore.setState({ price: null })
     render(<PolicyChangeButtons disabled={false} />)
@@ -117,7 +110,6 @@ describe("PolicyChangeButtons", () => {
 
   it.each([
     ["while building", () => {}, true],
-    ["while no Workbench Input has Previous version on", () => useGraphStore.setState({ nodes: [workbenchInput(false)] }), false],
     ["with no price", () => useWorkbenchPricingStore.setState({ price: null }), false],
     ["while the price is another sample's", () => useWorkbenchFormStore.setState({ form: { ...form, sample: { ...form.sample, policy: [{ state: "TX" }] } } }), false],
     ["without an expiry date", () => priced(form, { ...fixture.price.sample, quote_details: { inception_date: "2026-01-01" } }), false],
@@ -135,15 +127,5 @@ describe("PolicyChangeButtons", () => {
     act(() => useWorkbenchPricingStore.setState({ price: null }))
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-  })
-
-  it("is on for a Workbench Input inside a submodel", () => {
-    const definition = { definitionId: "quote", file: "modules/quote.py", graph: { nodes: [workbenchInput(true)], edges: [] }, inputPorts: [], outputPorts: [] }
-    useGraphStore.setState({ nodes: [], submodels: { quote: definition } })
-    priced(form)
-    render(<PolicyChangeButtons disabled={false} />)
-
-    expect(mta()).toBeEnabled()
-    expect(cancel()).toBeEnabled()
   })
 })
