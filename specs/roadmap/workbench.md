@@ -15,8 +15,6 @@ database, in step with the form, and the server databases it runs on; how underw
 manage their quotes in the app, and endorse, adjust and cancel those bound;
 exports from the app; and test quotes analysts keep and price again.
 
-`WB-83`'s rules were settled by the product owner on 23 December 2026, and it goes first.
-
 `WB-25` is the app's sign-in, which waits on the Azure work.
 
 `WB-38` comes from the 25 October 2026 codebase review (finding FWB-7): what it found
@@ -48,12 +46,9 @@ without stopping Mark final.
 `WB-82` was found on 22 December 2026, as binding, endorsing and changing policies were
 designed, and is separate from them.
 
-`WB-83` was asked for on 23 December 2026, once MTAs and cancellations had been tried in the
-app, and its rules were settled that day.
-
 ## Priorities
 
-**Start with:** `WB-83`
+**Start with:** `WB-50`
 
 | Package | State | Priority | Outcome |
 |---|---|---:|---|
@@ -77,7 +72,6 @@ app, and its rules were settled that day.
 | WB-78 | Planned | P3 | A validation can be a warning: shown failing, without stopping Mark final. |
 | WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
 | WB-82 | Planned | P3 | The SQL exported for a renamed field carries its saved values into the new column. |
-| WB-83 | Planned | P2 | The pipeline prices every quote for its full term, and Haute works out what each quote, MTA and cancellation charges in a `transaction_amounts` table of its own, the premium and the fees apart; the underwriter chooses an MTA's effective date and rates, and can type over a charge. |
 
 ## Planned improvements
 
@@ -712,7 +706,7 @@ quote shows the field blank and can be priced so.
 **Plan:** With **Renamed from** chosen for a field, the exported script copies the old
 column's values into the new one, converted as a change of type converts them, in the
 script's one transaction, and keeps the old column. A field of `transaction_amounts`
-(WB-83) moves with the columns Haute makes from it, and its name in `charge_fields`. The
+moves with the columns Haute makes from it, and its name in `charge_fields`. The
 analyst exports, checks and runs it as now. To settle first: a quote saved after the
 script runs and before the new release is live still writes the old column, so either
 quotes are closed in between, as they are for a rename of the quote's reference, or the
@@ -727,43 +721,3 @@ and SQLite, a quote saved between the two included.
 **Evidence:** `src/haute/_quote_store/_migrate.py::render_sql` (the exported SQL);
 `frontend/src/workbench/ColumnDatabaseDetails.tsx` (**Renamed from**);
 `docs/workbench-deployment/database/changes.md` (moving the values is manual work).
-
-### WB-83 — Haute works out what an MTA or a cancellation charges
-**Why:** An MTA and a cancellation are already transactions of their own under the policy's
-reference, but what each one charges is left to the pipeline ([workbench](../workbench/high-level.md),
-The previous version). The analyst turns on **Previous version** in the Workbench Input, and
-builds a second rating of the policy as it was, the days left, the refund and the fee. Until
-they do, the app offers neither. Most projects need the same arithmetic, and a slip in it
-mis-prices without saying so. The pipeline should price a policy for its full term and
-nothing else, the same for a new quote and an MTA.
-
-**Plan:** Specified in [What an MTA or a cancellation charges](workbench-change-charges.md), its
-main points settled with the product owner on 23 December 2026. In short:
-
-- Haute adds a table to every schema, `transaction_amounts`: the premium and the fees of each quote,
-  MTA and cancellation, with fields a project adds, each held for the full term as the pipeline
-  prices it and as this transaction charges it.
-- On an MTA the underwriter chooses the effective date and the rates, inception or the effective
-  date's. Haute prices the old and new details on them and charges the difference for the days left.
-- A cancellation refunds the unused part of what was charged, or, cancelled from inception, all of
-  it, with or without the fees.
-- What Haute works out can be typed over, with a reason.
-- **Previous version** and its ports go.
-
-**Acceptance:** The tests of [the specification](workbench-change-charges.md#tests) pass: its worked
-examples charge what they say in the app, in Preview and as test quotes, with the pipeline filling
-the table's outputs and nothing else built; what a policy's entries charged, read with SQL, adds up
-to its cost worked out day by day; and no pipeline node reads the version a change is made from.
-
-**Dependencies:** None. Until WB-82 is built, a field a project added and renames is moved in the
-database by hand, as any is, and a cancellation asks for its refund to be typed until then.
-
-**Evidence:** `src/haute/_workbench_input.py` (the `previous_<table>` ports and the reading of
-`haute_previous`); `src/haute/_workbench_form.py::SchemaColumn` (`validation`, a setting of one
-column, as the new fields' are); `src/haute/_workbench_form.py::quote_details_table` (Haute's own
-table, whose rules the second one shares); `src/haute/_workbench_app_quotes.py` (an endorsement
-priced twice, and the refusal of a change while the setting is off);
-`src/haute/_quote_store/_book.py::QuoteBook` (`previous`, `action`);
-`src/haute/_workbench_checks.py` (`in_period`, which refuses a date before the change before it);
-`frontend/src/workbench/PolicyChangeButtons.tsx` (Preview's buttons);
-`docs/building-the-workbench/mtas-and-cancellations.md` (the arithmetic an analyst builds today).

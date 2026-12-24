@@ -1441,6 +1441,16 @@ def test_the_containers_quote_route_reads_the_request_as_sent(project: Path) -> 
                     "items": [{"row_number": 1, "item_id": "Z", "value": 7.0}],
                 },
             )
+            # What the underwriter app alone prices, which no caller asks of an endpoint.
+            changes = [
+                client.post("/quote", json={"policy": {"state": "TX", "limit": 5}, **asked})
+                for asked in (
+                    {"quote_details": {"transaction_type": "mta"}},
+                    {"quote_details": {"transaction_type": "cancellation"}},
+                    {"haute_previous": {}},
+                    {"transaction_amounts": {}},
+                )
+            ]
             # Rows whose outputs could not be put back on them: one holding no key, and two
             # holding one.
             unkeyed, twice = (
@@ -1487,6 +1497,18 @@ def test_the_containers_quote_route_reads_the_request_as_sent(project: Path) -> 
         "message": "The request does not fit this Workbench Input's tables: items's rows 1 and "
         "2 hold row_number 1; each row's row_number is its own.",
     }
+    for change, asked in zip(
+        changes,
+        (
+            "quote_details.transaction_type is 'mta'",
+            "quote_details.transaction_type is 'cancellation'",
+            "haute_previous is given",
+            "transaction_amounts is given",
+        ),
+        strict=True,
+    ):
+        assert change.status_code == 422, change.text
+        assert f"{asked}, and this endpoint prices new quotes" in change.json()["message"]
 
 
 def test_generated_code_runs_a_workbench_input(project: Path) -> None:

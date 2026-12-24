@@ -6,12 +6,15 @@ tests/test_quote_book_charges.py) and the sums' (tests/test_workbench_charge.py)
 
 from __future__ import annotations
 
+import copy
 import threading
 from collections.abc import Callable, Iterator
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import pytest
+from openpyxl import load_workbook
 
 import haute._workbench_app as workbench_app
 from haute._project_context import current_project
@@ -23,7 +26,7 @@ from tests._workbench_impact_apps import (
     form_of,
     written_release,
 )
-from tests.test_workbench_app_quotes import ANA, DETAILS, JO, Page, address
+from tests.test_workbench_app_quotes import ANA, DETAILS, JO, Page, _slip_id, address
 
 FORM = form_of(
     [column("state"), column("exposure", "float"), column("mileage", "int")],
@@ -226,6 +229,56 @@ def test_a_cancellation_refunds_what_is_unused_with_no_pipeline_and_no_price(
     assert done["quote"]["stage"] == "actioned"
     back = _ok(page.change(done["quote"], "undo", operation=page.key(), reason="Kept"))
     assert back["quote"]["stage"] == "quote"
+
+
+def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    form = copy.deepcopy(FORM)
+    written = [
+        ("quote_details", "cancellation_reason"),
+        ("transaction_amounts", "premium"),
+        ("transaction_amounts", "premium_charged"),
+        ("transaction_amounts", "total_charged"),
+    ]
+    cells = [
+        {
+            **{"table": table, "column": name, "sheet": "Slip", "cell": f"B{row}"},
+            **{"label_cell": "", "true_false": None},
+        }
+        for row, (table, name) in enumerate(written, 1)
+    ]
+    slip = {
+        **{"id": "w_slip", "name": "slip", "type": "export", "label": "Slip", "tables": []},
+        **{"x": 0, "y": 0, "w": 160, "h": 40},
+        "target": {"format": "excel_cells", "file_name": "Slip", "cells": cells, "blocks": []},
+    }
+    form["pages"][0]["sections"][0]["widgets"] = [slip]
+    release = written_release(tmp_path / "slip", form, CODE, RATED)
+    with client_of(release, tmp_path / "slip.sqlite") as client:
+        page = Page(client)
+        bound = _bound(page)
+
+        def fails(**_given: Any) -> Any:
+            raise AssertionError("nothing prices a cancellation")
+
+        monkeypatch.setattr(workbench_app, "score_graph", fails)
+        typed = {**changed(cancellation_reason="Sold"), "transaction_amounts": [{}]}
+        made = _ok(_change(page, bound, typed, "cancellation"))["quote"]
+        done = _ok(page.change(made, "action", operation=page.key()))["quote"]
+        asked = {"component": _slip_id(client), "version": done["version"]}
+        exported = client.post(f"{address(done)}/export", json=asked, headers=ANA)
+
+    assert exported.status_code == 200, exported.text
+    workbook = load_workbook(BytesIO(exported.content))
+    refund = -round(500 * LEFT, 2)
+    assert [workbook["Slip"][f"B{row}"].value for row in range(1, 5)] == [
+        "Sold",
+        None,
+        refund,
+        refund,
+    ]
+    assert not list(workbook.custom_doc_props.props)
 
 
 def _answering(monkeypatch: pytest.MonkeyPatch, instead: Callable[[dict[str, Any]], None]) -> None:
@@ -435,6 +488,33 @@ def test_a_change_out_of_date_is_neither_priced_nor_saved_and_says_so(page: Page
         assert f"{saved['label']} was actioned since" in answer.json()["detail"]["message"]
     opened = _ok(page.client.get(address(first), headers=ANA))["quote"]
     assert opened["out_of_date"] == f"{saved['label']} was actioned since"
+
+
+def test_an_mta_overtaken_while_it_is_priced_is_not_saved(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bound = _bound(page)
+    first, second = (_ok(_change(page, bound, changed(), "mta"))["quote"] for _ in range(2))
+    rival = _ok(page.save(second, values=changed(), shown=shown(800.0)))["quote"]
+    priced: list[float] = []
+
+    def overtakes(request: dict[str, Any]) -> None:
+        if not priced:
+            _ok(page.change(rival, "action", operation=page.key()))
+        priced.append(request["policy_details"]["exposure"])
+
+    _answering(monkeypatch, overtakes)
+    refused = page.save(first, values=changed(), shown=shown(800.0))
+
+    # A save prices the MTA and the details it changes, on the rates chosen alone.
+    assert priced == [1600.0, 1000.0]
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["error_code"] == "quote_out_of_date"
+    opened = _ok(page.client.get(address(first), headers=ANA))
+    assert (opened["quote"]["version"], opened["quote"]["amounts_held"]) == (
+        first["version"],
+        False,
+    )
 
 
 @pytest.mark.parametrize(

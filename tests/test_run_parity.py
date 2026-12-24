@@ -1583,7 +1583,7 @@ def test_a_workbench_sample_is_priced_under_one_identity_every_way(
 def test_an_mta_is_priced_for_the_full_term_on_its_rating_date_every_way(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], reference: str
 ) -> None:
-    """WB-83: an MTA is priced as a new quote on its own details is, on the day whose rates it
+    """An MTA is priced as a new quote on its own details is, on the day whose rates it
     takes, which every way reads as the same frames: the sample's in a preview, in Preview's own
     pricing, ``haute run`` and ``pipeline.run()``, the request's in a test quote, priced as the
     underwriter app prices one, and the frames themselves in ``pipeline.score()``. What it

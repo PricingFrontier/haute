@@ -189,6 +189,23 @@ def test_an_mta_is_charged_for_what_it_changes_and_compared_on_the_other_rates()
 
 
 @pytest.mark.usefixtures("project")
+def test_the_two_prices_are_rounded_before_they_are_compared() -> None:
+    """100.004 and 100.006 are 100.00 and 100.01, a penny apart, as they show and are kept."""
+    amounts = (
+        "df = fleet_input.select(premium=pl.when(pl.col('worth') > 1000).then(100.006)"
+        ".otherwise(100.004), policy_fee=pl.lit(0.0))"
+    )
+    details = {**YEAR, "transaction_type": "mta", "effective_date": YEAR["inception_date"]}
+    form = _changed(quote_details=[{**details, "rates_basis": "Inception"}])
+
+    answer = _priced(form, pipeline(amounts=amounts))
+
+    premium = _line(answer, "premium")
+    assert (premium["before"], premium["after"], premium["charged"]) == (100.0, 100.01, 0.01)
+    assert answer["tables"]["transaction_amounts"][0]["premium"] == 100.01
+
+
+@pytest.mark.usefixtures("project")
 def test_a_cancellation_refunds_what_is_unused_whatever_the_pipeline_is() -> None:
     broken = PipelineGraph(nodes=[_node("nothing", NodeType.POLARS, {"code": "df = ("})], edges=[])
 

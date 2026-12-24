@@ -5041,7 +5041,10 @@ no longer has; and `InputSource` in
   `tests/test_codegen_roundtrip_property.py` round-trips one in its corpus.
 - What an entry charges: `tests/test_workbench_charge.py` the sums,
   `tests/test_workbench_change.py` the requests an entry is priced by and what is read of one,
-  `tests/test_workbench_endpoint.py` a deployed endpoint refusing a change.
+  `tests/test_workbench_endpoint.py` a deployed endpoint refusing a change,
+  `tests/test_quote_book_charges.py` what the store keeps of it, fields changed since a policy was
+  charged among it, and `tests/test_workbench_worked_pipeline.py` the pipeline the docs work through,
+  built from their page and charging what it says.
 - The version a change is made from: `tests/test_workbench_previous.py` covers the changes the browser
   makes of a priced sample (`frontend/src/utils/__tests__/fixtures/policyChange.json` and
   `frontend/src/utils/__tests__/fixtures/policyCancelled.json`) charged from what was priced, a

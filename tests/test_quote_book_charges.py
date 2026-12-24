@@ -5,7 +5,7 @@ it needs."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -117,6 +117,27 @@ def test_a_new_quote_charges_what_it_is_priced_at_and_what_is_typed_on_it(
     # Read back among the cells of the sheets, as any amount typed there is.
     [cells] = book.read("A-1", 1).values["transaction_amounts"]
     assert (cells["total_charged"], cells["inspection"]) == ("1125.8", "75.5")
+
+
+def test_an_amount_the_sheets_hide_is_charged_and_kept_all_the_same(store: Target) -> None:
+    spec = _charging().model_dump(mode="json", by_alias=True)
+    fields = [
+        {"table": "transaction_amounts", "column": name}
+        for name in ("inspection", "premium", "premium_charged")
+    ]
+    nowhere = {"table": "policy", "column": "address", "op": "equals", "values": ["Nowhere"]}
+    hidden = {
+        **{"id": "w", "name": "w", "type": "collection", "x": 0, "y": 0, "w": 400, "h": 100},
+        **{"fields": fields, "show_when": {"match": "all", "conditions": [nowhere]}},
+    }
+    spec["pages"][0]["sections"][0]["widgets"] = [hidden]
+    form = with_own_tables(FormSpec.model_validate(spec))
+    store.make(form)
+    with opened_on(store, form) as book:
+        assert _saved(book, make(book, values=TYPED)).amounts_held
+
+        assert _charges(store) == CHARGED
+        assert sql(store, "SELECT inspection, premium FROM transaction_amounts") == [(75.5, 1000.1)]
 
 
 def test_an_amount_the_pipeline_leaves_empty_is_never_taken_for_none(
@@ -233,17 +254,23 @@ def test_what_changes_no_contents_leaves_the_amounts_counting(book: QuoteBook) -
     assert restored.amounts_held
 
 
-def test_a_copy_of_a_quote_holds_none_of_its_charges(book: QuoteBook, store: Target) -> None:
+@pytest.mark.parametrize(
+    ("relation", "reference"), [("alternative", None), ("duplicate", "B-1"), ("renewal", "B-1")]
+)
+def test_a_copy_of_a_quote_holds_none_of_its_charges(
+    book: QuoteBook, store: Target, relation: Any, reference: str | None
+) -> None:
     _saved(book, make(book, values=TYPED))
     held = book.read("A-1", 1).values
-    source = Source("A-1", 1, "alternative")
+    source = Source("A-1", 1, relation)
 
     made = book.create(
-        operation=op(), actor=ANA, at=book.now(), reference=None, source=source, values=held
+        operation=op(), actor=ANA, at=book.now(), reference=reference, source=source, values=held
     ).quote
 
     query = "SELECT inspection, premium_charged, total_charged FROM transaction_amounts"
-    assert sql(store, f"{query} WHERE quote_option = 2") == [(75.5, None, None)]
+    where = f"quote_reference = '{made.reference}' AND quote_option = {made.option}"
+    assert sql(store, f"{query} WHERE {where}") == [(75.5, None, None)]
     assert not made.amounts_held
 
 
@@ -428,6 +455,16 @@ def test_an_mta_the_pipeline_does_not_price_is_not_actioned_on_a_typed_charge(
     assert refused.value.failing == ["transaction_amounts.Full-term premium needs a value"]
 
 
+def test_an_amount_charged_on_mtas_and_left_empty_stops_action(book: QuoteBook) -> None:
+    quote = _price(book, _change(book, _bound(book)), survey=None)
+
+    with pytest.raises(QuoteNotReadyError) as refused:
+        action(book, quote)
+
+    assert "transaction_amounts.survey needs a value" in refused.value.failing
+    assert action(book, _price(book, quote, survey=0.0)).stage == "actioned"
+
+
 def test_an_mta_starts_with_its_own_amounts_and_an_alternative_of_it_with_what_is_typed(
     store: Target,
 ) -> None:
@@ -465,6 +502,145 @@ def test_an_mta_starts_with_its_own_amounts_and_an_alternative_of_it_with_what_i
         )
 
 
+def _typed_over(book: QuoteBook, cancellation: Any, **refunds: float) -> Any:
+    """The *cancellation* saved with *refunds* typed over what was worked out, and 0 over any
+    other that could not be."""
+    held = book.read(cancellation.reference, cancellation.option).charge
+    assert held is not None
+    unknown = [line.field for line in held.lines if line.charged is None]
+    assert unknown
+    refunds = {**dict.fromkeys(unknown, 0), **refunds}
+    typed = {f"{name}_override": str(refund) for name, refund in refunds.items()}
+    values = _sheets({**typed, "override_reason": "Agreed"})
+    return save(book, cancellation, values=values, priced=False)
+
+
+def _edited(edit: Callable[[dict[str, Any]], None]) -> FormSpec:
+    """:func:`_charging`'s form with its amounts, by field, given to *edit*."""
+    spec = _charging().model_dump(mode="json", by_alias=True)
+    amounts = spec["schema"]["tables"][1]
+    # The columns Haute makes are made again, of the fields as they are edited.
+    amounts["inputs"] = [column for column in amounts["inputs"] if column["charge"] is not None]
+    edit(amounts)
+    return with_own_tables(FormSpec.model_validate(spec))
+
+
+def _field(amounts: dict[str, Any], name: str) -> dict[str, Any]:
+    [field] = [each for each in amounts["inputs"] + amounts["outputs"] if each["name"] == name]
+    return field  # type: ignore[no-any-return]
+
+
+def _added(amounts: dict[str, Any]) -> None:
+    """A tax over the term, and a charge typed on cancellations whose standard is 15."""
+    amounts["outputs"].append({"name": "stamp", "type": "float", "charge": {"charged": "term"}})
+    charge = {"charged": "once", "on": ["cancellation"]}
+    recovery = {"name": "recovery", "type": "float", "charge": charge, "default_value": "15"}
+    amounts["inputs"].append(recovery)
+
+
+def _removed(amounts: dict[str, Any]) -> None:
+    amounts["outputs"].remove(_field(amounts, "levy"))
+
+
+def _counted(amounts: dict[str, Any]) -> None:
+    _field(amounts, "commission")["charge"]["in_total"] = True
+
+
+def _moved(amounts: dict[str, Any]) -> None:
+    _field(amounts, "inspection").update(
+        charge={"charged": "once", "on": ["cancellation"], "in_total": True}, min=0
+    )
+
+
+def _on_a_changed_form(store: Target, form: FormSpec) -> QuoteBook:
+    """The store with a policy bound on :func:`_charging`'s form, brought to *form* and opened
+    on it, as a release that changes the fields opens it."""
+    before = _charging()
+    store.make(before)
+    with opened_on(store, before) as book:
+        _bound(book)
+    store.make(form, base=before)
+    return opened_on(store, form)
+
+
+def test_a_field_added_since_a_policy_was_charged_is_nothing_on_it(store: Target) -> None:
+    with _on_a_changed_form(store, _edited(_added)) as book:
+        ended = _change(book, book.get("A-1", 1), "cancellation")
+
+        # What it was charged goes back for the days left, and what is new is its own.
+        refund = {name: -round(PRICED[name] * BY_THE_DAY, 2) for name in ("premium", "levy")}
+        [row] = sql(
+            store,
+            "SELECT premium_charged, levy_charged, stamp_charged, recovery, recovery_charged, "
+            "total_charged FROM transaction_amounts WHERE quote_option = 2",
+        )
+        total = round(sum(refund.values()) + 15, 2)
+        assert row == (refund["premium"], refund["levy"], 0.0, 15.0, 15.0, pytest.approx(total))
+        assert action(book, ended).stage == "actioned"
+
+
+@pytest.mark.parametrize("edit", [_removed, _counted, _moved])
+def test_a_policy_charged_on_fields_changed_since_has_each_refund_typed(
+    store: Target, edit: Callable[[dict[str, Any]], None]
+) -> None:
+    with _on_a_changed_form(store, _edited(edit)) as book:
+        bound = book.get("A-1", 1)
+        ended = _change(book, bound, "cancellation")
+
+        opened = book.read("A-1", 2).charge
+        assert opened is not None and opened.total is None
+        assert {line.why for line in opened.lines if line.charged is None} == {
+            "A-1/1 was charged on fields that have changed since, so type each refund"
+        }
+        with pytest.raises(QuoteNotReadyError, match="its premium could not be worked out"):
+            action(book, ended)
+        fee = {"inspection": -75.5} if edit is _moved else {}
+        done = action(book, _typed_over(book, ended, premium=-800, **fee))
+        assert done.stage == "actioned"
+        [(total,)] = sql(
+            store, "SELECT total_charged FROM transaction_amounts WHERE quote_option = 2"
+        )
+        assert total == -800 + fee.get("inspection", 0)
+
+        # What the policy was charged stands as it was, a removed field's column with it.
+        assert _of(store, 1) == CHARGED
+
+
+def test_a_removed_fields_charge_is_kept_as_its_quote_is_amended(store: Target) -> None:
+    with _on_a_changed_form(store, _edited(_removed)) as book:
+        bound = book.get("A-1", 1)
+        sheet = sheets(book, bound)
+        sheet["policy"][0]["address"] = "2 Low Rd"
+
+        assert endorse(book, bound, sheet).quote.amounts_held
+
+        assert _of(store, 1) == CHARGED
+
+
+def test_a_renamed_fields_charge_moved_to_its_new_name_is_refunded(store: Target) -> None:
+    with _on_a_changed_form(
+        store, _edited(lambda amounts: _field(amounts, "levy").update(name="duty"))
+    ) as book:
+        bound = book.get("A-1", 1)
+        ended = _change(book, bound, "cancellation")
+        opened = book.read("A-1", 2).charge
+        assert opened is not None and opened.total is None
+
+        store.run(
+            "UPDATE transaction_amounts SET duty = levy, duty_charged = levy_charged",
+            "UPDATE quote_details SET charge_fields = 'duty,inspection,premium' "
+            "WHERE quote_option = 1",
+        )
+        save(book, ended, values=_sheets({}), priced=False)
+
+        [(duty, total)] = sql(
+            store,
+            "SELECT duty_charged, total_charged FROM transaction_amounts WHERE quote_option = 2",
+        )
+        assert duty == -round(50.2 * BY_THE_DAY, 2)
+        assert total == pytest.approx(duty - round(1000.1 * BY_THE_DAY, 2))
+
+
 def test_a_quote_whose_amounts_do_not_count_opens_without_them(
     book: QuoteBook, store: Target
 ) -> None:
@@ -499,8 +675,12 @@ def test_a_policy_bound_before_its_amounts_were_kept_takes_an_mta_and_typed_refu
     assert "A-1/1 holds no amounts, so type each refund" in {line.why for line in opened.lines}
     with pytest.raises(QuoteNotReadyError, match="its premium could not be worked out"):
         action(book, ended)
+    # Each typed, with a reason, it is actioned; and as it was once that is undone.
+    done = action(book, _typed_over(book, ended, premium=-800))
+    assert _of(store, 3)["total"] == -800.0
+    ended = undo(book, done)
 
-    # Filled in as the docs' SQL fills them, its refund is worked out.
+    # Filled in with SQL, its refund is worked out.
     store.script(
         "UPDATE transaction_amounts SET premium_charged = 1000.1, levy_charged = 0, "
         "commission_charged = 0, policy_fee_charged = 0, inspection_charged = 0, "

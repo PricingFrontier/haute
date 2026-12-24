@@ -55,14 +55,6 @@ and its [fact sheets](databricks-workbench-facts.md) hold what the repository
 and the Azure Databricks docs said that day. Nothing in it is decided, built or
 run. Both files are supporting reports and own no work.
 
-## The next workbench specification — 23 December 2026
-
-[What an MTA or a cancellation charges](workbench-change-charges.md) is the
-specification of `WB-83`, whose rules the product owner settled that day. It is
-written to be built from, and moves into the component's own specification with
-the code that builds it. The file is a supporting report and owns no work: the
-package does.
-
 ## Working protocol
 
 1. Pick one package from its owning component, starting with the package its
