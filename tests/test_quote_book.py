@@ -37,7 +37,7 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
-from haute._quote_store._store import writing
+from haute._quote_store._store import run_again, writing
 from haute._workbench_charge import OldPremium
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
@@ -1340,6 +1340,53 @@ def test_two_references_binds_are_undone_at_once_on_a_locking_sql_server(
     )
 
     assert [(each.reference, each.stage) for each in undone] == [("A-1", "final"), ("B-1", "final")]
+
+
+def test_two_policies_bound_at_once_both_land_on_a_locking_sql_server(
+    sqlserver_locking: Target,
+) -> None:
+    """Each reads the activity for its answer once its own row is in it, and while the table is
+    small the server reads all of it, waiting for the other's row: it ends one of the binds,
+    which lands run again as the app runs it."""
+    sqlserver_locking.make(FORM)
+    at_once, runs = threading.Barrier(2), []
+
+    def opened() -> QuoteBook:
+        return open_book(
+            sqlserver_locking.url,
+            FORM,
+            environment=sqlserver_locking.environment,
+            haute_version=HAUTE,
+            sign_in=sqlserver_locking.sign_in,
+        )
+
+    def bound(quote: Any) -> Any:
+        with opened() as book:
+            recording = book._record
+
+            def record(*args: Any, **kwargs: Any) -> None:
+                # Each has its row in the activity before either reads it; run again, it waits
+                # for no one.
+                book._record = recording
+                at_once.wait(20)
+                recording(*args, **kwargs)
+                at_once.wait(20)
+
+            def once() -> Any:
+                runs.append(quote.reference)
+                return bind(book, quote)
+
+            book._record = record
+            return run_again(once)
+
+    with opened() as book:
+        quotes = [final_quote(book, each) for each in ("A-1", "B-1")]
+    with ThreadPoolExecutor(max_workers=2) as apps:
+        done = list(apps.map(bound, quotes))
+
+    assert [(each.reference, each.stage) for each in done] == [("A-1", "bound"), ("B-1", "bound")]
+    # One of the two was ended, and run again.
+    assert len(runs) > 2
 
 
 def test_quotes_whose_rows_and_options_bound_disagree_are_read_again(

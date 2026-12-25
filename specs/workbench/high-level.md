@@ -4160,6 +4160,13 @@ Out of scope:
   ends no write. A page asked for after another is of its own moment, so a reference saved between
   the two can be on both, or on neither.
 
+  A database can still end one of two writes at once that share no reference, each having come
+  to rows the other holds: a SQL Server reads the whole of a small table to find a few of its
+  rows, and on one whose reads lock it waits for each row it comes to. Everything the app asks
+  of the store is a read or one transaction, of which nothing is then kept, so what a database
+  ends to be run again, as a deadlock's victim or a serialization failure, is run again, at most
+  three times more, and lands with nobody told of it.
+
   A release on a Haute from before Bind knows neither these stages nor what is recorded of
   them, nor a closed quote: its Quotes page fails while it would list a quote at bound, declined,
   not taken up, quote or actioned, and so

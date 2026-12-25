@@ -21,7 +21,14 @@ from haute._quote_store import (
 )
 from haute._quote_store import _store as store_module
 from haute._quote_store._catalogue import CatalogueMovedError
-from haute._quote_store._store import RERUN_WAITS, make_engine, read_store, rerun_asked, writing
+from haute._quote_store._store import (
+    RERUN_WAITS,
+    make_engine,
+    read_store,
+    rerun_asked,
+    run_again,
+    writing,
+)
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
 
@@ -265,6 +272,34 @@ def test_a_transaction_the_database_asks_to_run_again_is_told_from_other_errors(
     # Refused before any statement, it is a database not reached, never run again.
     assert not rerun_asked(_ended(psycopg.errors.SerializationFailure("x"), statement=None))
     assert not rerun_asked(ValueError("not the database's"))
+
+
+def test_a_piece_of_work_is_run_again_only_as_the_database_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waited: list[float] = []
+    monkeypatch.setattr(store_module.time, "sleep", waited.append)
+    ends: list[Exception] = [_deadlock_victim(), _deadlock_victim()]
+
+    def work() -> str:
+        if ends:
+            raise ends.pop()
+        return "done"
+
+    assert run_again(work) == "done"
+    assert waited == list(RERUN_WAITS[:2])
+
+    # Ended every time, it raises what the database said; refused, it is not run again.
+    waited.clear()
+    ends[:] = [_deadlock_victim() for _ in range(9)]
+    with pytest.raises(OperationalError, match="deadlock victim"):
+        run_again(work)
+    assert waited == list(RERUN_WAITS)
+    waited.clear()
+    ends[:] = [_ended(ValueError("permission denied"))]
+    with pytest.raises(OperationalError, match="permission denied"):
+        run_again(work)
+    assert waited == []
 
 
 def test_a_read_the_database_ends_as_a_deadlock_s_victim_is_run_again(

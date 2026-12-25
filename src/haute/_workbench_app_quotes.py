@@ -64,6 +64,7 @@ from haute._quote_store import (
     input_rows,
 )
 from haute._quote_store._book import MAX_PAGE_SIZE, PAGE_SIZE, Action
+from haute._quote_store._store import run_again
 from haute._workbench_app import Pricing
 from haute._workbench_app_editing import EDIT_LEASE_SECONDS, EditHeldError, EditLeases
 from haute._workbench_app_endorse import Confirmations, price_warnings, unpriced
@@ -315,9 +316,11 @@ async def _answered(
 ) -> T:
     """*work* on *book*, on a worker thread, the store's refusals answered as the app's; a
     quote moved on with the quote *identity* names as it is now; a
-    :class:`QuoteStoreChangedError` raised on, for :func:`_call` to check the store again."""
+    :class:`QuoteStoreChangedError` raised on, for :func:`_call` to check the store again. Two
+    writes at once can each wait for what the other holds, and the database ends one: *work* is
+    a write that is one transaction, or reads, so it is run again (:func:`run_again`)."""
     try:
-        return await run_in_threadpool(work, book)
+        return await run_in_threadpool(run_again, lambda: work(book))
     except QuoteStoreChangedError:
         raise
     except QuoteNotFoundError as exc:

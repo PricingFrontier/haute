@@ -1957,6 +1957,36 @@ def test_a_connection_lost_during_a_save_is_answered_503_and_the_retry_lands_onc
     assert retried.json()["quote"]["version"] == quote["version"] + 1
 
 
+def test_a_save_the_database_ends_for_another_is_run_again_and_lands_once(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two writes at once can each wait for the other, and a database ends one, whole."""
+    from mssql_python.exceptions import OperationalError as DriverOperationalError
+
+    quote = page.create().json()["quote"]
+    saving, ended = QuoteBook.save, [1]
+
+    def save(book: QuoteBook, *args: Any, **kwargs: Any) -> Any:
+        if ended:
+            ended.pop()
+            raise OperationalError(
+                "INSERT INTO vehicles ...",
+                {},
+                DriverOperationalError(
+                    driver_error="Serialization failure",
+                    ddbc_error="chosen as the deadlock victim. Rerun the transaction.",
+                ),
+            )
+        return saving(book, *args, **kwargs)
+
+    monkeypatch.setattr(QuoteBook, "save", save)
+    saved = page.client.post(f"{address(quote)}/save", json=page.body(quote), headers=ANA)
+
+    assert saved.status_code == 200, saved.text
+    assert ended == []
+    assert saved.json()["quote"]["version"] == quote["version"] + 1
+
+
 def test_a_commit_another_program_blocks_says_so_and_leaves_the_quotes_open(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:

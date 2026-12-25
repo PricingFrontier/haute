@@ -59,12 +59,12 @@ HOST_VARIABLES = (
 SQLITE_MINIMUM = (3, 35, 0)
 #: The execution option that begins a transaction as a write: ``BEGIN IMMEDIATE`` on SQLite.
 _WRITE = "haute_write"
-#: How long a read the database ends as one to run again waits before each run again, in
+#: How long what the database ends as one to run again waits before each run again, in
 #: seconds: three more at most, half a second the longest.
 RERUN_WAITS = (0.05, 0.2, 0.5)
 
 logger = get_logger(component="quote_store")
-_Read = TypeVar("_Read")
+_Done = TypeVar("_Done")
 
 
 class QuoteStoreError(WorkbenchError):
@@ -354,28 +354,40 @@ def rerun_asked(exc: BaseException) -> bool:
     )
 
 
-def read_store(engine: Engine, read: Callable[[Connection], _Read]) -> _Read:
-    """*read*, which writes nothing, on a connection of *engine*: run again on a fresh one
-    after each of :data:`RERUN_WAITS` while the database ends it as one to run again
-    (:func:`rerun_asked`) or the catalogue moves under it (:class:`CatalogueMovedError`), so
-    DDL run beside a reading app is neither a failed request nor a refusal. Once the runs
-    again are spent, the tables are still moving: a :class:`CatalogueMovedError` is raised,
-    never the database's last error, which a reader would take for a refusal. Any other
-    error is raised at once."""
+def run_again(work: Callable[[], _Done], asked: Callable[[Exception], bool] = rerun_asked) -> _Done:
+    """What *work* returns, run again after each of :data:`RERUN_WAITS` while it raises what
+    *asked* says to run it again for: unless told otherwise, a transaction the database ended
+    for it to be run again (:func:`rerun_asked`), of which nothing was kept. Any other error is
+    raised at once, and the last one once the runs again are spent."""
     waits = list(RERUN_WAITS)
     while True:
         try:
-            with engine.connect() as connection:
-                return read(connection)
+            return work()
         except Exception as exc:
-            if not (isinstance(exc, CatalogueMovedError) or rerun_asked(exc)):
+            if not waits or not asked(exc):
                 raise
-            if not waits:
-                if isinstance(exc, CatalogueMovedError):
-                    raise
-                raise CatalogueMovedError(CATALOGUE_MOVED) from exc
-            logger.info("quote_store_read_rerun", runs_left=len(waits))
+            logger.info("quote_store_run_again", runs_left=len(waits))
         time.sleep(waits.pop(0))
+
+
+def read_store(engine: Engine, read: Callable[[Connection], _Done]) -> _Done:
+    """*read*, which writes nothing, on a connection of *engine*: run again on a fresh one
+    (:func:`run_again`) while the database asks it, or the catalogue moves under it
+    (:class:`CatalogueMovedError`), so DDL run beside a reading app is neither a failed request
+    nor a refusal. Once the runs again are spent, the tables are still moving: a
+    :class:`CatalogueMovedError` is raised, never the database's last error, which a reader
+    would take for a refusal."""
+
+    def once() -> _Done:
+        with engine.connect() as connection:
+            return read(connection)
+
+    try:
+        return run_again(once, lambda exc: isinstance(exc, CatalogueMovedError) or rerun_asked(exc))
+    except Exception as exc:
+        if rerun_asked(exc):
+            raise CatalogueMovedError(CATALOGUE_MOVED) from exc
+        raise
 
 
 @contextmanager
