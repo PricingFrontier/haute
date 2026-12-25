@@ -58,6 +58,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 
+from haute._json_safe import to_json_safe
+from haute._logging import get_logger
 from haute._quote_store._endorse import Change, TableWrites, endorsed, write
 from haute._quote_store._policy_list import (
     POLICY_STATUSES,
@@ -160,6 +162,8 @@ from haute._workbench_form import (
 )
 from haute._workbench_tables import quote_request, starting_value
 from haute._workbench_visibility import visibility
+
+logger = get_logger(component="quote_store")
 
 #: Every stage: a quote's in the order it goes through them, a change's, and a closed quote's.
 STAGES: tuple[Stage, ...] = get_args(Stage)
@@ -469,8 +473,7 @@ class ActivityEntry:
     note: str | None = None
     reason: str | None = None
     priced_release: str | None = None
-    #: What a save worked out that the quote charges; None where that was nothing, and for one a
-    #: Haute that keeps none or another's made.
+    #: What a save worked out that the quote charges; None where that was nothing.
     charge: EntryCharge | None = None
     #: An endorsement's: what it changed and what it was warned of.
     changes: list[Change] = field(default_factory=list)
@@ -1004,7 +1007,7 @@ class QuoteBook:
         self, connection: Connection, reference: str, option: int
     ) -> EntryCharge | None:
         """What the quote's last save worked out that it charges, which an amendment leaves as it
-        is; None when it was saved unpriced, or by a Haute that keeps none or another's."""
+        is; None when it was saved unpriced."""
         activity = self._activity
         kept = connection.execute(
             select(activity.c.charge)
@@ -1016,7 +1019,7 @@ class QuoteBook:
             .order_by(activity.c.activity_id.desc())
             .limit(1)
         ).scalar_one_or_none()
-        return _charge_kept(kept)
+        return _charge_kept(kept, identity_label(reference, option))
 
     def _check_tables(self, connection: Connection) -> None:
         """Refuse (:class:`QuoteStoreChangedError`) when a table whose rows carry kept values
@@ -1365,8 +1368,8 @@ class QuoteBook:
                     note=row.note,
                     reason=row.reason,
                     priced_release=row.priced_release,
-                    charge=_charge_kept(row.charge),
-                    **({} if row.changes is None else json.loads(row.changes)),
+                    charge=_charge_kept(row.charge, quote.label),
+                    **_changes_kept(row.changes),
                 )
                 for row in connection.execute(
                     select(activity)
@@ -2337,7 +2340,8 @@ class QuoteBook:
     ) -> AppQuote:
         """Take a bound quote back to final, or an actioned change back to quote, holding what it
         held, giving *reason*: refused while a change or a renewal rests on it
-        (:meth:`_refuse_undo`). Repeated with *operation*'s key, it writes nothing more."""
+        (:meth:`_refuse_undo`). It can then be saved as something else, so the history keeps
+        every row it held. Repeated with *operation*'s key, it writes nothing more."""
         reason = reason.strip()
         if not reason:
             raise QuoteStoreError("Give a reason for undoing it.")
@@ -2354,6 +2358,7 @@ class QuoteBook:
             carried={"reason": reason},
             operation=operation,
             refuse=self._refuse_undo,
+            keeping=True,
         )
 
     def endorsing(self, reference: str, option: int) -> Endorsing:
@@ -2818,10 +2823,12 @@ class QuoteBook:
         operation: str | None = None,
         refuse: Callable[[Connection, AppQuote], None] | None = None,
         renewal: bool = False,
+        keeping: bool = False,
     ) -> AppQuote:
         """One compare-and-swap on the quote's ``quote_details`` row over *version*, where it is
         *archived* and at one of *stages*: its *changed* details set, its administration saying
-        who changed it and when, its version moved on, with its activity row. What it holds is as
+        who changed it and when, its version moved on, with its activity row, which with *keeping*
+        holds every row of the quote's as it was before. What it holds is as
         it was, so its content version stays. One made under *operation*'s key answers what that
         key wrote when it landed. *refuse* says why the quote as it then is, its reference held,
         and with *renewal* the one that was renewed from, does not take the change."""
@@ -2843,6 +2850,9 @@ class QuoteBook:
                     and quote.stage in stages
                 ):
                     refuse(connection, quote)
+            if keeping:
+                rows = self._rows(connection, reference, option)
+                carried = {**(carried or {}), "changes": _as_held(rows)}
             if self._swap(
                 connection,
                 reference,
@@ -3005,17 +3015,35 @@ def _counting(worked: Worked | None, version: Any) -> dict[str, Any]:
     return {"charge_version": version if counts else None}
 
 
+def _as_held(rows: Mapping[str, Rows]) -> str:
+    """A quote's *rows*, by table, as the history keeps what one undone held: as JSON text, each
+    day and time its ISO text."""
+    return json.dumps({"held": to_json_safe(dict(rows))}, ensure_ascii=False)
+
+
+def _changes_kept(kept: str | None) -> dict[str, Any]:
+    """What an endorsement changed and was warned of, as the history *kept* them; nothing of what
+    a quote undone held (:func:`_as_held`), which is for whoever reads the database."""
+    held = {} if kept is None else json.loads(kept)
+    return {name: held[name] for name in ("changes", "warnings") if name in held}
+
+
 def _kept_charge(worked: Worked | None) -> str | None:
     """What was *worked* out as the history keeps it."""
     return None if worked is None else worked.answer.model_dump_json()
 
 
-def _charge_kept(kept: str | None) -> EntryCharge | None:
-    """What the history *kept* of a save's charges (:func:`_kept_charge`); None for none, and for
-    what another Haute kept that this one does not read."""
+def _charge_kept(kept: str | None, quote: str) -> EntryCharge | None:
+    """What the history *kept* of what a save of *quote*, its label, charged
+    (:func:`_kept_charge`). The history outlives the release that wrote it: what this one does not
+    know of it is passed over, and text it cannot read, which none should meet, is logged and is
+    None, as nothing kept is."""
+    if kept is None:
+        return None
     try:
-        return None if kept is None else EntryCharge.model_validate_json(kept)
-    except ValidationError:
+        return EntryCharge.model_validate_json(kept, extra="ignore")
+    except ValidationError as exc:
+        logger.warning("quote_charge_unreadable", quote=quote, problems=exc.error_count())
         return None
 
 

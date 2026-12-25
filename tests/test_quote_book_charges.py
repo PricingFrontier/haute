@@ -4,12 +4,14 @@ it needs; and the columns a project adds beside Haute's, kept as any other table
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from haute._quote_store import QuoteBook, QuoteNotReadyError, QuoteStoreError, Source
 from haute._workbench_charge import OldPremium
@@ -169,9 +171,60 @@ def test_the_history_keeps_what_each_save_charged(book: QuoteBook, store: Target
     # Made and saved unpriced last, neither worked out anything.
     assert totals == [None, 1075.6, 975.5, None]
 
-    # What another Haute kept in a shape this one does not read is left out, not refused.
-    store.script("UPDATE haute_activity SET charge = '{\"later\": 1}' WHERE charge IS NOT NULL;")
-    assert {entry.charge for entry in book.activity("A-1", 1).entries} == {None}
+
+#: What the first release that binds keeps of a new quote, an MTA and a cancellation, as written.
+KEPT = json.loads(
+    (Path(__file__).parent / "fixtures" / "workbench" / "kept_charges.json").read_text("utf-8")
+)
+
+
+def _keep(store: Target, charge: dict[str, Any]) -> None:
+    """The one quote's save holding *charge*, as another release kept it."""
+    held = json.dumps(charge).replace("'", "''")
+    store.script(f"UPDATE haute_activity SET charge = '{held}' WHERE charge IS NOT NULL;")
+
+
+def _within(kept: Any, read: Any) -> bool:
+    """Whether *read* says all that *kept* does, whatever it says besides."""
+    if isinstance(kept, dict):
+        return all(name in read and _within(held, read[name]) for name, held in kept.items())
+    if isinstance(kept, list):
+        return len(kept) == len(read) and all(map(_within, kept, read))
+    return bool(kept == read)
+
+
+@pytest.mark.parametrize("kind", KEPT)
+def test_a_charge_kept_with_a_save_is_read_by_every_later_release(
+    book: QuoteBook, store: Target, kind: str
+) -> None:
+    """The history is never written again, so what the first release kept is read as it wrote it.
+    Whoever gives a charge another field gives it a default for these."""
+    _saved(book, make(book, values=TYPED))
+    _keep(store, KEPT[kind])
+
+    [_, saved] = book.activity("A-1", 1).entries
+
+    assert saved.charge is not None
+    assert _within(KEPT[kind], saved.charge.model_dump(mode="json"))
+
+
+def test_a_charge_is_read_for_what_this_release_knows_and_one_it_cannot_read_is_logged(
+    book: QuoteBook, store: Target
+) -> None:
+    _saved(book, make(book, values=TYPED))
+    kept = KEPT["mta"]
+    _keep(store, {**kept, "later": 1, "premium": {**kept["premium"], "later": {"day": 1}}})
+    read = book.activity("A-1", 1).entries[-1].charge
+    assert read is not None
+    assert (read.total, read.premium.worked_out) == (kept["total"], -528.0)
+    assert book.read("A-1", 1).charge == read
+
+    _keep(store, {"later": 1})
+    with capture_logs() as logs:
+        assert book.activity("A-1", 1).entries[-1].charge is None
+    assert [(log["event"], log["quote"], log["log_level"]) for log in logs] == [
+        ("quote_charge_unreadable", "A-1/1", "warning")
+    ]
 
 
 def test_a_save_without_a_price_leaves_nothing_charged(book: QuoteBook, store: Target) -> None:

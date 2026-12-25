@@ -6,6 +6,7 @@ environment names (tests/_store_servers.py)."""
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 import unicodedata
@@ -1007,6 +1008,37 @@ def test_an_undo_takes_a_bound_quote_back_to_final_giving_a_reason(book: QuoteBo
         undo(book, back)
     draft = book.amend("A-1", 1, version=back.version, actor=ANA, reason="A lower excess")
     assert save(book, draft, values=policy_values()).stage == "draft"
+
+
+def test_an_undo_keeps_all_the_quote_held_whatever_is_saved_over_it_after(
+    book: QuoteBook, store: Target
+) -> None:
+    """What was sold is told from the history, once the quote is saved as something else."""
+    undo(book, bind(book, final_quote(book)))
+    draft = book.amend("A-1", 1, version=book.get("A-1", 1).version, actor=ANA, reason="Broker")
+    other = policy_values(insured="Smith Freight")
+    other = {**other, "policy": [{"region": "south"}], "vehicles": []}
+    save(book, draft, values=other, document=document(total=99.0))
+
+    [(kept,)] = sql(store, "SELECT changes FROM haute_activity WHERE action = 'undone'")
+    held = json.loads(kept)["held"]
+    assert held.keys() == {table.name for table in FORM.data_schema.tables}
+    [details] = held["quote_details"]
+    said = (details["insured"], details["inception_date"], details["stage"], details["saved_by"])
+    assert said == ("Acme Haulage", "2027-01-01", "bound", ANA)
+    of_quote = {"quote_reference": "A-1", "quote_option": 1}
+    typed = {"region": "north", "drivers": 2, "start": "2026-11-01", "telematics": False}
+    assert held["policy"] == [{**of_quote, **typed}]
+    assert [(row["row_number"], row["reg"], row["value"]) for row in held["vehicles"]] == [
+        (1, "AB12 CDE", 12500.0),
+        (3, "XY34 ZZZ", 8000.0),
+    ]
+    assert held["premium"] == [{**of_quote, "total_premium": 512.4, "referred": False}]
+    assert [row["premium"] for row in held["vehicle_premium"]] == [300.0, 212.4]
+    assert held["transaction_details"][0]["total_charged"] == AMOUNTS["full_term_premium"]
+    # The page is sent none of it: it is for whoever reads the database.
+    [entry] = [each for each in book.activity("A-1", 1).entries if each.action == "undone"]
+    assert (entry.reason, entry.changes, entry.warnings) == ("Bound the wrong option", [], [])
 
 
 def test_an_undo_is_refused_while_a_renewal_rests_on_the_quote(book: QuoteBook) -> None:

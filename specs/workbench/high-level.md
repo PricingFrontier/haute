@@ -3799,8 +3799,9 @@ Out of scope:
   each thing done to a quote (made, saved, assigned, archived, restored, marked final,
   amended, bound, actioned, undone, declined, not taken up, endorsed, noted, exported), holding who did it and when, the quote's
   version after it (for an export the version exported, and for a note none), its operation
-  key, and the reason, note, assignee or pricing release it carried, and for an endorsement
-  its `changes` (Endorse, below), a column a row before it holds nothing in; nothing changes or removes a row. Haute writes no other table. `quote_details` also holds the store's own
+  key, and the reason, note, assignee or pricing release it carried, and in `changes` what an
+  endorsement changed (Endorse, below) or what a quote undone held (Undo, below), JSON text;
+  nothing changes or removes a row. Haute writes no other table. `quote_details` also holds the store's own
   columns, which the schema editor does not list and no request or frame
   holds: `quote_version`, which every write but a note moves on; `saved_at` and `saved_by`,
   when the newest save was made, in UTC, and by whom; `priced_release`, the release whose
@@ -4038,7 +4039,11 @@ Out of scope:
 
   Undo corrects a mistaken Bind or Action: the current version goes back from bound to final,
   or from actioned to quote, holding what it held, giving a reason, and can then be amended or
-  saved. It is refused, naming the entry, while one not archived rests on it: an MTA or a
+  saved. A save writes over what was sold, and nothing else of it would be left, so the Undo's
+  activity row keeps in `changes`, as JSON text under `held`, every row the entry held, by table,
+  as it stood. While it is bound or actioned nothing changes it but an endorsement, which keeps
+  what it changed, so from the two what was agreed on any day can be told. The page shows none of
+  it: it is for whoever reads the database. It is refused, naming the entry, while one not archived rests on it: an MTA or a
   cancellation made from it, any entry of the next term, or any option of a reference whose
   option 1 is a renewal of it, so an alternative of a renewal counts though the renewal
   itself is archived. Of one that is bound or actioned it says to undo it and then archive it, as
@@ -4845,7 +4850,10 @@ to. The view's copy makes the same.
 out: the rates chosen and their rating date, days and days left, the premium's old and new or why not,
 Haute's own figure and what was typed over it, the reason, the fee, the term's charges, the total and the
 notices. The history shows its total, and the override with the reason. The panel of a saved entry is drawn from
-it, the other choice's total left out until the next pricing.
+it, the other choice's total left out until the next pricing. The history outlives the release that wrote it,
+so what a release does not know of a kept charge it passes over, a field added since has a default for those
+kept without it (a saved copy of what the first release kept is read in the tests), and one it cannot read at
+all is logged and shown as none.
 
 *Projects and databases from before the table.* A project takes the table when it is opened, and is
 written with it at its next save. A pipeline

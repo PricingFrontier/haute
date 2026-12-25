@@ -1,0 +1,141 @@
+{
+  "new": {
+    "kind": "new",
+    "rates_basis": null,
+    "rating_date": "2026-01-01",
+    "days": null,
+    "days_left": null,
+    "premium": {
+      "before": null,
+      "after": 12000.0,
+      "worked_out": 12000.0,
+      "why": null,
+      "charged": 12000.0
+    },
+    "premium_override": null,
+    "reason": null,
+    "fee": {
+      "before": null,
+      "after": 100.0,
+      "worked_out": 100.0,
+      "why": null,
+      "charged": 100.0
+    },
+    "total": 12100.0,
+    "term": [],
+    "other": null,
+    "changed": [],
+    "notices": []
+  },
+  "mta": {
+    "kind": "mta",
+    "rates_basis": "Effective date",
+    "rating_date": "2026-08-08",
+    "days": 365,
+    "days_left": 146,
+    "premium": {
+      "before": 13200.0,
+      "after": 11880.0,
+      "worked_out": -528.0,
+      "why": null,
+      "charged": -528.0
+    },
+    "premium_override": null,
+    "reason": null,
+    "fee": {
+      "before": null,
+      "after": 25.0,
+      "worked_out": 25.0,
+      "why": null,
+      "charged": 25.0
+    },
+    "total": -503.0,
+    "term": [
+      {
+        "option": 1,
+        "from": "2026-01-01",
+        "premium_charged": 12000.0,
+        "fee_charged": 100.0
+      }
+    ],
+    "other": null,
+    "changed": [
+      {
+        "table": "vessels",
+        "row": "1",
+        "change": "changed",
+        "column": "value",
+        "before": 400000.0,
+        "after": 300000.0
+      },
+      {
+        "table": "vessels",
+        "row": "2",
+        "change": "changed",
+        "column": "vessel_name",
+        "before": "Tug",
+        "after": "Barge"
+      },
+      {
+        "table": "vessels",
+        "row": "2",
+        "change": "changed",
+        "column": "value",
+        "before": 200000.0,
+        "after": 150000.0
+      },
+      {
+        "table": "vessels",
+        "row": "3",
+        "change": "added",
+        "column": null,
+        "before": null,
+        "after": null
+      }
+    ],
+    "notices": [
+      "What is taken off is refunded at 8 August 2026's rates, not at what was paid."
+    ]
+  },
+  "cancellation": {
+    "kind": "cancellation",
+    "rates_basis": null,
+    "rating_date": "2026-01-01",
+    "days": 365,
+    "days_left": 92,
+    "premium": {
+      "before": 11472.0,
+      "after": null,
+      "worked_out": -2691.95,
+      "why": null,
+      "charged": -3000.0
+    },
+    "premium_override": -3000.0,
+    "reason": "Agreed with the broker",
+    "fee": {
+      "before": 125.0,
+      "after": 50.0,
+      "worked_out": -125.0,
+      "why": null,
+      "charged": -75.0
+    },
+    "total": -3075.0,
+    "term": [
+      {
+        "option": 1,
+        "from": "2026-01-01",
+        "premium_charged": 12000.0,
+        "fee_charged": 100.0
+      },
+      {
+        "option": 2,
+        "from": "2026-08-08",
+        "premium_charged": -528.0,
+        "fee_charged": 25.0
+      }
+    ],
+    "other": null,
+    "changed": [],
+    "notices": []
+  }
+}
