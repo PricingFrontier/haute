@@ -122,7 +122,6 @@ from haute.schemas import (
     WorkbenchAppQuote,
     WorkbenchAppQuoteActivityEntry,
     WorkbenchAppQuoteActivityResponse,
-    WorkbenchAppQuoteAmend,
     WorkbenchAppQuoteAssign,
     WorkbenchAppQuoteBind,
     WorkbenchAppQuoteChange,
@@ -135,6 +134,7 @@ from haute.schemas import (
     WorkbenchAppQuoteExport,
     WorkbenchAppQuoteNote,
     WorkbenchAppQuoteOutcome,
+    WorkbenchAppQuoteReopen,
     WorkbenchAppQuoteResponse,
     WorkbenchAppQuoteSaveRequest,
     WorkbenchAppQuotesResponse,
@@ -947,9 +947,9 @@ def quote_router(app: QuoteApp) -> APIRouter:
         ),
     )
     change(
-        "amend",
-        WorkbenchAppQuoteAmend,
-        lambda book, r, o, b, a: book.amend(r, o, version=b.version, actor=a, reason=b.reason),
+        "reopen",
+        WorkbenchAppQuoteReopen,
+        lambda book, r, o, b, a: book.reopen(r, o, version=b.version, actor=a, reason=b.reason),
     )
     change(
         "declined",

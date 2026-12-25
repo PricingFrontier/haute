@@ -117,7 +117,7 @@ def test_what_is_not_offered_or_is_no_quote_of_its_own_is_not_closed(
 
 
 @pytest.mark.parametrize("outcome", OUTCOMES)
-def test_a_closed_quote_takes_no_change_of_what_it_holds_until_it_is_amended(
+def test_a_closed_quote_takes_no_change_of_what_it_holds_until_it_is_reopened(
     book: QuoteBook, outcome: Any
 ) -> None:
     closed = close(book, final_quote(book), outcome)
@@ -132,7 +132,7 @@ def test_a_closed_quote_takes_no_change_of_what_it_holds_until_it_is_amended(
     ]
     for way in ways:
         with pytest.raises(
-            QuoteLockedError, match=f"A-1/1 is {SAID[outcome]}: amend it, giving a reason"
+            QuoteLockedError, match=f"A-1/1 is {SAID[outcome]}: reopen it, giving a reason"
         ):
             way()
     assert book.read("A-1", 1) == held
@@ -149,12 +149,12 @@ def test_a_closed_quote_takes_no_change_of_what_it_holds_until_it_is_amended(
     assert restored.closed_reason == "Outside our appetite"
 
 
-def test_a_closed_quote_amended_is_marked_final_and_bound_as_any_draft_is(book: QuoteBook) -> None:
+def test_a_closed_quote_reopened_is_marked_final_and_bound_as_any_draft_is(book: QuoteBook) -> None:
     closed = close(book, final_quote(book), "not_taken_up")
     with pytest.raises(QuoteStoreError, match="Give a reason"):
-        book.amend("A-1", 1, version=closed.version, actor=ANA, reason=" ")
+        book.reopen("A-1", 1, version=closed.version, actor=ANA, reason=" ")
 
-    draft = book.amend("A-1", 1, version=closed.version, actor=JO, reason="They came back")
+    draft = book.reopen("A-1", 1, version=closed.version, actor=JO, reason="They came back")
 
     assert (draft.stage, draft.closed_by, draft.final_by) == ("draft", None, None)
     # As it stands its price is of the release running, so it needs no save.
@@ -247,7 +247,7 @@ def test_the_docs_sql_counts_how_quotes_ended_and_reads_why(book: QuoteBook, sto
     bind(book, final_quote(book, broker="Marsh"))
     # Declined, taken up again, and not taken up: the newest reason is the one it ended for.
     first = close(book, final_quote(book, "B-1", broker="Aon"), "not_taken_up", reason="No reply")
-    again = book.amend("B-1", 1, version=first.version, actor=ANA, reason="They came back")
+    again = book.reopen("B-1", 1, version=first.version, actor=ANA, reason="They came back")
     again = book.finalise("B-1", 1, version=again.version, actor=ANA, release=RELEASE)
     close(book, again, "not_taken_up", actor=JO, reason="Too dear")
     close(book, draft_quote(book, "C-1"), "declined")

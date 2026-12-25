@@ -316,7 +316,7 @@ def test_an_undo_keeps_the_outputs_the_form_dropped_since_the_quote_was_bound(
 
     with _open(store, smaller) as book:
         back = undo(book, book.get("A-1", 1))
-        draft = book.amend("A-1", 1, version=back.version, actor=ANA, reason="Another limit")
+        draft = book.reopen("A-1", 1, version=back.version, actor=ANA, reason="Another limit")
         save(book, draft, values=policy_values())
 
     assert store.read("SELECT referred FROM premium") == [(None,)]

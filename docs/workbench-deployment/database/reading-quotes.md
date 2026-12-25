@@ -157,7 +157,7 @@ WHERE d.stage IN ('bound', 'actioned')
 ORDER BY a.activity_id;
 ```
 
-It reads the newest row of each, as a quote can be undone and bound again. Don't use **modified_date** for this: assigning or amending a quote moves it.
+It reads the newest row of each, as a quote can be undone and bound again. Don't use **modified_date** for this: assigning, reopening or amending a quote moves it.
 
 An **Undo** takes what it undoes out of every sum above, whatever month it was in. To report a month that never changes once it is closed, list each charge on the day it was made, and again on the day it was undone with its sign turned round:
 
@@ -274,7 +274,7 @@ Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 
 | Column | Holds |
 |---|---|
-| **action** | What was done, such as `saved`, `finalised`, `bound`, `declined`, `not_taken_up`, `actioned`, `undone` or `endorsed` |
+| **action** | What was done, such as `saved`, `finalised`, `reopened`, `bound`, `declined`, `not_taken_up`, `actioned`, `undone` or `endorsed` |
 | **occurred_at**, **actor** | When, and by whom |
 | **quote_version** | The quote's **quote_version** after it, or the one exported |
 | **reason** | Why, where the app asked |

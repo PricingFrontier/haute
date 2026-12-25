@@ -342,7 +342,7 @@ describe("activityText", () => {
     [entry("archived"), "archived it"],
     [entry("restored"), "restored it"],
     [entry("finalised"), "marked it final"],
-    [entry("amended", { reason: "Broker asked" }), "amended it: Broker asked"],
+    [entry("reopened", { reason: "Broker asked" }), "reopened it: Broker asked"],
     [entry("bound"), "bound it"],
     [entry("undone", { reason: "A slip" }), "undid the bind: A slip"],
     [entry("declined", { reason: "Outside our appetite" }), "declined it: Outside our appetite"],

@@ -659,7 +659,8 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<
       return "restored it"
     case "finalised":
       return "marked it final"
-    case "amended":
+    case "reopened":
+      return entry.reason ? `reopened it: ${entry.reason}` : "reopened it"
     case "endorsed":
       return entry.reason ? `amended it: ${entry.reason}` : "amended it"
     case "bound":

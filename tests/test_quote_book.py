@@ -785,7 +785,7 @@ def test_validation_passed_says_whether_the_quote_as_saved_can_be_marked_final(
     assert final.details["validation_passed"] is True
 
     # A change that writes no rows leaves it; a save failing a check turns it off.
-    draft = ruled.amend("A-1", 1, version=final.version, actor=ANA, reason="Age corrected")
+    draft = ruled.reopen("A-1", 1, version=final.version, actor=ANA, reason="Age corrected")
     assert draft.details["validation_passed"] is True
     save(ruled, draft, values=said(region="south", age="16"), document=ruled_document(True))
     assert passed() is False
@@ -794,26 +794,26 @@ def test_validation_passed_says_whether_the_quote_as_saved_can_be_marked_final(
     assert passed() is False
 
 
-def test_a_final_quote_takes_no_save_until_it_is_amended_with_a_reason(
+def test_a_final_quote_takes_no_save_until_it_is_reopened_with_a_reason(
     book: QuoteBook, store: Target
 ) -> None:
     ready = save(book, make(book))
     final = book.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE)
 
-    with pytest.raises(QuoteLockedError, match="is final: amend it"):
+    with pytest.raises(QuoteLockedError, match="is final: reopen it"):
         save(book, final)
     with pytest.raises(QuoteStoreError, match="Give a reason"):
-        book.amend("A-1", 1, version=final.version, actor=ANA, reason="  ")
+        book.reopen("A-1", 1, version=final.version, actor=ANA, reason="  ")
 
-    amended = book.amend(
+    reopened = book.reopen(
         "A-1", 1, version=final.version, actor=JO, reason="Broker asked for a lower excess"
     )
 
-    assert amended.stage == "draft"
+    assert reopened.stage == "draft"
     assert sql(
-        store, "SELECT action, actor, reason FROM haute_activity WHERE action = 'amended'"
-    ) == [("amended", JO, "Broker asked for a lower excess")]
-    assert save(book, amended).version == amended.version + 1
+        store, "SELECT action, actor, reason FROM haute_activity WHERE action = 'reopened'"
+    ) == [("reopened", JO, "Broker asked for a lower excess")]
+    assert save(book, reopened).version == reopened.version + 1
 
 
 # ── Binding ─────────────────────────────────────────────────────────────────
@@ -911,14 +911,14 @@ def test_a_quote_not_final_or_archived_is_not_bound(book: QuoteBook) -> None:
 @pytest.mark.parametrize(
     ("details", "why"),
     [
-        ({"inception_date": ""}, "without a value in Inception date: amend it"),
+        ({"inception_date": ""}, "without a value in Inception date: reopen it"),
         (
             {"inception_date": "", "expiry_date": ""},
-            "without a value in Inception date and Expiry date: amend it",
+            "without a value in Inception date and Expiry date: reopen it",
         ),
         (
             {"inception_date": "2028-01-01"},
-            "with its Inception date after its Expiry date: amend it",
+            "with its Inception date after its Expiry date: reopen it",
         ),
     ],
 )
@@ -947,7 +947,7 @@ def test_a_bound_quote_takes_no_save_amendment_or_archiving(book: QuoteBook) -> 
     with refused:
         save(book, bound, values=policy_values())
     with pytest.raises(QuoteLockedError, match="A-1/1 is bound: undo that, giving a reason"):
-        book.amend("A-1", 1, version=bound.version, actor=ANA, reason="A lower excess")
+        book.reopen("A-1", 1, version=bound.version, actor=ANA, reason="A lower excess")
     with pytest.raises(QuoteLockedError, match="A-1/1 is bound: undo that, giving a reason"):
         book.archive("A-1", 1, version=bound.version, actor=ANA)
     with pytest.raises(QuoteLockedError, match="A-1/1 is bound already"):
@@ -1006,7 +1006,7 @@ def test_an_undo_takes_a_bound_quote_back_to_final_giving_a_reason(book: QuoteBo
     assert (newest.action, newest.actor, newest.reason) == ("undone", JO, "Bound the wrong option")
     with pytest.raises(QuoteLockedError, match="A-1/1 is not bound"):
         undo(book, back)
-    draft = book.amend("A-1", 1, version=back.version, actor=ANA, reason="A lower excess")
+    draft = book.reopen("A-1", 1, version=back.version, actor=ANA, reason="A lower excess")
     assert save(book, draft, values=policy_values()).stage == "draft"
 
 
@@ -1015,7 +1015,7 @@ def test_an_undo_keeps_all_the_quote_held_whatever_is_saved_over_it_after(
 ) -> None:
     """What was sold is told from the history, once the quote is saved as something else."""
     undo(book, bind(book, final_quote(book)))
-    draft = book.amend("A-1", 1, version=book.get("A-1", 1).version, actor=ANA, reason="Broker")
+    draft = book.reopen("A-1", 1, version=book.get("A-1", 1).version, actor=ANA, reason="Broker")
     other = policy_values(insured="Smith Freight")
     other = {**other, "policy": [{"region": "south"}], "vehicles": []}
     save(book, draft, values=other, document=document(total=99.0))
@@ -1490,7 +1490,7 @@ def test_every_write_of_a_quote_holds_its_reference_before_anything_else(
             "A-1", 2, outcome="declined", version=held.version, actor=ANA, reason="Too big"
         )
     )
-    change(lambda held: book.amend("A-1", 2, version=held.version, actor=ANA, reason="More"))
+    change(lambda held: book.reopen("A-1", 2, version=held.version, actor=ANA, reason="More"))
     make(book, "B-1", source=Source("A-1", first.option, "renewal"))
     mine = {statement for statements in ran for statement in statements[:1]}
     assert len(ran) == 12
@@ -2380,7 +2380,7 @@ def test_validation_passed_never_decides_what_the_checks_that_set_it_read(store:
 
         assert final.stage == "final"
         # A save over the answer true reads the same checks as the save over false did.
-        draft = book.amend("A-1", 1, version=final.version, actor=ANA, reason="Checked again")
+        draft = book.reopen("A-1", 1, version=final.version, actor=ANA, reason="Checked again")
         again = save(
             book,
             draft,

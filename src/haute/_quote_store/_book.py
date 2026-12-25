@@ -7,9 +7,9 @@ the reference the underwriter keys and option 1; an alternative, an MTA, a cance
 renewal that continues its source's reference take that and the next option under it. What is under
 a reference is in terms, the periods of its policy in order: a continued renewal is in the term
 after its source's. A quote is ``draft``, which takes saves, ``final``, which takes none until it is
-amended back to draft, or ``bound``, the policy as it was sold, one of a term's options, which takes
+reopened as a draft, or ``bound``, the policy as it was sold, one of a term's options, which takes
 none until the bind is undone. One that will not be bound is closed, ``declined`` or
-``not_taken_up``, holding what it held until it is amended. An MTA or a
+``not_taken_up``, holding what it held until it is reopened. An MTA or a
 cancellation changes the policy from the version it is made of, its term's current one: it is
 ``quote``, which takes saves while that version stands as it was, and then ``actioned``, the
 current version itself, which takes none until that is undone. A save writes the quote's rows
@@ -182,7 +182,7 @@ Action = Literal[
     "archived",
     "restored",
     "finalised",
-    "amended",
+    "reopened",
     "bound",
     "actioned",
     "undone",
@@ -214,7 +214,7 @@ _DONE: dict[str, str] = {
     "archived": "archived it",
     "restored": "restored it",
     "finalised": "marked it final",
-    "amended": "amended it",
+    "reopened": "reopened it",
     "bound": "bound it",
     "actioned": "actioned it",
     "undone": "undid it",
@@ -1782,7 +1782,7 @@ class QuoteBook:
         if quote.stage in LOCKED_STAGES and what in (
             "save",
             "archived",
-            "amended",
+            "reopened",
             *CLOSED_STAGES,
         ):
             raise QuoteLockedError(
@@ -1792,7 +1792,7 @@ class QuoteBook:
             _refuse_closed(quote)
         if quote.stage == "final" and what == "save":
             raise QuoteLockedError(
-                f"{quote.label} is final: amend it, giving a reason, to change it."
+                f"{quote.label} is final: reopen it, giving a reason, to change it."
             )
 
     def _store_only(self, managed: Mapping[str, Any]) -> dict[str, Any]:
@@ -2228,20 +2228,20 @@ class QuoteBook:
                 f"once {source.label} is the policy again."
             )
 
-    def amend(
+    def reopen(
         self, reference: str, option: int, *, version: int, actor: str, reason: str
     ) -> AppQuote:
-        """Take a final or a closed quote back to draft to amend it, giving *reason*; its next
-        save overwrites what was offered."""
+        """Take a final or a closed quote back to draft, giving *reason*; its next save
+        overwrites what was offered."""
         reason = reason.strip()
         if not reason:
-            raise QuoteStoreError("Give a reason for amending it.")
+            raise QuoteStoreError("Give a reason for reopening it.")
         return self._change(
             reference,
             option,
             version,
             actor,
-            "amended",
+            "reopened",
             {"stage": "draft"},
             archived=False,
             stages=("final", *CLOSED_STAGES),
@@ -2260,7 +2260,7 @@ class QuoteBook:
     ) -> AppQuote:
         """Close a quote that will not be bound, giving *reason*: ``declined``, a draft or a final
         one, or ``not_taken_up``, a final one, as a draft was never offered. It holds what it held,
-        nothing priced or checked, until it is amended."""
+        nothing priced or checked, until it is reopened."""
         reason = reason.strip()
         if not reason:
             raise QuoteStoreError(_UNREASONED[outcome])
@@ -2517,7 +2517,9 @@ class QuoteBook:
             raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
         _refuse_closed(quote)
         if quote.stage == "final":
-            raise QuoteLockedError(f"{quote.label} is final: amend it back to draft to change it.")
+            raise QuoteLockedError(
+                f"{quote.label} is final: reopen it, giving a reason, to change it."
+            )
         if quote.stage not in LOCKED_STAGES:
             raise QuoteLockedError(f"{quote.label} still takes changes: save it instead.")
         self._refuse_not_current(quote, f"amend it rather than {quote.label}")
@@ -2563,18 +2565,18 @@ class QuoteBook:
         if missing:
             raise QuoteNotReadyError(
                 f"{quote.label} cannot be bound without a value in {' and '.join(missing)}: "
-                "amend it."
+                "reopen it."
             )
         # Both ISO dates, which sort as the days they are.
         if str(inception) > str(expiry):
             first, last = (labels[name] for name in POLICY_DATES)
             raise QuoteNotReadyError(
-                f"{quote.label} cannot be bound with its {first} after its {last}: amend it."
+                f"{quote.label} cannot be bound with its {first} after its {last}: reopen it."
             )
         if quote.previous_ends is not None and str(inception) < quote.previous_ends:
             raise QuoteNotReadyError(
                 f"{quote.label} cannot be bound with its {labels[POLICY_DATES[0]]} before the term "
-                f"before it ends, on {day_text(quote.previous_ends)}: amend it."
+                f"before it ends, on {day_text(quote.previous_ends)}: reopen it."
             )
         amounts = self._schema.by_name(TRANSACTION_NAME).table
         charged = connection.execute(
@@ -2586,7 +2588,7 @@ class QuoteBook:
         of_last_save = self._charge_of_last_save(connection, quote.reference, quote.option)
         if charged is None or of_last_save is None:
             raise QuoteNotReadyError(
-                f"{quote.label} holds no amounts from its last save: amend it, then save it and "
+                f"{quote.label} holds no amounts from its last save: reopen it, then save it and "
                 "mark it final again."
             )
 
@@ -2872,7 +2874,7 @@ class QuoteBook:
         quote = self.get(reference, option)
         if action == "restored":
             raise QuoteLockedError(f"{quote.label} is not archived.")
-        if action == "amended":
+        if action == "reopened":
             raise QuoteLockedError(f"{quote.label} is not final.")
         if action in CLOSED_STAGES:
             raise QuoteLockedError(
@@ -2983,11 +2985,11 @@ def _resting(quote: AppQuote, why: str, label: str, stage: Stage) -> QuoteLocked
 
 
 def _refuse_closed(quote: AppQuote) -> None:
-    """Refuse a change of *quote* once it is closed: it is amended first."""
+    """Refuse a change of *quote* once it is closed: it is reopened first."""
     for outcome, said in _CLOSED.items():
         if quote.stage == outcome:
             raise QuoteLockedError(
-                f"{quote.label} is {said}: amend it, giving a reason, to change it."
+                f"{quote.label} is {said}: reopen it, giving a reason, to change it."
             )
 
 

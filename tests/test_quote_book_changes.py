@@ -425,7 +425,7 @@ def test_a_change_of_contents_its_window_was_not_filled_from_is_refused(
     book: QuoteBook,
     bound: Any,
 ) -> None:
-    """Undone, amended, saved and bound again since the window was filled: made, it would put
+    """Undone, reopened, saved and bound again since the window was filled: made, it would put
     the old contents back with nothing to say so."""
     again = _rebound(book, bound)
 
@@ -436,8 +436,8 @@ def test_a_change_of_contents_its_window_was_not_filled_from_is_refused(
 
 
 def _rebound(book: QuoteBook, bound: Any) -> Any:
-    """The bound quote undone, amended, saved with other contents and bound again."""
-    draft = book.amend(
+    """The bound quote undone, reopened, saved with other contents and bound again."""
+    draft = book.reopen(
         "A-1", 1, version=undo(book, bound).version, actor=ANA, reason="A lower excess"
     )
     ready = save(book, draft, values=policy_values(insured="Acme Logistics"))
@@ -715,7 +715,7 @@ def test_a_change_restored_after_its_policy_was_undone_and_saved_again_is_out_of
     with pytest.raises(QuoteLockedError, match="A-1/2 changes A-1/1, which was undone since"):
         book.restore("A-1", 2, version=put_by.version, actor=ANA)
 
-    draft = book.amend("A-1", 1, version=undone.version, actor=ANA, reason="A lower excess")
+    draft = book.reopen("A-1", 1, version=undone.version, actor=ANA, reason="A lower excess")
     saved = save(book, draft, values=policy_values(insured="Acme Logistics"))
     again = book.finalise("A-1", 1, version=saved.version, actor=ANA, release=RELEASE)
     bind(book, again)
@@ -973,7 +973,7 @@ def test_the_content_version_moves_with_what_a_quote_holds_alone(book: QuoteBook
     assert versions == [saved.version] * 4
     again = save(
         book,
-        book.amend("A-1", 1, version=undo(book, held).version, actor=ANA, reason="More"),
+        book.reopen("A-1", 1, version=undo(book, held).version, actor=ANA, reason="More"),
         values=policy_values(),
     )
     assert again.content_version == again.version

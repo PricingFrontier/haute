@@ -1077,8 +1077,8 @@ class WorkbenchAppQuoteAssign(WorkbenchAppQuoteChange):
     assignee: str = Field(min_length=1, max_length=320)
 
 
-class WorkbenchAppQuoteAmend(WorkbenchAppQuoteChange):
-    """Why a final or a closed quote is taken back to draft to amend it."""
+class WorkbenchAppQuoteReopen(WorkbenchAppQuoteChange):
+    """Why a final or a closed quote is taken back to draft."""
 
     reason: str = Field(min_length=1, max_length=1000)
 
@@ -1235,7 +1235,7 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
         "archived",
         "restored",
         "finalised",
-        "amended",
+        "reopened",
         "bound",
         "actioned",
         "undone",

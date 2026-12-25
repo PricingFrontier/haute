@@ -28,7 +28,7 @@ import type {
   WorkbenchAppPriceResponse,
   WorkbenchAppQuoteEntry,
   WorkbenchAppQuoteActivityResponse,
-  WorkbenchAppQuoteAmend,
+  WorkbenchAppQuoteReopen,
   WorkbenchAppQuoteAssign,
   WorkbenchAppQuoteBind,
   WorkbenchAppQuoteChange,
@@ -127,7 +127,7 @@ interface QuoteChangeBodies {
   archive: WorkbenchAppQuoteChange
   restore: WorkbenchAppQuoteChange
   final: WorkbenchAppQuoteChange
-  amend: WorkbenchAppQuoteAmend
+  reopen: WorkbenchAppQuoteReopen
   declined: WorkbenchAppQuoteOutcome
   not_taken_up: WorkbenchAppQuoteOutcome
   note: WorkbenchAppQuoteNote

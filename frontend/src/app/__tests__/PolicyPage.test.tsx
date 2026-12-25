@@ -245,34 +245,35 @@ describe("PolicyPage", () => {
       const view = await show(policyOf([entry]))
       const items = menu(entry.label)
       view.unmount()
-      expect(items.map(([name]) => name)).toEqual(["Mark final", "Bind", "Mark not taken up", "Mark declined", "Action", "Amend", "MTA", "Cancel policy", "Renew", "Create alternative", "Undo bind", "Undo action"])
+      expect(items.map(([name]) => name)).toEqual(["Mark final", "Bind", "Mark not taken up", "Mark declined", "Reopen", "Action", "Amend", "MTA", "Cancel policy", "Renew", "Create alternative", "Undo bind", "Undo action"])
       const why = Object.fromEntries(items)
-      return ["Mark final", "Bind", "Action", "Amend", "Undo bind", "Undo action"].map((item) => why[item])
+      return ["Mark final", "Bind", "Reopen", "Action", "Amend", "Undo bind", "Undo action"].map((item) => why[item])
     }
     const never = "Only an MTA or a cancellation is actioned"
-    expect(await at(option())).toEqual([null, "Mark it final first", never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
-    expect(await at(option({ bound_option: 2, current_option: 2 }))).toEqual([null, "ABC-1/2 is bound already", never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
-    expect(await at(option({ archived: true }))).toEqual(["Restore it first", "Mark it final first", never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
-    expect(await at(option({ stage: "final" }))).toEqual(["ABC-1/1 is final already", null, never, null, "ABC-1/1 is not bound", never])
-    expect(await at(BOUND)).toEqual(["ABC-1/1 is bound already", "ABC-1/1 is bound already", never, null, null, never])
+    const [draft, only] = ["ABC-1/1 is a draft already", "Only a quote is reopened"]
+    expect(await at(option())).toEqual([null, "Mark it final first", draft, never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
+    expect(await at(option({ bound_option: 2, current_option: 2 }))).toEqual([null, "ABC-1/2 is bound already", draft, never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
+    expect(await at(option({ archived: true }))).toEqual(["Restore it first", "Mark it final first", draft, never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
+    expect(await at(option({ stage: "final" }))).toEqual(["ABC-1/1 is final already", null, null, never, "ABC-1/1 is final: reopen it instead", "ABC-1/1 is not bound", never])
+    expect(await at(BOUND)).toEqual(["ABC-1/1 is bound already", "ABC-1/1 is bound already", "ABC-1/1 is bound: undo the bind first", never, null, null, never])
     const [unmarked, unbound] = ["An MTA is actioned, not marked final", "An MTA is actioned, not bound"]
     const mta = (over: Partial<WorkbenchAppQuote>) => changeQuote({ reference: "ABC-1", label: "ABC-1/2", ...over }, "mta")
-    expect(await at(mta({}))).toEqual([unmarked, unbound, null, "Still at quote: edit it instead", unbound, "ABC-1/2 is not actioned"])
-    expect(await at(mta({ out_of_date: "ABC-1/3 was actioned since" }))).toEqual([unmarked, unbound, "Out of date: ABC-1/3 was actioned since", "Out of date: ABC-1/3 was actioned since", unbound, "ABC-1/2 is not actioned"])
-    expect(await at(mta({ stage: "actioned", current_option: 2 }))).toEqual([unmarked, unbound, "ABC-1/2 is actioned already", null, unbound, null])
+    expect(await at(mta({}))).toEqual([unmarked, unbound, only, null, "Still at quote: edit it instead", unbound, "ABC-1/2 is not actioned"])
+    expect(await at(mta({ out_of_date: "ABC-1/3 was actioned since" }))).toEqual([unmarked, unbound, only, "Out of date: ABC-1/3 was actioned since", "Out of date: ABC-1/3 was actioned since", unbound, "ABC-1/2 is not actioned"])
+    expect(await at(mta({ stage: "actioned", current_option: 2 }))).toEqual([unmarked, unbound, only, "ABC-1/2 is actioned already", null, unbound, null])
     const cancelled = changeQuote({ reference: "ABC-1", label: "ABC-1/2", stage: "actioned", current_option: 2 }, "cancellation")
-    expect(await at(cancelled)).toEqual(["A cancellation is actioned, not marked final", "A cancellation is actioned, not bound", "ABC-1/2 is actioned already", "The policy is cancelled", "A cancellation is actioned, not bound", null])
+    expect(await at(cancelled)).toEqual(["A cancellation is actioned, not marked final", "A cancellation is actioned, not bound", only, "ABC-1/2 is actioned already", "The policy is cancelled", "A cancellation is actioned, not bound", null])
     // What the entry says of where it stands is all in its row: the head does nothing.
     await show(policyOf([BOUND]))
     expect(within(screen.getByTestId("policy-head")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Archive (0)"])
   })
 
-  it("closes a quote of its own that is not bound, and gives a closed one no way on but Amend", async () => {
+  it("closes a quote of its own that is not bound, and gives a closed one no way on but Reopen", async () => {
     const at = async (entry: Parameters<typeof policyOf>[0][number]) => {
       const view = await show(policyOf([entry]))
       const why = Object.fromEntries(menu(entry.label))
       view.unmount()
-      return ["Mark not taken up", "Mark declined", "Mark final", "Bind", "Amend"].map((item) => why[item])
+      return ["Mark not taken up", "Mark declined", "Mark final", "Bind", "Reopen", "Amend"].map((item) => why[item])
     }
     const priced = { priced_release: release.id }
     const dated = option({ ...priced, stage: "final" })
@@ -285,9 +286,9 @@ describe("PolicyPage", () => {
     expect((await at(changeQuote({ reference: "ABC-1", label: "ABC-1/2" }, "mta"))).slice(0, 2)).toEqual(["Only a quote is marked not taken up", "Only a quote is declined"])
 
     const declined = "ABC-1/1 is declined"
-    expect(await at(option({ ...priced, stage: "declined" }))).toEqual([`${declined}: amend it first`, `${declined} already`, `${declined}: amend it first`, `${declined}: amend it first`, null])
+    expect(await at(option({ ...priced, stage: "declined" }))).toEqual([`${declined}: reopen it first`, `${declined} already`, `${declined}: reopen it first`, `${declined}: reopen it first`, null, `${declined}: reopen it instead`])
     const passed = "ABC-1/1 is not taken up"
-    expect(await at(option({ ...priced, stage: "not_taken_up" }))).toEqual([`${passed} already`, `${passed}: amend it first`, `${passed}: amend it first`, `${passed}: amend it first`, null])
+    expect(await at(option({ ...priced, stage: "not_taken_up" }))).toEqual([`${passed} already`, `${passed}: reopen it first`, `${passed}: reopen it first`, `${passed}: reopen it first`, null, `${passed}: reopen it instead`])
     expect((await at(option({ ...priced, stage: "not_taken_up", bound_option: 2, current_option: 2 })))[3]).toBe("ABC-1/2 is bound already")
   })
 
@@ -365,8 +366,8 @@ describe("PolicyPage", () => {
     ["Mark final", "final", option({ priced_release: release.id }), "Mark ABC-1/1 final?", "ABC-1/1 is final", ""],
     ["Bind", "bind", option({ stage: "final" }), "Bind ABC-1/1?", "ABC-1/1 is bound", ""],
     ["Action", "action", { ...mta, reference: "ABC-1", label: "ABC-1/2" }, "Action ABC-1/2?", "ABC-1/2 is actioned", ""],
-    ["Amend", "amend", option({ stage: "final" }), "Amend ABC-1/1?", "ABC-1/1 is a draft again", "Why it is being amended"],
-    ["Amend", "amend", option({ stage: "declined" }), "It goes back to draft, to be changed or marked final.", "ABC-1/1 is a draft again", "Why it is being amended"],
+    ["Reopen", "reopen", option({ stage: "final" }), "Reopen ABC-1/1?", "ABC-1/1 is a draft again", "Why it is being reopened"],
+    ["Reopen", "reopen", option({ stage: "declined" }), "It goes back to draft, to be changed or marked final.", "ABC-1/1 is a draft again", "Why it is being reopened"],
     ["Mark declined", "declined", option(), "Decline ABC-1/1?", "ABC-1/1 is declined", "Why it is declined"],
     ["Mark not taken up", "not_taken_up", option({ stage: "final" }), "Mark ABC-1/1 not taken up?", "ABC-1/1 is marked not taken up", "Why it was not taken up"],
     ["Undo bind", "undo", BOUND, "Undo the bind of ABC-1/1?", "ABC-1/1 is final again", "Why it is being undone"],

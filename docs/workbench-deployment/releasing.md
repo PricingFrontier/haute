@@ -94,15 +94,15 @@ Before you start, check whether the release came with a type or key change in th
 **Quotes saved while the wrong release ran keep the prices it gave them.**
 
 - A draft is priced again by the earlier release when it is next opened to edit, and must be saved again before it can be marked final.
-- A final quote keeps its price until someone amends it.
-- A bound quote keeps its price. If it was bound at a wrong one, **Undo bind** and **Amend** take it back to a draft.
+- A final quote keeps its price until someone reopens it.
+- A bound quote keeps its price. If it was bound at a wrong one, **Undo bind** and **Reopen** take it back to a draft.
 - An actioned MTA or cancellation keeps its price. If it was actioned at a wrong one, **Undo action** takes it back, and it is priced again when it is next opened to edit.
 
 **Keep the version of Haute once a quote is bound, declined or not taken up.** If the change you undo also upgraded Haute from a version without **Bind**, put back the pipeline and leave the upgrade in: a version without **Bind** can't open a quote that is bound, declined or not taken up, nor the history of one that ever was. The same goes for a version without **MTA** and **Cancel policy**, once either has been made. In the pipeline you put back, keep the node that fills **transaction_details_output**: without it no quote can be marked final and no MTA can be actioned.
 
 The same goes for the rollout that first brings **Bind** in: if it fails, the version before it is put back. Ask underwriters not to bind, decline or mark a quote not taken up until that run has finished. If one did, nothing is lost: the quote opens again once a version with **Bind** runs. Until then, a list that would show it fails, **Team**'s among them. Choose **Draft** or **Final** under **Stage** to list the others.
 
-A version without **Bind** doesn't keep what a quote charges. A quote it saved last can't be bound until someone presses **Amend**, saves it and marks it final again.
+A version without **Bind** doesn't keep what a quote charges. A quote it saved last can't be bound until someone presses **Reopen**, saves it and marks it final again.
 
 ## Trying a branch on the dev app
 

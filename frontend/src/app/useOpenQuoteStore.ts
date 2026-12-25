@@ -953,7 +953,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
             set({ quote: changed })
             if (moving) adoptChange(changed)
             useWorkbenchPreviewStore.getState().setReadOnly(readOnlyReason(get()) !== null)
-            // Restored or amended, it may change again: what this browser kept of it is offered
+            // Restored or reopened, it may change again: what this browser kept of it is offered
             // back. One that could change all along keeps what is typed over its new version.
             if (wasReadOnly && readOnlyReason(get()) === null) offerDraft()
             else keepDraft()

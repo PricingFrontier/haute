@@ -697,12 +697,12 @@ describe("useOpenQuoteStore", () => {
     await store().change("final", {})
     expect(preview().readOnly).toBe(true)
     expect(store().base).toBe(2)
-    await store().change("amend", { reason: "Broker" })
+    await store().change("reopen", { reason: "Broker" })
 
     expect(preview().readOnly).toBe(false)
     expect(vi.mocked(changeAppQuote).mock.calls).toEqual([
       ["Q-000001", 1, "final", 1, {}],
-      ["Q-000001", 1, "amend", 2, { reason: "Broker" }],
+      ["Q-000001", 1, "reopen", 2, { reason: "Broker" }],
     ])
     // A draft again, its values edited over the version the amendment moved it to.
     expect([store().quote?.stage, store().base, store().baseline]).toEqual(["draft", 3, valuesKey(VALUES)])

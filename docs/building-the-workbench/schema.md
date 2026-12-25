@@ -169,7 +169,7 @@ The created and modified dates are in UTC, so near midnight they can differ by a
 
     Before underwriters can mark a quote final, connect a node to **transaction_details_output** in the pipeline. Before the app opens on a database, run the SQL that **Export SQL** writes for it ([Changing an environment's tables](../workbench-deployment/database/changes.md#changing-an-environments-tables)).
 
-    **A quote already final** was saved without what it charges. Before it can be bound, press **Amend**, save it and mark it final again. It is priced again on the release that is running.
+    **A quote already final** was saved without what it charges. Before it can be bound, press **Reopen**, save it and mark it final again. It is priced again on the release that is running.
 
     A field on a column taken out shows **Missing column** while you build, for you to remove or move to a column of your own. It isn't shown in Preview or the app.
 

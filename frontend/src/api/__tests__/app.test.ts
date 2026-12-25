@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { answer, changed, charging } from "../../app/__tests__/fixtures"
 import {
   validateWorkbenchAppPriceRequest,
-  validateWorkbenchAppQuoteAmend,
+  validateWorkbenchAppQuoteReopen,
   validateWorkbenchAppQuoteAssign,
   validateWorkbenchAppQuoteBind,
   validateWorkbenchAppQuoteChange,
@@ -122,7 +122,7 @@ describe("the app's quote routes on the wire", () => {
     ["archive", {}, validateWorkbenchAppQuoteChange, { version: 4 }],
     ["restore", {}, validateWorkbenchAppQuoteChange, { version: 4 }],
     ["final", {}, validateWorkbenchAppQuoteChange, { version: 4 }],
-    ["amend", { reason: "Broker asked" }, validateWorkbenchAppQuoteAmend, { version: 4, reason: "Broker asked" }],
+    ["reopen", { reason: "Broker asked" }, validateWorkbenchAppQuoteReopen, { version: 4, reason: "Broker asked" }],
     ["declined", { reason: "Too big" }, validateWorkbenchAppQuoteOutcome, { version: 4, reason: "Too big" }],
     ["not_taken_up", { reason: "Went elsewhere" }, validateWorkbenchAppQuoteOutcome, { version: 4, reason: "Went elsewhere" }],
     // A note moves no version, so it names none.

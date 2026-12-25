@@ -6,7 +6,7 @@
  * why while the entry does not take it (`quoteActions`). What is archived is on a screen of its
  * own, opened from the head.
  */
-import { Archive, ArrowLeft, BadgeCheck, CalendarX2, CheckCheck, ChevronDown, CircleX, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, UserX } from "lucide-react"
+import { Archive, ArrowLeft, BadgeCheck, CalendarX2, CheckCheck, ChevronDown, CircleX, FilePenLine, GitBranchPlus, Link2, Lock, LockOpen, PenLine, RefreshCcw, RotateCw, Undo2, UserX } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { QuoteChange, QuoteChangeFields } from "../api/app"
 import { apiErrorStatus } from "../api/errors"
@@ -20,7 +20,7 @@ import { fromInception } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
 import { ENTRY_DETAILS, QUOTE_DETAILS, type QuoteDetailName } from "../utils/quoteIdentity"
 import AppHeader from "./AppHeader"
-import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, restoreBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
+import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, restoreBlock, savedBlock, stageBlock, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
@@ -310,15 +310,10 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
     { label: "Bind", icon: Lock, ...step("bind", () => void ask("bind"), bindBlock(form, entry), "Make this the bound quote of its term") },
     { label: "Mark not taken up", icon: UserX, ...step("not_taken_up", () => void ask("not_taken_up"), null, "The client did not take what was offered") },
     { label: "Mark declined", icon: CircleX, ...step("declined", () => void ask("declined"), null, "The insurer will not offer this risk") },
+    { label: "Reopen", icon: LockOpen, ...step("reopen", () => void ask("reopen"), null, "Take it back to draft, giving a reason") },
     { label: "Action", icon: CheckCheck, ...step("action", () => void ask("action"), stale ?? savedBlock(entry, release), "Make this what the policy holds") },
-    {
-      label: "Amend",
-      icon: PenLine,
-      ...(takesEndorsement(entry)
-        ? // Its new wording is typed on its sheets.
-          step("amend", () => void editQuote(entry, true), endorseBlock(entry), "Change its wording at its agreed price")
-        : step("amend", () => void ask("amend"), null, "Take it back to draft, giving a reason")),
-    },
+    // Its new details are typed on its sheets.
+    { label: "Amend", icon: PenLine, ...step("amend", () => void editQuote(entry, true), endorseBlock(entry), "Change its details at its agreed price") },
     { label: "MTA", icon: FilePenLine, ...derive("mta", "A mid-term adjustment of this policy") },
     { label: "Cancel policy", icon: CalendarX2, ...derive("cancellation", "A cancellation of this policy") },
     { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },

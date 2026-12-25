@@ -4,7 +4,7 @@
  * serves it; a quote made in the New quote window, typed, priced and saved in the browser, and
  * read from dev's SQLite file with plain SQL, the values typed in the form's own input table
  * and the price beside them in its output table, each row under the quote's reference and
- * option; marked final, bound, the bind undone giving a reason, amended giving a reason and saved again, read again as a draft with
+ * option; marked final, bound, the bind undone giving a reason, reopened giving a reason and saved again, read again as a draft with
  * the new value and the activity of each step; bound again and renewed under its own reference,
  * its policy one row of the Quotes page and both terms on its own page; its wording amended at
  * the agreed price once bound; changed by an MTA whose date is sent from its own calendar button and
@@ -54,7 +54,7 @@ const REFERENCE = "E2E-1"
 const LABEL = `${REFERENCE}/1`
 /** Another quote's, as long as a policy number. */
 const OTHER = "MAR-2026-000124"
-const AMENDED_BECAUSE = "The broker asked for a higher limit"
+const REOPENED_BECAUSE = "The broker asked for a higher limit"
 const UNDONE_BECAUSE = "Bound before the broker agreed"
 
 /** The quote's rows in each of the form's tables and in its activity, as SQLite holds them. */
@@ -105,7 +105,7 @@ test.describe("the underwriter app's quotes", () => {
     }
   })
 
-  test("a quote saved in haute app serve is read from dev's database, marked final, bound, its bind undone, amended and saved again, and a form change refuses dev's quote, naming the column, until the SQL the schema pane writes from dev's tables runs there", async ({ page }, testInfo) => {
+  test("a quote saved in haute app serve is read from dev's database, marked final, bound, its bind undone, reopened and saved again, and a form change refuses dev's quote, naming the column, until the SQL the schema pane writes from dev's tables runs there", async ({ page }, testInfo) => {
     // The app's page is built, and the app builds the project's release twice.
     test.setTimeout(5 * 60_000)
     const staticDir = testInfo.outputPath("app-page")
@@ -194,10 +194,10 @@ test.describe("the underwriter app's quotes", () => {
       await expect(page.getByTestId("stage-final")).toBeVisible()
     })
 
-    await test.step("amended giving a reason, changed and saved again", async () => {
-      await page.getByRole("button", { name: "Amend" }).click()
-      await question.getByLabel("Why it is being amended").fill(AMENDED_BECAUSE)
-      await question.getByRole("button", { name: "Amend" }).click()
+    await test.step("reopened giving a reason, changed and saved again", async () => {
+      await page.getByRole("button", { name: "Reopen" }).click()
+      await question.getByLabel("Why it is being reopened").fill(REOPENED_BECAUSE)
+      await question.getByRole("button", { name: "Reopen" }).click()
       await expect(page.getByTestId("stage-draft")).toBeVisible()
 
       await limit.fill("2500")
@@ -220,7 +220,7 @@ test.describe("the underwriter app's quotes", () => {
         { action: "finalised", reason: null },
         { action: "bound", reason: null },
         { action: "undone", reason: UNDONE_BECAUSE },
-        { action: "amended", reason: AMENDED_BECAUSE },
+        { action: "reopened", reason: REOPENED_BECAUSE },
         { action: "saved", reason: null },
       ])
     })

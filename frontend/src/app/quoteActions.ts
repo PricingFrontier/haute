@@ -98,7 +98,7 @@ export const isClosed = (stage: WorkbenchAppQuote["stage"]): stage is QuoteOutco
 const closedAs = (quote: Pick<WorkbenchAppQuote, "label" | "stage">): string | null => (isClosed(quote.stage) ? `${quote.label} is ${STAGE_LABEL[quote.stage].toLowerCase()}` : null)
 
 /** What is done to an entry on its own page, as the menu of its row lists it. */
-export type EntryStep = "final" | "bind" | "action" | "amend" | QuoteOutcome | "undo bind" | "undo action"
+export type EntryStep = "final" | "bind" | "action" | "reopen" | "amend" | QuoteOutcome | "undo bind" | "undo action"
 
 /** Why `quote` is not at the stage `step` is done at, or is of a kind it is never done to; null where it is, and the step's own rule then answers. */
 export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | null {
@@ -108,19 +108,19 @@ export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | 
   switch (step) {
     case "final":
       if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not marked final`
-      if (closed !== null) return `${closed}: amend it first`
+      if (closed !== null) return `${closed}: reopen it first`
       return stage === "draft" ? null : `${label} is ${stage} already`
     case "bind":
       if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not bound`
       // With an option of its term bound, that is why (`bindBlock`), whatever its stage.
       if (quote.bound_option !== null) return null
-      if (closed !== null) return `${closed}: amend it first`
+      if (closed !== null) return `${closed}: reopen it first`
       return stage === "draft" ? "Mark it final first" : null
     case "declined":
     case "not_taken_up":
       if (kind !== "new") return step === "declined" ? "Only a quote is declined" : "Only a quote is marked not taken up"
       if (stage === "bound") return `${label} is bound`
-      if (closed !== null) return stage === step ? `${closed} already` : `${closed}: amend it first`
+      if (closed !== null) return stage === step ? `${closed} already` : `${closed}: reopen it first`
       return step === "not_taken_up" && stage === "draft" ? "Mark it final first" : null
     case "undo bind":
       if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not bound`
@@ -131,14 +131,20 @@ export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | 
     case "undo action":
       if (kind === "new") return "Only an MTA or a cancellation is actioned"
       return stage === "actioned" ? null : `${label} is not actioned`
+    case "reopen":
+      if (kind !== "new") return "Only a quote is reopened"
+      if (stage === "draft") return `${label} is a draft already`
+      return stage === "bound" ? `${label} is bound: undo the bind first` : null
     case "amend":
       if (stage === "draft") return "Still a draft: edit it instead"
+      if (stage === "final") return `${label} is final: reopen it instead`
+      if (closed !== null) return `${closed}: reopen it instead`
       if (stage === "quote") return outOfDate(quote) ?? "Still at quote: edit it instead"
       return kind === "cancellation" ? "The policy is cancelled" : null
   }
 }
 
-/** Whether amending `quote` endorses it, its price kept: bound, or an actioned MTA. A final one amended is a draft again. */
+/** Whether `quote` is amended, its price kept: bound, or an actioned MTA. */
 export const takesEndorsement = (quote: WorkbenchAppQuote): boolean => (quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
 
 type Saved = Pick<WorkbenchAppQuote, "priced_release" | "details">
@@ -189,13 +195,13 @@ export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): stri
   if (quote.term > 1 && quote.previous_ends === null) return `Bind an option of term ${quote.term - 1} first`
   const [inception, expiry] = [QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date]
   const missing = [inception, expiry].filter((name) => !quote.details[name]).map((name) => detailLabel(form, name))
-  if (missing.length > 0) return `The quote has no ${missing.join(" or ")}: amend it first`
+  if (missing.length > 0) return `The quote has no ${missing.join(" or ")}: reopen it first`
   // Both ISO dates, which sort as the days they are.
   if (String(quote.details[inception]) > String(quote.details[expiry])) {
-    return `The quote's ${detailLabel(form, inception)} is after its ${detailLabel(form, expiry)}: amend it first`
+    return `The quote's ${detailLabel(form, inception)} is after its ${detailLabel(form, expiry)}: reopen it first`
   }
   if (quote.previous_ends !== null && String(quote.details[inception]) < quote.previous_ends) {
-    return `The quote's ${detailLabel(form, inception)} is before the term before it ends, on ${dayText(quote.previous_ends)}: amend it first`
+    return `The quote's ${detailLabel(form, inception)} is before the term before it ends, on ${dayText(quote.previous_ends)}: reopen it first`
   }
   return null
 }

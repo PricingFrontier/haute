@@ -800,7 +800,7 @@ def test_a_final_or_archived_quote_refuses_a_save(page: Page) -> None:
     final = page.change(page.priced(), "final").json()["quote"]
     archived = page.change(page.priced(), "archive").json()["quote"]
 
-    for quote, says in ((final, "amend it"), (archived, "restore it")):
+    for quote, says in ((final, "reopen it"), (archived, "restore it")):
         refused = page.save(quote)
         assert refused.status_code == 409
         assert refused.json()["detail"]["error_code"] == "quote_locked"
@@ -1104,21 +1104,21 @@ def test_mark_final_archive_restore_and_amend_through_the_routes(page: Page) -> 
     final = page.change(quote, "final").json()["quote"]
     archived = page.change(final, "archive").json()["quote"]
     restored = page.change(archived, "restore").json()["quote"]
-    unreasoned = page.change(restored, "amend", reason="")
-    amended = page.change(restored, "amend", reason="Broker asked").json()["quote"]
+    unreasoned = page.change(restored, "reopen", reason="")
+    reopened = page.change(restored, "reopen", reason="Broker asked").json()["quote"]
 
     assert (final["stage"], final["final_by"]) == ("final", "ana@example.com")
     assert archived["archived"] and archived["archived_at"] is not None
     assert (restored["archived"], restored["stage"]) == (False, "final")
     assert unreasoned.status_code == 422
-    assert amended["stage"] == "draft"
-    assert page.save(amended).status_code == 200
+    assert reopened["stage"] == "draft"
+    assert page.save(reopened).status_code == 200
     entries = page.activity(quote)["entries"]
     assert [e["action"] for e in entries][-5:] == [
         "finalised",
         "archived",
         "restored",
-        "amended",
+        "reopened",
         "saved",
     ]
     assert entries[-2]["reason"] == "Broker asked"
@@ -1253,10 +1253,10 @@ def test_a_quote_is_closed_and_listed_by_its_outcome_through_the_routes(
     assert refused.json()["detail"]["error_code"] == "quote_locked"
     held = page.client.post(f"{address(final)}/edit", json={"session": "jo-session-1"}, headers=JO)
     assert held.status_code == 200
-    assert page.change(quote, "amend", reason="Back again").json()["detail"]["error_code"] == (
+    assert page.change(quote, "reopen", reason="Back again").json()["detail"]["error_code"] == (
         "quote_being_edited"
     )
-    assert page.change(quote, "amend", headers=JO, reason="Back again").status_code == 200
+    assert page.change(quote, "reopen", headers=JO, reason="Back again").status_code == 200
 
 
 def test_bind_and_undo_through_the_routes_each_write_once(page: Page) -> None:
@@ -2055,7 +2055,7 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
                 "archive": {"version": 1},
                 "restore": {"version": 1},
                 "final": {"version": 1},
-                "amend": {"version": 1, "reason": "Broker asked"},
+                "reopen": {"version": 1, "reason": "Broker asked"},
                 "endorse": {
                     **body,
                     "operation": "operation-000003",

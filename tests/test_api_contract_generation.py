@@ -248,7 +248,7 @@ def test_request_contracts_read_a_body_as_its_route_does() -> None:
         "title": "Operation",
         "type": "string",
     }
-    assert set(definitions["WorkbenchAppQuoteAmend"]["required"]) == {"version", "reason"}
+    assert set(definitions["WorkbenchAppQuoteReopen"]["required"]) == {"version", "reason"}
     assert set(definitions["WorkbenchAppQuoteOutcome"]["required"]) == {"version", "reason"}
 
 

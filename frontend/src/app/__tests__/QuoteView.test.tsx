@@ -192,13 +192,13 @@ describe("QuoteView", () => {
     expect(screen.getByTestId("save-quote")).toBeDisabled()
     expect(screen.queryByRole("button", { name: "Mark final" })).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Amend" }))
-    const amend = within(screen.getByTestId("question")).getByRole("button", { name: "Amend" })
-    expect(amend).toBeDisabled()
-    fireEvent.change(screen.getByLabelText("Why it is being amended"), { target: { value: "Broker asked" } })
-    fireEvent.click(amend)
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }))
+    const reopen = within(screen.getByTestId("question")).getByRole("button", { name: "Reopen" })
+    expect(reopen).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Why it is being reopened"), { target: { value: "Broker asked" } })
+    fireEvent.click(reopen)
 
-    await vi.waitFor(() => expect(changeAppQuote).toHaveBeenLastCalledWith("Q-000001", 1, "amend", 2, { reason: "Broker asked" }))
+    await vi.waitFor(() => expect(changeAppQuote).toHaveBeenLastCalledWith("Q-000001", 1, "reopen", 2, { reason: "Broker asked" }))
     await vi.waitFor(() => expect(screen.queryByTestId("notice-final")).toBeNull())
     expect(screen.getByTestId("stage-draft")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Mark final" })).toBeInTheDocument()
@@ -218,10 +218,10 @@ describe("QuoteView", () => {
     expect(screen.getByTestId("save-quote")).toBeDisabled()
     for (const name of ["Mark final", "Bind"]) expect(screen.queryByRole("button", { name })).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Amend" }))
-    fireEvent.change(screen.getByLabelText("Why it is being amended"), { target: { value: "They came back" } })
-    confirmQuestion("Amend")
-    await vi.waitFor(() => expect(changeAppQuote).toHaveBeenLastCalledWith("Q-000001", 1, "amend", 1, { reason: "They came back" }))
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }))
+    fireEvent.change(screen.getByLabelText("Why it is being reopened"), { target: { value: "They came back" } })
+    confirmQuestion("Reopen")
+    await vi.waitFor(() => expect(changeAppQuote).toHaveBeenLastCalledWith("Q-000001", 1, "reopen", 1, { reason: "They came back" }))
     await vi.waitFor(() => expect(screen.queryByTestId(`notice-${stage}`)).toBeNull())
     expect(screen.getByRole("button", { name: "Mark final" })).toBeInTheDocument()
   })
@@ -243,7 +243,7 @@ describe("QuoteView", () => {
     expect(vi.mocked(changeAppQuoteOnce).mock.calls[0].slice(0, 5)).toEqual(["Q-000001", 1, "bind", 1, {}])
     expect(screen.getByTestId("stage-bound")).toHaveTextContent("Bound")
     // A bound quote is neither saved nor bound again: its bind is undone, or its wording amended.
-    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Change the quote's wording at its agreed price")
+    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Change the quote's details at its agreed price")
     for (const name of ["Bind", "Mark final"]) expect(screen.queryByRole("button", { name })).toBeNull()
     expect(screen.queryByTestId("notice-final")).toBeNull()
     expect(screen.getByTestId("save-quote")).toBeDisabled()
@@ -278,7 +278,7 @@ describe("QuoteView", () => {
 
       expect(screen.getByTestId("change-mta")).toHaveTextContent("MTA")
       expect(screen.getByTestId("stage-quote")).toHaveTextContent("Quote")
-      for (const name of ["Mark final", "Bind", "Amend"]) expect(screen.queryByRole("button", { name })).toBeNull()
+      for (const name of ["Mark final", "Bind", "Reopen", "Amend"]) expect(screen.queryByRole("button", { name })).toBeNull()
       fireEvent.click(screen.getByRole("button", { name: "Action" }))
       expect(screen.getByTestId("question")).toHaveTextContent(`Action ABC-1/2?It changes the policy from ${dayText("2026-08-08")}`)
       confirmQuestion("Action")
@@ -750,7 +750,7 @@ describe("QuoteView", () => {
     expect(screen.getByTestId("quote-read-only")).toHaveTextContent("Read only")
     expect(screen.getByTestId("notice-final")).toHaveTextContent("Marked final by jo@example.com")
     expect(screen.getByTestId("save-quote")).toHaveAttribute("title", "Open this quote with Edit on its policy's page to change it")
-    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Open this quote with Edit on its policy's page to change it")
+    expect(screen.getByRole("button", { name: "Reopen" })).toHaveAttribute("title", "Open this quote with Edit on its policy's page to change it")
   })
 
   it("holds a quote open to edit, renewing it while it is open and letting it go as it is left", async () => {
@@ -905,7 +905,7 @@ describe("QuoteView", () => {
       entries: [
         entry("created", "ana@example.com"),
         entry("saved", "jo@example.com", { version: 2, priced_release: "rel-1" }),
-        entry("amended", "jo@example.com", { version: 3, reason: "Broker asked" }),
+        entry("reopened", "jo@example.com", { version: 3, reason: "Broker asked" }),
       ],
       source: { reference: "Q-000000", option: 1, label: "Q-000000/1", relation: "renewal" },
       derived: [{ reference: "Q-000001", option: 2, label: "Q-000001/2", relation: "alternative" }],
@@ -917,8 +917,8 @@ describe("QuoteView", () => {
     const panel = await screen.findByTestId("quote-history")
     expect(await within(panel).findByText("jo@example.com saved it")).toBeInTheDocument()
     expect(within(panel).getByText("ana@example.com made it as a renewal of Q-000000/1")).toBeInTheDocument()
-    expect(within(panel).getByText("jo@example.com amended it: Broker asked")).toBeInTheDocument()
-    expect(within(panel).getAllByTestId(/^activity-/).map((item) => item.dataset.testid)).toEqual(["activity-amended", "activity-saved", "activity-created"])
+    expect(within(panel).getByText("jo@example.com reopened it: Broker asked")).toBeInTheDocument()
+    expect(within(panel).getAllByTestId(/^activity-/).map((item) => item.dataset.testid)).toEqual(["activity-reopened", "activity-saved", "activity-created"])
     expect(within(panel).getByRole("link", { name: "Q-000000/1" })).toHaveAttribute("href", "/quotes/Q-000000/1")
     expect(within(panel).getByRole("link", { name: "Q-000001/2" })).toHaveAttribute("href", "/quotes/Q-000001/2")
     expect(within(panel).queryByText(/Revision/)).toBeNull()

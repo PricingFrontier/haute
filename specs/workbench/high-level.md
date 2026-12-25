@@ -2858,8 +2858,8 @@ Out of scope:
   one), open one (`GET /api/app/quotes/{reference}/{option}`: its values, its outputs as the
   pricing answered them, the request its values price as, and any preset row that no longer
   fits), save it (`POST /api/app/quotes/{reference}/{option}/save`), assign, note, archive,
-  restore, mark final, amend, bind, action and undo it (`.../assignee`, `note`, `archive`,
-  `restore`, `final`, `amend`, `bind`, `action` and `undo`, each answering with the quote as
+  restore, mark final, reopen, bind, action and undo it (`.../assignee`, `note`, `archive`,
+  `restore`, `final`, `reopen`, `bind`, `action` and `undo`, each answering with the quote as
   it left it), read its activity (`.../activity`), the version of the policy it changes
   (`.../previous`, for the impact report) and the people quotes are with
   (`GET /api/app/people`). A creation, a save, a bind, an action and an undo each carry an
@@ -2981,17 +2981,17 @@ Out of scope:
   border in the accent blue; a term with nothing bound has none. Each row shows, a little apart, Copy link and Archive, or Restore once
   archived, each an icon, then Read, Edit, a filled button in the accent blue, and Actions, a
   button of that word opening a menu of what else is done to an entry, the same list for each:
-  Mark final, Bind, Mark not taken up, Mark declined, Action, Amend, MTA, Cancel policy,
+  Mark final, Bind, Mark not taken up, Mark declined, Reopen, Action, Amend, MTA, Cancel policy,
   Renew, Create alternative, Undo bind and Undo action; Copy link and Read alone for one who
   may only read quotes. An action, Archive among them, the entry does not take as it stands
   (the store, below) is off, saying why: its stage or its type, as that a draft is marked
   final before it is bound; that an option of its term is bound; that something on the page
   rests on an entry to undo, naming it; or that what an archived entry rests on was undone since,
-  which Restore names. The keyboard reaches an action that is off, its reason shown under it. Mark final, Bind, Mark not taken up, Mark declined, Action, Amend of a final or closed
-  quote and both Undos ask on this page what the quote's own bar asks, and are made of the
+  which Restore names. The keyboard reaches an action that is off, its reason shown under it. Mark final, Bind, Mark not taken up, Mark declined, Reopen, Action
+  and both Undos ask on this page what the quote's own bar asks, and are made of the
   entry as it was last saved, the page staying where it is: Mark final, Mark declined and
-  Action say so while this browser keeps values typed on it and never saved. Amend of a bound
-  quote or an actioned MTA opens it to edit, as its new wording is typed on its sheets. What
+  Action say so while this browser keeps values typed on it and never saved. Amend opens the
+  entry to edit, as its new details are typed on its sheets. What
   is made from an entry is the policy's page's alone: a quote open is for working on it. The
   page is read again, once answered, after a change made or refused here, if it still shows
   that policy; one that had no answer is sent again as it was, and so made once. A question still
@@ -3016,7 +3016,7 @@ Out of scope:
   refused naming its editor, and a page whose lease someone else took once it lapsed holds
   the quote read only, saying who is editing it, what was typed kept in the browser. Nothing
   is lost when a lease lapses early: a save over a version the quote moved past is refused
-  as ever. A quote read only says so beside its stage, its Save, Mark final, Amend, Bind,
+  as ever. A quote read only says so beside its stage, its Save, Mark final, Reopen, Bind,
   Undo bind, Action and Undo action saying to press Edit, and shows that it is final, bound,
   actioned, declined, not taken up, archived or out of date however it was opened, a closed one
   with who closed it, when and why; the notice
@@ -3034,7 +3034,7 @@ Out of scope:
   when archived, Archived
   (restored from the policy's page alone, as its notice says), who it is with (reassigned
   from the people quotes are with, or a name typed), Save with History under it, beside them
-  Validation with, under it, Mark final or, for a final, declined or not taken up quote, Amend,
+  Validation with, under it, Mark final or, for a final, declined or not taken up quote, Reopen,
   which asks why, or,
   for a bound one, Undo bind, which asks why too, or, for an MTA or a cancellation, Action
   and, once it is actioned, Undo action, which asks why, beside them, for a final quote alone,
@@ -3084,7 +3084,7 @@ Out of scope:
   colleague moved on meanwhile is refused rather than written over theirs; an answer
   arriving once another quote is open, or the quote was left, is that quote's no longer and
   is dropped, and a quote being opened takes nothing typed and saves nothing until it is
-  read. A question asked about a quote (Mark final, Amend, Bind, Action, either Undo, a name for who it
+  read. A question asked about a quote (Mark final, Reopen, Bind, Action, either Undo, a name for who it
   is with) is
   dropped as the page moves to another quote or is left, and a change only ever changes the
   quote it was asked about, refused naming it once another is open. A save is written once
@@ -3099,7 +3099,7 @@ Out of scope:
   the quote are off. The cells of the columns the app sets take no typing, nor, once the quote is made,
   does its name's, which every save keeps as it was made, nor any cell an MTA or a
   cancellation takes from the version it changes (the store, below); assigning,
-  restoring, marking final, amending, binding, actioning and undoing each change the quote's details,
+  restoring, marking final, reopening, binding, actioning and undoing each change the quote's details,
   its values and prices kept, which the sheets take on, what was typed kept. A new quote is
   keyed in a window before it is made. New quote opens it over the Quotes page, its list as
   it was; Renew, Create alternative, MTA and Cancel policy over the policy's page
@@ -3170,7 +3170,7 @@ Out of scope:
   release says so and offers to reload. Values not yet saved are kept in the browser as they
   are typed, again as the quote is left, whatever another tab of it did with what was kept
   meanwhile, and again after a save for what was typed during
-  it, and offered back when the quote is opened again, or restored or amended, as not saved
+  it, and offered back when the quote is opened again, or restored or reopened, as not saved
   to the server, or, where a save of them had no answer, as one that may have been made, until
   they are saved or discarded; only a quote that may change offers
   them, and they are put back on its sheets' columns alone, the details the app sets as the
@@ -3179,7 +3179,7 @@ Out of scope:
   Undo, which restores the quote archived whichever is open by then. History, on the right,
   holds the handover note, edited there, the quotes it came from or that were made from it,
   and what was done to the quote, by whom and when, newest first, with the reasons given
-  for an Amend and an Undo, and an export saying so once a later save or endorsement has
+  for a Reopen, an Undo and an Amend, and an export saying so once a later save or endorsement has
   changed what was sent.
   Ctrl+S saves.
   While its store cannot be used the app still opens: the Quotes page says why its list
@@ -3190,8 +3190,7 @@ Out of scope:
   quote read only, saying that changing it needs the app's edit role.
 - **Endorsing a quote in the app.** The app calls an endorsement amending: Amend is on the
   bar of a quote opened to edit that is bound or an actioned MTA, and off, saying why, while
-  a later version of the term stands. On a final quote Amend takes it back to draft. Pressed on
-  one of those, it reads the quote again and its
+  a later version of the term stands. Pressed, it reads the quote again and its
   sheets take typing. The bar then says Amending, with
   Apply in Save's place, which Ctrl+S presses, and Cancel in place of Amend, Bind and
   either Undo, and every other change of the quote is off. Nothing is priced as it is typed:
@@ -3806,7 +3805,7 @@ Out of scope:
   Beside them the app keeps `haute_activity`; a database holds no record of its tables'
   shape, so Haute keeps nothing there of what made them. `haute_activity` grows by a row for
   each thing done to a quote (made, saved, assigned, archived, restored, marked final,
-  amended, bound, actioned, undone, declined, not taken up, endorsed, noted, exported), holding who did it and when, the quote's
+  reopened, bound, actioned, undone, declined, not taken up, endorsed, noted, exported), holding who did it and when, the quote's
   version after it (for an export the version exported, and for a note none), its operation
   key, and the reason, note, assignee or pricing release it carried, and in `changes` what an
   endorsement changed (Endorse, below) or what a quote undone held (Undo, below), JSON text;
@@ -3895,7 +3894,7 @@ Out of scope:
   | Mark final | Yes | No | No | No | No | No | No |
   | Mark declined | Yes | Yes | No | No | No | No | No |
   | Mark not taken up | No | Yes | No | No | No | No | No |
-  | Amend | No | Yes | No | Yes | Yes | No | No |
+  | Reopen | No | Yes | No | Yes | Yes | No | No |
   | Bind | No | Yes | No | No | No | No | No |
   | Action | No | No | No | No | No | Yes | No |
   | Undo | No | No | Current | No | No | No | Current |
@@ -3937,7 +3936,7 @@ Out of scope:
   The earliest day is the later of the source's inception and, when it is an MTA, its own
   effective date, so changes are dated in the order they are made. An endorsement has no date
   and holds none back. A
-  final quote takes no save; Amend takes it back to draft, giving a reason, and its next
+  final quote takes no save; Reopen takes it back to draft, giving a reason, and its next
   save overwrites what was offered. Assigning works in every stage, and archiving in draft,
   final, the closed stages and quote, and each changes the quote's details alone, its values and
   prices kept; an archived quote takes no change but being restored. Each change is one
@@ -3951,7 +3950,7 @@ Out of scope:
   running, as the price and wording bound are the ones offered. It needs the quote's
   inception and expiry dates, the first no later than the second, and amounts that count, which
   one marked final by a Haute without them has not, and is refused without them, saying to
-  amend the quote. A bound quote takes no save, is not taken back to draft and is not archived. It
+  reopen the quote. A bound quote takes no save, is not taken back to draft and is not archived. It
   is still assigned, noted, exported, duplicated and renewed, and says who marked it final
   as well as who bound it, and when. A term has one bound quote: once an option is
   bound, no other option of the term is bound or renewed, and no alternative is made
@@ -3963,7 +3962,7 @@ Out of scope:
   the client did not take what was offered, from final alone, as a draft was never offered. It
   keeps its values, its prices, the release that priced it and what `validation_passed` said, and
   closing it prices nothing and makes no check, so a draft is declined with fields empty,
-  unpriced or priced on an earlier release. It holds until Amend takes it back to draft, giving a
+  unpriced or priced on an earlier release. It holds until Reopen takes it back to draft, giving a
   reason, to be marked final again by Mark final's own rules before it is bound: as it stands
   while its price is of the running release and passes its checks, else saved first. It can be
   closed beside a bound option, and what that option rules out for the rest of its term it rules
@@ -3975,8 +3974,8 @@ Out of scope:
   Refused, with nothing written, are: no reason; a draft marked not taken up ("Mark ABC-1/2 final
   before marking it not taken up."); a bound quote and an actioned change, saying to undo that
   first; a change at quote ("ABC-1/2 is an MTA: archive it instead."); and one closed already,
-  saying, as a save, a Mark final, a Bind and an Endorse of a closed quote do, to amend it
-  ("ABC-1/2 is declined: amend it, giving a reason, to change it.").
+  saying, as a save, a Mark final, a Bind and an Endorse of a closed quote do, to reopen it
+  ("ABC-1/2 is declined: reopen it, giving a reason, to change it.").
 
   *Terms.* A policy renewed can keep its reference, so what is under a reference is in
   terms, its periods in order, each with options, one of them bound, and a current version
@@ -4045,7 +4044,7 @@ Out of scope:
   actioned it, and when.
 
   Undo corrects a mistaken Bind or Action: the current version goes back from bound to final,
-  or from actioned to quote, holding what it held, giving a reason, and can then be amended or
+  or from actioned to quote, holding what it held, giving a reason, and can then be reopened or
   saved. A save writes over what was sold, and nothing else of it would be left, so the Undo's
   activity row keeps in `changes`, as JSON text under `held`, every row the entry held, by table,
   as it stood: every column the database holds, one the form has dropped since among them, as a
@@ -4860,7 +4859,7 @@ to. The view's copy makes the same.
 | Step | Rule |
 |---|---|
 | Mark final | The outputs held, beside what it needs of any quote |
-| Bind | Refused while the quote holds no amounts from its last save: one marked final before Haute kept them, or saved since by a Haute that keeps none, which leaves the amounts of the save before. "ABC-1/1 holds no amounts from its last save: amend it, then save it and mark it final again." The server's refusal alone says it: the page does not grey Bind for what no save leaves |
+| Bind | Refused while the quote holds no amounts from its last save: one marked final before Haute kept them, or saved since by a Haute that keeps none, which leaves the amounts of the save before. "ABC-1/1 holds no amounts from its last save: reopen it, then save it and mark it final again." The server's refusal alone says it: the page does not grey Bind for what no save leaves |
 | Action | In date and passing its checks; an MTA priced on the running release; a cancellation needs no release's price |
 | Amend a bound quote or an MTA | Prices what is stored and what is typed on the entry's own rating date, with no `haute_previous`. None of the amounts or choices changes |
 | Undo | The amounts are kept |
@@ -5450,7 +5449,7 @@ form's file is refused, naming it.
 - **How a quote ended is a stage of it.** Decided with the owner on 23 December 2026, who wanted
   Declined and Not taken up, the same in every project. A column of its own for the outcome was
   set aside: it and the stage could disagree, and every rule that goes by stage would have to
-  read both. So was an Undo back to final, as Amend is there already and the menu is long. A list
+  read both. So was an Undo back to final, as Reopen is there already and the menu is long. A list
   of reasons to pick from, closing every option of a quote at once and closing one by itself some
   days on each wait until they are asked for.
 - **A renewal's term is a number under its reference.** The owner wanted a renewal to keep

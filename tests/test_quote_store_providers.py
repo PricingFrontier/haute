@@ -1165,7 +1165,7 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
     ):
         assert book.mismatch("quote") is None
         quote = final(book)
-        quote = book.amend("A-1", 1, version=quote.version, actor=ANA, reason="Lower limit")
+        quote = book.reopen("A-1", 1, version=quote.version, actor=ANA, reason="Lower limit")
         quote = book.assign("A-1", 1, version=quote.version, actor=ANA, assignee="jo@example.com")
         quote = book.archive("A-1", 1, version=quote.version, actor=ANA)
         quote = book.restore("A-1", 1, version=quote.version, actor=ANA)

@@ -1,7 +1,7 @@
 /**
  * A quote in the underwriter app (specs/workbench): the sheets under the quote's bar (back
  * to its policy, its reference and option, name, the change it is and its stage, Save over
- * History, Validation over Mark final, Amend, Undo bind, Action or Undo action, a final quote's
+ * History, Validation over Mark final, Reopen, Undo bind, Action or Undo action, a final quote's
  * Bind or a bound one's Amend, the zoom, and why it has no
  * price; while it is endorsed, Apply and Cancel), a line of who saved it,
  * where it came from and who it is with, and the notices of
@@ -442,8 +442,8 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
             Cancel
           </ToolbarButton>
         ) : quote !== null && (quote.stage === "final" || isClosed(quote.stage)) ? (
-          <ToolbarButton icon={LockOpen} onClick={() => void make("amend")} disabled={working || reason !== quote.stage} title={reason === quote.stage ? "Take the quote back to draft to amend it, giving a reason" : closedWhy}>
-            Amend
+          <ToolbarButton icon={LockOpen} onClick={() => void make("reopen")} disabled={working || reason !== quote.stage} title={reason === quote.stage ? "Take the quote back to draft, giving a reason" : closedWhy}>
+            Reopen
           </ToolbarButton>
         ) : quote?.stage === "bound" ? (
           <ToolbarButton icon={Undo2} onClick={() => void make("undo")} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to final, giving a reason"}>
@@ -472,7 +472,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
       )}
       {endorsing === null && quote !== null && takesEndorsement(quote) && (
         <ToolbarColumn role="group" aria-label="Amend">
-          <ToolbarButton icon={PenLine} onClick={() => void useOpenQuoteStore.getState().startEndorsing()} disabled={working || endorseTitle !== null} title={endorseTitle ?? "Change the quote's wording at its agreed price"}>
+          <ToolbarButton icon={PenLine} onClick={() => void useOpenQuoteStore.getState().startEndorsing()} disabled={working || endorseTitle !== null} title={endorseTitle ?? "Change the quote's details at its agreed price"}>
             Amend
           </ToolbarButton>
         </ToolbarColumn>
@@ -758,7 +758,7 @@ function QuoteNotices({ unkept, dirty }: { unkept: boolean; dirty: boolean }) {
       )}
       {quote !== null && !quote.archived && endorsing === null && quote.stage === "final" && quote.final_at !== null && (
         <Notice tone="info" testId="notice-final">
-          Marked final by {quote.final_by} {relativeTime(new Date(quote.final_at))}. Amend it, giving a reason, to change it.
+          Marked final by {quote.final_by} {relativeTime(new Date(quote.final_at))}. Reopen it, giving a reason, to change it.
         </Notice>
       )}
       {quote !== null && endorsing === null && (quote.stage === "bound" || quote.stage === "actioned") && quote.locked_at !== null && (

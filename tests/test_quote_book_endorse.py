@@ -597,7 +597,7 @@ def test_a_quote_undone_and_saved_again_keeps_its_count_of_endorsements(book: Qu
     endorsed = endorse(book, quote, values).quote
 
     back = undo(book, endorsed)
-    draft = book.amend("A-1", 1, version=back.version, actor=ANA, reason="Dates")
+    draft = book.reopen("A-1", 1, version=back.version, actor=ANA, reason="Dates")
     saved = save(book, draft, values=VALUES, document=DOCUMENT)
 
     assert (quote.endorsements, endorsed.endorsements, saved.endorsements) == (0, 1, 1)
@@ -623,10 +623,10 @@ def test_the_policys_current_version_alone_takes_one(book: QuoteBook) -> None:
     take(draft, "D-1/1 still takes changes: save it instead")
     first, second = _alternative(book)
     # The price of one that is final is agreed by no one yet.
-    take(second, "A-1/2 is final: amend it back to draft to change it")
+    take(second, "A-1/2 is final: reopen it, giving a reason, to change it")
     sold = bind(book, first)
     assert book.endorsing("A-1", 1).opened.quote == sold
-    take(second, "A-1/2 is final: amend it back to draft to change it")
+    take(second, "A-1/2 is final: reopen it, giving a reason, to change it")
     changed = change(book, sold)
     take(changed, "A-1/3 still takes changes")
     typed = {**VALUES, **entry_rows(AS_AN_MTA)}

@@ -7180,7 +7180,7 @@ export interface WorkbenchAppQuoteActivityEntry {
     | 'archived'
     | 'restored'
     | 'finalised'
-    | 'amended'
+    | 'reopened'
     | 'bound'
     | 'actioned'
     | 'undone'
@@ -7555,9 +7555,9 @@ export interface WorkbenchAppQuoteAssign {
   version: number;
 }
 /**
- * Why a final or a closed quote is taken back to draft to amend it.
+ * Why a final or a closed quote is taken back to draft.
  */
-export interface WorkbenchAppQuoteAmend {
+export interface WorkbenchAppQuoteReopen {
   reason: string;
   version: number;
 }

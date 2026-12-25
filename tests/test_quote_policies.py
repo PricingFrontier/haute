@@ -351,7 +351,7 @@ def test_a_reference_is_archived_only_as_a_draft_and_all_or_nothing(book: QuoteB
     ]
     with pytest.raises(QuoteLockedError, match="Only a draft .*: A-1/1 is declined"):
         book.archive_reference("A-1", versions=book.open_entries("A-1"), actor=ANA)
-    book.amend("A-1", 1, version=closed[0].version, actor=ANA, reason="Back again")
+    book.reopen("A-1", 1, version=closed[0].version, actor=ANA, reason="Back again")
     final = final_quote(book, None, Source("A-1", 1, "alternative"))
     versions = book.open_entries("A-1")
     with pytest.raises(QuoteLockedError, match="Only a draft can be archived: A-1/3 is final"):

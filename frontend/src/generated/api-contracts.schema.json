@@ -31200,7 +31200,7 @@
             "archived",
             "restored",
             "finalised",
-            "amended",
+            "reopened",
             "bound",
             "actioned",
             "undone",
@@ -31358,28 +31358,6 @@
         "derived"
       ],
       "title": "WorkbenchAppQuoteActivityResponse",
-      "type": "object"
-    },
-    "WorkbenchAppQuoteAmend": {
-      "description": "Why a final or a closed quote is taken back to draft to amend it.",
-      "properties": {
-        "reason": {
-          "maxLength": 1000,
-          "minLength": 1,
-          "title": "Reason",
-          "type": "string"
-        },
-        "version": {
-          "minimum": 1,
-          "title": "Version",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "version",
-        "reason"
-      ],
-      "title": "WorkbenchAppQuoteAmend",
       "type": "object"
     },
     "WorkbenchAppQuoteAssign": {
@@ -31930,6 +31908,28 @@
         "reason"
       ],
       "title": "WorkbenchAppQuoteOutcome",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteReopen": {
+      "description": "Why a final or a closed quote is taken back to draft.",
+      "properties": {
+        "reason": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "reason"
+      ],
+      "title": "WorkbenchAppQuoteReopen",
       "type": "object"
     },
     "WorkbenchAppQuoteResponse": {
@@ -34572,9 +34572,6 @@
     "WorkbenchAppQuoteActivityResponse": {
       "$ref": "#/$defs/WorkbenchAppQuoteActivityResponse"
     },
-    "WorkbenchAppQuoteAmend": {
-      "$ref": "#/$defs/WorkbenchAppQuoteAmend"
-    },
     "WorkbenchAppQuoteAssign": {
       "$ref": "#/$defs/WorkbenchAppQuoteAssign"
     },
@@ -34604,6 +34601,9 @@
     },
     "WorkbenchAppQuoteOutcome": {
       "$ref": "#/$defs/WorkbenchAppQuoteOutcome"
+    },
+    "WorkbenchAppQuoteReopen": {
+      "$ref": "#/$defs/WorkbenchAppQuoteReopen"
     },
     "WorkbenchAppQuoteResponse": {
       "$ref": "#/$defs/WorkbenchAppQuoteResponse"
@@ -34702,7 +34702,7 @@
     "WorkbenchAppQuoteSaveRequest",
     "WorkbenchAppQuoteChange",
     "WorkbenchAppQuoteAssign",
-    "WorkbenchAppQuoteAmend",
+    "WorkbenchAppQuoteReopen",
     "WorkbenchAppQuoteOutcome",
     "WorkbenchAppQuoteBind",
     "WorkbenchAppQuoteUndo",
@@ -34967,7 +34967,7 @@
       "WorkbenchAppQuoteSaveRequest",
       "WorkbenchAppQuoteChange",
       "WorkbenchAppQuoteAssign",
-      "WorkbenchAppQuoteAmend",
+      "WorkbenchAppQuoteReopen",
       "WorkbenchAppQuoteOutcome",
       "WorkbenchAppQuoteBind",
       "WorkbenchAppQuoteUndo",

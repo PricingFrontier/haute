@@ -282,11 +282,11 @@ def test_a_final_quote_is_not_bound_without_the_amounts_of_its_last_save(
     final = _final(book, _saved(book, make(book, values=TYPED)))
     lost(store)
 
-    refused = "A-1/1 holds no amounts from its last save: amend it, then save it and mark it final"
+    refused = "A-1/1 holds no amounts from its last save: reopen it, then save it and mark it final"
     with pytest.raises(QuoteNotReadyError, match=refused):
         bind(book, final)
 
-    draft = book.amend("A-1", 1, version=final.version, actor=ANA, reason="Amounts")
+    draft = book.reopen("A-1", 1, version=final.version, actor=ANA, reason="Amounts")
     assert bind(book, _final(book, _saved(book, draft))).stage == "bound"
     assert _of(store) == CHARGED
 
@@ -675,7 +675,7 @@ def test_the_docs_sql_reads_what_was_booked_by_whom_and_what_was_taken_back(
     _, made, ledger = documented_sql("What each entry charged", store.backend)
     quote = _bound(book)
     # Taken back, and bound again at another price by someone else.
-    quote = book.amend("A-1", 1, version=undo(book, quote).version, actor=ANA, reason="Price")
+    quote = book.reopen("A-1", 1, version=undo(book, quote).version, actor=ANA, reason="Price")
     quote = _final(book, _saved(book, quote, full_term_premium=900.1))
     quote = bind(book, quote, by="jo@example.com")
     mta = action(book, _price(book, _change(book, quote), old=900.1, full_term_premium=1000.1))
