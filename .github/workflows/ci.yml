@@ -572,9 +572,8 @@ jobs:
           HAUTE_TEST_POSTGRESQL_PASSWORD: Haute-store-ci-1!
         run: >
           uv run pytest -m store_servers
-          tests/test_quote_book.py tests/test_quote_store_providers.py
-          tests/test_quote_store_compare.py tests/test_quote_store_check.py
-          -q --timeout=300
+          tests/test_quote_*.py tests/test_workbench_*.py
+          -q -n 4 --timeout=300
 
   package-smoke:
     runs-on: ubuntu-latest
