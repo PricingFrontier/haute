@@ -13,7 +13,7 @@ import { turned } from "../utils/chargeRows"
 import { TRANSACTION_NAME } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
 import { PREMIUM_OVERRIDE, TOTAL_CHARGED } from "../utils/transactionDetails"
-import { changeText, warningTexts } from "./endorsing"
+import { changeText, warningTexts } from "./amending"
 import { quoteKind } from "./quoteActions"
 import { RELATION_TEXT as RELATION, activityText, fullTime } from "./quoteValues"
 import { followLink, quotePath } from "./route"
@@ -80,8 +80,8 @@ function Charged({ entry, quote }: { entry: WorkbenchAppQuoteActivityEntry; quot
   )
 }
 
-/** What an endorsement changed, and what it was warned of before it was applied. */
-function Endorsed({ entry }: { entry: WorkbenchAppQuoteActivityEntry }) {
+/** What an amendment changed, and what it was warned of before it was applied. */
+function Amended({ entry }: { entry: WorkbenchAppQuoteActivityEntry }) {
   const form = useAppStore((s) => s.form)
   if (form === null) return null
   const lists = [
@@ -91,7 +91,7 @@ function Endorsed({ entry }: { entry: WorkbenchAppQuoteActivityEntry }) {
   return lists.map(
     ({ of, lines, color }) =>
       lines.length > 0 && (
-        <ul key={of} className="flex flex-col pl-2 text-[11px] break-words" style={{ color }} data-testid={`endorsed-${of}`}>
+        <ul key={of} className="flex flex-col pl-2 text-[11px] break-words" style={{ color }} data-testid={`amended-${of}`}>
           {lines.map((line, at) => (
             <li key={at}>{line}</li>
           ))}
@@ -168,7 +168,7 @@ export default function HistoryPanel() {
                         {entry.actor} {activityText(entry, quote, source)}
                       </span>
                       <Charged entry={entry} quote={quote} />
-                      <Endorsed entry={entry} />
+                      <Amended entry={entry} />
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }} title={fullTime(entry.at)}>
                         {relativeTime(new Date(entry.at))}
                       </span>

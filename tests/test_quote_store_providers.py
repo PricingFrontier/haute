@@ -69,8 +69,8 @@ from tests._project import use_project
 from tests._store_servers import Target, backends, configured, database
 from tests._workbench_helpers import entry_rows
 from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, make, save, undo
+from tests.test_quote_book_amend import DOCUMENT, FORM, VALUES, amend, final, sheets
 from tests.test_quote_book_changes import MIDYEAR, action, change
-from tests.test_quote_book_endorse import DOCUMENT, FORM, VALUES, endorse, final, sheets
 from tests.test_workbench_app_quotes import Page, _write_release
 
 PROJECT = "motor"
@@ -558,7 +558,7 @@ def test_a_started_app_names_each_privilege_its_sign_in_lacks(
     asked_at_once = asked[0]
     kinds = set(asked_at_once)
     assert ("[pri]]cing].[quote_details]", "UPDATE") in kinds
-    # An endorsement changes the rows of any other table where they are.
+    # An amendment changes the rows of any other table where they are.
     assert ("[pri]]cing].[policy]", "UPDATE") in kinds
     assert ("[pri]]cing].[haute_activity]", "INSERT") in kinds
     # More than a statement may bind are asked a few to a statement, answering the same.
@@ -1188,7 +1188,7 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
             {**second, "clause": "A"},
             {"clause": "D", "wording": "New"},
         ]
-        endorse(book, mta, changed)
+        amend(book, mta, changed)
 
         make(book, "B-1", values=VALUES)
         source = Source("B-1", 1, "alternative")

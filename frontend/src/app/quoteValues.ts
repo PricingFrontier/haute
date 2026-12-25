@@ -484,7 +484,7 @@ const DRAFT_PREFIX = "haute-app-draft"
 /** Where a quote's draft is kept: one per app, person and quote (its label, `ABC-1/2`). */
 export const draftKey = (app: string, principal: string, quote: string): string => `${DRAFT_PREFIX}:${app}:${principal}:${quote}`
 
-/** The values kept in this browser under `key`, a draft's or an endorsement's, or null: none, or the browser keeps none. */
+/** The values kept in this browser under `key`, a draft's or an amendment's, or null: none, or the browser keeps none. */
 export function readKept<T extends Pick<Draft, "values" | "places">>(key: string): T | null {
   try {
     const text = window.localStorage.getItem(key)
@@ -661,7 +661,7 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<
       return "marked it final"
     case "reopened":
       return entry.reason ? `reopened it: ${entry.reason}` : "reopened it"
-    case "endorsed":
+    case "amended":
       return entry.reason ? `amended it: ${entry.reason}` : "amended it"
     case "bound":
       return "bound it"

@@ -6,8 +6,8 @@
  * quote with nothing typed in the cells the sheets show, the details the app sets and the
  * defaults a new quote starts with aside, is not priced. The app opens a saved quote into it, with its price, and holds it read only while
  * the quote may not change. What takes no typing follows from what the quote is, its
- * transaction_type (`lockedColumns`), or, for a quote being endorsed, from what the app gives
- * (`endorse`): such a quote is never priced, its price the one it was agreed at.
+ * transaction_type (`lockedColumns`), or, for a quote being amended, from what the app gives
+ * (`amend`): such a quote is never priced, its price the one it was agreed at.
  */
 import { create } from "zustand"
 import { apiErrorMessage } from "../api/errors"
@@ -21,13 +21,13 @@ import { pricingLoop } from "./pricingLoop"
 import useWorkbenchPricingStore, { type SamplePrice } from "./useWorkbenchPricingStore"
 import { answer, newest, requestKind, watch } from "../utils/answers"
 
-/** What the sheets of a quote being endorsed take, as the app works it out. */
-export interface EndorsingSheets {
+/** What the sheets of a quote being amended take, as the app works it out. */
+export interface AmendingSheets {
   /** The columns, by `columnKey`, whose cells take no typing. */
   locked: ReadonlySet<string>
   /** The tables whose rows stay the rows they are, none added, taken off or moved. */
   fixedRows: ReadonlySet<string>
-  /** Whether a cell of `row` is held to its column's rules: one the endorsement changes. */
+  /** Whether a cell of `row` is held to its column's rules: one the amendment changes. */
   held: (table: string, row: SampleRow, column: string) => boolean
   /** Whether a table takes `rows` in place of those it has: any, but for one of `fixedRows` its own alone. */
   takesRows: (table: string, rows: readonly SampleRow[]) => boolean
@@ -43,8 +43,8 @@ interface WorkbenchPreviewState {
   pricing: boolean
   /** The quote may not change: its cells take no typing and it is not priced. */
   readOnly: boolean
-  /** What the sheets take of the quote being endorsed, whose price stands; null while none is. */
-  endorsing: EndorsingSheets | null
+  /** What the sheets take of the quote being amended, whose price stands; null while none is. */
+  amending: AmendingSheets | null
   /**
    * The earliest day the quote, an MTA or a cancellation, can take effect on, which its checks
    * hold its date to, as the app answers it; null for any other quote.
@@ -70,8 +70,8 @@ interface WorkbenchPreviewState {
    * draft restored leaves them, so the view keeps what it keeps for it (`opened` unmoved).
    */
   adopt: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean) => void
-  /** As `adopt`, for the quote open being endorsed at `price`, its sheets taking what `endorsing` says. */
-  endorse: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, endorsing: EndorsingSheets) => void
+  /** As `adopt`, for the quote open being amended at `price`, its sheets taking what `amending` says. */
+  amend: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, amending: AmendingSheets) => void
   /** Hold the quote read only, or let it change, pricing it then if it has no price. */
   setReadOnly: (readOnly: boolean) => void
   setEarliest: (earliest: string | null) => void
@@ -85,7 +85,7 @@ interface WorkbenchPreviewState {
   schedule: () => void
   /**
    * Price the quote as it is now, through the quote pricer the host set, the underwriter
-   * app's, unless it is read only or being endorsed, already priced for these values, or holds nothing typed
+   * app's, unless it is read only or being amended, already priced for these values, or holds nothing typed
    * in the cells the sheets show, the details the app sets and the defaults aside, when it has no price and
    * nothing to say: a deployed request never holds a blank quote. While a typed index has a
    * problem (`quoteIndexProblems`) it has no price and its first message as the error. The
@@ -116,8 +116,8 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
   const priceOnce = async () => {
     const { form, status } = useWorkbenchFormStore.getState()
     const { quotePricer } = useWorkbenchPricingStore.getState()
-    const { quote, readOnly, endorsing, price } = get()
-    if (readOnly || endorsing !== null || form === null || status !== "ready" || quotePricer === null) return
+    const { quote, readOnly, amending, price } = get()
+    if (readOnly || amending !== null || form === null || status !== "ready" || quotePricer === null) return
     if (!quoteEligible(form, quote, appSetColumns(form, transactionType(quote)))) {
       set({ price: null, error: null })
       return
@@ -140,16 +140,16 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
   }
   const loop = pricingLoop(priceOnce)
   // A quote put on the sheets, another than the one there (`opened` counting it) or its own values back.
-  const put = (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean, another: boolean, endorsing: EndorsingSheets | null = null) => {
+  const put = (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean, another: boolean, amending: AmendingSheets | null = null) => {
     pricings.bump()
     loop.cancel()
-    set((s) => ({ quote, price, error: null, pricing: false, readOnly, endorsing, opened: another ? s.opened + 1 : s.opened }))
+    set((s) => ({ quote, price, error: null, pricing: false, readOnly, amending, opened: another ? s.opened + 1 : s.opened }))
     if (!readOnly && price === null) get().schedule()
   }
   /** The columns whose cells take no typing in the quote as it is now. */
   const lockedNow = (): ReadonlySet<string> => {
-    const { endorsing, quote } = get()
-    return endorsing?.locked ?? lockedColumns(useWorkbenchFormStore.getState().form, quote)
+    const { amending, quote } = get()
+    return amending?.locked ?? lockedColumns(useWorkbenchFormStore.getState().form, quote)
   }
 
   return {
@@ -158,31 +158,31 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     error: null,
     pricing: false,
     readOnly: false,
-    endorsing: null,
+    amending: null,
     earliest: null,
     opened: 0,
     exporter: null,
     importer: null,
     setCell: (tableId, row, columnId, value) => {
-      const { quote, readOnly, endorsing } = get()
+      const { quote, readOnly, amending } = get()
       if (readOnly || lockedNow().has(columnKey(tableId, columnId))) return
       const { form } = useWorkbenchFormStore.getState()
       const typed = form === null ? { [tableId]: withCell(quote[tableId] ?? [], row, columnId, value) } : withTyped(form.schema, quote, tableId, row, columnId, value)
-      if (endorsing !== null && !endorsing.takesRows(tableId, typed[tableId])) return
+      if (amending !== null && !amending.takesRows(tableId, typed[tableId])) return
       set({ quote: { ...quote, ...typed } })
       get().schedule()
     },
     setRows: (rowsByTable) => {
       const { form } = useWorkbenchFormStore.getState()
-      const { readOnly, endorsing, quote } = get()
+      const { readOnly, amending, quote } = get()
       if (readOnly || form === null) return
-      const taken = endorsing === null ? rowsByTable : Object.fromEntries(Object.entries(rowsByTable).filter(([table, rows]) => endorsing.takesRows(table, rows)))
+      const taken = amending === null ? rowsByTable : Object.fromEntries(Object.entries(rowsByTable).filter(([table, rows]) => amending.takesRows(table, rows)))
       set({ quote: { ...quote, ...withLocked(form.schema, quote, taken, lockedNow()) } })
       get().schedule()
     },
     open: (quote, price, readOnly) => put(quote, price, readOnly, true),
     adopt: (quote, price, readOnly) => put(quote, price, readOnly, false),
-    endorse: (quote, price, endorsing) => put(quote, price, false, false, endorsing),
+    amend: (quote, price, amending) => put(quote, price, false, false, amending),
     setReadOnly: (readOnly) => {
       set({ readOnly })
       if (!readOnly) get().schedule()

@@ -6941,6 +6941,7 @@ export interface WorkbenchAppPolicyResponse {
  * An entry of a policy, as the policy's page shows it.
  */
 export interface WorkbenchAppPolicyQuote {
+  amendments: number;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;
@@ -6955,7 +6956,6 @@ export interface WorkbenchAppPolicyQuote {
     [k: string]: string | number | boolean | null;
   };
   earliest: string | null;
-  endorsements: number;
   failing: number | null;
   final_at: string | null;
   final_by: string | null;
@@ -7042,6 +7042,7 @@ export interface WorkbenchAppQuoteResponse {
  * archived it and when. Times are ISO 8601, in UTC.
  */
 export interface WorkbenchAppQuote {
+  amendments: number;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;
@@ -7056,7 +7057,6 @@ export interface WorkbenchAppQuote {
     [k: string]: string | number | boolean | null;
   };
   earliest: string | null;
-  endorsements: number;
   final_at: string | null;
   final_by: string | null;
   label: string;
@@ -7089,11 +7089,11 @@ export interface WorkbenchAppQuoteChangeResponse {
   quote: WorkbenchAppQuote;
 }
 /**
- * A quote opened to endorse: each row of its many-row tables names the stored row it is, and
- * ``leaves`` is the label of each MTA and cancellation at quote that endorsing it leaves out of
+ * A quote opened to amend: each row of its many-row tables names the stored row it is, and
+ * ``leaves`` is the label of each MTA and cancellation at quote that amending it leaves out of
  * date.
  */
-export interface WorkbenchAppQuoteEndorsing {
+export interface WorkbenchAppQuoteAmending {
   charge: EntryCharge | null;
   dropped: string[];
   leaves: string[];
@@ -7114,39 +7114,39 @@ export interface WorkbenchAppQuoteEndorsing {
   };
 }
 /**
- * The quote as an endorsement left it, or the ``check`` it is to be confirmed after, with
+ * The quote as an amendment left it, or the ``check`` it is to be confirmed after, with
  * nothing written.
  */
-export interface WorkbenchAppQuoteEndorseResponse {
-  check: WorkbenchAppEndorsementCheck | null;
+export interface WorkbenchAppQuoteAmendResponse {
+  check: WorkbenchAppAmendmentCheck | null;
   opened: WorkbenchAppQuoteResponse | null;
 }
 /**
- * What an endorsement was warned of, and the text that confirms it sent back.
+ * What an amendment was warned of, and the text that confirms it sent back.
  */
-export interface WorkbenchAppEndorsementCheck {
+export interface WorkbenchAppAmendmentCheck {
   confirm: string;
-  warnings: WorkbenchAppEndorsementWarning[];
+  warnings: WorkbenchAppAmendmentWarning[];
 }
 /**
- * Where pricing a quote as it would be endorsed differs from pricing it as it is stored: an
+ * Where pricing a quote as it would be amended differs from pricing it as it is stored: an
  * ``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and
  * ``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``.
  */
-export interface WorkbenchAppEndorsementWarning {
+export interface WorkbenchAppAmendmentWarning {
   column: string | null;
   kind: 'output' | 'validation' | 'unpriced';
   more: number;
   problem: string | null;
   rows: WorkbenchAppWarnedRow[];
   table: string | null;
-  which: 'stored' | 'endorsed' | null;
+  which: 'stored' | 'amended' | null;
 }
 /**
- * An output's value in a row as the quote is stored and as it would be endorsed.
+ * An output's value in a row as the quote is stored and as it would be amended.
  */
 export interface WorkbenchAppWarnedRow {
-  endorsed: unknown;
+  amended: unknown;
   row: string | null;
   stored: unknown;
 }
@@ -7184,7 +7184,7 @@ export interface WorkbenchAppQuoteActivityEntry {
     | 'bound'
     | 'actioned'
     | 'undone'
-    | 'endorsed'
+    | 'amended'
     | 'declined'
     | 'not_taken_up'
     | 'noted'
@@ -7198,10 +7198,10 @@ export interface WorkbenchAppQuoteActivityEntry {
   priced_release: string | null;
   reason: string | null;
   version: number | null;
-  warnings: WorkbenchAppEndorsementWarning[];
+  warnings: WorkbenchAppAmendmentWarning[];
 }
 /**
- * What an endorsement changed: a cell, by its ``column`` and its values ``before`` and
+ * What an amendment changed: a cell, by its ``column`` and its values ``before`` and
  * ``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is
  * its index as it was before, null in a one-row table.
  */
@@ -7585,12 +7585,12 @@ export interface WorkbenchAppQuoteUndo {
   version: number;
 }
 /**
- * An endorsement of ``version`` of a quote: ``values`` as they stand on the sheets it was
- * opened to endorse on. ``operation`` makes a repeated one write once.
+ * An amendment of ``version`` of a quote: ``values`` as they stand on the sheets it was
+ * opened to amend on. ``operation`` makes a repeated one write once.
  * ``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it
  * is applied all the same.
  */
-export interface WorkbenchAppQuoteEndorseRequest {
+export interface WorkbenchAppQuoteAmendRequest {
   confirmed?: string | null;
   form_revision: string;
   operation: string;

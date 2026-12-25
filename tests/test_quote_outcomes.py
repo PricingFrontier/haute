@@ -37,8 +37,8 @@ from tests.test_quote_book import (
     store,
     undo,
 )
+from tests.test_quote_book_amend import amend
 from tests.test_quote_book_changes import actioned, bound, change
-from tests.test_quote_book_endorse import endorse
 from tests.test_quote_policies import NEXT_YEAR, continued
 
 OUTCOMES = ("declined", "not_taken_up")
@@ -126,8 +126,8 @@ def test_a_closed_quote_takes_no_change_of_what_it_holds_until_it_is_reopened(
         lambda: save(book, closed, values=policy_values()),
         lambda: book.finalise("A-1", 1, version=closed.version, actor=ANA, release=RELEASE),
         lambda: bind(book, closed),
-        lambda: book.endorsing("A-1", 1),
-        lambda: endorse(book, closed, held.values),
+        lambda: book.amending("A-1", 1),
+        lambda: amend(book, closed, held.values),
         *(lambda again=again: close(book, closed, again) for again in OUTCOMES),
     ]
     for way in ways:

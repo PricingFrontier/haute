@@ -301,7 +301,7 @@ def _day(value: object) -> date | None:
 
 def details_alone(request: Mapping[str, Any]) -> dict[str, Any]:
     """*request*, a quote's, as the pipeline prices its details and no change of them, without what
-    is typed of its charges: what an amendment is warned by, as it changes the wording of an entry
+    is typed of its charges: what an amendment is warned by, as it changes the details of an entry
     and nothing it charges."""
     sent = {name: part for name, part in request.items() if name != PREVIOUS_KEY}
     held = sent.get(TRANSACTION_NAME)

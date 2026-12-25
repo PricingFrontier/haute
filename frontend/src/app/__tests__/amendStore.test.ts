@@ -1,5 +1,5 @@
 /**
- * The open quote endorsed (specs/workbench, Endorse): its sheets opened to it over the stored
+ * The open quote amended (specs/workbench, Amend): its sheets opened to it over the stored
  * rows, at a price that stands; what it is sent as; one warned of confirmed as it was sent; one
  * whose answer is lost sent again exactly, across a reload too; one overtaken, moved on or
  * refused; and what this browser keeps of one, apart from values typed to save, offered back
@@ -11,24 +11,24 @@ vi.mock("../../api/app", () => ({
   changeAppQuote: vi.fn(),
   changeAppQuoteOnce: vi.fn(),
   editAppQuote: vi.fn(async () => ({ editor: "ana@example.com", lease_seconds: 180 })),
-  endorseAppQuote: vi.fn(),
+  amendAppQuote: vi.fn(),
   exportAppQuote: vi.fn(),
   fetchAppQuoteActivity: vi.fn(),
   openAppQuote: vi.fn(),
-  openToEndorse: vi.fn(),
+  openToAmend: vi.fn(),
   releaseAppQuote: vi.fn(async () => {}),
   saveAppQuote: vi.fn(),
 }))
 
-import { changeAppQuoteOnce, editAppQuote, endorseAppQuote, openAppQuote, openToEndorse, saveAppQuote } from "../../api/app"
+import { changeAppQuoteOnce, editAppQuote, amendAppQuote, openAppQuote, openToAmend, saveAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
 import { ServerUnreachableError } from "../../api/transportErrors"
-import type { WorkbenchAppEndorsementCheck, WorkbenchAppQuote, WorkbenchAppQuoteEndorsing } from "../../api/types"
+import type { WorkbenchAppAmendmentCheck, WorkbenchAppQuote, WorkbenchAppQuoteAmending } from "../../api/types"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { type QuotePricer } from "../../stores/useWorkbenchPricingStore"
 import { sheetForm } from "../../workbench/__tests__/fixtures"
-import { endorsementKey, readEndorsement, type EndorsementAnswer } from "../endorsing"
+import { amendmentKey, readAmendment, type AmendmentAnswer } from "../amending"
 import { draftKey } from "../quoteValues"
 import useAppStore from "../useAppStore"
 import useOpenQuoteStore, { readOnlyReason } from "../useOpenQuoteStore"
@@ -36,36 +36,36 @@ import { answer, appQuote, changed, changeQuote, release, TABLES } from "./fixtu
 
 const store = () => useOpenQuoteStore.getState()
 const preview = () => useWorkbenchPreviewStore.getState()
-const KEY = endorsementKey("motor", "ana@example.com", "Q-000001/1")
-const kept = () => readEndorsement(KEY)
+const KEY = amendmentKey("motor", "ana@example.com", "Q-000001/1")
+const kept = () => readAmendment(KEY)
 
 const BOUND: Partial<WorkbenchAppQuote> = { stage: "bound", locked_by: "jo", earliest: "2026-01-01", version: 3, content_version: 2 }
 const STORED = { policy: [{ state: "NY" }], equipment: [{ item: "Crane" }] }
 const KEYED = { policy: [{ state: "NY" }], equipment: [{ $row: "1", item: "Crane" }] }
-/** What the server answers as `quote` is opened to endorse. */
-const endorsing = (quote: Partial<WorkbenchAppQuote> = BOUND, leaves: string[] = []): WorkbenchAppQuoteEndorsing => ({ ...answer(quote, { values: KEYED }), leaves })
+/** What the server answers as `quote` is opened to amend. */
+const amending = (quote: Partial<WorkbenchAppQuote> = BOUND, leaves: string[] = []): WorkbenchAppQuoteAmending => ({ ...answer(quote, { values: KEYED }), leaves })
 const bound = (quote: Partial<WorkbenchAppQuote> = BOUND) => answer(quote, { values: STORED })
-const CHECK: WorkbenchAppEndorsementCheck = {
+const CHECK: WorkbenchAppAmendmentCheck = {
   confirm: "signed",
-  warnings: [{ kind: "output", table: "premiums", column: "premium", rows: [{ row: "1", stored: 120, endorsed: 130 }], more: 0, which: null, problem: null }],
+  warnings: [{ kind: "output", table: "premiums", column: "premium", rows: [{ row: "1", stored: 120, amended: 130 }], more: 0, which: null, problem: null }],
 }
 const refused = (error_code: string, extra: Record<string, unknown> = {}) => new ApiError("HTTP 409", 409, "no", { detail: {} }, { message: `Refused: ${error_code}.`, error_code, ...extra })
 
-/** The bound quote open to edit, its sheets opened to an endorsement of it. */
+/** The bound quote open to edit, its sheets opened to an amendment of it. */
 async function started(): Promise<void> {
   vi.mocked(openAppQuote).mockResolvedValue(bound())
-  vi.mocked(openToEndorse).mockResolvedValue(endorsing())
+  vi.mocked(openToAmend).mockResolvedValue(amending())
   await store().openQuote("Q-000001", 1, "edit")
-  await store().startEndorsing()
+  await store().startAmending()
 }
 /** As `started`, its state changed. */
 async function typed(): Promise<void> {
   await started()
   preview().setCell("policy", 0, "state", "CA")
 }
-const sent = (call = 0) => vi.mocked(endorseAppQuote).mock.calls[call][2]
+const sent = (call = 0) => vi.mocked(amendAppQuote).mock.calls[call][2]
 
-describe("endorsing the open quote", () => {
+describe("amending the open quote", () => {
   const quotePricer = vi.fn<QuotePricer>()
   beforeEach(() => {
     const form = sheetForm()
@@ -86,8 +86,8 @@ describe("endorsing the open quote", () => {
   it("opens the sheets over the stored rows at a price that stands, whatever is typed", async () => {
     await started()
 
-    expect(openToEndorse).toHaveBeenCalledWith("Q-000001", 1)
-    expect(readOnlyReason(store())).toBe("endorsing")
+    expect(openToAmend).toHaveBeenCalledWith("Q-000001", 1)
+    expect(readOnlyReason(store())).toBe("amending")
     expect(preview()).toMatchObject({ quote: KEYED, readOnly: false, price: { tables: TABLES } })
     expect(preview().exporter).toBeNull()
 
@@ -110,44 +110,44 @@ describe("endorsing the open quote", () => {
   ])("does not open %s to one", async (_, opened) => {
     vi.mocked(openAppQuote).mockResolvedValue(opened)
     await store().openQuote("Q-000001", 1, "edit")
-    await store().startEndorsing()
-    expect(openToEndorse).not.toHaveBeenCalled()
+    await store().startAmending()
+    expect(openToAmend).not.toHaveBeenCalled()
   })
 
   it("sends the sheets with their stored rows over the version opened, and shows the quote as it left it", async () => {
     await typed()
-    vi.mocked(endorseAppQuote).mockResolvedValue({ opened: answer({ ...BOUND, version: 4, content_version: 3 }, { values: { ...STORED, policy: [{ state: "CA" }] } }), check: null })
+    vi.mocked(amendAppQuote).mockResolvedValue({ opened: answer({ ...BOUND, version: 4, content_version: 3 }, { values: { ...STORED, policy: [{ state: "CA" }] } }), check: null })
 
-    const made = await store().applyEndorsement()
+    const made = await store().applyAmendment()
 
     expect(sent()).toMatchObject({ version: 3, release: "rel-1", form_revision: "rev-9", values: { ...KEYED, policy: [{ state: "CA" }] } })
     expect(sent().confirmed).toBeUndefined()
-    expect(made).toMatchObject({ endorsed: { version: 4 } })
+    expect(made).toMatchObject({ amended: { version: 4 } })
     expect(readOnlyReason(store())).toBe("bound")
     expect(preview().quote).toEqual({ ...STORED, policy: [{ state: "CA" }] })
-    expect(preview()).toMatchObject({ readOnly: true, endorsing: null, price: { tables: TABLES } })
+    expect(preview()).toMatchObject({ readOnly: true, amending: null, price: { tables: TABLES } })
     expect(preview().exporter).not.toBeNull()
     expect(kept()).toBeNull()
   })
 
   it("sends nothing while nothing is changed", async () => {
     await started()
-    expect(await store().applyEndorsement()).toBeNull()
-    expect(endorseAppQuote).not.toHaveBeenCalled()
+    expect(await store().applyAmendment()).toBeNull()
+    expect(amendAppQuote).not.toHaveBeenCalled()
   })
 
   it("goes back to the sheets as typed when warned, and confirms what was sent under a key of its own", async () => {
     await typed()
-    vi.mocked(endorseAppQuote).mockResolvedValueOnce({ opened: null, check: CHECK })
+    vi.mocked(amendAppQuote).mockResolvedValueOnce({ opened: null, check: CHECK })
 
-    const warned = (await store().applyEndorsement()) as Extract<EndorsementAnswer, { check: unknown }>
+    const warned = (await store().applyAmendment()) as Extract<AmendmentAnswer, { check: unknown }>
 
     expect(warned.check).toEqual(CHECK)
     expect(preview()).toMatchObject({ readOnly: false, quote: { policy: [{ state: "CA" }] } })
     expect(kept()).toMatchObject({ pending: null, contents: 2 })
 
-    vi.mocked(endorseAppQuote).mockResolvedValueOnce({ opened: bound({ ...BOUND, version: 4 }), check: null })
-    await store().applyEndorsement({ sent: warned.sent, confirm: warned.check.confirm, reason: "Broker asked" })
+    vi.mocked(amendAppQuote).mockResolvedValueOnce({ opened: bound({ ...BOUND, version: 4 }), check: null })
+    await store().applyAmendment({ sent: warned.sent, confirm: warned.check.confirm, reason: "Broker asked" })
 
     const { operation, ...first } = sent(0)
     const { operation: second, ...confirmed } = sent(1)
@@ -158,79 +158,79 @@ describe("endorsing the open quote", () => {
 
   it("holds the sheets while its answer is lost, and sends it again exactly", async () => {
     await typed()
-    vi.mocked(endorseAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
+    vi.mocked(amendAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
 
-    expect(await store().applyEndorsement()).toBeNull()
+    expect(await store().applyAmendment()).toBeNull()
 
     expect(store().unanswered?.body).toEqual(sent(0))
     expect(preview().readOnly).toBe(true)
     preview().setCell("policy", 0, "state", "TX")
-    store().stopEndorsing()
-    expect(readOnlyReason(store())).toBe("endorsing")
+    store().stopAmending()
+    expect(readOnlyReason(store())).toBe("amending")
 
-    vi.mocked(endorseAppQuote).mockResolvedValueOnce({ opened: bound({ ...BOUND, version: 4 }), check: null })
-    await store().applyEndorsement()
+    vi.mocked(amendAppQuote).mockResolvedValueOnce({ opened: bound({ ...BOUND, version: 4 }), check: null })
+    await store().applyAmendment()
     expect(sent(1)).toEqual(sent(0))
-    expect(store()).toMatchObject({ unanswered: null, endorsing: null })
+    expect(store()).toMatchObject({ unanswered: null, amending: null })
   })
 
   it("offers one sent and not answered back after a reload, answered by what the first send did", async () => {
     await typed()
-    vi.mocked(endorseAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
-    await store().applyEndorsement()
+    vi.mocked(amendAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
+    await store().applyAmendment()
     store().close()
 
     // It was made: the contents have moved on.
     vi.mocked(openAppQuote).mockResolvedValue(bound({ ...BOUND, version: 4, content_version: 3 }))
     await store().openQuote("Q-000001", 1, "edit")
     expect(store().offered?.pending?.body).toEqual(sent(0))
-    await store().startEndorsing()
+    await store().startAmending()
     expect(readOnlyReason(store())).toBe("bound")
 
-    vi.mocked(endorseAppQuote).mockResolvedValueOnce({ opened: bound({ ...BOUND, version: 4, content_version: 3 }), check: null })
-    expect(await store().applyEndorsement()).toMatchObject({ endorsed: { version: 4 } })
+    vi.mocked(amendAppQuote).mockResolvedValueOnce({ opened: bound({ ...BOUND, version: 4, content_version: 3 }), check: null })
+    expect(await store().applyAmendment()).toMatchObject({ amended: { version: 4 } })
     expect(sent(1)).toEqual(sent(0))
     expect([store().offered, kept()]).toEqual([null, null])
   })
 
   it("puts one sent again after a reload and warned of on the sheets, to go back to", async () => {
     await typed()
-    vi.mocked(endorseAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch"))).mockResolvedValueOnce({ opened: null, check: CHECK })
-    await store().applyEndorsement()
+    vi.mocked(amendAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch"))).mockResolvedValueOnce({ opened: null, check: CHECK })
+    await store().applyAmendment()
     store().close()
     await store().openQuote("Q-000001", 1, "edit")
 
-    expect(await store().applyEndorsement()).toMatchObject({ check: CHECK })
+    expect(await store().applyAmendment()).toMatchObject({ check: CHECK })
 
-    expect(store()).toMatchObject({ endorsing: { leaves: [] }, offered: null, unanswered: null })
+    expect(store()).toMatchObject({ amending: { leaves: [] }, offered: null, unanswered: null })
     expect(preview()).toMatchObject({ readOnly: false, quote: { policy: [{ state: "CA" }] } })
   })
 
   it("keeps what is typed when it is refused, saying for what", async () => {
     await typed()
-    vi.mocked(endorseAppQuote).mockRejectedValueOnce(refused("quote_not_ready", { failing: ["policy · State needs one of its allowed values"] }))
-    await store().applyEndorsement()
+    vi.mocked(amendAppQuote).mockRejectedValueOnce(refused("quote_not_ready", { failing: ["policy · State needs one of its allowed values"] }))
+    await store().applyAmendment()
     expect(store().refusal?.places).toEqual(["policy · State needs one of its allowed values"])
     expect(preview()).toMatchObject({ readOnly: false, quote: { policy: [{ state: "CA" }] } })
 
-    vi.mocked(endorseAppQuote).mockRejectedValueOnce(refused("stale_quote", { quote: appQuote({ version: 9 }) }))
-    await store().applyEndorsement()
+    vi.mocked(amendAppQuote).mockRejectedValueOnce(refused("stale_quote", { quote: appQuote({ version: 9 }) }))
+    await store().applyAmendment()
     expect(store()).toMatchObject({ refusal: null, conflict: { message: "Refused: stale_quote.", quote: { version: 9 } } })
     expect(kept()?.values.policy).toEqual([{ state: "CA" }])
   })
 
   it("is done with once it was made and the quote changed since, the sheets the quote's again", async () => {
     await typed()
-    vi.mocked(endorseAppQuote).mockRejectedValueOnce(refused("write_superseded"))
-    await store().applyEndorsement()
-    expect(store()).toMatchObject({ endorsing: null, unanswered: null, offered: null, conflict: { message: "Refused: write_superseded." } })
-    expect(preview()).toMatchObject({ quote: STORED, readOnly: true, endorsing: null })
+    vi.mocked(amendAppQuote).mockRejectedValueOnce(refused("write_superseded"))
+    await store().applyAmendment()
+    expect(store()).toMatchObject({ amending: null, unanswered: null, offered: null, conflict: { message: "Refused: write_superseded." } })
+    expect(preview()).toMatchObject({ quote: STORED, readOnly: true, amending: null })
     expect(kept()).toBeNull()
   })
 
   it("puts the sheets back on Cancel, saying of no row which stored row it is", async () => {
     await typed()
-    store().stopEndorsing()
+    store().stopAmending()
     expect(preview()).toMatchObject({ quote: STORED, readOnly: true, price: { tables: TABLES } })
     expect(readOnlyReason(store())).toBe("bound")
     expect(kept()).toBeNull()
@@ -246,10 +246,10 @@ describe("endorsing the open quote", () => {
     expect(preview().quote).toEqual(STORED)
     expect(store()).toMatchObject({ recovered: null, offered: { contents: 2 } })
 
-    await store().startEndorsing(store().offered ?? undefined)
+    await store().startAmending(store().offered ?? undefined)
 
     expect(preview().quote).toEqual({ policy: [{ state: "CA" }], equipment: [{ item: "Hoist" }, { $row: "1", item: "Crane" }] })
-    expect(store()).toMatchObject({ endorsing: { leaves: [] }, offered: null })
+    expect(store()).toMatchObject({ amending: { leaves: [] }, offered: null })
   })
 
   it("offers none to a quote opened to read, and one over contents since changed is not put back", async () => {
@@ -261,13 +261,13 @@ describe("endorsing the open quote", () => {
     await store().openQuote("Q-000001", 1, "edit")
     const offered = store().offered ?? undefined
     // Changed between its opening and now.
-    vi.mocked(openToEndorse).mockResolvedValue(endorsing({ ...BOUND, version: 4, content_version: 3 }))
+    vi.mocked(openToAmend).mockResolvedValue(amending({ ...BOUND, version: 4, content_version: 3 }))
     vi.mocked(openAppQuote).mockResolvedValue(bound({ ...BOUND, version: 4, content_version: 3 }))
-    await store().startEndorsing(offered)
+    await store().startAmending(offered)
 
-    expect(store()).toMatchObject({ endorsing: null, quote: { content_version: 3 }, offered: { contents: 2 } })
+    expect(store()).toMatchObject({ amending: null, quote: { content_version: 3 }, offered: { contents: 2 } })
     expect(preview().quote).toEqual(STORED)
-    store().discardEndorsement()
+    store().discardAmendment()
     expect([store().offered, kept()]).toEqual([null, null])
   })
 
@@ -291,22 +291,22 @@ describe("endorsing the open quote", () => {
     expect(preview().readOnly).toBe(true)
   })
 
-  it("keeps a newer endorsement of the quote when the answer to an older one comes late", async () => {
+  it("keeps a newer amendment of the quote when the answer to an older one comes late", async () => {
     await typed()
-    let land: (value: Awaited<ReturnType<typeof endorseAppQuote>>) => void = () => {}
-    vi.mocked(endorseAppQuote).mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
-    const older = store().applyEndorsement()
+    let land: (value: Awaited<ReturnType<typeof amendAppQuote>>) => void = () => {}
+    vi.mocked(amendAppQuote).mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
+    const older = store().applyAmendment()
     // The quote opened again while it is on its way: sent again, it is answered, and another is typed.
     vi.mocked(openAppQuote).mockResolvedValue(bound({ ...BOUND, version: 4, content_version: 3 }))
     await store().openQuote("Q-000001", 1, "edit")
     const landed = { opened: bound({ ...BOUND, version: 4, content_version: 3 }), check: null }
-    vi.mocked(endorseAppQuote).mockResolvedValueOnce(landed)
-    await store().applyEndorsement()
-    vi.mocked(openToEndorse).mockResolvedValue(endorsing({ ...BOUND, version: 4, content_version: 3 }))
-    await store().startEndorsing()
+    vi.mocked(amendAppQuote).mockResolvedValueOnce(landed)
+    await store().applyAmendment()
+    vi.mocked(openToAmend).mockResolvedValue(amending({ ...BOUND, version: 4, content_version: 3 }))
+    await store().startAmending()
     preview().setCell("policy", 0, "state", "TX")
-    vi.mocked(endorseAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
-    await store().applyEndorsement()
+    vi.mocked(amendAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
+    await store().applyAmendment()
     const newer = store().unanswered
     expect(newer).not.toBeNull()
 
@@ -319,9 +319,9 @@ describe("endorsing the open quote", () => {
 
   it("forgets what it kept when the answer comes after another quote was opened", async () => {
     await typed()
-    let land: (value: Awaited<ReturnType<typeof endorseAppQuote>>) => void = () => {}
-    vi.mocked(endorseAppQuote).mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
-    const applied = store().applyEndorsement()
+    let land: (value: Awaited<ReturnType<typeof amendAppQuote>>) => void = () => {}
+    vi.mocked(amendAppQuote).mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
+    const applied = store().applyAmendment()
     vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "Q-000002" }))
     await store().openQuote("Q-000002", 1, "edit")
     expect(kept()?.pending).not.toBeNull()

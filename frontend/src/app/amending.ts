@@ -1,11 +1,11 @@
 /**
- * What the underwriter app works out of an endorsement (specs/workbench, Endorse): what the
- * sheets of a quote opened to endorse take, and which of its cells are held to their columns'
+ * What the underwriter app works out of an amendment (specs/workbench, Amend): what the
+ * sheets of a quote opened to amend take, and which of its cells are held to their columns'
  * rules; why Apply is off; what was typed kept in this browser until it is applied or
  * discarded, and put back; and what one changed and was warned of, in words.
  */
-import type { FormSpec, SchemaTable, WorkbenchAppEndorsementCheck, WorkbenchAppEndorsementWarning, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteEndorseRequest } from "../api/types"
-import type { EndorsingSheets } from "../stores/useWorkbenchPreviewStore"
+import type { FormSpec, SchemaTable, WorkbenchAppAmendmentCheck, WorkbenchAppAmendmentWarning, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteAmendRequest } from "../api/types"
+import type { AmendingSheets } from "../stores/useWorkbenchPreviewStore"
 import { bothTexts, cellPlace, columnLabel, columnOf, rowText, valueText } from "../utils/changeWords"
 import { typedOn, VERSION_DETAILS } from "../utils/entryTyping"
 import { hasInputs, QUOTE_DETAILS_NAME, tableIndex } from "../utils/quoteIdentity"
@@ -14,14 +14,14 @@ import { columnKey, enteredValue, lockedColumns, quoteIndexProblems, sheetVisibi
 import type { SampleRow } from "../utils/workbenchForm"
 import { cellPlaces, readKept, valuesKey, type Values } from "./quoteValues"
 
-/** The endorsement being typed: the changes at quote it leaves out of date. */
-export interface Endorsing {
+/** The amendment being typed: the changes at quote it leaves out of date. */
+export interface Amending {
   leaves: string[]
 }
 
 // ── What its sheets take ─────────────────────────────────────────────────
 
-/** The inputs no endorsement changes beside those the app sets: the quote's name and its policy's dates, and what says what a change is or what an entry charges (`typedOn`). */
+/** The inputs no amendment changes beside those the app sets: the quote's name and its policy's dates, and what says what a change is or what an entry charges (`typedOn`). */
 const standing = (form: FormSpec): string[] => [
   ...[...VERSION_DETAILS].map((name) => columnKey(QUOTE_DETAILS_NAME, name)),
   ...form.schema.tables.flatMap((table) => table.inputs.filter((column) => typedOn(table, column.name) !== null).map((column) => columnKey(table.name, column.name))),
@@ -38,12 +38,12 @@ const storedRows = (table: SchemaTable, rows: readonly SampleRow[] | undefined):
   }))
 
 /**
- * What `form`'s sheets take of the quote `opened` to endorse: no typing in what no endorsement
+ * What `form`'s sheets take of the quote `opened` to amend: no typing in what no amendment
  * changes, the index of a many-row table that holds outputs among it, whose rows stay as they
  * are; and the rules of a column held of the cells it changes, those of a row it adds and those
  * the sheets hid as it was opened alone.
  */
-export function endorsingSheets(form: FormSpec, opened: Values): EndorsingSheets {
+export function amendingSheets(form: FormSpec, opened: Values): AmendingSheets {
   const priced = form.schema.tables.filter((table) => table.rows === "many" && hasInputs(table) && table.outputs.length > 0)
   const { hidden } = sheetVisibility(form, opened)
   const tables = new Map(form.schema.tables.map((table) => [table.name, { table, stored: storedRows(table, opened[table.name]) }]))
@@ -76,11 +76,11 @@ export function endorsingSheets(form: FormSpec, opened: Values): EndorsingSheets
   }
 }
 
-/** `values` as the sheets of a quote not being endorsed hold them, no row saying which stored row it is. */
+/** `values` as the sheets of a quote not being amended hold them, no row saying which stored row it is. */
 export const withoutRowKeys = (values: Values): Values =>
   Object.fromEntries(Object.entries(values).map(([table, rows]) => [table, rows.map((row) => Object.fromEntries(Object.entries(row).filter(([id]) => id !== ROW_KEY)))]))
 
-/** Why the endorsement `values` make of the quote opened as `baseline` identifies (`valuesKey`) cannot be applied as it is typed; null when it can be sent. */
+/** Why the amendment `values` make of the quote opened as `baseline` identifies (`valuesKey`) cannot be applied as it is typed; null when it can be sent. */
 export function applyBlock(form: FormSpec, values: Values, baseline: string): string | null {
   if (valuesKey(values) === baseline) return "Nothing is changed yet"
   // A typed index blank, repeated or too long keys no row.
@@ -90,19 +90,19 @@ export function applyBlock(form: FormSpec, values: Values, baseline: string): st
 
 // ── Kept in the browser ──────────────────────────────────────────────────
 
-/** An endorsement as it is sent, under its operation key, held while no answer settles it. */
-export interface EndorsementWrite {
+/** An amendment as it is sent, under its operation key, held while no answer settles it. */
+export interface AmendmentWrite {
   reference: string
   option: number
-  body: WorkbenchAppQuoteEndorseRequest
+  body: WorkbenchAppQuoteAmendRequest
 }
 
-/** What came of sending one: the quote endorsed, or what it was warned of, with nothing written. */
-export type EndorsementAnswer = { endorsed: WorkbenchAppQuote } | { sent: EndorsementWrite; check: WorkbenchAppEndorsementCheck }
+/** What came of sending one: the quote amended, or what it was warned of, with nothing written. */
+export type AmendmentAnswer = { amended: WorkbenchAppQuote } | { sent: AmendmentWrite; check: WorkbenchAppAmendmentCheck }
 
 /** One warned of and to be applied all the same: what was sent, the text that confirms it and why. */
-export interface ConfirmedEndorsement {
-  sent: EndorsementWrite
+export interface ConfirmedAmendment {
+  sent: AmendmentWrite
   confirm: string
   reason: string
 }
@@ -112,8 +112,8 @@ type RowsBy = "one" | "typed" | "values" | "numbered"
 
 const rowsBy = (table: SchemaTable): RowsBy => (table.rows === "one" ? "one" : (tableIndex(table)?.index ?? "numbered"))
 
-/** An endorsement typed and not applied, kept in this browser as it was left, apart from any values typed to save. */
-export interface EndorsementDraft {
+/** An amendment typed and not applied, kept in this browser as it was left, apart from any values typed to save. */
+export interface AmendmentDraft {
   values: Values
   /** The quote's contents it was typed over, by their version (`content_version`): its rows are rows of these alone. */
   contents: number
@@ -124,16 +124,16 @@ export interface EndorsementDraft {
   /** Where each value sat on them, as a draft keeps them (`cellPlaces`). */
   places: Record<string, string>
   keptAt: string
-  /** The endorsement sent and not answered as it was kept, which may have been made. */
-  pending: EndorsementWrite | null
+  /** The amendment sent and not answered as it was kept, which may have been made. */
+  pending: AmendmentWrite | null
 }
 
-/** Where a quote's endorsement is kept: one per app, person and quote, beside its draft (`draftKey`). */
-export const endorsementKey = (app: string, principal: string, quote: string): string => `haute-app-endorsement:${app}:${principal}:${quote}`
+/** Where a quote's amendment is kept: one per app, person and quote, beside its draft (`draftKey`). */
+export const amendmentKey = (app: string, principal: string, quote: string): string => `haute-app-amendment:${app}:${principal}:${quote}`
 
-/** The endorsement kept under `key`, or null. */
-export function readEndorsement(key: string): EndorsementDraft | null {
-  const kept = readKept<EndorsementDraft>(key)
+/** The amendment kept under `key`, or null. */
+export function readAmendment(key: string): AmendmentDraft | null {
+  const kept = readKept<AmendmentDraft>(key)
   if (kept === null || typeof kept.contents !== "number" || typeof kept.opened !== "object" || kept.opened === null || typeof kept.told !== "object" || kept.told === null) return null
   const body = kept.pending?.body
   return { ...kept, pending: typeof body?.operation === "string" && typeof body.values === "object" ? kept.pending : null }
@@ -144,7 +144,7 @@ export function readEndorsement(key: string): EndorsementDraft | null {
  * as those sheets show them, an index of values giving a table its rows, so a row the sheets
  * filled in as another was typed on is no change.
  */
-export const keptSheets = (form: FormSpec, opened: Values, values: Values): Pick<EndorsementDraft, "values" | "opened" | "told" | "places"> => ({
+export const keptSheets = (form: FormSpec, opened: Values, values: Values): Pick<AmendmentDraft, "values" | "opened" | "told" | "places"> => ({
   values: withPresetRows(form.schema, values) as Values,
   opened: withPresetRows(form.schema, opened) as Values,
   told: Object.fromEntries(form.schema.tables.map((table) => [table.name, rowsBy(table)])),
@@ -163,19 +163,19 @@ const openedAs = (opened: readonly SampleRow[], row: SampleRow, at: number): Sam
 const sameRows = (a: readonly SampleRow[], b: readonly SampleRow[]): boolean => a.length === b.length && a.every((row, at) => row[ROW_KEY] === b[at][ROW_KEY])
 
 /**
- * What `kept` puts back on `form`'s sheets, the quote `opened` on them to endorse again: the
+ * What `kept` puts back on `form`'s sheets, the quote `opened` on them to amend again: the
  * cells typed, the rows added and the rows taken off, each told from what its own sheets opened
  * with, and everything else as it opens now, its rows in their places, so one kept across a
  * release changes nothing nobody typed. Its rows go back as rows only on a table that tells them
  * apart as its own did: by their places while those are the same, or by an index's values while
  * each still has its row; a number or a value the sheets give a row is never put back. Nothing
- * goes where these sheets take none (`endorsingSheets`), as in a table priced since. With it, each
+ * goes where these sheets take none (`amendingSheets`), as in a table priced since. With it, each
  * place it changed that is left out.
  */
-export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft): { values: Values; dropped: string[] } {
+export function restored(form: FormSpec, opened: Values, kept: AmendmentDraft): { values: Values; dropped: string[] } {
   const values: Values = { ...opened }
   const dropped = new Set<string>()
-  const { locked, fixedRows } = endorsingSheets(form, opened)
+  const { locked, fixedRows } = amendingSheets(form, opened)
   for (const [name, typed] of Object.entries(kept.values)) {
     const table = form.schema.tables.find((candidate) => candidate.name === name)
     const [was, now] = [kept.opened[name] ?? [], opened[name] ?? []]
@@ -242,7 +242,7 @@ export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft)
 
 // ── In words ─────────────────────────────────────────────────────────────
 
-/** What an endorsement changed, in words: a cell with both its values, or a row with all it held. */
+/** What an amendment changed, in words: a cell with both its values, or a row with all it held. */
 export function changeText(form: FormSpec, changed: WorkbenchAppQuoteChanged): string {
   const { table, row, column } = changed
   const whole = (cells: Readonly<Record<string, string | boolean>>): string =>
@@ -253,15 +253,15 @@ export function changeText(form: FormSpec, changed: WorkbenchAppQuoteChanged): s
   return `${cellPlace(form, table, row, column ?? "")}: ${before} → ${after}`
 }
 
-/** What an endorsement was warned of, a line for each output of each row that differs. */
-export function warningTexts(form: FormSpec, warning: WorkbenchAppEndorsementWarning): string[] {
+/** What an amendment was warned of, a line for each output of each row that differs. */
+export function warningTexts(form: FormSpec, warning: WorkbenchAppAmendmentWarning): string[] {
   const { table, column, problem } = warning
   if (warning.kind === "unpriced" || table === null || column === null) return [`No price as ${warning.which === "stored" ? "stored" : "amended"}: ${problem ?? ""}`]
   const held = columnOf(form, table, column)
-  const lines = warning.rows.map(({ row, stored, endorsed }) => {
+  const lines = warning.rows.map(({ row, stored, amended }) => {
     const place = cellPlace(form, table, row, column)
     if (warning.kind === "validation") return `${place}: ${held?.validation_message || "fails"}`
-    const [before, after] = bothTexts(held, stored, endorsed)
+    const [before, after] = bothTexts(held, stored, amended)
     return `${place}: ${before} as stored, ${after} as amended`
   })
   return warning.more === 0 ? lines : [...lines, `${table} · ${columnLabel(form, table, column)}: ${warning.more} more ${warning.more === 1 ? "row" : "rows"}`]

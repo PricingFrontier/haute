@@ -1,5 +1,5 @@
 /**
- * The sheets of a quote being endorsed (specs/workbench, Endorse): its price standing, never
+ * The sheets of a quote being amended (specs/workbench, Amend): its price standing, never
  * asked for again and never stale; the cells and rows it takes, a priced table's rows neither
  * inserted, deleted, pasted past nor moved; its validation_passed as it is stored; and the rules
  * of a column held of what it changes alone.
@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, createEvent, fireEvent, render, renderHook, screen } from "@testing-library/react"
 import type { FormSpec } from "../../api/types"
-import { endorsingSheets } from "../../app/endorsing"
+import { amendingSheets } from "../../app/amending"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { type QuotePricer, type SamplePrice } from "../../stores/useWorkbenchPricingStore"
 import { cellKey } from "../../utils/sheetValues"
@@ -36,14 +36,14 @@ function Sheet({ children }: { children: React.ReactNode }) {
   return <SheetValuesContext value={useQuoteValues()}>{children}</SheetValuesContext>
 }
 
-/** `OPENED` opened to endorse on `form`'s sheets. */
-function endorse(form: FormSpec, opened = OPENED): void {
+/** `OPENED` opened to amend on `form`'s sheets. */
+function amend(form: FormSpec, opened = OPENED): void {
   loadForm(form)
-  useWorkbenchPreviewStore.getState().endorse(opened, PRICE, endorsingSheets(currentForm(), opened))
+  useWorkbenchPreviewStore.getState().amend(opened, PRICE, amendingSheets(currentForm(), opened))
 }
 const quote = () => useWorkbenchPreviewStore.getState().quote
 
-describe("the sheets of a quote being endorsed", () => {
+describe("the sheets of a quote being amended", () => {
   const quotePricer = vi.fn<QuotePricer>()
   beforeEach(() => {
     stubLayout()
@@ -60,7 +60,7 @@ describe("the sheets of a quote being endorsed", () => {
   })
 
   it("keep the price whatever is typed, priced for what they hold, and ask for none", async () => {
-    endorse(formWith(true))
+    amend(formWith(true))
     const { result } = renderHook(() => useQuoteValues())
     const { opened } = useWorkbenchPreviewStore.getState()
 
@@ -76,7 +76,7 @@ describe("the sheets of a quote being endorsed", () => {
   })
 
   it("take no other name or date, and keep validation_passed as it is stored", () => {
-    endorse(formWith(true))
+    amend(formWith(true))
     const { result } = renderHook(() => useQuoteValues())
     act(() => result.current.setCell("quote_details", 0, "quote_name", "Other"))
     act(() => result.current.setCell("quote_details", 0, "expiry_date", "2027-01-01"))
@@ -85,8 +85,8 @@ describe("the sheets of a quote being endorsed", () => {
     expect(result.current.rows.quote_details[0].validation_passed).toBe(true)
   })
 
-  it("say only what a cell the endorsement changes breaks", () => {
-    endorse(formWith(false))
+  it("say only what a cell the amendment changes breaks", () => {
+    amend(formWith(false))
     const { result } = renderHook(() => useQuoteValues())
     // As stored, the state is none of its allowed values and a value is not a number.
     expect(result.current.problems).toEqual({})
@@ -98,7 +98,7 @@ describe("the sheets of a quote being endorsed", () => {
   })
 
   it("take a priced table's cells and none of its rows, and any row of a table without outputs", () => {
-    endorse(formWith(true))
+    amend(formWith(true))
     const { setCell, setRows } = useWorkbenchPreviewStore.getState()
     setCell("equipment", 1, "item", "Hoist")
     expect(quote().equipment[1]).toEqual({ $row: "2", item: "Hoist", value: "x" })
@@ -108,22 +108,22 @@ describe("the sheets of a quote being endorsed", () => {
     setRows({ equipment: [...held, { item: "New" }], policy: [{ state: "NY" }] })
     expect(quote()).toMatchObject({ equipment: held, policy: [{ state: "NY" }] })
 
-    endorse(formWith(false))
+    amend(formWith(false))
     setRows({ equipment: OPENED.equipment.slice(1) })
     expect(quote().equipment).toEqual(OPENED.equipment.slice(1))
   })
 
   it("are a quote's like any other once another is on them", () => {
-    endorse(formWith(true))
+    amend(formWith(true))
     useWorkbenchPreviewStore.getState().adopt({ policy: [{ state: "NY" }] }, null, false)
-    expect(useWorkbenchPreviewStore.getState().endorsing).toBeNull()
+    expect(useWorkbenchPreviewStore.getState().amending).toBeNull()
     useWorkbenchPreviewStore.getState().setCell("equipment", 0, "item", "New")
     expect(quote().equipment).toEqual([{ item: "New" }])
   })
 
   describe("in a grid", () => {
     const grid = (priced: boolean, opened = OPENED) => {
-      endorse(formWith(priced), opened)
+      amend(formWith(priced), opened)
       const widget = widgetsOf(currentForm()).find(({ id }) => id === "w_grid")!
       render(<Sheet><WidgetBody widget={widget} drawn={everyField(currentForm().schema, widget)} /></Sheet>)
     }

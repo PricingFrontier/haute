@@ -1,4 +1,4 @@
-"""The book's endorsements (specs/workbench, Endorse): the wording of a bound or actioned quote
+"""The book's amendments (specs/workbench, Amend): the details of a bound or actioned quote
 changed at the price it was agreed at. What one changes, writes and refuses; which row of a
 table each row of the sheets is; what it leaves out of date; and that it holds back no later change.
 Each test runs on SQLite and on each SQL Server or PostgreSQL server the
@@ -222,17 +222,17 @@ def bound(book: QuoteBook, reference: str = "A-1", values: dict[str, Any] | None
     return bind(book, final(book, reference, values))
 
 
-def endorse(book: QuoteBook, quote: Any, values: Any, **kwargs: Any) -> Any:
-    """*quote* endorsed as the app endorses it with no warning: worked out, then written."""
+def amend(book: QuoteBook, quote: Any, values: Any, **kwargs: Any) -> Any:
+    """*quote* amended as the app amends it with no warning: worked out, then written."""
     over = {"version": quote.version, "values": values}
-    work = book.endorsement(quote.reference, quote.option, **over)
+    work = book.amendment(quote.reference, quote.option, **over)
     given = {"operation": op(), "actor": JO, "changes": work.changes, **kwargs}
-    return book.endorse(quote.reference, quote.option, **{**over, **given})
+    return book.amend(quote.reference, quote.option, **{**over, **given})
 
 
 def sheets(book: QuoteBook, quote: Any) -> dict[str, Any]:
-    """The sheets as *quote* opens on them to endorse."""
-    held: dict[str, Any] = book.endorsing(quote.reference, quote.option).opened.values
+    """The sheets as *quote* opens on them to amend."""
+    held: dict[str, Any] = book.amending(quote.reference, quote.option).opened.values
     return held
 
 
@@ -272,7 +272,7 @@ def test_a_wording_changes_on_that_quote_alone_at_the_price_it_was_agreed_at(
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
 
-    after = endorse(book, quote, values).quote
+    after = amend(book, quote, values).quote
 
     assert sql(
         store, f"SELECT address, cover_limit FROM policy WHERE quote_option = {quote.option}"
@@ -292,7 +292,7 @@ def test_a_wording_changes_on_that_quote_alone_at_the_price_it_was_agreed_at(
     assert after.version == after.content_version == quote.version + 1
     assert (after.details["modified_by"], after.details["haute_version"]) == (JO, HAUTE)
     entry = book.activity(quote.reference, quote.option).entries[-1]
-    assert (entry.action, entry.actor) == ("endorsed", JO)
+    assert (entry.action, entry.actor) == ("amended", JO)
     assert (entry.version, entry.warnings, entry.reason) == (after.version, [], None)
     assert entry.changes == [
         {
@@ -323,8 +323,8 @@ def test_rows_are_told_by_the_row_they_were_and_only_what_changed_is_written(
             {**second, "clause": "A"},
         ]
 
-        work = book.endorsement("A-1", 1, version=quote.version, values=values)
-        done = endorse(book, quote, values)
+        work = book.amendment("A-1", 1, version=quote.version, values=values)
+        done = amend(book, quote, values)
 
         assert of(work.changes, "interests") == [
             ("4", {"name": "Port", "since": "2027-09-01"}),
@@ -349,7 +349,7 @@ def test_rows_are_told_by_the_row_they_were_and_only_what_changed_is_written(
         # It opens again as it was left, and as it was priced.
         again = sheets(book, done.quote)
         assert [row.get("name") for row in again["interests"]] == ["Lessor", None, "Broker", "Port"]
-        assert work.endorsed["clauses"] == done.values["clauses"]
+        assert work.amended["clauses"] == done.values["clauses"]
 
 
 def test_the_row_of_a_value_allowed_since_is_added_once_something_is_typed_in_it(
@@ -365,7 +365,7 @@ def test_the_row_of_a_value_allowed_since_is_added_once_something_is_typed_in_it
         fire, flood, theft = values["covers"]
         values["covers"] = [{**fire, "extent": ""}, theft, {"peril": "Storm", "extent": "Named"}]
 
-        endorse(book, quote, values)
+        amend(book, quote, values)
 
         assert of(book.activity("A-1", 1).entries[-1].changes, "covers") == [
             ("Fire", "extent", "Full", None),
@@ -386,11 +386,11 @@ def test_a_value_typed_again_as_it_is_stored_changes_nothing(book: QuoteBook) ->
     values["interests"][0]["name"] = "Bank "
 
     with pytest.raises(QuoteStoreError, match="Nothing of A-1/1 has changed"):
-        endorse(book, quote, values)
+        amend(book, quote, values)
     assert book.get("A-1", 1).version == quote.version
 
 
-def test_what_the_sheets_hide_is_left_as_it_is_stored_and_what_an_endorsement_shows_is_written(
+def test_what_the_sheets_hide_is_left_as_it_is_stored_and_what_an_amendment_shows_is_written(
     book: QuoteBook, store: Target
 ) -> None:
     covered = {"address": "1 High St", "breakdown": True, "breakdown_wording": "Hoists"}
@@ -398,7 +398,7 @@ def test_what_the_sheets_hide_is_left_as_it_is_stored_and_what_an_endorsement_sh
     values = sheets(book, shown)
     values["policy"][0].update(address="2 Low Rd", breakdown=False, breakdown_wording="Typed")
 
-    hidden = endorse(book, shown, values).quote
+    hidden = amend(book, shown, values).quote
 
     wording = "SELECT breakdown, breakdown_wording, breakdown_agreed FROM policy"
     # The agreed price was made with it, so the wording the change itself hides stays.
@@ -412,16 +412,16 @@ def test_what_the_sheets_hide_is_left_as_it_is_stored_and_what_an_endorsement_sh
             "after": False,
         }
     ]
-    # And stays while something else is endorsed.
+    # And stays while something else is amended.
     values = sheets(book, hidden)
     values["policy"][0]["address"] = "3 Mid Ln"
-    endorse(book, hidden, values)
+    amend(book, hidden, values)
     assert sql(store, wording) == [(0, "Hoists", 0)]
 
     never = bound(book, "B-1")
     values = sheets(book, never)
     values["policy"][0]["breakdown"] = True
-    endorse(book, never, values)
+    amend(book, never, values)
     # One it shows starts as a save would write it: at its default, and unticked.
     assert sql(store, f"{wording} WHERE quote_reference = 'B-1'") == [(1, "As standard", 0)]
 
@@ -431,11 +431,11 @@ def test_a_row_the_form_no_longer_allows_is_left_as_it_is(store: Target) -> None
     with opened_on(store, FORM) as book:
         quote = bind(book, final(book))
     with opened_on(store, form_of(("Flood", "Theft"))) as book:
-        opened = book.endorsing("A-1", 1).opened
+        opened = book.amending("A-1", 1).opened
         values = opened.values
         values["covers"][1]["extent"] = "Whole"
 
-        endorse(book, quote, values)
+        amend(book, quote, values)
 
         assert opened.dropped == ["covers row 3 (Fire)"]
         assert sql(store, "SELECT peril, extent FROM covers ORDER BY peril") == [
@@ -451,7 +451,7 @@ def test_a_row_the_form_no_longer_allows_is_left_as_it_is(store: Target) -> None
 def _refused(book: QuoteBook, quote: Any, values: Any, why: str) -> None:
     """Refused as it is worked out, before anything is priced, with nothing written."""
     with pytest.raises(QuoteStoreError, match=why):
-        book.endorsement(
+        book.amendment(
             quote.reference,
             quote.option,
             version=quote.version,
@@ -460,7 +460,7 @@ def _refused(book: QuoteBook, quote: Any, values: Any, why: str) -> None:
     assert book.get(quote.reference, quote.option).version == quote.version
 
 
-def test_only_what_an_endorsement_changes_is_held_to_its_columns_rules(store: Target) -> None:
+def test_only_what_an_amendment_changes_is_held_to_its_columns_rules(store: Target) -> None:
     store.make(FORM)
     with opened_on(store, FORM) as book:
         quote = bind(book, final(book))
@@ -469,7 +469,7 @@ def test_only_what_an_endorsement_changes_is_held_to_its_columns_rules(store: Ta
         values["policy"][0]["cover_limit"] = "-1"
         values["clauses"].append({"clause": "D"})
         with pytest.raises(QuoteNotReadyError) as refused:
-            endorse(book, quote, values)
+            amend(book, quote, values)
         assert len(refused.value.failing) == 3
         assert "Address" in refused.value.failing[0]
         assert "Limit" in refused.value.failing[1]
@@ -483,7 +483,7 @@ def test_only_what_an_endorsement_changes_is_held_to_its_columns_rules(store: Ta
         values = sheets(book, quote)
         values["policy"][0]["address"] = "2 Low Rd"
         # The limit agreed is one the form no longer takes, and nobody typed it.
-        assert endorse(book, quote, values).values["policy"][0]["address"] == "2 Low Rd"
+        assert amend(book, quote, values).values["policy"][0]["address"] == "2 Low Rd"
 
 
 @pytest.mark.parametrize(
@@ -506,7 +506,7 @@ def test_a_priced_tables_rows_stay_and_only_their_cells_change(
 
     values = sheets(book, quote)
     values["items"][1]["described"] = "Lorry"
-    endorse(book, quote, values)
+    amend(book, quote, values)
     assert sql(store, "SELECT item, described, item_premium FROM items ORDER BY item") == [
         (1, "Crane", 200.0),
         (2, "Lorry", 312.4),
@@ -533,11 +533,11 @@ def test_the_quotes_name_and_dates_and_what_the_app_sets_stand(
     # A page that sends other administration sends nothing: it is taken as stored.
     values = sheets(book, quote)
     values["quote_details"][0].update(insured="Acme Ltd", assignee=JO, stage="draft")
-    after = endorse(book, quote, values).quote
+    after = amend(book, quote, values).quote
     assert (after.details["insured"], after.assignee, after.stage) == ("Acme Ltd", ANA, "bound")
 
 
-def test_what_a_quote_charges_is_no_endorsements_to_change(book: QuoteBook, store: Target) -> None:
+def test_what_a_quote_charges_is_no_amendments_to_change(book: QuoteBook, store: Target) -> None:
     made = change(book, bound(book))
     typed = {
         **VALUES,
@@ -556,7 +556,7 @@ def test_what_a_quote_charges_is_no_endorsements_to_change(book: QuoteBook, stor
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
     values["transaction_details"][0].update(fee="25.00", total_charged="1")
-    after = endorse(book, quote, values).quote
+    after = amend(book, quote, values).quote
     assert sql(store, held) == [(25.0, None)]
     [change_kept] = book.activity("A-1", 2).entries[-1].changes
     assert (after.option, change_kept["column"]) == (2, "address")
@@ -574,33 +574,33 @@ def test_rows_that_are_not_those_opened_are_refused(book: QuoteBook) -> None:
         values = sheets(book, quote)
         values["clauses"][0]["clause"] = clause
         with pytest.raises(QuoteValuesError, match="Clause|clause"):
-            endorse(book, quote, values)
+            amend(book, quote, values)
 
 
-def test_an_endorsement_holds_back_no_later_change(book: QuoteBook) -> None:
+def test_an_amendment_holds_back_no_later_change(book: QuoteBook) -> None:
     """It corrects what the entry has said all along, so it has no date of its own."""
     quote = bound(book)
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
 
-    first = endorse(book, quote, values).quote
+    first = amend(book, quote, values).quote
 
     assert first.earliest == quote.earliest == POLICY_YEAR["inception_date"]
     made = change(book, first, effective_date=POLICY_YEAR["inception_date"])
     assert (made.earliest, made.out_of_date) == (first.earliest, None)
 
 
-def test_a_quote_undone_and_saved_again_keeps_its_count_of_endorsements(book: QuoteBook) -> None:
+def test_a_quote_undone_and_saved_again_keeps_its_count_of_amendments(book: QuoteBook) -> None:
     quote = bound(book)
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
-    endorsed = endorse(book, quote, values).quote
+    amended = amend(book, quote, values).quote
 
-    back = undo(book, endorsed)
+    back = undo(book, amended)
     draft = book.reopen("A-1", 1, version=back.version, actor=ANA, reason="Dates")
     saved = save(book, draft, values=VALUES, document=DOCUMENT)
 
-    assert (quote.endorsements, endorsed.endorsements, saved.endorsements) == (0, 1, 1)
+    assert (quote.amendments, amended.amendments, saved.amendments) == (0, 1, 1)
 
 
 # ── Which quotes take one ───────────────────────────────────────────────────
@@ -617,7 +617,7 @@ def _alternative(book: QuoteBook) -> Any:
 def test_the_policys_current_version_alone_takes_one(book: QuoteBook) -> None:
     def take(quote: Any, why: str) -> None:
         with pytest.raises(QuoteLockedError, match=why):
-            book.endorsing(quote.reference, quote.option)
+            book.amending(quote.reference, quote.option)
 
     draft = make(book, "D-1", values=VALUES)
     take(draft, "D-1/1 still takes changes: save it instead")
@@ -625,7 +625,7 @@ def test_the_policys_current_version_alone_takes_one(book: QuoteBook) -> None:
     # The price of one that is final is agreed by no one yet.
     take(second, "A-1/2 is final: reopen it, giving a reason, to change it")
     sold = bind(book, first)
-    assert book.endorsing("A-1", 1).opened.quote == sold
+    assert book.amending("A-1", 1).opened.quote == sold
     take(second, "A-1/2 is final: reopen it, giving a reason, to change it")
     changed = change(book, sold)
     take(changed, "A-1/3 still takes changes")
@@ -644,7 +644,7 @@ def test_the_policys_current_version_alone_takes_one(book: QuoteBook) -> None:
     take(archived, "archived")
 
 
-def test_an_endorsement_leaves_a_change_at_quote_out_of_date_and_names_it_first(
+def test_an_amendment_leaves_a_change_at_quote_out_of_date_and_names_it_first(
     book: QuoteBook,
 ) -> None:
     quote = bound(book)
@@ -652,33 +652,33 @@ def test_an_endorsement_leaves_a_change_at_quote_out_of_date_and_names_it_first(
     archived = change(book, quote)
     book.archive("A-1", archived.option, version=archived.version, actor=ANA)
 
-    assert book.endorsing("A-1", 1).leaves == ["A-1/2"]
+    assert book.amending("A-1", 1).leaves == ["A-1/2"]
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
-    endorsed = endorse(book, quote, values).quote
+    amended = amend(book, quote, values).quote
 
     with pytest.raises(QuoteOutOfDateError):
         save(book, changed, values=VALUES, document=DOCUMENT)
-    # It is out of date already, so the next endorsement leaves nothing.
-    assert book.endorsing("A-1", 1).leaves == []
-    assert change(book, endorsed, effective_date="2027-09-01").out_of_date is None
+    # It is out of date already, so the next amendment leaves nothing.
+    assert book.amending("A-1", 1).leaves == []
+    assert change(book, amended, effective_date="2027-09-01").out_of_date is None
 
 
 # ── Two at once, and one sent twice ─────────────────────────────────────────
 
 
-def test_an_endorsement_sent_again_writes_once_and_one_overtaken_writes_nothing(
+def test_an_amendment_sent_again_writes_once_and_one_overtaken_writes_nothing(
     book: QuoteBook, store: Target
 ) -> None:
     quote = bound(book)
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
     key = op()
-    first = endorse(book, quote, values, operation=key)
+    first = amend(book, quote, values, operation=key)
     work = first.quote
 
-    replayed = book.replayed(key, JO, "endorsed", "A-1", 1)
-    again = book.endorse(
+    replayed = book.replayed(key, JO, "amended", "A-1", 1)
+    again = book.amend(
         "A-1",
         1,
         operation=key,
@@ -689,24 +689,24 @@ def test_an_endorsement_sent_again_writes_once_and_one_overtaken_writes_nothing(
     )
     assert replayed is not None
     assert replayed.quote == again.quote == work
-    assert sql(store, "SELECT COUNT(*) FROM haute_activity WHERE action = 'endorsed'") == [(1,)]
+    assert sql(store, "SELECT COUNT(*) FROM haute_activity WHERE action = 'amended'") == [(1,)]
 
     with pytest.raises(StaleQuoteError):
-        endorse(book, quote, values)
+        amend(book, quote, values)
     values = sheets(book, work)
     values["policy"][0]["address"] = "3 Mid Ln"
-    second = endorse(book, work, values).quote
+    second = amend(book, work, values).quote
     with pytest.raises(WriteSupersededError):
-        book.replayed(key, JO, "endorsed", "A-1", 1)
+        book.replayed(key, JO, "amended", "A-1", 1)
     # What was priced is what is written, or nothing is.
     values = sheets(book, second)
     values["policy"][0]["address"] = "4 End Ct"
     with pytest.raises(StaleQuoteError):
-        endorse(book, second, values, changes=[{"table": "policy", "row": None}])
+        amend(book, second, values, changes=[{"table": "policy", "row": None}])
     assert sql(store, "SELECT address FROM policy") == [("3 Mid Ln",)]
 
 
-def _an_endorsement_and_an_action_at_once_never_lose_the_wording(target: Target) -> None:
+def _an_amendment_and_an_action_at_once_never_lose_the_wording(target: Target) -> None:
     target.make(FORM)
     typed = {**VALUES, "quote_details": [AS_AN_MTA]}
     with opened_on(target, FORM) as setting:
@@ -717,28 +717,28 @@ def _an_endorsement_and_an_action_at_once_never_lose_the_wording(target: Target)
             values = sheets(setting, quote)
             values["policy"][0]["address"] = "2 Low Rd"
             over = {"version": quote.version, "values": values}
-            work = setting.endorsement(reference, 1, **over)
+            work = setting.amendment(reference, 1, **over)
             policies.append((reference, {**over, "changes": work.changes}, made))
 
-    def endorsed(app: QuoteBook, policy: Any) -> Any:
-        return app.endorse(policy[0], 1, operation=op(), actor=JO, **policy[1]).quote
+    def amended(app: QuoteBook, policy: Any) -> Any:
+        return app.amend(policy[0], 1, operation=op(), actor=JO, **policy[1]).quote
 
-    # The endorsement first: the MTA priced on the wording before it is then out of date.
+    # The amendment first: the MTA priced on the wording before it is then out of date.
     done, refused = _sent_as_the_first_was_checked(
         target,
-        "_refuse_endorse",
-        lambda app: endorsed(app, policies[0]),
+        "_refuse_amend",
+        lambda app: amended(app, policies[0]),
         lambda app: action(app, policies[0][2]),
         FORM,
     )
-    assert done.endorsements == 1
+    assert done.amendments == 1
     assert isinstance(refused, QuoteOutOfDateError), refused
-    # The MTA first: the version endorsed is then the policy no longer.
+    # The MTA first: the version amended is then the policy no longer.
     done, refused = _sent_as_the_first_was_checked(
         target,
         "_refuse_unready",
         lambda app: action(app, policies[1][2]),
-        lambda app: endorsed(app, policies[1]),
+        lambda app: amended(app, policies[1]),
         FORM,
     )
     assert done.stage == "actioned"
@@ -749,11 +749,11 @@ def _an_endorsement_and_an_action_at_once_never_lose_the_wording(target: Target)
     ]
 
 
-def test_an_endorsement_and_an_action_at_once_never_lose_the_wording(store: Target) -> None:
-    _an_endorsement_and_an_action_at_once_never_lose_the_wording(store)
+def test_an_amendment_and_an_action_at_once_never_lose_the_wording(store: Target) -> None:
+    _an_amendment_and_an_action_at_once_never_lose_the_wording(store)
 
 
-def test_an_endorsement_and_an_action_at_once_on_a_locking_sql_server(
+def test_an_amendment_and_an_action_at_once_on_a_locking_sql_server(
     sqlserver_locking: Target,
 ) -> None:
-    _an_endorsement_and_an_action_at_once_never_lose_the_wording(sqlserver_locking)
+    _an_amendment_and_an_action_at_once_never_lose_the_wording(sqlserver_locking)

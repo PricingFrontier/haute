@@ -12,7 +12,7 @@ underwriter app, which carries the sheets and the pipeline to the host a project
 delivery of a workbench project through CI, from a merge to `main` to that app; the schema
 changes and environments that keep the quote store, the form's own tables in the user's
 database, in step with the form, and the server databases it runs on; how underwriters
-manage their quotes in the app, and endorse, adjust and cancel those bound;
+manage their quotes in the app, and amend, adjust and cancel those bound;
 exports from the app; and test quotes analysts keep and price again.
 
 `WB-25` is the app's sign-in, which waits on the Azure work.
@@ -43,7 +43,7 @@ built the run and the main session ran it again on 16 November 2026.
 `WB-78` is what the validations of 25 November 2026 left for later: a check that warns
 without stopping Mark final.
 
-`WB-82` was found on 22 December 2026, as binding, endorsing and changing policies were
+`WB-82` was found on 22 December 2026, as binding, amending and changing policies were
 designed, and is separate from them.
 
 ## Priorities

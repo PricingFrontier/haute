@@ -6,7 +6,7 @@
  * and the price beside them in its output table, each row under the quote's reference and
  * option; marked final, bound, the bind undone giving a reason, reopened giving a reason and saved again, read again as a draft with
  * the new value and the activity of each step; bound again and renewed under its own reference,
- * its policy one row of the Quotes page and both terms on its own page; its wording amended at
+ * its policy one row of the Quotes page and both terms on its own page; its details amended at
  * the agreed price once bound; changed by an MTA whose date is sent from its own calendar button and
  * cancelled from inception, each charge typed over on its panel and kept; and a column added to the form, in its table
  * once the app starts again, the quote opening at its address.
@@ -265,11 +265,11 @@ test.describe("the underwriter app's quotes", () => {
       await expect(page.getByTestId("policy-head")).toBeVisible()
     })
 
-    await test.step("the bound quote's wording amended from its policy's page, the price as agreed, and what would change that price asked about first", async () => {
+    await test.step("the bound quote's details amended from its policy's page, the price as agreed, and what would change that price asked about first", async () => {
       await page.getByRole("button", { name: `Actions for ${LABEL}` }).click()
       await page.getByRole("menuitem", { name: "Amend" }).click()
-      await expect(page.getByTestId("quote-endorsing")).toBeVisible()
-      const apply = page.getByTestId("apply-endorsement")
+      await expect(page.getByTestId("quote-amending")).toBeVisible()
+      const apply = page.getByTestId("apply-amendment")
 
       await limit.fill("2600")
       await limit.press("Enter")
@@ -278,20 +278,20 @@ test.describe("the underwriter app's quotes", () => {
       await expect(question).toContainText("260")
       await page.screenshot({ path: testInfo.outputPath("app-amend-question.png") })
       await question.getByRole("button", { name: "Cancel" }).click()
-      await expect(page.getByTestId("quote-endorsing")).toBeVisible()
+      await expect(page.getByTestId("quote-amending")).toBeVisible()
 
       await limit.fill("2500")
       await limit.press("Enter")
       await page.getByRole("combobox", { name: "Region" }).selectOption("south")
       await apply.click()
       await expect(page.getByText(`Amended ${LABEL}`)).toBeVisible()
-      await expect(page.getByTestId("quote-endorsing")).toHaveCount(0)
+      await expect(page.getByTestId("quote-amending")).toHaveCount(0)
       await expect(page.getByTestId("stage-bound")).toBeVisible()
 
       const amended = quoteRows()
       expect(amended.policy).toEqual([{ quote_reference: REFERENCE, quote_option: 1, limit: 2500, region: "south" }])
       expect(amended.amounts).toEqual([{ premium_charged: 250, fee_charged: 0, total_charged: 250 }])
-      expect(amended.activity.at(-1)).toEqual({ action: "endorsed", reason: null })
+      expect(amended.activity.at(-1)).toEqual({ action: "amended", reason: null })
     })
 
     await test.step("the policy changed by an MTA charged for the days left, one amount typed over, then cancelled from inception, all it was charged refunded", async () => {

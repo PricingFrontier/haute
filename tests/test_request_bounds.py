@@ -13,9 +13,9 @@ from haute.schemas import (
     MAX_REQUEST_ITEMS,
     CreateNodeInstanceRequest,
     WorkbenchAppPriceRequest,
+    WorkbenchAppQuoteAmendRequest,
     WorkbenchAppQuoteChange,
     WorkbenchAppQuoteCreateRequest,
-    WorkbenchAppQuoteEndorseRequest,
     WorkbenchAppQuoteNote,
     WorkbenchAppQuoteSaveRequest,
 )
@@ -86,7 +86,7 @@ def test_every_request_body_bounds_its_strings_lists_and_mappings() -> None:
         WorkbenchAppPriceRequest,
         WorkbenchAppQuoteCreateRequest,
         WorkbenchAppQuoteSaveRequest,
-        WorkbenchAppQuoteEndorseRequest,
+        WorkbenchAppQuoteAmendRequest,
         WorkbenchAppQuoteNote,
         *_subclasses(WorkbenchAppQuoteChange),
     ]

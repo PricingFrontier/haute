@@ -11,8 +11,8 @@
  * what it holds and shows alone, as dragging a component makes, so the components on the
  * sheet are not drawn again. Preview and the app lock the same cells, the quote_details
  * columns the app sets (`appSetColumns`), with those that are the earlier version's on an MTA
- * and a cancellation (`lockedColumns`), a quote being endorsed taking what the app says and
- * keeping its price (`EndorsingSheets`), and in both the cells Haute works out are worked
+ * and a cancellation (`lockedColumns`), a quote being amended taking what the app says and
+ * keeping its price (`AmendingSheets`), and in both the cells Haute works out are worked
  * out, whatever the values hold for them (`withWorkedOut`). Preview shows the identity its
  * sample is priced under and what change it is (`withStandIn`).
  */
@@ -21,7 +21,7 @@ import type { FormSchema, FormSpec, Page } from "../api/types"
 import { exportWorkbenchFile, isCharged, type CellsExporter } from "../api/workbench"
 import { importWorkbenchRows, type RowsImporter } from "../api/workbenchImport"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
-import useWorkbenchPreviewStore, { NOTHING_LOCKED, type EndorsingSheets } from "../stores/useWorkbenchPreviewStore"
+import useWorkbenchPreviewStore, { NOTHING_LOCKED, type AmendingSheets } from "../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { previewBasis, usePricingContext, type SamplePrice } from "../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewStore"
 import { watch, type Part } from "../utils/answers"
@@ -54,7 +54,7 @@ export interface SheetValues {
   readOnly: boolean
   /** The columns, by `columnKey`, whose cells take no typing: those the underwriter app sets, and those an MTA or a cancellation takes from the version it changes. */
   locked: ReadonlySet<string>
-  /** The tables whose rows stay the rows they are, none added or taken off: a quote's being endorsed that hold outputs. */
+  /** The tables whose rows stay the rows they are, none added or taken off: a quote's being amended that hold outputs. */
   fixedRows: ReadonlySet<string>
   /** The columns, by `columnKey`, the underwriter app sets, which nothing counts as typed. */
   appSet: ReadonlySet<string>
@@ -67,7 +67,7 @@ export interface SheetValues {
   /**
    * What runs an Import on these values: in Preview on the sample, in the app on the quote
    * while it may change; null while building, while the values may not change, while the
-   * quote is endorsed and on a cancellation, where its own cells alone take typing.
+   * quote is amended and on a cancellation, where its own cells alone take typing.
    */
   importRows: RowsImporter | null
 }
@@ -89,10 +89,10 @@ const NO_PROBLEMS: Readonly<Record<string, string>> = {}
 /**
  * The cells the values' quote marks, by `cellKey`: those breaking their column's rules
  * (`quoteProblems`), and a typed index's blank, repeated or too long (`quoteIndexProblems`),
- * which stops the quote's pricing and its save. Of a quote being endorsed, only the cells it
+ * which stops the quote's pricing and its save. Of a quote being amended, only the cells it
  * changes are held to their columns' rules (`held`).
  */
-const cellProblems = (form: FormSpec, quoted: FormSchema, rows: RowsByTable, held?: EndorsingSheets["held"]): Readonly<Record<string, string>> => ({
+const cellProblems = (form: FormSpec, quoted: FormSchema, rows: RowsByTable, held?: AmendingSheets["held"]): Readonly<Record<string, string>> => ({
   ...quoteProblems(quoted, rows, held),
   ...indexProblemCells(quoteIndexProblems(form, rows)),
 })
@@ -284,7 +284,7 @@ export function useSampleValues(active = true): SheetValues {
  * The underwriter app's quote: priced as it is entered, whatever its cells hold, checked
  * against the columns' rules once anything beyond its defaults is typed while it may
  * change, and read as the server makes the quote, without the values the sheets hide. One
- * being endorsed keeps its price for whatever is typed, and the cells Haute works out.
+ * being amended keeps its price for whatever is typed, and the cells Haute works out.
  */
 export function useQuoteValues(active = true): SheetValues {
   const form = useWorkbenchFormStore((s) => (active ? s.form : null))
@@ -293,7 +293,7 @@ export function useQuoteValues(active = true): SheetValues {
   const setCell = useWorkbenchPreviewStore((s) => s.setCell)
   const setRows = useWorkbenchPreviewStore((s) => s.setRows)
   const readOnly = useWorkbenchPreviewStore((s) => s.readOnly)
-  const endorsing = useWorkbenchPreviewStore((s) => s.endorsing)
+  const amending = useWorkbenchPreviewStore((s) => s.amending)
   const earliest = useWorkbenchPreviewStore((s) => s.earliest)
   const exportCells = useWorkbenchPreviewStore((s) => s.exporter)
   const importer = useWorkbenchPreviewStore((s) => s.importer)
@@ -302,9 +302,9 @@ export function useQuoteValues(active = true): SheetValues {
     () => {
       if (form === null || schema === null) return quote
       const placed = withPresetRows(schema, quote)
-      return endorsing === null ? withWorkedOut(form, quote, placed, price, earliest, readOnly) : placed
+      return amending === null ? withWorkedOut(form, quote, placed, price, earliest, readOnly) : placed
     },
-    [form, schema, quote, price, earliest, readOnly, endorsing],
+    [form, schema, quote, price, earliest, readOnly, amending],
   )
   const shown = useMemo(() => (form === null ? NO_VISIBILITY : withPrice(form, quote, sheetVisibility(form, quote), price)), [form, quote, price])
   const visibility = useSteadyVisibility(shown)
@@ -312,17 +312,17 @@ export function useQuoteValues(active = true): SheetValues {
   // What takes no typing on the quote by what it is: one set for the same schema and change.
   const type = transactionType(quote)
   const appSet = appSetColumns(form, type)
-  const locked = endorsing?.locked ?? lockedColumns(form, quote)
-  const fixedRows = endorsing?.fixedRows ?? NOTHING_LOCKED
+  const locked = amending?.locked ?? lockedColumns(form, quote)
+  const fixedRows = amending?.fixedRows ?? NOTHING_LOCKED
   // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
   const typed = useMemo(() => !readOnly && form !== null && quoteEligible(form, quote, appSet), [readOnly, form, quote, appSet])
-  const problems = useMemo(() => (typed && form !== null ? cellProblems(form, quoted, rows, endorsing?.held) : NO_PROBLEMS), [typed, form, quoted, rows, endorsing])
+  const problems = useMemo(() => (typed && form !== null ? cellProblems(form, quoted, rows, amending?.held) : NO_PROBLEMS), [typed, form, quoted, rows, amending])
   const typedBasis = useMemo(() => (form === null ? "" : basisOf(form, quote, visibility.hidden)), [form, visibility, quote])
-  // The agreed price is current whatever an endorsement types.
-  const basis = endorsing !== null && price !== null ? price.basis : typedBasis
+  // The agreed price is current whatever an amendment types.
+  const basis = amending !== null && price !== null ? price.basis : typedBasis
   const importRows = useMemo<RowsImporter | null>(
-    () => (importer === null || readOnly || endorsing !== null || type === "cancellation" ? null : (componentId, file) => importer(componentId, quote, file)),
-    [importer, readOnly, endorsing, type, quote],
+    () => (importer === null || readOnly || amending !== null || type === "cancellation" ? null : (componentId, file) => importer(componentId, quote, file)),
+    [importer, readOnly, amending, type, quote],
   )
   return useMemo<SheetValues>(
     () => ({ rows, setCell, setRows, price, basis, problems, visibility, quoted, readOnly, locked, fixedRows, appSet, exportCells, importRows }),

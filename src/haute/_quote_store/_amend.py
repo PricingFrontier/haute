@@ -1,8 +1,8 @@
-"""What an endorsement changes of a quote (specs/workbench, Endorse).
+"""What an amendment changes of a quote (specs/workbench, Amend).
 
-An endorsement sends the sheets back as they were opened, with the wording changed, and keeps
-the price that was agreed. :func:`endorsed` compares them with the rows stored, once, and gives
-the one list of changes that the endorsement is checked by, priced as, written from and
+An amendment sends the sheets back as they were opened, with its details changed, and keeps
+the price that was agreed. :func:`amended` compares them with the rows stored, once, and gives
+the one list of changes that the amendment is checked by, priced as, written from and
 remembered by. A row of a many-row table is told by its stored index, which the sheets carry with
 it (:data:`haute._quote_store._rows.ROW_KEY`), so one taken off the top of a numbered table is
 one row off and not every row changed. :func:`write` writes the changes and no other cell, a row
@@ -59,7 +59,7 @@ Change = dict[str, Any]
 
 @dataclass(slots=True)
 class TableWrites:
-    """What an endorsement writes of one table, each row by its stored index, None for a one-row
+    """What an amendment writes of one table, each row by its stored index, None for a one-row
     table's: the cells changed, the rows taken off, those moved to another index and the rows
     added."""
 
@@ -70,8 +70,8 @@ class TableWrites:
 
 
 @dataclass(frozen=True, slots=True)
-class Endorsed:
-    """An endorsement worked out: its *changes* as the history keeps them, in the form's order,
+class Amended:
+    """An amendment worked out: its *changes* as the history keeps them, in the form's order,
     every table's *rows* with them made, and what each table's *writes* are."""
 
     changes: list[Change]
@@ -79,11 +79,11 @@ class Endorsed:
     writes: dict[str, TableWrites]
 
 
-def endorsed(
+def amended(
     form: FormSpec, label: str, rows: Mapping[str, Rows], values: Values, kept: KeptColumns
-) -> Endorsed:
-    """The endorsement *values*, sent back from the sheets the quote *label* was opened to
-    endorse on, makes of its stored *rows*. Refused, with nothing to write, when it changes the
+) -> Amended:
+    """The amendment *values*, sent back from the sheets the quote *label* was opened to
+    amend on, makes of its stored *rows*. Refused, with nothing to write, when it changes the
     quote's name, its dates, what says what a change is or what it charges; adds, takes off or
     renames a row whose price is kept beside it; holds a changed value that is not its column's
     or breaks a rule of it; or changes nothing."""
@@ -121,11 +121,11 @@ def endorsed(
     comparison.refuse_broken()
     if not comparison.changes:
         raise QuoteStoreError(f"Nothing of {label} has changed, so there is nothing to amend.")
-    return Endorsed(comparison.changes, after, writes)
+    return Amended(comparison.changes, after, writes)
 
 
 def _details(form: FormSpec, label: str, opened: Values, values: Values) -> dict[str, Any]:
-    """The ``quote_details`` row an endorsement sends, what the app sets as it was opened;
+    """The ``quote_details`` row an amendment sends, what the app sets as it was opened;
     refused when it holds another name or date."""
     [held] = opened.get(QUOTE_DETAILS_NAME) or [{}]
     sent = next(iter(values.get(QUOTE_DETAILS_NAME) or []), {})
@@ -140,7 +140,7 @@ def _details(form: FormSpec, label: str, opened: Values, values: Values) -> dict
 
 
 def _transaction(form: FormSpec, label: str, opened: Values, values: Values) -> dict[str, Any]:
-    """The ``transaction_details`` row an endorsement sends, Haute's columns of it as they were
+    """The ``transaction_details`` row an amendment sends, Haute's columns of it as they were
     opened; refused when any of what is typed there, what says what a change is among it, is sent
     otherwise."""
     held, sent = (next(iter(each.get(TRANSACTION_NAME) or []), {}) for each in (opened, values))
@@ -327,7 +327,7 @@ class _Comparison:
         was: Mapping[str, Any],
         sent: Mapping[str, Any],
     ) -> dict[str, Any]:
-        """The cells of a row the endorsement changes, by column, each by its value after: the
+        """The cells of a row the amendment changes, by column, each by its value after: the
         *stored* row, *now* the values the sheets send for it, *was* and *sent* its cells as it
         was opened and as it is sent. One the sheets hide is left alone, and one they did not
         show before is written as a save would write it, whatever was entered."""
@@ -385,7 +385,7 @@ class _Comparison:
                 rows.append(key)
 
     def refuse_broken(self) -> None:
-        """Refuse an endorsement whose values break a rule of their columns, naming each."""
+        """Refuse an amendment whose values break a rule of their columns, naming each."""
         failing = [
             check_text(self.form, Check(kind, table, column, passed=False, rows=tuple(rows)))
             for (kind, table, column), rows in self.broken.items()

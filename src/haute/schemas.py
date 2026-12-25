@@ -886,8 +886,8 @@ class WorkbenchAppQuote(BaseModel):
     #: The earliest day a change can take effect on: this one's own, at quote, and otherwise one
     #: made of it; null when it is not known.
     earliest: str | None = None
-    #: How many endorsements it has had, whatever was saved since.
-    endorsements: int
+    #: How many amendments it has had, whatever was saved since.
+    amendments: int
     #: What was done since an MTA or a cancellation at quote was made that it would undo, said
     #: as a clause; null while it can still be priced, saved and actioned, and for any other.
     out_of_date: str | None = None
@@ -1102,17 +1102,17 @@ class WorkbenchAppQuoteUndo(WorkbenchAppQuoteBind):
     reason: str = Field(min_length=1, max_length=1000)
 
 
-class WorkbenchAppQuoteEndorsing(WorkbenchAppQuoteResponse):
-    """A quote opened to endorse: each row of its many-row tables names the stored row it is, and
-    ``leaves`` is the label of each MTA and cancellation at quote that endorsing it leaves out of
+class WorkbenchAppQuoteAmending(WorkbenchAppQuoteResponse):
+    """A quote opened to amend: each row of its many-row tables names the stored row it is, and
+    ``leaves`` is the label of each MTA and cancellation at quote that amending it leaves out of
     date."""
 
     leaves: list[str] = Field(default_factory=list)
 
 
-class WorkbenchAppQuoteEndorseRequest(BaseModel):
-    """An endorsement of ``version`` of a quote: ``values`` as they stand on the sheets it was
-    opened to endorse on. ``operation`` makes a repeated one write once.
+class WorkbenchAppQuoteAmendRequest(BaseModel):
+    """An amendment of ``version`` of a quote: ``values`` as they stand on the sheets it was
+    opened to amend on. ``operation`` makes a repeated one write once.
     ``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it
     is applied all the same."""
 
@@ -1132,7 +1132,7 @@ class WorkbenchAppQuoteEndorseRequest(BaseModel):
 
 
 class WorkbenchAppQuoteChanged(BaseModel):
-    """What an endorsement changed: a cell, by its ``column`` and its values ``before`` and
+    """What an amendment changed: a cell, by its ``column`` and its values ``before`` and
     ``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is
     its index as it was before, null in a one-row table."""
 
@@ -1146,15 +1146,15 @@ class WorkbenchAppQuoteChanged(BaseModel):
 
 
 class WorkbenchAppWarnedRow(BaseModel):
-    """An output's value in a row as the quote is stored and as it would be endorsed."""
+    """An output's value in a row as the quote is stored and as it would be amended."""
 
     row: str | None = None
     stored: Any = None
-    endorsed: Any = None
+    amended: Any = None
 
 
-class WorkbenchAppEndorsementWarning(BaseModel):
-    """Where pricing a quote as it would be endorsed differs from pricing it as it is stored: an
+class WorkbenchAppAmendmentWarning(BaseModel):
+    """Where pricing a quote as it would be amended differs from pricing it as it is stored: an
     ``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and
     ``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``."""
 
@@ -1163,23 +1163,23 @@ class WorkbenchAppEndorsementWarning(BaseModel):
     column: str | None = None
     rows: list[WorkbenchAppWarnedRow] = Field(default_factory=list)
     more: int = 0
-    which: Literal["stored", "endorsed"] | None = None
+    which: Literal["stored", "amended"] | None = None
     problem: str | None = None
 
 
-class WorkbenchAppEndorsementCheck(BaseModel):
-    """What an endorsement was warned of, and the text that confirms it sent back."""
+class WorkbenchAppAmendmentCheck(BaseModel):
+    """What an amendment was warned of, and the text that confirms it sent back."""
 
-    warnings: list[WorkbenchAppEndorsementWarning]
+    warnings: list[WorkbenchAppAmendmentWarning]
     confirm: str
 
 
-class WorkbenchAppQuoteEndorseResponse(BaseModel):
-    """The quote as an endorsement left it, or the ``check`` it is to be confirmed after, with
+class WorkbenchAppQuoteAmendResponse(BaseModel):
+    """The quote as an amendment left it, or the ``check`` it is to be confirmed after, with
     nothing written."""
 
     opened: WorkbenchAppQuoteResponse | None = None
-    check: WorkbenchAppEndorsementCheck | None = None
+    check: WorkbenchAppAmendmentCheck | None = None
 
 
 class WorkbenchAppQuoteExport(WorkbenchAppQuoteChange):
@@ -1239,7 +1239,7 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
         "bound",
         "actioned",
         "undone",
-        "endorsed",
+        "amended",
         "declined",
         "not_taken_up",
         "noted",
@@ -1254,9 +1254,9 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
     priced_release: str | None = None
     #: A save's: what it worked out that the quote charges; null when that was nothing.
     charge: WorkbenchAppSavedCharge | None = None
-    #: An endorsement's: what it changed and what it was warned of.
+    #: An amendment's: what it changed and what it was warned of.
     changes: list[WorkbenchAppQuoteChanged] = Field(default_factory=list)
-    warnings: list[WorkbenchAppEndorsementWarning] = Field(default_factory=list)
+    warnings: list[WorkbenchAppAmendmentWarning] = Field(default_factory=list)
 
 
 class WorkbenchAppRelatedQuote(BaseModel):

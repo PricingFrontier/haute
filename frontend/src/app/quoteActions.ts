@@ -145,7 +145,7 @@ export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | 
 }
 
 /** Whether `quote` is amended, its price kept: bound, or an actioned MTA. */
-export const takesEndorsement = (quote: WorkbenchAppQuote): boolean => (quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
+export const takesAmendment = (quote: WorkbenchAppQuote): boolean => (quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
 
 type Saved = Pick<WorkbenchAppQuote, "priced_release" | "details">
 
@@ -162,8 +162,8 @@ export function savedBlock(quote: Saved, release: string | undefined): string | 
   return quote.details[QUOTE_DETAILS.validation_passed] === false ? "The quote does not pass Validation" : null
 }
 
-/** Why such a `quote` is not endorsed: another option of its term is bound, or a later version of it stands. */
-export const endorseBlock = (quote: Versions): string | null => supersededBy(quote)
+/** Why such a `quote` is not amended: another option of its term is bound, or a later version of it stands. */
+export const amendBlock = (quote: Versions): string | null => supersededBy(quote)
 
 /** That an option of the term after `quote`'s is bound, naming it; null while none is. */
 export const nextBound = (quote: Pick<WorkbenchAppQuote, "reference" | "next_bound">): string | null =>

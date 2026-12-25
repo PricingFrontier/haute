@@ -1,7 +1,7 @@
-"""Endorsing a quote through the underwriter app's routes (specs/workbench, Endorse): the wording
+"""Amending a quote through the underwriter app's routes (specs/workbench, Amend): the details
 changed at the price it was agreed at, after pricing it as it is stored and as it would be
-endorsed; what the difference between the two warns of; and a warning confirmed with a reason.
-What an endorsement changes and refuses is the book's (tests/test_quote_book_endorse.py)."""
+amended; what the difference between the two warns of; and a warning confirmed with a reason.
+What an amendment changes and refuses is the book's (tests/test_quote_book_amend.py)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import haute._workbench_app
 from haute._project_context import current_project
 from haute._quote_store import StoreLocation, store_url
 from haute._workbench_app import create_app
-from haute._workbench_app_endorse import WARNED_ROWS, Confirmations, price_warnings
+from haute._workbench_app_amend import WARNED_ROWS, Confirmations, price_warnings
 from haute._workbench_form import FormSpec
 from haute._workbench_transaction import TransactionType
 from haute.errors import RequestRefusedError
@@ -88,16 +88,14 @@ def _bound(page: Page) -> dict[str, Any]:
     return quote
 
 
-def _to_endorse(page: Page, quote: dict[str, Any], **typed: str) -> dict[str, Any]:
-    """The sheets *quote* opens to endorse on, with *typed* in its policy."""
-    values: dict[str, Any] = _ok(page.client.get(f"{address(quote)}/endorse", headers=ANA))[
-        "values"
-    ]
+def _to_amend(page: Page, quote: dict[str, Any], **typed: str) -> dict[str, Any]:
+    """The sheets *quote* opens to amend on, with *typed* in its policy."""
+    values: dict[str, Any] = _ok(page.client.get(f"{address(quote)}/amend", headers=ANA))["values"]
     values["policy_details"][0].update(typed)
     return values
 
 
-def _endorse(
+def _amend(
     page: Page,
     quote: dict[str, Any],
     values: dict[str, Any],
@@ -112,7 +110,7 @@ def _endorse(
         "values": values,
         **fields,
     }
-    return page.client.post(f"{address(quote)}/endorse", json=body, headers=headers)
+    return page.client.post(f"{address(quote)}/amend", json=body, headers=headers)
 
 
 def _opened(page: Page, quote: dict[str, Any]) -> dict[str, Any]:
@@ -134,23 +132,23 @@ def pricings(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return counted
 
 
-def test_a_wording_no_output_reads_is_endorsed_at_once(page: Page, pricings: list[int]) -> None:
+def test_a_wording_no_output_reads_is_amended_at_once(page: Page, pricings: list[int]) -> None:
     bound = _bound(page)
     before = _opened(page, bound)
     pricings.clear()
 
     key = page.key()
-    values = _to_endorse(page, bound, wording="All risks but war")
-    answer = _ok(_endorse(page, bound, values, JO, operation=key))
+    values = _to_amend(page, bound, wording="All risks but war")
+    answer = _ok(_amend(page, bound, values, JO, operation=key))
 
     assert answer["check"] is None and len(pricings) == 2
     opened = answer["opened"]
     assert opened == {**_opened(page, bound), "moved": False}
     assert opened["values"]["policy_details"] == [{**POLICY, "wording": "All risks but war"}]
     assert (opened["tables"], opened["quote"]["stage"]) == (before["tables"], "bound")
-    assert (opened["quote"]["endorsements"], opened["quote"]["earliest"]) == (1, bound["earliest"])
+    assert (opened["quote"]["amendments"], opened["quote"]["earliest"]) == (1, bound["earliest"])
     entry = page.activity(bound)["entries"][-1]
-    assert (entry["action"], entry["actor"]) == ("endorsed", "jo@example.com")
+    assert (entry["action"], entry["actor"]) == ("amended", "jo@example.com")
     assert (entry["reason"], entry["warnings"]) == (None, [])
     assert entry["changes"] == [
         {
@@ -164,7 +162,7 @@ def test_a_wording_no_output_reads_is_endorsed_at_once(page: Page, pricings: lis
         }
     ]
     # Sent again after its answer was lost, it is answered with what it wrote.
-    assert _ok(_endorse(page, bound, values, JO, operation=key)) == answer
+    assert _ok(_amend(page, bound, values, JO, operation=key)) == answer
     assert len(page.activity(bound)["entries"]) == 5 and len(pricings) == 2
 
 
@@ -173,14 +171,14 @@ def test_a_premium_that_differs_is_warned_of_alone_and_kept_as_agreed_once_confi
 ) -> None:
     bound = _bound(page)
     before = _opened(page, bound)
-    values = _to_endorse(page, bound, exposure="1200", wording="All risks: referred")
+    values = _to_amend(page, bound, exposure="1200", wording="All risks: referred")
     pricings.clear()
 
-    warned = _ok(_endorse(page, bound, values))
+    warned = _ok(_amend(page, bound, values))
 
     assert warned["opened"] is None
     assert [
-        (one["table"], one["column"], one["rows"][0]["stored"], one["rows"][0]["endorsed"])
+        (one["table"], one["column"], one["rows"][0]["stored"], one["rows"][0]["amended"])
         for one in warned["check"]["warnings"]
     ] == [
         ("transaction_details", "full_term_premium", 500.0, 600.0),
@@ -189,20 +187,20 @@ def test_a_premium_that_differs_is_warned_of_alone_and_kept_as_agreed_once_confi
     assert _opened(page, bound) == before
     confirm = {"confirmed": warned["check"]["confirm"], "reason": "Agreed with the broker"}
     # What was warned of is what is confirmed: not another change, or no reason.
-    other = _to_endorse(page, bound, exposure="1300", wording="All risks: referred")
+    other = _to_amend(page, bound, exposure="1300", wording="All risks: referred")
     for sent, fields in (
         (other, confirm),
         (values, {**confirm, "confirmed": confirm["confirmed"].replace("600", "501")}),
     ):
-        refused = _endorse(page, bound, sent, **fields)
+        refused = _amend(page, bound, sent, **fields)
         assert refused.status_code == 409, refused.text
-        assert refused.json()["detail"]["error_code"] == "endorsement_unconfirmed"
-    assert _endorse(page, bound, values, confirmed=confirm["confirmed"]).status_code == 422
-    assert _endorse(page, bound, values, reason="Why not").status_code == 422
+        assert refused.json()["detail"]["error_code"] == "amendment_unconfirmed"
+    assert _amend(page, bound, values, confirmed=confirm["confirmed"]).status_code == 422
+    assert _amend(page, bound, values, reason="Why not").status_code == 422
     assert _opened(page, bound) == before
 
     pricings.clear()
-    done = _ok(_endorse(page, bound, values, **confirm))["opened"]
+    done = _ok(_amend(page, bound, values, **confirm))["opened"]
 
     assert pricings == []
     assert done["tables"] == before["tables"]
@@ -217,23 +215,23 @@ def test_a_validation_that_starts_to_fail_and_a_price_that_cannot_be_made_are_wa
 ) -> None:
     bound = _bound(page)
 
-    values = _to_endorse(page, bound, wording="With fireworks")
-    [failing] = _ok(_endorse(page, bound, values))["check"]["warnings"]
+    values = _to_amend(page, bound, wording="With fireworks")
+    [failing] = _ok(_amend(page, bound, values))["check"]["warnings"]
     assert (failing["kind"], failing["column"]) == ("validation", "insurable")
-    assert failing["rows"] == [{"row": None, "stored": True, "endorsed": False}]
+    assert failing["rows"] == [{"row": None, "stored": True, "amended": False}]
 
-    values = _to_endorse(page, bound, state="ZZ")
-    check = _ok(_endorse(page, bound, values))["check"]
+    values = _to_amend(page, bound, state="ZZ")
+    check = _ok(_amend(page, bound, values))["check"]
     [unpriced] = check["warnings"]
-    assert (unpriced["kind"], unpriced["which"]) == ("unpriced", "endorsed")
+    assert (unpriced["kind"], unpriced["which"]) == ("unpriced", "amended")
     assert unpriced["problem"]
-    done = _endorse(page, bound, values, confirmed=check["confirm"], reason="Moved to a new state")
+    done = _amend(page, bound, values, confirmed=check["confirm"], reason="Moved to a new state")
     assert _ok(done)["opened"]["quote"]["stage"] == "bound"
-    # Stored so now, neither is priced, and it can still be endorsed.
-    values = _to_endorse(page, bound, wording="All risks but war")
+    # Stored so now, neither is priced, and it can still be amended.
+    values = _to_amend(page, bound, wording="All risks but war")
     bound = _opened(page, bound)["quote"]
-    warnings = _ok(_endorse(page, bound, values))["check"]["warnings"]
-    assert [one["which"] for one in warnings] == ["stored", "endorsed"]
+    warnings = _ok(_amend(page, bound, values))["check"]["warnings"]
+    assert [one["which"] for one in warnings] == ["stored", "amended"]
 
 
 def test_rates_moved_since_warn_of_nothing(page: Page, tmp_path: Path) -> None:
@@ -244,20 +242,20 @@ def test_rates_moved_since_warn_of_nothing(page: Page, tmp_path: Path) -> None:
     with TestClient(create_app(release, store=store)) as client:
         dearer = Page(client)
         dearer.operations = page.operations
-        values = _to_endorse(dearer, bound, wording="All risks but war")
+        values = _to_amend(dearer, bound, wording="All risks but war")
         # One drawn for the release before is reloaded first.
-        assert _endorse(page, bound, values, release=dearer.release).status_code == 409
+        assert _amend(page, bound, values, release=dearer.release).status_code == 409
 
-        done = _ok(_endorse(dearer, bound, values))
+        done = _ok(_amend(dearer, bound, values))
 
         assert done["check"] is None
         assert done["opened"]["tables"] == before["tables"]
         assert done["opened"]["quote"]["priced_release"] == page.release
 
 
-def test_an_mta_is_endorsed_on_its_own_details_at_what_it_was_charged(page: Page) -> None:
-    """Priced for the full term as it is stored and as it would be endorsed, not for what it
-    changes, on the rates it was priced at, whichever day the endorsement is from."""
+def test_an_mta_is_amended_on_its_own_details_at_what_it_was_charged(page: Page) -> None:
+    """Priced for the full term as it is stored and as it would be amended, not for what it
+    changes, on the rates it was priced at, whichever day the amendment is from."""
     bound = _bound(page)
     names = ("reference", "option", "content_version")
     source = {**{name: bound[name] for name in names}, "relation": "mta"}
@@ -269,26 +267,26 @@ def test_an_mta_is_endorsed_on_its_own_details_at_what_it_was_charged(page: Page
     made = _ok(page.create(source=source, values=typed, reference=None))["quote"]
     entry = {name: made[name] for name in ("reference", "option")}
     saved = _ok(page.save(made, values=typed, shown=_shown(page, typed, entry=entry)))["quote"]
-    assert _ok(page.client.get(f"{address(bound)}/endorse", headers=ANA))["leaves"] == [
+    assert _ok(page.client.get(f"{address(bound)}/amend", headers=ANA))["leaves"] == [
         saved["label"]
     ]
     actioned = _ok(page.change(saved, "action", operation=page.key()))["quote"]
     before = _opened(page, actioned)
     assert before["charge"]["total"] == round(300 * 245 / 365, 2)
 
-    values = _to_endorse(page, actioned, exposure="1700")
-    check = _ok(_endorse(page, actioned, values))["check"]
+    values = _to_amend(page, actioned, exposure="1700")
+    check = _ok(_amend(page, actioned, values))["check"]
 
     [warned] = check["warnings"]
     assert (warned["table"], warned["column"]) == ("transaction_details", "full_term_premium")
-    assert warned["rows"] == [{"row": None, "stored": 800.0, "endorsed": 850.0}]
-    done = _endorse(page, actioned, values, confirmed=check["confirm"], reason="Agreed")
+    assert warned["rows"] == [{"row": None, "stored": 800.0, "amended": 850.0}]
+    done = _amend(page, actioned, values, confirmed=check["confirm"], reason="Agreed")
     opened = _ok(done)["opened"]
     assert (opened["charge"], opened["tables"]) == (before["charge"], before["tables"])
     [transaction] = opened["values"]["transaction_details"]
     assert transaction["rating_date"] == YEAR["inception_date"]
-    # The version it changed takes no more endorsements.
-    refused = page.client.get(f"{address(bound)}/endorse", headers=ANA)
+    # The version it changed takes no more amendments.
+    refused = page.client.get(f"{address(bound)}/amend", headers=ANA)
     assert refused.status_code == 409
     assert "amend it rather than" in refused.json()["detail"]["message"]
 
@@ -297,23 +295,23 @@ def test_an_app_too_busy_to_price_warns_of_nothing_and_writes_nothing(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bound = _bound(page)
-    values = _to_endorse(page, bound, wording="All risks but war")
+    values = _to_amend(page, bound, wording="All risks but war")
 
     def busy(*args: Any, **kwargs: Any) -> Any:
         raise RequestRefusedError("The app is busy", status_code=503)
 
     monkeypatch.setattr("haute._workbench_app.quote_request", busy)
-    assert _endorse(page, bound, values).status_code == 503
+    assert _amend(page, bound, values).status_code == 503
     assert _opened(page, bound)["quote"]["version"] == bound["version"]
 
 
-def test_a_quote_another_is_editing_is_not_endorsed(page: Page) -> None:
+def test_a_quote_another_is_editing_is_not_amended(page: Page) -> None:
     bound = _bound(page)
-    values = _to_endorse(page, bound, wording="All risks but war")
+    values = _to_amend(page, bound, wording="All risks but war")
     session = {"session": "a-tab-of-jos"}
     _ok(page.client.post(f"{address(bound)}/edit", json=session, headers=JO))
 
-    refused = _endorse(page, bound, values)
+    refused = _amend(page, bound, values)
 
     assert refused.status_code == 409
     assert refused.json()["detail"]["error_code"] == "quote_being_edited"
@@ -348,13 +346,13 @@ def _layers(*premiums: float, placed: bool = True) -> list[dict[str, Any]]:
 def test_a_validations_rows_are_compared_by_their_index_and_the_first_of_many_shown() -> None:
     form = _priced_form()
     stored = {"items": [{"row_number": 2, "item_premium": 1.0}], "layers": _layers(1.0, 2.0)}
-    endorsed = {
+    amended = {
         "items": [{"row_number": 2, "item_premium": 1.0 + 1e-12}],
         "layers": [*_layers(1.0, 3.0), *_layers(*[5.0] * 32, placed=False)[2:]],
     }
 
     # The layers' own premiums move too, and are not listed: the policy's premium says it.
-    [placed] = price_warnings(form, "new", stored, endorsed, 1e-9)
+    [placed] = price_warnings(form, "new", stored, amended, 1e-9)
 
     assert (placed["kind"], placed["column"], len(placed["rows"]), placed["more"]) == (
         "validation",
@@ -362,29 +360,29 @@ def test_a_validations_rows_are_compared_by_their_index_and_the_first_of_many_sh
         WARNED_ROWS,
         30 - WARNED_ROWS,
     )
-    assert placed["rows"][0] == {"row": "3", "stored": None, "endorsed": False}
+    assert placed["rows"][0] == {"row": "3", "stored": None, "amended": False}
     # One failing already is no news.
     stored["layers"] = _layers(1.0, 2.0, placed=False)
-    assert price_warnings(form, "new", stored, endorsed, 1e-9) == []
+    assert price_warnings(form, "new", stored, amended, 1e-9) == []
 
 
 def test_a_new_quotes_fee_is_compared_as_the_pipelines_and_an_mtas_as_nobodys() -> None:
     form = _priced_form()
 
     def warned(kind: TransactionType, fee: float) -> list[Any]:
-        stored, endorsed = (
+        stored, amended = (
             {"transaction_details": {"full_term_premium": 100.0, "fee": each}}
             for each in (25.0, fee)
         )
-        found = price_warnings(form, kind, stored, endorsed, 1e-9)
+        found = price_warnings(form, kind, stored, amended, 1e-9)
         return [(one["table"], one["column"], one["rows"]) for one in found]
 
-    rows = [{"row": None, "stored": 25.0, "endorsed": 40.0}]
+    rows = [{"row": None, "stored": 25.0, "amended": 40.0}]
     assert warned("new", 40.0) == [("transaction_details", "fee", rows)]
     assert warned("new", 25.0) == warned("mta", 40.0) == []
 
 
-def test_a_confirmation_is_of_one_endorsement_and_one_app() -> None:
+def test_a_confirmation_is_of_one_amendment_and_one_app() -> None:
     app, other = Confirmations(), Confirmations()
     warnings = [{"kind": "unpriced", "which": "stored", "problem": "It cost £5. Try again."}]
     asked = ["A-1", 1, 3, [{"table": "policy", "after": "Café"}]]

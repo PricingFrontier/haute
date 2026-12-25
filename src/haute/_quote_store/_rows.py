@@ -78,7 +78,7 @@ PricedTables = dict[str, list[Any]]
 #: name, so it is never a cell.
 KEPT_KEY = "$kept"
 #: The field of a many-row table's row naming the stored row it is, by :func:`row_key`, on the
-#: sheets of a quote opened to endorse, and like the kept field in every other way.
+#: sheets of a quote opened to amend, and like the kept field in every other way.
 ROW_KEY = "$row"
 #: Each input table's kept columns, by table name, each by its name and kind.
 KeptColumns = Mapping[str, Sequence[tuple[str, str]]]

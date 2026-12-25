@@ -18,22 +18,22 @@ from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
 from tests._workbench_helpers import documented_sql, entry_rows
 from tests.test_quote_book import ANA, RELEASE, bind, make, op, save, sql, store, undo
-from tests.test_quote_book_changes import action
-from tests.test_quote_book_endorse import (
+from tests.test_quote_book_amend import (
     AS_AN_MTA,
     DOCUMENT,
     VALUES,
-    endorse,
+    amend,
     form_of,
     opened_on,
     sheets,
 )
+from tests.test_quote_book_changes import action
 
 __all__ = ["store"]
 
 
 def _charging() -> FormSpec:
-    """The endorsement tests' form, whose ``transaction_details`` also holds the days laid up,
+    """The amendment tests' form, whose ``transaction_details`` also holds the days laid up,
     typed, and a levy the pipeline prices."""
     spec = form_of().model_dump(mode="json", by_alias=True)
     details = spec["schema"]["tables"][1]
@@ -265,7 +265,7 @@ def test_an_amendment_changes_what_a_project_adds_and_no_amount_haute_keeps(
     # What a page sends as worked out is not read.
     sheet["transaction_details"][0].update(laid_up_days="45", premium_charged="9")
 
-    endorse(book, quote, sheet)
+    amend(book, quote, sheet)
 
     assert _of(store) == CHARGED
     # What the pipeline priced is as it was.
@@ -390,7 +390,7 @@ def test_a_policy_cancelled_from_inception_costs_nothing_or_the_fees_it_keeps(
     mta = action(book, _price(book, quote, full_term_premium=1400.1, typed={"fee": "25"}))
     sheet = sheets(book, mta)
     sheet["policy"][0]["address"] = "2 Low Rd"
-    amended = endorse(book, mta, sheet).quote
+    amended = amend(book, mta, sheet).quote
     held = _of(store, 2)
 
     def cancelled(**details: Any) -> Any:
@@ -500,7 +500,7 @@ def test_an_amendment_leaves_the_fee_the_pipeline_filled(book: QuoteBook, store:
     bound = bind(book, _final(book, _saved(book, make(book, values=TYPED), fee=100.0)))
     sheet = sheets(book, bound)
     sheet["policy"][0]["address"] = "2 Low Rd"
-    endorse(book, bound, sheet)
+    amend(book, bound, sheet)
     assert _fees(store) == [(100.0, 100.0)]
 
 
@@ -607,7 +607,7 @@ def test_an_amendment_that_would_change_what_an_entry_charges_is_refused(
     sheet["transaction_details"][0].update(laid_up_days="45", fee="9")
 
     with pytest.raises(QuoteStoreError, match="neither what A-1/2 is nor what it charges"):
-        endorse(book, mta, sheet)
+        amend(book, mta, sheet)
 
     assert _of(store, 2) == held
 

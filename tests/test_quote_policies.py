@@ -57,6 +57,7 @@ from tests.test_quote_book import (
     store,
     undo,
 )
+from tests.test_quote_book_amend import amend
 from tests.test_quote_book_changes import (
     MIDYEAR,
     action,
@@ -65,7 +66,6 @@ from tests.test_quote_book_changes import (
     change,
     save_change,
 )
-from tests.test_quote_book_endorse import endorse
 
 #: The year after the policy's, from the day its own ends and from the day after.
 SAME_DAY = {"inception_date": "2027-12-31", "expiry_date": "2028-12-30"}
@@ -423,9 +423,9 @@ def test_no_term_of_a_reference_renewed_from_an_mta_undone_goes_further(
 
 def _worded(book: QuoteBook) -> Any:
     held = book.get("A-1", 1)
-    sheets = book.endorsing("A-1", 1).opened.values
+    sheets = book.amending("A-1", 1).opened.values
     sheets["quote_details"][0]["broker"] = f"Marsh {held.version}"
-    return endorse(book, held, sheets)
+    return amend(book, held, sheets)
 
 
 def _changed(book: QuoteBook) -> Any:

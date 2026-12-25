@@ -100,8 +100,8 @@ describe("PolicyPage", () => {
 
   it("shows who a policy is for, where it stands and every entry of each term", async () => {
     const other = option({ option: 2, bound_option: 1, current_option: 3, assignee: "jo@example.com" }, { validation_passed: false })
-    const mta = changeQuote({ option: 3, stage: "actioned", current_option: 3, endorsements: 2 })
-    const stale = changeQuote({ option: 4, current_option: 3, out_of_date: "ABC-1/3 was actioned since", endorsements: 1 })
+    const mta = changeQuote({ option: 3, stage: "actioned", current_option: 3, amendments: 2 })
+    const stale = changeQuote({ option: 4, current_option: 3, out_of_date: "ABC-1/3 was actioned since", amendments: 1 })
     const renewal = option({ option: 5, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 3, archived: true }, { inception_date: "2027-01-01", expiry_date: null })
     const policy = policyOf([{ ...BOUND, current_option: 3 }, other, mta, stale, renewal], { status: "bound", leads: 3, cancelled_from: null, renews_on: null })
     await show({ ...policy, entries: policy.entries.map((entry) => (entry.option === 3 ? { ...entry, details: { ...entry.details, insured: "Acme", broker: "Marsh" } } : entry)) })
@@ -425,7 +425,7 @@ describe("PolicyPage", () => {
     expect([keys[0] === keys[1], keys[1] === keys[2]]).toEqual([false, true])
   })
 
-  it("opens a bound entry to edit for its wording to be amended there", async () => {
+  it("opens a bound entry to edit for its details to be amended there", async () => {
     await show(policyOf([BOUND]))
     pick("ABC-1/1", "Amend")
     await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/1/edit"))

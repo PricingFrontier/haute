@@ -2056,7 +2056,7 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
                 "restore": {"version": 1},
                 "final": {"version": 1},
                 "reopen": {"version": 1, "reason": "Broker asked"},
-                "endorse": {
+                "amend": {
                     **body,
                     "operation": "operation-000003",
                     "version": 1,
@@ -2067,7 +2067,7 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
                 client.post(f"{address(quote)}/{path}", json=json, headers=reader)
                 for path, json in writes.items()
             ]
-            changes.append(client.get(f"{address(quote)}/endorse", headers=reader))
+            changes.append(client.get(f"{address(quote)}/amend", headers=reader))
             changes += [
                 client.post(f"/api/app/policies/Q-000001/{path}", json=json, headers=reader)
                 for path, json in (

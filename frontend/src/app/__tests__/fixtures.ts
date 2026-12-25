@@ -103,7 +103,7 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     previous_ends: null,
     next_bound: null,
     earliest: null,
-    endorsements: 0,
+    amendments: 0,
     out_of_date: null,
     final_by: null,
     final_at: null,

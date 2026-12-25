@@ -1,7 +1,7 @@
-"""What the underwriter app warns of before an endorsement (specs/workbench, Endorse).
+"""What the underwriter app warns of before an amendment (specs/workbench, Amend).
 
-An endorsement keeps the price that was agreed, so the quote is priced twice on the running
-release, as it is stored and as it would be endorsed, and neither price is kept.
+An amendment keeps the price that was agreed, so the quote is priced twice on the running
+release, as it is stored and as it would be amended, and neither price is kept.
 :func:`price_warnings` says where the two differ. Confirming does not price again, so
 :class:`Confirmations` signs what was warned of for the page to send back: nothing is written, or
 remembered as warned of, but what was priced.
@@ -30,7 +30,7 @@ _ByRow = dict[str | None, Mapping[str, Any]]
 
 
 def unpriced(which: str, problem: str) -> dict[str, Any]:
-    """The warning that the quote as it is *which*, ``stored`` or ``endorsed``, has no price, for
+    """The warning that the quote as it is *which*, ``stored`` or ``amended``, has no price, for
     *problem*."""
     return {"kind": "unpriced", "which": which, "problem": problem}
 
@@ -39,19 +39,19 @@ def price_warnings(
     form: FormSpec,
     kind: TransactionType,
     stored: Mapping[str, Any],
-    endorsed: Mapping[str, Any],
+    amended: Mapping[str, Any],
     tolerance: float,
 ) -> list[dict[str, Any]]:
-    """Where the document priced as a quote, an entry of *kind*, is *endorsed* differs from the
+    """Where the document priced as a quote, an entry of *kind*, is *amended* differs from the
     one priced as it is *stored*, in the form's order: what the pipeline fills of the premium and
     the fee of ``transaction_details`` on such an entry, when it moves by more than *tolerance*;
-    and a validation that every row passes as stored, by each row that fails it as endorsed. No
+    and a validation that every row passes as stored, by each row that fails it as amended. No
     other output is compared: a price is what the policy is charged, not what it is made of."""
     warnings: list[dict[str, Any]] = []
     for table in form.data_schema.tables:
         if not table.has_outputs:
             continue
-        before, after = _by_row(table, stored), _by_row(table, endorsed)
+        before, after = _by_row(table, stored), _by_row(table, amended)
         for column in (*table.priced_outputs, *table.priced_inputs(kind)):
             if column.validation:
                 differing = _failing(column, before, after)
@@ -69,7 +69,7 @@ def price_warnings(
                             {
                                 "row": row,
                                 "stored": to_json_safe(before.get(row, {}).get(column.name)),
-                                "endorsed": to_json_safe(after.get(row, {}).get(column.name)),
+                                "amended": to_json_safe(after.get(row, {}).get(column.name)),
                             }
                             for row in differing[:WARNED_ROWS]
                         ],
@@ -109,25 +109,25 @@ def _failing(column: SchemaColumn, before: _ByRow, after: _ByRow) -> list[str | 
 
 @dataclass(frozen=True)
 class Confirmations:
-    """What a page sends back to confirm an endorsement it was warned of, made under a *secret* of
+    """What a page sends back to confirm an amendment it was warned of, made under a *secret* of
     the running app's own, so an app started since knows none."""
 
     secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
 
-    def of(self, endorsement: list[Any], warnings: list[dict[str, Any]]) -> str:
-        """The text that says *endorsement* was priced and warned of *warnings*."""
+    def of(self, amendment: list[Any], warnings: list[dict[str, Any]]) -> str:
+        """The text that says *amendment* was priced and warned of *warnings*."""
         text = json.dumps(warnings)
-        return f"{self._signed(endorsement, text)}.{text}"
+        return f"{self._signed(amendment, text)}.{text}"
 
-    def warnings(self, endorsement: list[Any], confirmed: str) -> list[dict[str, Any]] | None:
-        """The warnings of *endorsement* that *confirmed*, sent back, was made of; None when it
+    def warnings(self, amendment: list[Any], confirmed: str) -> list[dict[str, Any]] | None:
+        """The warnings of *amendment* that *confirmed*, sent back, was made of; None when it
         was made of another, or by another app."""
         signature, _, text = confirmed.partition(".")
-        if not hmac.compare_digest(signature.encode(), self._signed(endorsement, text).encode()):
+        if not hmac.compare_digest(signature.encode(), self._signed(amendment, text).encode()):
             return None
         warnings: list[dict[str, Any]] = json.loads(text)
         return warnings
 
-    def _signed(self, endorsement: list[Any], text: str) -> str:
-        of = json.dumps([endorsement, text], sort_keys=True)
+    def _signed(self, amendment: list[Any], text: str) -> str:
+        of = json.dumps([amendment, text], sort_keys=True)
         return hmac.new(self.secret, of.encode(), hashlib.sha256).hexdigest()

@@ -12,8 +12,8 @@ from datetime import datetime
 
 from haute._quote_store._book import (
     ActivityEntry,
+    Amendment,
     AppQuote,
-    Endorsement,
     OpenQuote,
     Policy,
     PricedOutputs,
@@ -103,7 +103,7 @@ __all__ = [
     "HOST_VARIABLES",
     "ActivityEntry",
     "AppQuote",
-    "Endorsement",
+    "Amendment",
     "MisfitCell",
     "OpenQuote",
     "Plan",

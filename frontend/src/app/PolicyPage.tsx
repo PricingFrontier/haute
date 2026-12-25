@@ -20,7 +20,7 @@ import { fromInception } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
 import { ENTRY_DETAILS, QUOTE_DETAILS, type QuoteDetailName } from "../utils/quoteIdentity"
 import AppHeader from "./AppHeader"
-import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, restoreBlock, savedBlock, stageBlock, undoBlock, type EntryStep, type Relation } from "./quoteActions"
+import { archiveBlock, bindBlock, CHANGE_LABEL, amendBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, restoreBlock, savedBlock, stageBlock, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
@@ -313,7 +313,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
     { label: "Reopen", icon: LockOpen, ...step("reopen", () => void ask("reopen"), null, "Take it back to draft, giving a reason") },
     { label: "Action", icon: CheckCheck, ...step("action", () => void ask("action"), stale ?? savedBlock(entry, release), "Make this what the policy holds") },
     // Its new details are typed on its sheets.
-    { label: "Amend", icon: PenLine, ...step("amend", () => void editQuote(entry, true), endorseBlock(entry), "Change its details at its agreed price") },
+    { label: "Amend", icon: PenLine, ...step("amend", () => void editQuote(entry, true), amendBlock(entry), "Change its details at its agreed price") },
     { label: "MTA", icon: FilePenLine, ...derive("mta", "A mid-term adjustment of this policy") },
     { label: "Cancel policy", icon: CalendarX2, ...derive("cancellation", "A cancellation of this policy") },
     { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
@@ -329,10 +329,10 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
       </td>
       <td className="px-2 font-medium whitespace-nowrap" style={{ color: "var(--text-primary)" }}>
         {entry.kind === "new" ? "Quote" : CHANGE_LABEL[entry.kind]}
-        {entry.endorsements > 0 && (
+        {entry.amendments > 0 && (
           <span className="font-normal" style={MUTED}>
             {" · "}
-            {entry.endorsements === 1 ? "1 amendment" : `${entry.endorsements} amendments`}
+            {entry.amendments === 1 ? "1 amendment" : `${entry.amendments} amendments`}
           </span>
         )}
       </td>
