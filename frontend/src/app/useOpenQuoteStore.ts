@@ -336,10 +336,11 @@ function takeAppDetails(form: FormSpec, saved: Values): void {
   useWorkbenchPreviewStore.setState({ quote: values, price: current ? { ...price, basis: basisOf(form, values) } : price })
 }
 
-/** Drop the draft kept under `key` when it holds `sent`, a save's values, which landed. */
-function forgetSaved(key: string | null, sent: Values): void {
+/** Drop the draft kept under `key` when it holds the values of `sent`, a save that landed, unless it holds another save not answered yet, which it alone repeats after a reload. */
+function forgetSaved(key: string | null, { body }: QuoteWrite): void {
   const draft = key === null ? null : readDraft(key)
-  if (key !== null && draft !== null && valuesKey(draft.values) === valuesKey(sent)) clearDraft(key)
+  if (key === null || draft === null || valuesKey(draft.values) !== valuesKey(body.values)) return
+  if (draft.pending === null || draft.pending.write.body.operation === body.operation) clearDraft(key)
 }
 
 /** Send `write`. */
@@ -696,12 +697,12 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       const key = openDraftKey(get())
       await asked.answer(sendHeld(hold, next, (write, ticket) => sendWrite(write.write, ticket)), {
         ok: (answer) => {
-          saved(answer, next.write.body.values)
+          saved(answer, next.write)
           made = answer.quote
         },
         failed: sentFailed,
         stale: (settled) => {
-          if ("value" in settled) forgetSaved(key, next.write.body.values)
+          if ("value" in settled) forgetSaved(key, next.write)
         },
       })
     }
@@ -750,8 +751,9 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
    * A save's answer adopted: the quote as saved, its values and price on the sheets unless
    * typed over since, and what this browser keeps of them, the typing since kept again.
    */
-  const saved = (answer: WorkbenchAppQuoteResponse, sent: Values): void => {
-    forgetSaved(openDraftKey(get()), sent)
+  const saved = (answer: WorkbenchAppQuoteResponse, write: QuoteWrite): void => {
+    forgetSaved(openDraftKey(get()), write)
+    const sent = write.body.values
     const { form } = useAppStore.getState()
     const preview = useWorkbenchPreviewStore.getState()
     // What was typed into the cells the sheets hide, which the store keeps nothing of, stays.

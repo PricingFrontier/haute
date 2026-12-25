@@ -174,6 +174,14 @@ export interface MenuItem {
 /** How far a menu keeps from its button and from the window's edges. */
 const MENU_GAP = 4
 
+/** How tall `hidden`, an element not shown, is when it is. */
+function shownHeight(hidden: HTMLElement): number {
+  hidden.style.display = "block"
+  const { height } = hidden.getBoundingClientRect()
+  hidden.style.display = ""
+  return height
+}
+
 /**
  * A button showing `icon` alone, or the word `text` where one is given, named `label`,
  * opening a menu of `items`: drawn on the
@@ -195,18 +203,26 @@ export function Menu({ label, icon: Icon, text, items, testId }: { label: string
     button.current?.focus()
   }, [])
 
-  // Placed before it is painted, and before the keyboard's effect gives its first item the focus.
+  // Placed before it is painted, and before the keyboard's effect gives its first item the focus,
+  // where there is room for it with the tallest of its reasons shown, one of which shows at a time.
   useLayoutEffect(() => {
     if (!open || button.current === null || panel.current === null) return
     const at = button.current.getBoundingClientRect()
     const box = panel.current.getBoundingClientRect()
-    const [below, above, lowest] = [at.bottom + MENU_GAP, at.top - MENU_GAP - box.height, window.innerHeight - MENU_GAP - box.height]
+    const height = box.height + Math.max(0, ...Array.from(panel.current.querySelectorAll<HTMLElement>("[data-why]"), shownHeight))
+    const [below, above, lowest] = [at.bottom + MENU_GAP, at.top - MENU_GAP - height, window.innerHeight - MENU_GAP - height]
     const beside = below > lowest && above < MENU_GAP
-    const top = below <= lowest ? below : beside ? Math.max(MENU_GAP, Math.min(at.top, lowest)) : above
     const right = beside ? at.left - MENU_GAP : at.right
     const left = Math.max(MENU_GAP, Math.min(right - box.width, window.innerWidth - MENU_GAP - box.width))
-    panel.current.style.top = `${top}px`
-    panel.current.style.left = `${left}px`
+    const { style } = panel.current
+    style.left = `${left}px`
+    if (below <= lowest) style.top = `${below}px`
+    else if (beside) style.top = `${Math.max(MENU_GAP, Math.min(at.top, lowest))}px`
+    else {
+      // Held by its foot, so a reason shown takes it up from the button and not over it.
+      style.top = "auto"
+      style.bottom = `${window.innerHeight - at.top + MENU_GAP}px`
+    }
   }, [open])
 
   useMenuKeyboard(panel, escape, open)
@@ -278,7 +294,7 @@ export function Menu({ label, icon: Icon, text, items, testId }: { label: string
                     {item.label}
                   </button>
                   {why !== undefined && (
-                    <span id={`${id}-${place}`} className="hidden w-0 min-w-full px-2.5 pb-1.5 text-[11px] peer-focus-visible:block" style={{ color: "var(--text-secondary)" }}>
+                    <span id={`${id}-${place}`} data-why="" className="hidden w-0 min-w-full px-2.5 pb-1.5 text-[11px] peer-focus-visible:block" style={{ color: "var(--text-secondary)" }}>
                       {why}
                     </span>
                   )}

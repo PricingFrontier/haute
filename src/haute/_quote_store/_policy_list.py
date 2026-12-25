@@ -6,6 +6,8 @@ the day a renewal begins or a cancellation takes effect. Each statement reads th
 joins it to nothing: a SQL Server whose reads lock would otherwise hold one entry's row while it
 waited for another's, and a write of the reference wait the other way round. So a page is two, the
 first choosing its references with its counts, and holds only while the second finds them as it did.
+That first reads every entry, and on such a server is of one moment only while nothing writes the
+table as it does, so it asks for the whole table (:data:`_ONE_MOMENT`), holding nothing as it waits.
 """
 
 from __future__ import annotations
@@ -50,6 +52,10 @@ PolicySort = Literal["saved", "reference", "insured"]
 #: A word of a search naming a reference and an option, as an entry is shown: ``ABC-1/2``.
 _REFERENCE_OPTION = re.compile(r"(.+)/(\d+)")
 _SEARCHED = ("quote_name", "insured", "broker")
+#: Asks a SQL Server whose reads lock for the whole table while a statement reads it, so that
+#: nothing writes to the rows it has read before it reads the rest. One that reads by snapshots,
+#: as every other database here does, reads one moment already and takes no lock for this.
+_ONE_MOMENT = "WITH (TABLOCK)"
 #: What a ``LIKE`` pattern reads as more than itself.
 _WILDCARDS = re.compile(r"[\\%_[]")
 
@@ -117,11 +123,14 @@ def term_of(details: Table) -> ColumnElement[int]:
     return func.coalesce(details.c.term, 1)
 
 
-def _entries(details: Table, reference: str, today: date, *of: ColumnElement[bool]) -> Subquery:
+def _entries(
+    details: Table, reference: str, today: date, *of: ColumnElement[bool], hint: str = ""
+) -> Subquery:
     """The entries of *details* that *of* picks, each with the rules of the Quotes page worked out
     for it on *today*: ``number``, which of its term's entries of its kind it is; ``place``, 1 for
     the one that leads its reference; ``open``, 1 while someone may still act on it; and
-    ``status``, what it makes a reference it leads. *of* picks references whole."""
+    ``status``, what it makes a reference it leads. *of* picks references whole. *hint* is what SQL
+    Server is told of how to read them."""
     held = details.c
     changes = held.stage.in_(("quote", "actioned"))
     bound = held.stage == "bound"
@@ -150,6 +159,7 @@ def _entries(details: Table, reference: str, today: date, *of: ColumnElement[boo
             func.max(case((bound, held.inception_date))).over(**of_term).label("begins"),
         )
         .where(*of)
+        .with_hint(details, hint, "mssql")
         .subquery("each_entry")
     )
     one = first.c
@@ -242,7 +252,7 @@ def policy_page(
     """A page of the list for *actor* (:meth:`haute._quote_store.QuoteBook.policies`), its counts
     and its cursor of the moment its references were chosen; None when an entry of one was changed
     or made before its row was read."""
-    entries = _entries(details, reference, today).c
+    entries = _entries(details, reference, today, hint=_ONE_MOMENT).c
     leads = entries.place == 1
     words = [_matches(entries, word) for word in search.split()]
 

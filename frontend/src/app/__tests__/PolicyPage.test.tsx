@@ -479,13 +479,16 @@ describe("PolicyPage", () => {
   })
 
   it.each([
+    // The window is 768 tall, and the menu 400, or 440 with the tallest of its reasons shown.
     ["below its button", 100, { top: "134px", left: "810px" }],
-    ["above it where the window has no room below", 600, { top: "196px", left: "810px" }],
-    ["to its left where it has room neither below nor above", 380, { top: "364px", left: "726px" }],
+    ["above it, held by its foot, where the window has no room below", 600, { bottom: "172px", left: "810px" }],
+    ["to its left where a reason shown would leave the window below", 320, { top: "320px", left: "726px" }],
+    ["to its left where it has room neither below nor above", 380, { top: "324px", left: "726px" }],
   ])("opens a row's menu %s", async (_, buttonTop, at) => {
     await show(policyOf([option()]))
-    const [button, menu] = [new DOMRect(920, buttonTop, 80, 30), new DOMRect(0, 0, 190, 400)]
-    const measured = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const [button, menu, why] = [new DOMRect(920, buttonTop, 80, 30), new DOMRect(0, 0, 190, 400), new DOMRect(0, 0, 190, 40)]
+    const measured = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.why !== undefined) return this.style.display === "block" ? why : new DOMRect()
       return this.getAttribute("role") === "menu" ? menu : button
     })
     fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))

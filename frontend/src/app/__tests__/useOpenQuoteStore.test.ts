@@ -558,6 +558,39 @@ describe("useOpenQuoteStore", () => {
     expect(readDraft(KEY)?.values).toEqual({ policy: [{ state: "CA", year: "2027" }] })
   })
 
+  it("keeps the record of a save with no answer yet when an earlier one of the same values is answered last", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer())
+    let earlier: (value: WorkbenchAppQuoteResponse) => void = () => {}
+    const landed = answer({ version: 2, priced_release: null }, { values: typed("CA") })
+    vi.mocked(saveAppQuote).mockReturnValueOnce(new Promise((resolve) => (earlier = resolve)))
+    await store().openQuote("Q-000001", 1, "edit")
+    preview().setCell("policy", 0, "state", "CA")
+    const first = store().save()
+    await vi.waitFor(() => expect(saveAppQuote).toHaveBeenCalledTimes(1))
+
+    // Opened again before its answer, the save is sent again as it was and answered.
+    await store().openQuote("Q-000001", 1, "edit")
+    store().restoreDraft()
+    vi.mocked(saveAppQuote).mockResolvedValueOnce(landed)
+    await store().save()
+    expect(vi.mocked(saveAppQuote).mock.calls[1][2].operation).toBe(vi.mocked(saveAppQuote).mock.calls[0][2].operation)
+    // The same values, priced now, are saved, and no answer comes.
+    useWorkbenchPreviewStore.setState({ price: { tables: TABLES, charge: charging(120), basis: basisOf(form, preview().quote) } as never })
+    vi.mocked(saveAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
+    await store().save()
+    const { operation } = vi.mocked(saveAppQuote).mock.calls[2][2]
+    expect(readDraft(KEY)?.pending?.write.body.operation).toBe(operation)
+
+    earlier(landed)
+    expect(await first).toBeNull()
+
+    expect(readDraft(KEY)?.pending?.write.body.operation).toBe(operation)
+    // So a reload repeats it.
+    vi.mocked(openAppQuote).mockResolvedValue(landed)
+    await store().openQuote("Q-000001", 1, "edit")
+    expect(store().recovered?.pending?.write.body.operation).toBe(operation)
+  })
+
   it("offers back values this browser kept, restores them or discards them", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     writeDraft(KEY, { values: typed("CA"), version: 1, places: {}, keptAt: "2026-10-12T10:00:00Z", pending: null })

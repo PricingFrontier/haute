@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import random
 import re
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import event, insert
+from sqlalchemy import event, insert, text
 
 from haute._quote_store import (
     PolicyEntry,
@@ -29,11 +31,14 @@ from haute._quote_store import (
     Source,
     StaleQuoteError,
     _book,
+    open_book,
 )
 from haute._quote_store._policy_list import policy_standings, read_cursor
 from tests._store_servers import Target
 from tests.test_quote_book import (
     ANA,
+    FORM,
+    HAUTE,
     JO,
     POLICY_YEAR,
     RELEASE,
@@ -45,6 +50,7 @@ from tests.test_quote_book import (
     policy_values,
     save,
     sql,
+    sqlserver_locking,
     store,
     undo,
 )
@@ -485,6 +491,58 @@ def test_the_list_is_of_one_moment_whichever_read_a_write_lands_before(
             cursor = None if page.next_cursor is None else read_cursor(page.next_cursor, str, str)
             last = None if cursor is None else cursor[0]
             assert (shown, page.counts["draft"], page.counts["archived"], last) in expected, each
+
+
+def test_the_list_is_of_one_moment_on_a_sql_server_whose_reads_lock(
+    sqlserver_locking: Target,
+) -> None:
+    """Its scan waiting part of the way down for an entry being written, while the entry it has
+    read is archived and then one it has not: never the second archived and not the first."""
+    sqlserver_locking.make(FORM)
+
+    def opened() -> Any:
+        return open_book(
+            sqlserver_locking.url,
+            FORM,
+            environment=sqlserver_locking.environment,
+            haute_version=HAUTE,
+            sign_in=sqlserver_locking.sign_in,
+        )
+
+    with opened() as reader, opened() as writer, ThreadPoolExecutor(2) as apps:
+        made = {name: make(writer, name) for name in ("L-1", "L-2", "L-3")}
+
+        def archived() -> None:
+            for name in ("L-1", "L-3"):
+                writer.archive(name, 1, version=made[name].version, actor=ANA)
+
+        with writer._engine.connect() as holding, writer._engine.connect() as watching:
+            holding.execute(
+                text("UPDATE quote_details SET insured = 'B' WHERE quote_reference = 'L-2'")
+            )
+            listed = apps.submit(reader.policies, actor=ANA, statuses=["archived"])
+            waits = text(
+                "SELECT COUNT(*) FROM sys.dm_exec_requests "
+                "WHERE blocking_session_id <> 0 AND database_id = DB_ID()"
+            )
+            until = time.monotonic() + 20
+            while watching.execute(waits).scalar_one() == 0:
+                assert time.monotonic() < until, "the list waited for nothing"
+                time.sleep(0.02)
+            written = apps.submit(archived)
+            # They land first, or wait behind the list for the table.
+            wait([written], timeout=1)
+            holding.rollback()
+        page = listed.result(60)
+        written.result(60)
+
+    shown = [row.reference for row in page.policies]
+    assert (shown, page.counts["draft"], page.counts["archived"]) in [
+        ([], 3, 0),
+        (["L-1"], 2, 1),
+        (["L-3", "L-1"], 1, 2),
+        (["L-1", "L-3"], 1, 2),
+    ]
 
 
 def test_a_list_that_never_stands_still_is_refused(

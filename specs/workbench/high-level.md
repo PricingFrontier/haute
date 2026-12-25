@@ -4144,7 +4144,14 @@ Out of scope:
   actioned or undone between the two, is read again, and so is a policy's page when any entry
   under its reference was changed or made between the first of its statements and the last. The
   Quotes page's list is one
-  reading of `quote_details` a statement, joined to nothing, for the same reason.
+  reading of `quote_details` a statement, joined to nothing, for the same reason. Its rows, its
+  counts and its cursor are of one moment: one statement chooses the references with the counts,
+  a second reads their rows, and a page an entry of which was changed or made between the two is
+  read again. The first reads every quote, and a SQL Server whose reads lock lets each row go
+  before it reads the next, so there it asks for the whole table, waiting for the writes under
+  way and holding back those that come until it is read. It holds nothing else as it waits, so
+  ends no write. A page asked for after another is of its own moment, so a reference saved between
+  the two can be on both, or on neither.
 
   A release on a Haute from before Bind knows neither these stages nor what is recorded of
   them, nor a closed quote: its Quotes page fails while it would list a quote at bound, declined,
