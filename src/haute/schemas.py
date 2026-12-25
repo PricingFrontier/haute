@@ -543,12 +543,6 @@ class WorkbenchFormSaveResponse(WorkbenchFormFile, SaveCapture):
     """The form as written, with its new revision and the save's version capture."""
 
 
-class WorkbenchFormTablesRequest(BaseModel):
-    """A form as the view holds it, saved or not, whose tables and sample are asked for."""
-
-    form: FormSpec
-
-
 class WorkbenchPriceRequest(DocumentRequest):
     """The sample of a form the Workbench view holds, saved or not, priced and charged on the
     pipeline open in the editor: its document (``graph``) and the data source it is on."""

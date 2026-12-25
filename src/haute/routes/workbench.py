@@ -106,7 +106,6 @@ from haute.schemas import (
     WorkbenchFormResponse,
     WorkbenchFormSaveRequest,
     WorkbenchFormSaveResponse,
-    WorkbenchFormTablesRequest,
     WorkbenchImportRequest,
     WorkbenchImportResponse,
     WorkbenchParamFileResponse,
@@ -165,10 +164,10 @@ def _browser_table(table: WorkbenchTable) -> WorkbenchTable:
     )
 
 
-def _tables_response(spec: FormSpec) -> WorkbenchTablesResponse:
-    """The tables, sample and response tables of *spec*, holding Haute's ``quote_details``
+def _tables_response(config: WorkbenchConfig) -> WorkbenchTablesResponse:
+    """The tables, sample and response tables of the form as saved, holding Haute's own tables
     as every form read or saved does, the tables checked as the pipeline's."""
-    spec = with_own_tables(spec)
+    spec = with_own_tables(_read_document(config).spec)
     try:
         tables = workbench_tables(spec)
     except WorkbenchTablesError as exc:
@@ -187,10 +186,6 @@ def _read_document(config: WorkbenchConfig) -> FormDocument:
     switch holds, as well as the form folder's, which every save holds."""
     with repository_mutation(config.project_root):
         return read_form_document(config)
-
-
-def _saved_tables_response(config: WorkbenchConfig) -> WorkbenchTablesResponse:
-    return _tables_response(_read_document(config).spec)
 
 
 def _stale(
@@ -303,14 +298,7 @@ async def workbench_status() -> WorkbenchStatusResponse:
 async def get_workbench_tables() -> WorkbenchTablesResponse:
     """The workbench's tables, sample and response tables as its form defines them now."""
     config = await _enabled_config()
-    return await run_in_threadpool(_saved_tables_response, config)
-
-
-@router.post("/tables", response_model=WorkbenchTablesResponse)
-async def post_workbench_tables(body: WorkbenchFormTablesRequest) -> WorkbenchTablesResponse:
-    """The tables, sample and response tables of a form as the view holds it, saved or not."""
-    await _enabled_config()
-    return await run_in_threadpool(_tables_response, body.form)
+    return await run_in_threadpool(_tables_response, config)
 
 
 def _default_branch_form(config: WorkbenchConfig) -> tuple[str, FormSpec] | None:

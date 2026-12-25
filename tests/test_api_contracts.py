@@ -1094,6 +1094,12 @@ EXPECTED_API_CONTRACT_FINGERPRINT = {
             "success_schema": {"$ref": "#/components/schemas/WorkbenchParamFileResponse"},
         },
     },
+    "/api/workbench/price": {
+        "POST": {
+            "request_ref": "#/components/schemas/WorkbenchPriceRequest",
+            "success_schema": {"$ref": "#/components/schemas/WorkbenchPriceResponse"},
+        },
+    },
     "/api/workbench/store-catalogue": {
         "POST": {
             "request_ref": "#/components/schemas/WorkbenchStoreCatalogueRequest",
@@ -1115,10 +1121,6 @@ EXPECTED_API_CONTRACT_FINGERPRINT = {
     "/api/workbench/tables": {
         "GET": {
             "request_ref": None,
-            "success_schema": {"$ref": "#/components/schemas/WorkbenchTablesResponse"},
-        },
-        "POST": {
-            "request_ref": "#/components/schemas/WorkbenchFormTablesRequest",
             "success_schema": {"$ref": "#/components/schemas/WorkbenchTablesResponse"},
         },
     },

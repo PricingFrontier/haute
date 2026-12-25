@@ -302,7 +302,11 @@ def test_tables_serve_large_integer_indexes_exactly_without_retyping_pipeline_ke
             ]
         },
     )
-    response = client().post("/api/workbench/tables", json={"form": spec})
+    write_form(project, spec)
+    params = project / "rating" / "files" / "params"
+    params.mkdir(parents=True, exist_ok=True)
+    (params / "products.csv").write_text("\n".join(["id", *map(str, keys)]), encoding="utf-8")
+    response = client().get("/api/workbench/tables")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["response_tables"][1]["index_values"] == list(map(str, keys))
@@ -977,11 +981,9 @@ def test_the_form_routes_answer_404_while_the_workbench_is_not_enabled(project: 
 
     response = client().get("/api/workbench/form")
     saved = client().put("/api/workbench/form", json={"form": form(), "base_revision": "x"})
-    tables = client().post("/api/workbench/tables", json={"form": form()})
 
     assert (response.status_code, response.json()["detail"]) == (404, message)
     assert (saved.status_code, saved.json()["detail"]) == (404, message)
-    assert (tables.status_code, tables.json()["detail"]) == (404, message)
     assert not (project / FORM).exists()
 
 
@@ -1062,28 +1064,6 @@ def test_a_table_the_pipeline_cannot_take_answers_the_structured_422(project: Pa
     }
 
 
-def test_the_tables_of_an_unsaved_form_are_served_without_writing_it(project: Path) -> None:
-    enable(project)
-    write_form(project, form(POLICY))
-    before = files_of(project)
-    unsaved = form({**POLICY, "name": "policy"}, PRICING, sample={"policy": [{"state": "CA"}]})
-
-    posted = client().post("/api/workbench/tables", json={"form": unsaved})
-
-    assert posted.status_code == 200, posted.text
-    body = posted.json()
-    own = ["quote_details", "transaction_details"]
-    assert [t["name"] for t in body["tables"]] == [*own, "policy"]
-    assert body["sample"] == {"policy": {"state": "CA"}}
-    assert [t["name"] for t in body["response_tables"]] == [own[1], "pricing_output"]
-    # The folder is as it was, and the saved form is what the GET still serves.
-    assert files_of(project) == before
-    assert [t["name"] for t in client().get("/api/workbench/tables").json()["tables"]] == [
-        *own,
-        "policy_details",
-    ]
-
-
 def test_a_value_typed_on_a_sheet_that_does_not_show_is_left_out_of_the_sample(
     project: Path,
 ) -> None:
@@ -1100,7 +1080,7 @@ def test_a_value_typed_on_a_sheet_that_does_not_show_is_left_out_of_the_sample(
         "h": 120,
     }
     typed = {"state": "CA", "exposure": "1,000", "bi_cover": False}
-    unsaved = {
+    held = {
         **form(policy, sample={"policy_details": [typed]}),
         "pages": [
             {
@@ -1144,27 +1124,12 @@ def test_a_value_typed_on_a_sheet_that_does_not_show_is_left_out_of_the_sample(
         ],
     }
 
-    posted = client().post("/api/workbench/tables", json={"form": unsaved})
+    write_form(project, held)
+    answered = client().get("/api/workbench/tables")
 
-    assert posted.status_code == 200, posted.text
+    assert answered.status_code == 200, answered.text
     # The box is unticked, so it is false, and the exposure on the hidden sheet is left out.
-    assert posted.json()["sample"] == {"policy_details": {"state": "CA", "bi_cover": False}}
-
-
-def test_an_unsaved_form_the_pipeline_cannot_take_answers_the_structured_422(
-    project: Path,
-) -> None:
-    enable(project)
-
-    refused = client().post(
-        "/api/workbench/tables", json={"form": form({**POLICY, "name": "haute_policy"})}
-    )
-    misshapen = client().post("/api/workbench/tables", json={"form": {**form(), "pages": []}})
-
-    assert refused.status_code == 422
-    assert "table 'haute_policy' starts haute_" in refused.json()["detail"]["message"]
-    assert misshapen.status_code == 422
-    assert not (project / FORM).exists()
+    assert answered.json()["sample"] == {"policy_details": {"state": "CA", "bi_cover": False}}
 
 
 def test_haute_server_answers_the_status_ahead_of_its_404_guard_behind_the_session(

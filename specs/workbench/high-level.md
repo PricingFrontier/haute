@@ -43,9 +43,8 @@ In scope:
   of its own, its port's name, its rows per quote and its typed columns, the sample quote as
   a request holds it, and each table's outputs in the same shape, with the key that puts
   each output row on its input row.
-- `GET /api/workbench`, the status the editor reads, `GET /api/workbench/tables`, the
-  tables, sample and response tables as the saved form defines them now, and
-  `POST /api/workbench/tables`, the same of a form the view holds, saved or not.
+- `GET /api/workbench`, the status the editor reads, and `GET /api/workbench/tables`, the
+  tables, sample and response tables as the saved form defines them now.
 - `GET /api/workbench/form`, the form with its folder's revision, and
   `PUT /api/workbench/form`, which writes the form's files unless one changed since they
   were read.
@@ -993,9 +992,6 @@ Out of scope:
   name a frame column's, no name twice) and a breach answers the structured 422 of a public
   contract error; the sample is served unchecked, since a sample that does not fit fails the
   previews that read it and never stops the tables updating.
-  `POST /api/workbench/tables` answers the same for a form sent in the request, saved or
-  not, checked the same way and 404 while the workbench is not enabled alike; it writes
-  nothing.
 - **Params files.** `GET /api/workbench/params` with a `file` answers the header of that
   CSV in the pipeline folder's `files/params/` and, given a `column`, the column's
   distinct values: each as written, every value text, read as UTF-8 or else
@@ -5727,9 +5723,7 @@ form's file is refused, naming it.
 - A Heading with no text (none, or only spaces) is a problem refused nowhere either: the
   form reads and saves with it, the view names it on the dashed frame, and Preview draws
   no text in its place, only that frame.
-- `POST /api/workbench/tables` answers 404 while the workbench is not enabled, the
-  structured 422 for tables the Quote Input's rules refuse and FastAPI's 422 for a body
-  that is not a form; it writes nothing. A pricing that fails for any reason, a pipeline
+- A pricing that fails for any reason, a pipeline
   without a Workbench Output, a sample that does not fit
   its tables or the pipeline's own failure, shows as the toolbar's reason and empties the
   output columns, never as a toast; an answer that arrives after the view has left is
