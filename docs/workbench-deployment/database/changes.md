@@ -10,8 +10,10 @@ Who looks after the databases differs from company to company. This page assumes
 | Renamed a field | Adds a new, empty column. The old column and its values stay | As for a new field. Moving the values across is manual work in SQL |
 | Changed a field's type | Converts the column, each value as it stands | The script first, then the release straight away: quotes are closed in between ([Changing a field's type](#changing-a-fields-type)) |
 | Renamed a many-row table's index | Renames the key column, keeping its values and the key | The release first, then the script, as for the quote's reference: quotes are closed in between ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
-| Upgraded Haute to a version with new columns of its own, in `quote_details` or `haute_activity` | Adds them, allowing blanks | As for a new field, with the script **Export SQL** writes for each environment |
+| Upgraded Haute to a version with new columns or a new table of its own | Adds them, the columns allowing blanks | As for a new field, with the script **Export SQL** writes for each environment |
 | Renamed the quote's reference | Renames it in every table and in `haute_activity` | The release first, then the script ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
+
+**Check the app's permissions when a script adds a table, and when you upgrade Haute.** The grant on the whole SQL schema shown for Azure SQL covers both. If yours were given table by table, a new table has none, and a new version of Haute can need more than the last. Compare them with [what the app's user needs](access.md#what-the-databases-owners-set-up) and grant the rest before the release goes out. Until the app has them all, it opens no quote.
 
 ---
 
@@ -156,7 +158,7 @@ The app starts whatever its database holds. Until the tables fit its release, it
 - a primary key, unique key or foreign key other than the one the schema's SQL makes;
 - a permission the app's identity lacks ([What the database's owners set up](access.md#what-the-databases-owners-set-up)), a database it can't reach, or no environment named.
 
-These are fine: a column holding more than the schema's SQL makes, a key or index named otherwise, and a missing index that isn't unique.
+These are fine: a column holding more than the schema's SQL makes, a key or index named otherwise, and a missing index that isn't unique. The one exception is the quote's reference on SQL Server: keep it at the length the SQL gives it, or a script that adds a table fails.
 
 Each part of the app checks only the tables it uses: the Quotes page's list needs `quote_details`, and a policy's page or a quote needs every table. It checks again at most every 10 seconds, so once the tables are put right, quotes open with no restart.
 

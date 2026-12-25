@@ -433,8 +433,12 @@ def _catalogue_misfits(
     for table in [*(stored.table for stored in schema.tables), schema.activity]:
         found = catalogue.table(table.name)
         if found is None:
+            absent = "is missing"
+            if dialect.name == "mssql":
+                # SQL Server shows a sign-in no table it holds no permission on.
+                absent += ", or the app's sign-in has no permission on it"
             misfits.append(
-                StoreMisfit(table.name, None, "is missing", f"the table {table.name} is missing")
+                StoreMisfit(table.name, None, absent, f"the table {table.name} {absent}")
             )
             continue
         for column in table.columns:

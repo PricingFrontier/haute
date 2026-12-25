@@ -635,6 +635,10 @@ def _copy_of(table: TableLines, columns: tuple[str, ...], **changes: Any) -> Tab
 
 def alterations(lines: tuple[TableLines, ...], backend: str) -> list[Case]:
     """Every store made from *lines* with one thing removed or altered, on *backend*."""
+    # SQL Server shows a sign-in no table it holds no permission on.
+    unseen = "missing"
+    if backend == "sqlserver":
+        unseen += ", or the app's sign-in has no permission on it"
     cases: list[Case] = []
     for table in lines:
         name = table.name
@@ -643,7 +647,7 @@ def alterations(lines: tuple[TableLines, ...], backend: str) -> list[Case]:
             Case(
                 f"{name} gone",
                 dropped,
-                (f"the table {name} is missing",),
+                (f"the table {name} is {unseen}",),
                 _table_mark(name, "missing"),
             )
         )

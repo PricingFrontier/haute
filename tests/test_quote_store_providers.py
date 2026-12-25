@@ -1219,7 +1219,37 @@ def test_a_table_the_database_does_not_hold_is_named_and_no_privilege_is_asked_o
         sign_in=server.sign_in,
     ) as book:
         assert book.mismatch("list") is None
-        assert [misfit.text for misfit in book.unfit("quote")] == ["the table cover is missing"]
+        assert [misfit.text for misfit in book.unfit("quote")] == [
+            f"the table cover {_absent(server)}"
+        ]
+
+
+def _absent(server: Target) -> str:
+    """What the store says of a table it does not find: SQL Server shows a sign-in no table it
+    holds no permission on, so one it does not see may yet be there."""
+    if server.backend == "sqlserver":
+        return "is missing, or the app's sign-in has no permission on it"
+    return "is missing"
+
+
+def test_a_table_the_sign_in_holds_nothing_on_is_not_called_missing(server: Target) -> None:
+    """The SQL to add a missing table would find it there already."""
+    server.script(server.sql(form(POLICY)))
+    held = [(name, right) for name, right in _privileges(store_schema(form(POLICY)))]
+
+    with (
+        signed_in_with(server, [each for each in held if each[0] != "policy"]) as sign_in,
+        open_book(
+            server.url, form(POLICY), environment=TEST, haute_version="1", sign_in=sign_in
+        ) as book,
+    ):
+        assert book.mismatch("list") is None
+        said = [misfit.text for misfit in book.unfit("quote")]
+
+    if server.backend == "sqlserver":
+        assert said == [f"the table policy {_absent(server)}"]
+    else:
+        assert said == [f"{right} on policy" for name, right in held if name == "policy"]
 
 
 def test_an_exact_text_under_another_collation_closes_the_quotes(sqlserver: Target) -> None:

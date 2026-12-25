@@ -4442,7 +4442,8 @@ Out of scope:
   is stored or read) is no difference. On a server the check reads each privilege the store
   needs (reading,
   inserting, changing and emptying the form's tables as each needs, and reading and inserting
-  in `haute_activity`). Each difference it finds is named, and closes the quotes (the app,
+  in `haute_activity`). SQL Server shows a sign-in no table it holds no privilege on, so there a
+  table not found is said to be missing or without permission. Each difference it finds is named, and closes the quotes (the app,
   above). Every table and column name is quoted in the SQL Haute writes, so
   a reserved word (`order`, `group`) is a name like any other; refused wherever the form is
   saved, naming each, are two columns of one table whose names differ only in case, a name
