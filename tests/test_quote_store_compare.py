@@ -516,6 +516,45 @@ def test_a_value_the_export_cannot_convert_stops_it_changing_nothing(server: Tar
     assert server.read("SELECT drivers FROM policy") == [("n/a",)]
 
 
+@pytest.mark.parametrize(
+    ("kind", "held", "exact_on"),
+    [("int", "800000.5", ()), ("str", "1234567.89", ("postgresql",))],
+)
+def test_a_number_the_export_would_round_stops_it_changing_nothing(
+    server: Target, kind: str, held: str, exact_on: tuple[str, ...]
+) -> None:
+    """SQL Server cuts 800000.5 to a whole number and writes 1234567.89 as 1.23457e+006, and
+    PostgreSQL rounds the first, none of them an error."""
+    made_from_sql(server, RELEASED)
+    quote(server, RELEASED, "A-1", value=held)
+    retyped = form(table("policy", column("region"), column("drivers"), column("value", kind)))
+    written = exported(server, retyped)
+
+    if server.backend in exact_on:
+        server.script(written)
+        assert server.read("SELECT value FROM policy") == [(held,)]
+        return
+    with pytest.raises(Exception, match=r"policy\.value holds a number .* would round"):
+        server.script(written)
+
+    policy = catalogue(server).table("policy")
+    assert policy is not None
+    value = policy.column("value")
+    assert value is not None and value.kind == "float"
+    assert server.read("SELECT value FROM policy") == [(float(held),)]
+
+
+def test_a_whole_number_held_as_a_decimal_is_converted_to_an_integer(server: Target) -> None:
+    made_from_sql(server, RELEASED)
+    quote(server, RELEASED, "A-1", value="800000")
+    retyped = form(table("policy", column("region"), column("drivers"), column("value", "int")))
+
+    server.script(exported(server, retyped))
+
+    opens(server, retyped)
+    assert server.read("SELECT value FROM policy") == [(800000,)]
+
+
 def test_the_export_converts_no_identity_column(server: Target) -> None:
     """The identity keeps the store's type, whatever the database holds it as: the SQL says
     it takes no change, and changes nothing of it."""

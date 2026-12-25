@@ -240,10 +240,18 @@ def test_a_retype_is_the_engines_alter_in_place_with_its_note() -> None:
     postgresql = script(form(POLICY), retyped, "postgresql")
     assert "-- policy.value changes from DOUBLE PRECISION to BIGINT" in postgresql
     assert "ALTER TABLE policy ALTER COLUMN value TYPE BIGINT USING value::BIGINT" in postgresql
+    back = "WHERE CAST(CAST(value AS BIGINT) AS DOUBLE PRECISION) <> value"
+    assert 0 < postgresql.index(back) < postgresql.index("ALTER COLUMN")
 
     sqlserver = script(form(POLICY), retyped, "mssql")
     assert "-- policy.value changes from FLOAT(53) to BIGINT" in sqlserver
     assert "ALTER TABLE policy ALTER COLUMN value BIGINT NULL" in sqlserver
+    back = "WHERE CAST(CAST(value AS BIGINT) AS FLOAT(53)) <> value"
+    assert 0 < sqlserver.index(back) < sqlserver.index("ALTER COLUMN")
+
+    # What is no number is converted by the engine alone, which stops at what it cannot.
+    typed = script(form(POLICY), form(table("policy", column("region", "int"))), "mssql")
+    assert "ALTER COLUMN region" in typed and "sp_executesql" not in typed
 
     # SQLite cannot change a column's type: the note says what to do, and no statement tries.
     sqlite = script(form(POLICY), retyped)

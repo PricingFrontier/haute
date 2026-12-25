@@ -35,7 +35,7 @@ The script for a type change alters a column the running release reads. In each 
 Run the script first, then roll the release out straight away, one environment at a time:
 
 1. Change the type in **Schema**, export the script and keep the file ([Exporting the SQL](#exporting-the-sql)).
-2. Run the script on the environment's database. It converts every value or none: if a value can't convert, it stops with nothing changed and no quote closed, so you can put the value right and run it again.
+2. Run the script on the environment's database. It converts every value or none: if a value can't convert, or is a number that would be rounded, it stops with nothing changed and no quote closed, so you can put the value right and run it again.
 3. Roll the release out to that environment. Its quotes are closed from when the script has run until the release is out.
 
 On `dev`, run the script when you make the change, so `haute app serve` opens your quotes. On staging, run it just before you merge. On production, run it just before you start the production rollout.
@@ -61,7 +61,7 @@ The script:
 
 - creates new tables and columns;
 - changes a column the database holds under the field's name to the field's type, converting each value as it stands. That works on SQL Server and PostgreSQL. SQLite can't change a column's type, so there the script says how to rebuild the column instead;
-- runs as one transaction: if a value can't convert (`n/a` in a column becoming Integer), it stops and nothing changes, additions included.
+- runs as one transaction: if a value can't convert (`n/a` in a column becoming Integer), or is a number that would be rounded (`12.5`), it stops and nothing changes, additions included. SQL Server rounds a number becoming Text to six digits, so it stops at `1234567.89`: add a field under a new name instead, and copy the values into it yourself.
 
 A renamed field becomes a new, empty column of its type. The old column and its values stay intact, even if you chose it in **Renamed from**. Moving the values across is manual work in SQL.
 

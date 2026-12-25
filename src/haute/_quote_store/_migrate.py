@@ -853,7 +853,8 @@ def _retype_in_place(
 ) -> None:
     """A change of *step*'s column to the store's type for it, in place, the engine converting
     each value the column holds, PostgreSQL through a USING cast, after a note that a value
-    which does not convert stops the script; on SQLite, which cannot change a column's type,
+    which does not convert stops the script, as a number that would be rounded does
+    (:func:`_stop_at_rounding`); on SQLite, which cannot change a column's type,
     the note alone says what to do. The type before is the one the database names where it
     was read from one, else the store's for the earlier form's type; its nullability, which
     the change keeps, likewise."""
@@ -875,8 +876,11 @@ def _retype_in_place(
     _note(
         operations,
         f"{where}{held(step.quotes)} changes from {old} to {new}, each value converted as it\n"
-        "stands: one that does not convert stops the script, changing nothing.",
+        "stands: one that does not convert, or a number that would be rounded, stops the script,\n"
+        "changing nothing.",
     )
+    if before["type"] in ("int", "float"):
+        _stop_at_rounding(operations, schema, step, old, fresh.type)
     using: dict[str, Any] = {}
     if dialect.name == "postgresql":
         using["postgresql_using"] = _postgresql_using(dialect, str(step.column), fresh.type)
@@ -891,6 +895,37 @@ def _retype_in_place(
         schema=schema.metadata.schema,
         **using,
     )
+
+
+def _stop_at_rounding(
+    operations: Operations, schema: StoreSchema, step: Step, old: str, fresh: TypeEngine[Any]
+) -> None:
+    """A statement that stops the script while *step*'s column, a number held as *old*, holds one
+    that is another once converted to *fresh* and back. An engine converts 12.5 to an integer
+    with no error, SQL Server cutting it and PostgreSQL rounding it, and SQL Server writes
+    1234567.89 as text to six digits. On SQL Server it is run as a statement of its own, so it is
+    read once the steps before it have been taken."""
+    dialect = operations.impl.dialect
+    preparer = dialect.identifier_preparer
+    table = preparer.format_table(Table(step.table, MetaData(schema=schema.metadata.schema)))
+    column = preparer.quote(str(step.column))
+    # A cast names no collation, and none cuts a text to a length.
+    text_type = "NVARCHAR(max)" if dialect.name == "mssql" else "VARCHAR"
+    new = text_type if isinstance(fresh, String) else fresh.compile(dialect=dialect)
+    rounded = f"SELECT 1 FROM {table} WHERE CAST(CAST({column} AS {new}) AS {old}) <> {column}"
+    said = (
+        f"{step.table}.{step.column} holds a number that {new} would round. "
+        "Nothing has been changed."
+    ).replace("'", "''")
+    if dialect.name == "mssql":
+        stop = f"IF EXISTS ({rounded}) THROW 50000, N'{said}', 1;".replace("'", "''")
+        _raw(operations, f"EXEC sp_executesql N'{stop}'")
+    else:
+        _raw(
+            operations,
+            f"DO $haute$\nBEGIN\n    IF EXISTS ({rounded}) THEN\n"
+            f"        RAISE EXCEPTION '{said.replace('%', '%%')}';\n    END IF;\nEND\n$haute$",
+        )
 
 
 def _postgresql_using(dialect: Dialect, column: str, sql_type: TypeEngine[Any]) -> str:

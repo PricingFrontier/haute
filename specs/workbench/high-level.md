@@ -1225,7 +1225,9 @@ Out of scope:
     stands, on SQL Server and PostgreSQL; SQLite, which cannot, gets a note and the change is
     manual (2026-11-23, reversing 2026-11-07's additions only for types). The script is one
     transaction, so a value that does not convert stops it and nothing changes, additions
-    included. quote_details' and the identity's types and a table of other rows are never
+    included; so does a number that would be rounded, which the engines convert without a
+    word: before a number's type changes, the script looks for one that is another once
+    converted and back. quote_details' and the identity's types and a table of other rows are never
     changed. A many-row table's index, known by its place in the primary key whatever it is
     named, moves the key with it (2026-11-23, reversing 2026-11-07's rule for keys too): a
     key column of the index's type and comparison under another name, no column holding the
