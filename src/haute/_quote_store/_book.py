@@ -1197,8 +1197,12 @@ class QuoteBook:
             out_of_date=None if changed is None else _out_of_date(changed, held),
         )
 
-    def _rows(self, connection: Connection, reference: str, option: int) -> dict[str, Rows]:
-        """Every form table's rows of the quote, by table name."""
+    def _rows(
+        self, connection: Connection, reference: str, option: int, *, whole: bool = False
+    ) -> dict[str, Rows]:
+        """Every form table's rows of the quote, by table name: the columns this store reads and
+        writes and, *whole*, every other the database holds beside them, an output the form has
+        dropped since among them, which the quote's next save clears."""
         rows: dict[str, Rows] = {}
         for stored in self._schema.tables:
             table = stored.table
@@ -1207,7 +1211,16 @@ class QuoteBook:
             )
             if stored.index is not None:
                 query = query.order_by(table.c[stored.index])
-            rows[stored.form.name] = [dict(row._mapping) for row in connection.execute(query)]
+            held = [dict(row._mapping) for row in connection.execute(query)]
+            if whole:
+                every: Select[Any] = query.with_only_columns(
+                    literal_column("*"), maintain_column_froms=True
+                )
+                held = [
+                    {**row._mapping, **known}
+                    for row, known in zip(connection.execute(every), held, strict=True)
+                ]
+            rows[stored.form.name] = held
         return rows
 
     def page(
@@ -2824,7 +2837,7 @@ class QuoteBook:
         """One compare-and-swap on the quote's ``quote_details`` row over *version*, where it is
         *archived* and at one of *stages*: its *changed* details set, its administration saying
         who changed it and when, its version moved on, with its activity row, which with *keeping*
-        holds every row of the quote's as it was before. What it holds is as
+        holds every row of the quote's as it was before, whole. What it holds is as
         it was, so its content version stays. One made under *operation*'s key answers what that
         key wrote when it landed. *refuse* says why the quote as it then is, its reference held,
         and with *renewal* the one that was renewed from, does not take the change."""
@@ -2847,7 +2860,7 @@ class QuoteBook:
                 ):
                     refuse(connection, quote)
             if keeping:
-                rows = self._rows(connection, reference, option)
+                rows = self._rows(connection, reference, option, whole=True)
                 carried = {**(carried or {}), "changes": _as_held(rows)}
             if self._swap(
                 connection,

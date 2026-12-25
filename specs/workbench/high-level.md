@@ -4040,7 +4040,8 @@ Out of scope:
   or from actioned to quote, holding what it held, giving a reason, and can then be amended or
   saved. A save writes over what was sold, and nothing else of it would be left, so the Undo's
   activity row keeps in `changes`, as JSON text under `held`, every row the entry held, by table,
-  as it stood. While it is bound or actioned nothing changes it but an endorsement, which keeps
+  as it stood: every column the database holds, one the form has dropped since among them, as a
+  dropped output's value stays only until the next save. While it is bound or actioned nothing changes it but an endorsement, which keeps
   what it changed, so from the two what was agreed on any day can be told. The page shows none of
   it: it is for whoever reads the database. It is refused, naming the entry, while one not archived rests on it: an MTA or a
   cancellation made from it, any entry of the next term, or any option of a reference whose

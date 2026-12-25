@@ -25,7 +25,21 @@ from haute._quote_store import (
 from haute._quote_store._rows import KEPT_KEY
 from haute._workbench_form import FormSpec, OptionsSource
 from tests._store_servers import Target, backends, database
-from tests.test_quote_book import ANA, FORM, HAUTE, RELEASE, Clock, document, op, values
+from tests.test_quote_book import (
+    ANA,
+    FORM,
+    HAUTE,
+    RELEASE,
+    Clock,
+    bind,
+    document,
+    final_quote,
+    op,
+    policy_values,
+    save,
+    undo,
+    values,
+)
 
 
 def _without(form: FormSpec, removed: dict[str, set[str]]) -> FormSpec:
@@ -288,6 +302,31 @@ def test_an_output_column_the_form_dropped_is_cleared_by_the_next_save(
     held = store.read("SELECT referred FROM premium")
     assert held == ([(None,)] if priced else [])
     assert _mileages(store) == [("REG1", 100), ("REG2", 200), ("REG3", 300)]
+
+
+def test_an_undo_keeps_the_outputs_the_form_dropped_since_the_quote_was_bound(
+    store: Target,
+) -> None:
+    """The next save clears them, so the history alone tells what was sold after that."""
+    store.make(FORM)
+    with _open(store, FORM) as book:
+        bind(book, final_quote(book))
+    smaller = _without(FORM, {"premium": {"referred"}, "vehicle_premium": {"premium"}})
+    store.make(smaller, base=FORM)
+
+    with _open(store, smaller) as book:
+        back = undo(book, book.get("A-1", 1))
+        draft = book.amend("A-1", 1, version=back.version, actor=ANA, reason="Another limit")
+        save(book, draft, values=policy_values())
+
+    assert store.read("SELECT referred FROM premium") == [(None,)]
+    [(kept,)] = store.read("SELECT changes FROM haute_activity WHERE action = 'undone'")
+    held = json.loads(kept)["held"]
+    assert [row["referred"] for row in held["premium"]] in ([False], [0])
+    assert [(row["line"], row["premium"]) for row in held["vehicle_premium"]] == [
+        (1, 300.0),
+        (2, 212.4),
+    ]
 
 
 def test_a_column_added_under_an_open_store_is_kept_by_its_next_read_and_save(
