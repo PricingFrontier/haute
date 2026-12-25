@@ -42,6 +42,7 @@ from haute._quote_store import (
     QuoteStoreEnvironmentError,
     QuoteStoreUnreachableError,
     SignIn,
+    Source,
     open_book,
     resolve_store,
 )
@@ -67,7 +68,7 @@ from haute._workbench_form import FormSpec, with_own_tables
 from tests._project import use_project
 from tests._store_servers import Target, backends, configured, database
 from tests._workbench_helpers import entry_rows
-from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, save, undo
+from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, make, save, undo
 from tests.test_quote_book_changes import MIDYEAR, action, change
 from tests.test_quote_book_endorse import DOCUMENT, FORM, VALUES, endorse, final, sheets
 from tests.test_workbench_app_quotes import Page, _write_release
@@ -1073,8 +1074,11 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
         quote = save(book, quote, values=VALUES, document=DOCUMENT)
         quote = book.finalise("A-1", 1, version=quote.version, actor=ANA, release=RELEASE)
         quote = bind(book, undo(book, bind(book, quote)))
-        typed = {**VALUES, **entry_rows({"effective_date": MIDYEAR, "insured": "Acme"})}
+        moved = {"effective_date": MIDYEAR, "rates_basis": "Inception", "insured": "Acme"}
+        typed = {**VALUES, **entry_rows(moved)}
         mta = save(book, change(book, quote), values=typed, document=DOCUMENT)
+        book.set_note("A-1", 2, actor=ANA, note="Call the broker")
+        book.record_export("A-1", 2, version=mta.version, actor=ANA, release=RELEASE)
         mta = action(book, undo(book, action(book, mta)))
 
         # A cell changed, a row moved to another's key, one taken off and one added.
@@ -1087,6 +1091,15 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
             {"clause": "D", "wording": "New"},
         ]
         endorse(book, mta, changed)
+
+        make(book, "B-1", values=VALUES)
+        source = Source("B-1", 1, "alternative")
+        beside = make(book, None, source=source, values=VALUES)
+        book.record_outcome(
+            "B-1", 2, outcome="declined", version=beside.version, actor=ANA, reason="Too large"
+        )
+        put_by = book.archive_reference("B-1", versions=book.open_entries("B-1"), actor=ANA)
+        book.restore_reference("B-1", versions=put_by, actor=ANA)
 
         assert book.read("A-1", 2).values["policy"][0]["address"] == "2 Low Rd"
         assert [row["clause"] for row in book.read("A-1", 2).values["clauses"]] == ["A", "B", "D"]
