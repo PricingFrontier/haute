@@ -1389,6 +1389,33 @@ def test_two_policies_bound_at_once_both_land_on_a_locking_sql_server(
     assert len(runs) > 2
 
 
+def test_a_long_schedule_is_written_a_hundred_rows_at_a_time_on_sql_server(
+    sqlserver_locking: Target,
+) -> None:
+    """To find the quote of each of a few hundred rows, SQL Server reads the whole of
+    quote_details, and waits for any other quote's row a save beside this one holds."""
+    sqlserver_locking.make(FORM)
+    with open_book(
+        sqlserver_locking.url,
+        FORM,
+        environment=sqlserver_locking.environment,
+        haute_version=HAUTE,
+        sign_in=sqlserver_locking.sign_in,
+    ) as book:
+        fleet = values(vehicles=[{"value": str(at + 1)} for at in range(250)])
+        quote, written = make(book), []
+
+        def watch(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+            if statement.startswith("INSERT INTO vehicles "):
+                written.append(statement.count("%(row_number__"))
+
+        event.listen(book._engine, "before_cursor_execute", watch)
+        save(book, quote, values=fleet)
+
+        assert written == [100, 100, 50]
+        assert len(book.read("A-1", 1).values["vehicles"]) == 250
+
+
 def test_quotes_whose_rows_and_options_bound_disagree_are_read_again(
     book: QuoteBook, monkeypatch: pytest.MonkeyPatch
 ) -> None:

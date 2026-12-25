@@ -44,6 +44,10 @@ STATEMENT_TIMEOUT_SECONDS = 30
 #: How long a request waits for one of the engine's connections, in seconds, while every
 #: one is taken.
 POOL_TIMEOUT_SECONDS = 10
+#: How many rows one INSERT holds at most on SQL Server. Each row's quote is looked up as it is
+#: written: for a few hundred rows in one statement the server reads all of quote_details
+#: instead, and waits for every quote being saved beside this one.
+INSERT_ROWS = 100
 #: The sign-ins that go through Microsoft Entra ID: a hosted app's managed identity, a
 #: service principal, and the analyst's own sign-in, ``entra``, made in the browser.
 ENTRA_SIGN_INS = frozenset({"managed-identity", "service-principal", "entra"})
@@ -305,13 +309,15 @@ def make_server_engine(
     waits :data:`POOL_TIMEOUT_SECONDS` at most for a connection while every one is taken.
     Each statement reads what is committed as it runs, whatever the database's own default: a
     write that waited for a quote another held reads what that one wrote (``QuoteBook._hold``),
-    never a snapshot from before it waited."""
+    never a snapshot from before it waited. A long schedule is sent :data:`INSERT_ROWS` at a
+    time."""
     provider = provider_of(url)
     engine = create_engine(
         url,
         pool_pre_ping=True,
         pool_timeout=POOL_TIMEOUT_SECONDS,
         isolation_level="READ COMMITTED",
+        insertmanyvalues_page_size=INSERT_ROWS,
     )
     event.listen(engine, "do_connect", deadline_hook(provider))
     if provider.name == "sqlserver":
