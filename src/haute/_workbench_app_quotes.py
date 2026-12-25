@@ -204,7 +204,6 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         archived=quote.archived,
         version=quote.version,
         content_version=quote.content_version,
-        amounts_held=quote.amounts_held,
         saved_at=quote.saved_at.isoformat(),
         saved_by=quote.saved_by,
         priced=quote.priced,

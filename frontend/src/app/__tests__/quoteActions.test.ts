@@ -101,7 +101,6 @@ describe("bindBlock", () => {
     ["the term before with none bound", dated("2026-11-01", "2027-10-31", { term: 2 }), "Bind an option of term 1 first"],
     ["the term before ending that day", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-01" }), null],
     ["the term before ending after it", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-02" }), `The quote's Inception date is before the term before it ends, on ${dayText("2026-11-02")}: amend it first`],
-    ["no amounts, as one marked final by an earlier Haute", dated("2026-11-01", "2027-10-31", { amounts_held: false }), "The quote holds no amounts: amend it, then save it and mark it final again"],
   ])("reads whether a final quote can be bound: %s", (_case, quote, why) => {
     expect(bindBlock(null, quote)).toBe(why)
   })

@@ -6941,7 +6941,6 @@ export interface WorkbenchAppPolicyResponse {
  * An entry of a policy, as the policy's page shows it.
  */
 export interface WorkbenchAppPolicyQuote {
-  amounts_held: boolean;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;
@@ -7045,7 +7044,6 @@ export interface WorkbenchAppQuoteResponse {
  * archived it and when. Times are ISO 8601, in UTC.
  */
 export interface WorkbenchAppQuote {
-  amounts_held: boolean;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;

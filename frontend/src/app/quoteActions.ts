@@ -141,7 +141,7 @@ export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | 
 /** Whether amending `quote` endorses it, its price kept: bound, or an actioned MTA. A final one amended is a draft again. */
 export const takesEndorsement = (quote: WorkbenchAppQuote): boolean => (quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
 
-type Saved = Pick<WorkbenchAppQuote, "priced_release" | "details" | "amounts_held">
+type Saved = Pick<WorkbenchAppQuote, "priced_release" | "details">
 
 /** Whether `quote` was last saved with no price, which a cancellation has no need of. */
 export const savedUnpriced = (quote: Saved): boolean => quoteKind(quote) !== "cancellation" && quote.priced_release === null
@@ -149,12 +149,11 @@ export const savedUnpriced = (quote: Saved): boolean => quoteKind(quote) !== "ca
 /** Whether `quote`, last saved with a price, was priced on `release`, which a cancellation has no need of. */
 export const savedOn = (quote: Saved, release: string | undefined): boolean => quoteKind(quote) === "cancellation" || quote.priced_release === release
 
-/** Why `quote`, as it was last saved, is not marked final or actioned on `release` (`QuoteBook._refuse_unready`): it has no price of that release, failed its checks, or holds no amounts, as one saved before it held any. */
+/** Why `quote`, as it was last saved, is not marked final or actioned on `release` (`QuoteBook._refuse_unready`): it has no price of that release, or failed its checks. */
 export function savedBlock(quote: Saved, release: string | undefined): string | null {
   if (savedUnpriced(quote)) return "The quote has no price yet"
   if (!savedOn(quote, release)) return "Saved on an earlier release: save it again first"
-  if (quote.details[QUOTE_DETAILS.validation_passed] === false) return "The quote does not pass Validation"
-  return quote.amounts_held ? null : "The quote holds no amounts: save it again first"
+  return quote.details[QUOTE_DETAILS.validation_passed] === false ? "The quote does not pass Validation" : null
 }
 
 /** Why such a `quote` is not endorsed: another option of its term is bound, or a later version of it stands. */
@@ -181,9 +180,9 @@ export function restingBlock(quote: Pick<WorkbenchAppQuote, "option" | "term">, 
 
 /**
  * Why the final quote `quote` cannot be bound, as the server would refuse it: another option of
- * its term is bound, the term before it has none bound or ends after it begins, its policy
- * dates are missing or the wrong way round, each named as `form` labels it, or it holds no
- * amounts, as one marked final before it held any.
+ * its term is bound, the term before it has none bound or ends after it begins, or its policy
+ * dates are missing or the wrong way round, each named as `form` labels it. One that holds no
+ * amounts, which no save of this Haute leaves, the server alone refuses.
  */
 export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): string | null {
   if (quote.bound_option !== null) return `${quote.reference}/${quote.bound_option} is bound already`
@@ -198,5 +197,5 @@ export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): stri
   if (quote.previous_ends !== null && String(quote.details[inception]) < quote.previous_ends) {
     return `The quote's ${detailLabel(form, inception)} is before the term before it ends, on ${dayText(quote.previous_ends)}: amend it first`
   }
-  return quote.amounts_held ? null : "The quote holds no amounts: amend it, then save it and mark it final again"
+  return null
 }

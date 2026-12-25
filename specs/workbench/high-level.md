@@ -3815,12 +3815,10 @@ Out of scope:
   it was made, each null on a quote written before the column and then read as 0, which no
   write gives, so two of them compare as the versions they are with nothing filled in; the
   note as it stands, `handover_note` with `note_by` and `note_at`, so a quote's note is read
-  whole; and `charge_version`, the `content_version` the amounts it charges were worked out for;
-  and `change_date` and
-  `change_from_inception`, an MTA's or a cancellation's `effective_date` and
-  `cancelled_from_inception` as `transaction_details` holds them, written with them by every write that
-  does and null on any other entry, so what lists quotes reads `quote_details` alone. Its amounts count only while the two
-  versions are equal, so those of a quote a Haute without them saved since do not. No other table holds a column
+  whole; and `change_date` and `change_from_inception`, an MTA's or a cancellation's
+  `effective_date` and `cancelled_from_inception` as `transaction_details` holds them, written
+  with them by every write that does and null on any other entry, so what lists quotes reads
+  `quote_details` alone. No other table holds a column
   of the store's own: a many-row table's rows are numbered by its index, the form's column.
 
   The details the app changes over a quote's life, `stage`, `assignee`, `archived`,
@@ -4063,7 +4061,7 @@ Out of scope:
   term's current version takes one, unless it is a cancellation, and nothing else does: nobody has
   agreed the price of a final quote, which is taken back to draft and priced again. The entry keeps its stage, its
   outputs, what it charges, the release that priced it and who saved it and when. Its version
-  and its `content_version` move on, and its amounts count if they did before, so an MTA or a cancellation at quote made of it is out of date,
+  and its `content_version` move on, so an MTA or a cancellation at quote made of it is out of date,
   which the app says before the endorsement is made, naming them.
 
   *What it changes* is worked out once, by the server, from what the sheets send and the rows
@@ -4689,7 +4687,7 @@ reads and no node does:
   refused the same days as one in the app.
 - `charges` is the term's charges, an entry each in the order they were made: its option; the day it
   took effect, which is the inception date on a new quote or a renewal; its `premium_charged` and
-  its `fee_charged`. One whose amounts do not count holds its option and day alone. An MTA uses it only
+  its `fee_charged`. One that holds no amounts holds its option and day alone. An MTA uses it only
   for what is shown.
 
 *The two prices.* They differ by what the underwriter changed and by nothing else:
@@ -4813,12 +4811,9 @@ names. A save without a price leaves its outputs and Haute's columns empty, but 
 has no price to wait for. The charges rest on the version being changed as it was read. A save made after
 that version moved on is refused as out of date, so a charge never rests on one that has.
 
-*`charge_version`* is one of the store's own columns of `quote_details`, beside `content_version`, which
-it is set to when the amounts are worked out. **An entry's amounts count only while the two are equal.** A
-release from before this saves a quote without knowing the table, moving `content_version` on and leaving
-the amounts, so after going back to one and forward again such a quote holds no amounts that count rather
-than old ones. An amendment changes no amount, and moves both on together while they are equal, and leaves
-`charge_version` alone when they are not.
+**An entry holds its amounts while its row's `total_charged` is filled**, and nothing else says so: every
+save writes the row whole, an unpriced one empty, and an amendment changes none of them. A save that
+passes the checks below always fills it, so every bound and actioned entry has it.
 
 The version a change is priced from, `haute_previous`, is read from the store in one transaction: the
 version's inputs, its earliest day and the term's charges.
@@ -4841,7 +4836,7 @@ to. The view's copy makes the same.
 | Step | Rule |
 |---|---|
 | Mark final | The outputs held, beside what it needs of any quote |
-| Bind | Refused while the quote's amounts do not count, as those of one marked final before Haute kept them: "ABC-1/1 holds no amounts: amend it, then save it and mark it final again." |
+| Bind | Refused while the quote holds no amounts, as one marked final before Haute kept them: "ABC-1/1 holds no amounts: amend it, then save it and mark it final again." The server's refusal alone says it: the page does not grey Bind for what no save leaves |
 | Action | In date and passing its checks; an MTA priced on the running release; a cancellation needs no release's price |
 | Amend a bound quote or an MTA | Prices what is stored and what is typed on the entry's own rating date, with no `haute_previous`. None of the amounts or choices changes |
 | Undo | The amounts are kept |
@@ -4859,9 +4854,9 @@ all is logged and shown as none.
 written with it at its next save. A pipeline
 fills nothing until a frame is connected, so its quotes save as drafts and are not marked final:
 "transaction_details.Full-term premium needs a value". A hosted database gains the table and the columns
-through the SQL the schema pane exports, and until it is run the app opens no quote, naming them. Policies
-already bound hold no amounts: they take an MTA, and a cancellation of one asks for the refund to be
-typed.
+through the SQL the schema pane exports, and until it is run the app opens no quote, naming them. A policy
+that holds no amounts, as one brought into the database with SQL can, takes an MTA, and a cancellation of
+it asks for the refund to be typed.
 
 #### Where a change is priced
 

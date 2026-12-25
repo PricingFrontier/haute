@@ -196,9 +196,6 @@ STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
     ("handover_note", _text, True),
     ("note_by", lambda: _exact(PRINCIPAL_LENGTH), True),
     ("note_at", UtcDateTime, True),
-    # The content_version its amounts were worked out for: they count only while the two are
-    # equal, so those of a quote a Haute without them saved since do not.
-    ("charge_version", BigInteger, True),
     # An MTA's or a cancellation's effective_date and cancelled_from_inception as its
     # transaction_details holds them, null on any other entry: written with them by every write
     # that does, so that what lists quotes reads quote_details alone.

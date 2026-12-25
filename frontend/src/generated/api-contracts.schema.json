@@ -29909,10 +29909,6 @@
     "WorkbenchAppPolicyQuote": {
       "description": "An entry of a policy, as the policy's page shows it.",
       "properties": {
-        "amounts_held": {
-          "title": "Amounts Held",
-          "type": "boolean"
-        },
         "archived": {
           "default": false,
           "title": "Archived",
@@ -30315,7 +30311,6 @@
         "archived",
         "version",
         "content_version",
-        "amounts_held",
         "saved_at",
         "saved_by",
         "priced",
@@ -30799,10 +30794,6 @@
     "WorkbenchAppQuote": {
       "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row\nand what kind of entry it is, with who marked it final, bound or actioned it, closed it or\narchived it and when. Times are ISO 8601, in UTC.",
       "properties": {
-        "amounts_held": {
-          "title": "Amounts Held",
-          "type": "boolean"
-        },
         "archived": {
           "default": false,
           "title": "Archived",
@@ -31181,7 +31172,6 @@
         "archived",
         "version",
         "content_version",
-        "amounts_held",
         "saved_at",
         "saved_by",
         "priced",

@@ -44,7 +44,6 @@ from haute._workbench_form import (
     entry_type,
     identity_names,
     kept_whole,
-    worked_out,
 )
 from haute._workbench_tables import (
     WorkbenchTable,
@@ -398,18 +397,6 @@ def _unread(rows: Mapping[str, Rows]) -> frozenset[str]:
     one *rows* are (:func:`haute._workbench_amounts.unread_on`)."""
     transaction = next(iter(rows.get(TRANSACTION_NAME) or ()), {})
     return unread_on(entry_type(transaction.get(TRANSACTION_TYPE)) or "new")
-
-
-def without_charges(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Rows]:
-    """*rows*, a quote's as the store holds them, without what its ``transaction_details`` row
-    says it charges: those of a quote whose amounts do not count, saved since by a Haute that
-    left them as they were."""
-    table = next(table for table in form.data_schema.tables if table.name == TRANSACTION_NAME)
-    held = [
-        {name: None if worked_out(table, name) else value for name, value in row.items()}
-        for row in rows.get(TRANSACTION_NAME, [])
-    ]
-    return {**rows, TRANSACTION_NAME: held}
 
 
 def with_charges(rows: Mapping[str, Rows], charges: Charges | None) -> dict[str, Rows]:

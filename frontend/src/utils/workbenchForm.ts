@@ -3618,7 +3618,6 @@ const STORE_OWN_NAMES: ReadonlySet<string> = new Set([
   "handover_note",
   "note_by",
   "note_at",
-  "charge_version",
   "change_date",
   "change_from_inception",
   "activity_id",

@@ -868,8 +868,6 @@ class WorkbenchAppQuote(BaseModel):
     #: Its version when what it holds last changed, which an MTA or a cancellation made of it
     #: names.
     content_version: int
-    #: Whether the amounts it holds are those of what it holds, which Bind needs.
-    amounts_held: bool
     saved_at: str
     saved_by: str
     #: Whether the output tables hold a pricing, and the release that priced it.

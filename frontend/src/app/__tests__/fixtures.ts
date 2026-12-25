@@ -94,7 +94,6 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     archived: false,
     version: 1,
     content_version: 1,
-    amounts_held: true,
     saved_at: "2026-10-12T09:00:00+00:00",
     saved_by: "ana@example.com",
     priced: pricedRelease !== null,

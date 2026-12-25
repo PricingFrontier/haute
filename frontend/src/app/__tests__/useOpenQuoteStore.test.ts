@@ -172,7 +172,7 @@ describe("useOpenQuoteStore", () => {
   it("works a cancellation's charge out as it opens, and saves it with what the sheets show it charging", async () => {
     const values = { ...VALUES, transaction_details: [{ transaction_type: "cancellation" }] }
     const charge = charging(-40, "cancellation")
-    vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({ amounts_held: false }, "cancellation"), { values, charge: null }))
+    vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({}, "cancellation"), { values, charge: null }))
     vi.mocked(saveAppQuote).mockResolvedValue(answer(changeQuote({ version: 2 }, "cancellation"), { values, charge }))
     useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables: {}, sample: {}, charge })) })
     await store().openQuote("ABC-1", 2, "edit")
@@ -1060,7 +1060,7 @@ describe("the quote open's Export", () => {
     expect(runs(changeQuote({ priced_release: null }))).toBe(false)
     // Nothing prices a cancellation: it runs on what it was saved charging.
     expect(runs(changeQuote({}, "cancellation"))).toBe(true)
-    expect(runs(changeQuote({ amounts_held: false }, "cancellation"))).toBe(false)
+    expect(runs(changeQuote({ details: { ...ready.details, transaction_type: "cancellation", validation_passed: false } }, "cancellation"))).toBe(false)
     expect(runs(changeQuote({ details: { ...ready.details, validation_passed: false } }))).toBe(false)
 
     // What is typed is not what an Export would send, until it is saved.

@@ -990,10 +990,10 @@ def test_a_quote_kept_before_the_content_version_was_is_changed_and_priced(
     made = change(book, old)
 
     assert (made.source.content_version, made.out_of_date) == (0, None)
-    # Amounts of a version nobody counted count for nothing: an MTA is worked out without them.
-    held = book.previous("A-1", 2)
-    assert "full_term_premium" not in held
-    assert held["charges"] == [{"option": 1, "from": POLICY_YEAR["inception_date"]}]
+    # What it charged is what its own row says, whatever version of it was counted.
+    [charged] = book.previous("A-1", 2)["charges"]
+    assert (charged["option"], charged["from"]) == (1, POLICY_YEAR["inception_date"])
+    assert (charged["premium_charged"], charged["fee_charged"]) == (500.0, 0.0)
     assert action(book, save_change(book, made)).stage == "actioned"
 
 
@@ -1216,6 +1216,3 @@ def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_
         pytest.approx(round(500.0 * 151 / 365, 2)),
         pytest.approx(round(500.0 * 151 / 365, 2)),
     )
-    # One entry whose amounts do not count leaves the term's cost unknown, never understated.
-    store.run("UPDATE quote_details SET charge_version = NULL WHERE quote_option = 2")
-    assert sql(store, cost) == [("A-1", 1, None, None)]

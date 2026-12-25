@@ -80,27 +80,18 @@ def _own(store: Target) -> list[tuple[Any, ...]]:
     return sql(store, "SELECT laid_up_days, levy FROM transaction_details ORDER BY quote_option")
 
 
-def _counts(store: Target) -> tuple[Any, ...]:
-    """The version its amounts are of, and the version of what it holds."""
-    [row] = sql(store, "SELECT charge_version, content_version FROM quote_details")
-    return tuple(row)
-
-
-def _saved_by_an_earlier_haute(store: Target) -> None:
-    """The one quote saved again by a Haute without its amounts, which leaves them as they are."""
-    store.script(
-        "UPDATE quote_details SET quote_version = quote_version + 1, "
-        "content_version = quote_version + 1;"
-    )
+def _without_amounts(store: Target, option: int = 1) -> None:
+    """The entry at *option* as one brought into the store with no amounts."""
+    names = ", ".join(f"{name}_charged = NULL" for name in CHARGED)
+    store.script(f"UPDATE transaction_details SET {names} WHERE quote_option = {option};")
 
 
 def test_a_new_quote_charges_its_premium_and_its_fee_and_nothing_a_project_adds(
     book: QuoteBook, store: Target
 ) -> None:
-    quote = _saved(book, make(book, values=TYPED))
+    _saved(book, make(book, values=TYPED))
 
     assert _of(store) == CHARGED
-    assert (_counts(store), quote.amounts_held) == ((2, 2), True)
     # The project's own are kept as any other table's are.
     assert _own(store) == [(30, 50.2)]
     # Read back among the cells of the sheets, as any amount typed there is.
@@ -131,7 +122,7 @@ def test_what_haute_keeps_is_charged_whatever_the_sheets_hide_and_what_a_project
     form = _hiding("laid_up_days", "full_term_premium", "premium_charged")
     store.make(form)
     with opened_on(store, form) as book:
-        assert _saved(book, make(book, values=TYPED)).amounts_held
+        _saved(book, make(book, values=TYPED))
 
         assert _of(store) == CHARGED
         # Hidden, a column of the project's own is stored empty, as any other table's is.
@@ -151,14 +142,13 @@ def test_an_amount_the_pipeline_leaves_empty_is_never_taken_for_none(
 ) -> None:
     quote = _saved(book, make(book, values=TYPED), **{column: None})
 
-    # What can be worked out is; the total, and whether the amounts count, wait for the rest.
+    # What can be worked out is; the total waits for the rest.
     assert _of(store) == {**CHARGED, charge: None, "total": None}
-    assert (_counts(store), quote.amounts_held) == ((None, 2), False)
     with pytest.raises(QuoteNotReadyError) as refused:
         _final(book, quote)
     assert refused.value.failing == [f"transaction_details.{label} needs a value"]
     # The project's own is asked for only where its Required is ticked.
-    assert _final(book, _saved(book, quote, levy=None)).amounts_held
+    assert _final(book, _saved(book, quote, levy=None)).stage == "final"
 
 
 def test_the_history_keeps_what_each_save_charged(book: QuoteBook, store: Target) -> None:
@@ -229,12 +219,11 @@ def test_a_charge_is_read_for_what_this_release_knows_and_one_it_cannot_read_is_
 
 def test_a_save_without_a_price_leaves_nothing_charged(book: QuoteBook, store: Target) -> None:
     quote = _saved(book, make(book, values=TYPED))
-    assert quote.amounts_held
+    assert _of(store) == CHARGED
 
-    unpriced = save(book, quote, values=TYPED, priced=False)
+    save(book, quote, values=TYPED, priced=False)
 
-    assert (_of(store), unpriced.amounts_held) == (NOTHING, False)
-    assert _counts(store) == (None, 3)
+    assert _of(store) == NOTHING
     assert _own(store) == [(30, None)]
 
 
@@ -246,54 +235,28 @@ def test_an_amendment_changes_what_a_project_adds_and_no_amount_haute_keeps(
     # What a page sends as worked out is not read.
     sheet["transaction_details"][0].update(laid_up_days="45", premium_charged="9")
 
-    after = endorse(book, quote, sheet).quote
+    endorse(book, quote, sheet)
 
-    assert (_of(store), after.amounts_held) == (CHARGED, True)
-    assert _counts(store) == (after.version, after.version)
+    assert _of(store) == CHARGED
     # What the pipeline priced is as it was.
     assert _own(store) == [(45, 50.2)]
     [change] = book.activity("A-1", 1).entries[-1].changes
     assert (change["table"], change["column"]) == ("transaction_details", "laid_up_days")
 
 
-def test_amounts_a_haute_without_them_left_behind_count_for_nothing(
+def test_a_final_quote_with_no_amounts_is_not_bound_until_it_is_saved_again(
     book: QuoteBook, store: Target
 ) -> None:
+    """Every refund of the policy is worked out from what its bound quote charged."""
     final = _final(book, _saved(book, make(book, values=TYPED)))
-    _saved_by_an_earlier_haute(store)
-    final = book.get("A-1", 1)
-    assert (final.stage, final.amounts_held) == ("final", False)
+    _without_amounts(store)
 
     with pytest.raises(QuoteNotReadyError, match="A-1/1 holds no amounts: amend it, then save"):
         bind(book, final)
 
-    # Bound by that Haute all the same, an amendment made by this one leaves them so.
-    store.script("UPDATE quote_details SET stage = 'bound';")
-    bound = book.get("A-1", 1)
-    sheet = sheets(book, bound)
-    sheet["policy"][0]["address"] = "2 Low Rd"
-    amended = endorse(book, bound, sheet).quote
-    assert not amended.amounts_held
-    assert _counts(store)[0] == 2
-    # Undone, amended, saved and marked final again, it is bound.
-    draft = book.amend(
-        "A-1",
-        1,
-        version=undo(book, amended).version,
-        actor=ANA,
-        reason="Amounts",
-    )
-    assert bind(book, _final(book, _saved(book, draft))).amounts_held
-
-
-def test_what_changes_no_contents_leaves_the_amounts_counting(book: QuoteBook) -> None:
-    quote = _saved(book, make(book, values=TYPED))
-
-    archived = book.archive("A-1", 1, version=quote.version, actor=ANA)
-    restored = book.restore("A-1", 1, version=archived.version, actor=ANA)
-
-    assert restored.version > quote.version
-    assert restored.amounts_held
+    draft = book.amend("A-1", 1, version=final.version, actor=ANA, reason="Amounts")
+    assert bind(book, _final(book, _saved(book, draft))).stage == "bound"
+    assert _of(store) == CHARGED
 
 
 @pytest.mark.parametrize(
@@ -313,7 +276,6 @@ def test_a_copy_of_a_quote_holds_none_of_its_charges(
     query = "SELECT laid_up_days, levy, premium_charged, total_charged FROM transaction_details"
     where = f"quote_reference = '{made.reference}' AND quote_option = {made.option}"
     assert sql(store, f"{query} WHERE {where}") == [(30, None, None, None)]
-    assert not made.amounts_held
 
 
 # ── What a change charges ───────────────────────────────────────────────────
@@ -383,7 +345,7 @@ def test_an_mta_charges_the_difference_for_the_days_left_and_a_cancellation_what
     assert sql(store, "SELECT fee FROM transaction_details WHERE quote_option = 3") == [(50.0,)]
     assert _of(store, 3) == {"premium": back, "fee": fee, "total": pytest.approx(back + fee)}
     # Nothing prices a cancellation, so no release is asked of it.
-    assert ended.priced_release is None and ended.amounts_held
+    assert ended.priced_release is None
     assert action(book, ended).stage == "actioned"
     assert (_of(store, 1), _of(store, 2)) == (CHARGED, charged)
 
@@ -424,7 +386,7 @@ def test_a_policy_cancelled_from_inception_costs_nothing_or_the_fees_it_keeps(
     undone = book.undo("A-1", 3, operation=op(), actor=ANA, version=ended.version, reason="Mistake")
     stands = book.get("A-1", 2)
     assert (undone.stage, stands.current_option, stands.earliest) == ("quote", 2, "2027-03-01")
-    assert (_of(store, 2), stands.amounts_held) == (held, True)
+    assert _of(store, 2) == held
 
     # Unticked, it is any cancellation, dated after what was made before it.
     with pytest.raises(QuoteNotReadyError, match="must be from 1 March 2027"):
@@ -439,7 +401,6 @@ def test_an_mta_whose_old_details_cannot_be_priced_is_actioned_on_what_is_typed(
     quote = _price(book, _change(book, _bound(book)), old=gone)
 
     assert _of(store, 2) == {"premium": None, "fee": 0.0, "total": None}
-    assert not quote.amounts_held
     kept = book.read("A-1", 2).charge
     assert kept is not None and kept.premium.why == gone
     with pytest.raises(QuoteNotReadyError) as refused:
@@ -463,7 +424,6 @@ def test_an_mta_the_pipeline_does_not_price_is_not_actioned_on_a_typed_charge(
 
     quote = _price(book, quote, full_term_premium=None, typed=typed)
 
-    assert quote.amounts_held
     with pytest.raises(QuoteNotReadyError) as refused:
         action(book, quote)
     assert refused.value.failing == ["transaction_details.Full-term premium needs a value"]
@@ -572,30 +532,12 @@ def test_an_mta_can_change_what_a_project_adds_and_a_cancellation_holds_it_as_it
     assert action(book, ended).stage == "actioned"
 
 
-def test_a_quote_whose_amounts_do_not_count_opens_without_them(
+def test_a_policy_with_no_amounts_takes_an_mta_and_a_typed_refund(
     book: QuoteBook, store: Target
 ) -> None:
-    """As one an earlier Haute saved since, which left them as they were: they stay in its row."""
-    _bound(book)
-    [amounts] = book.read("A-1", 1).values["transaction_details"]
-    charged = {"premium_charged", "fee_charged", "total_charged"}
-    assert amounts.keys() >= charged
-
-    store.run("UPDATE quote_details SET charge_version = content_version - 1")
-
-    [left] = book.read("A-1", 1).values.get("transaction_details", [{}])
-    assert left == {name: held for name, held in amounts.items() if name not in charged}
-    assert _of(store, 1)["premium"] is not None
-
-
-def test_a_policy_bound_before_its_amounts_were_kept_takes_an_mta_and_a_typed_refund(
-    book: QuoteBook, store: Target
-) -> None:
+    """As one brought into the store with SQL, with no more than what it covers."""
     bound = _bound(book)
-    names = ", ".join(f"{name}_charged = NULL" for name in CHARGED)
-    store.script(
-        f"UPDATE transaction_details SET {names}; UPDATE quote_details SET charge_version = NULL;"
-    )
+    _without_amounts(store)
 
     mta = action(book, _price(book, _change(book, bound), full_term_premium=1100.1))
     assert _of(store, 2)["premium"] == round(100 * BY_THE_DAY, 2)
@@ -615,8 +557,7 @@ def test_a_policy_bound_before_its_amounts_were_kept_takes_an_mta_and_a_typed_re
     # Filled in with SQL, its refund is worked out.
     store.script(
         "UPDATE transaction_details SET premium_charged = 1000.1, fee_charged = 0, "
-        "total_charged = 1000.1 WHERE quote_option = 1; "
-        "UPDATE quote_details SET charge_version = content_version WHERE quote_option = 1;"
+        "total_charged = 1000.1 WHERE quote_option = 1;"
     )
     assert book.read("A-1", 1).values["transaction_details"][0]["premium_charged"] == "1000.1"
     ended = save(book, book.get("A-1", 3), values=_sheets({}), priced=False)
@@ -636,17 +577,15 @@ def test_an_amendment_that_would_change_what_an_entry_charges_is_refused(
     with pytest.raises(QuoteStoreError, match="neither what A-1/2 is nor what it charges"):
         endorse(book, mta, sheet)
 
-    assert (_of(store, 2), book.get("A-1", 2).amounts_held) == (held, True)
+    assert _of(store, 2) == held
 
 
-def test_the_docs_sql_reads_what_each_entry_charged_and_which_amounts_do_not_count(
-    book: QuoteBook, store: Target
-) -> None:
+def test_the_docs_sql_reads_what_each_entry_charged(book: QuoteBook, store: Target) -> None:
     page = (
         Path(__file__).parents[1] / "docs/workbench-deployment/database/reading-quotes.md"
     ).read_text(encoding="utf-8")
     [section] = re.findall(r"^## What each entry charged\n(.*?)^## ", page, re.M | re.S)
-    [uncounted, charged] = re.findall(r"```sql\n(.*?);\n```", section, re.S)
+    [charged] = re.findall(r"```sql\n(.*?);\n```", section, re.S)
     bind(book, _final(book, _saved(book, make(book, values=TYPED))))
     # A draft is no charge.
     _saved(book, make(book, "B-1", values=TYPED))
@@ -657,12 +596,6 @@ def test_the_docs_sql_reads_what_each_entry_charged_and_which_amounts_do_not_cou
 
     [(day, _, premium, total)] = sql(store, charged)
     assert (str(day)[:10], premium, total) == (str(inception)[:10], 1000.1, 1075.6)
-    assert sql(store, uncounted) == []
-
-    _saved_by_an_earlier_haute(store)
-
-    assert sql(store, charged) == []
-    assert [tuple(row) for row in sql(store, uncounted)] == [("A-1", 1, "new", "bound")]
 
 
 def test_what_a_change_is_worked_out_from_ends_at_the_version_it_changes(

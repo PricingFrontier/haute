@@ -167,7 +167,7 @@ The created and modified dates are in UTC, so near midnight they can differ by a
     - The newer columns are added, and the table [`transaction_details`](#transaction-details).
     - The labels and rules you gave the other columns are kept.
 
-    Before underwriters can mark a quote final, connect a node to **transaction_details_output** in the pipeline. Before the app opens on a database, run the SQL that **Export SQL** writes for it ([Changing an environment's tables](../workbench-deployment/database/changes.md#changing-an-environments-tables)). A quote marked final before then has to be amended, saved and marked final again to be bound.
+    Before underwriters can mark a quote final, connect a node to **transaction_details_output** in the pipeline. Before the app opens on a database, run the SQL that **Export SQL** writes for it ([Changing an environment's tables](../workbench-deployment/database/changes.md#changing-an-environments-tables)).
 
     A field on a column taken out shows **Missing column** while you build, for you to remove or move to a column of your own. It isn't shown in Preview or the app.
 

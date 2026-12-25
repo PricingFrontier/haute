@@ -311,7 +311,6 @@ describe("PolicyPage", () => {
       [saved({}, { priced_release: null }), "Mark final", "The quote has no price yet"],
       [saved({}, { priced_release: "older" }), "Mark final", "Saved on an earlier release: save it again first"],
       [saved({ validation_passed: false }), "Mark final", "The quote does not pass Validation"],
-      [saved({}, { amounts_held: false }), "Mark final", "The quote holds no amounts: save it again first"],
       [saved({}, { archived: true }), "Mark final", "Restore it first"],
       [saved({}, { stage: "final" }), "Bind", null],
       [saved({}, { stage: "final", bound_option: 2 }), "Bind", "ABC-1/2 is bound already"],
@@ -319,8 +318,7 @@ describe("PolicyPage", () => {
       // Nothing prices a cancellation: it is actioned on what it was saved charging.
       [changeQuote({}, "cancellation"), "Action", null],
       // One saved with a date its policy does not take fails its checks, and saved again would still.
-      [saved({ transaction_type: "cancellation", validation_passed: false }, { kind: "cancellation", stage: "quote", amounts_held: false, priced_release: null }), "Action", "The quote does not pass Validation"],
-      [changeQuote({ amounts_held: false }, "cancellation"), "Action", "The quote holds no amounts: save it again first"],
+      [saved({ transaction_type: "cancellation", validation_passed: false }, { kind: "cancellation", stage: "quote", priced_release: null }), "Action", "The quote does not pass Validation"],
       [{ ...BOUND, current_option: 2 }, "Amend", "ABC-1/2 is actioned"],
     ] as const) {
       const view = await show(policyOf([entry]))

@@ -529,10 +529,8 @@ def test_an_mta_overtaken_while_it_is_priced_is_not_saved(
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["error_code"] == "quote_out_of_date"
     opened = _ok(page.client.get(address(first), headers=ANA))
-    assert (opened["quote"]["version"], opened["quote"]["amounts_held"]) == (
-        first["version"],
-        False,
-    )
+    assert opened["quote"]["version"] == first["version"]
+    assert "total_charged" not in opened["values"]["transaction_details"][0]
 
 
 @pytest.mark.parametrize(

@@ -85,20 +85,13 @@ What each term of a policy has cost in all is the sum of what its bound quote an
 
 ```sql
 SELECT d.quote_reference, COALESCE(d.term, 1) AS term,
-       CASE WHEN COUNT(*) = COUNT(CASE WHEN d.charge_version = d.content_version
-                                       THEN t.total_charged END)
-            THEN SUM(t.premium_charged) END AS premium,
-       CASE WHEN COUNT(*) = COUNT(CASE WHEN d.charge_version = d.content_version
-                                       THEN t.total_charged END)
-            THEN SUM(t.total_charged) END AS total
+       SUM(t.premium_charged) AS premium, SUM(t.total_charged) AS total
 FROM quote_details AS d
-LEFT JOIN transaction_details AS t
-  ON t.quote_reference = d.quote_reference AND t.quote_option = d.quote_option
+JOIN transaction_details AS t ON t.quote_reference = d.quote_reference
+                             AND t.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
 GROUP BY d.quote_reference, COALESCE(d.term, 1);
 ```
-
-Both are empty for a term with an entry whose amounts are missing or are of an earlier save, so a cost is never understated.
 
 ## What each entry charged
 
@@ -106,18 +99,6 @@ Both are empty for a term with an entry whose amounts are missing or are of an e
 
 - **full_term_premium** is what the policy costs from inception to expiry, as the quote or MTA leaves it. Adding these up counts the same cover more than once.
 - **premium_charged** is what that quote, MTA or cancellation charged, negative for a refund. Added up over the bound quote and its actioned changes, it is the policy's written premium. **total_charged** is the same with the fees.
-
-They count only while **charge_version** in `quote_details` equals **content_version**. The two differ when the quote was last saved without a price, or by a version of Haute from before the table. Every policy and change whose amounts don't count:
-
-```sql
-SELECT d.quote_reference, d.quote_option, t.transaction_type, d.stage
-FROM quote_details AS d
-LEFT JOIN transaction_details AS t
-  ON t.quote_reference = d.quote_reference AND t.quote_option = d.quote_option
-WHERE d.stage IN ('bound', 'actioned')
-  AND (d.charge_version IS NULL OR d.charge_version <> d.content_version)
-ORDER BY d.quote_reference, d.quote_option;
-```
 
 Everything charged or refunded from a day in 2026:
 
@@ -128,7 +109,6 @@ FROM quote_details AS d
 JOIN transaction_details AS t ON t.quote_reference = d.quote_reference
                              AND t.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
-  AND d.charge_version = d.content_version
   AND COALESCE(t.effective_date, d.inception_date) BETWEEN '2026-01-01' AND '2026-12-31'
 ORDER BY from_day, d.quote_reference, d.quote_option;
 ```
@@ -183,7 +163,6 @@ A table holds each quote as it was last saved:
 | **priced_release** | The release that priced it |
 | **source_reference**, **source_option**, **source_relation** | The quote it was made from, and how |
 | **content_version**, **source_version** | **quote_version** when its values last changed, and the same for the quote it was made from, as it was then |
-| **charge_version** | **content_version** when its amounts were last worked out ([What each entry charged](#what-each-entry-charged)) |
 | **handover_note**, **note_by**, **note_at** | The handover note, who wrote it and when |
 
 Beside your tables sits `haute_activity`, a row for each thing done to a quote:

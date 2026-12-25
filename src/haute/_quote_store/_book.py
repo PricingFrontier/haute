@@ -45,7 +45,6 @@ from sqlalchemy import (
     Row,
     Select,
     and_,
-    case,
     delete,
     false,
     func,
@@ -86,7 +85,6 @@ from haute._quote_store._rows import (
     with_charges,
     with_hidden_defaults,
     with_outputs,
-    without_charges,
 )
 from haute._quote_store._schema import (
     CLOSED_STAGES,
@@ -124,6 +122,7 @@ from haute._workbench_amounts import (
     OVERRIDE_REASON,
     PREMIUM_CHARGED,
     PREMIUM_OVERRIDE,
+    TOTAL_CHARGED,
     TRANSACTION_NAME,
 )
 from haute._workbench_change import EntryCharge, Priced, Worked, entry_of, work_out
@@ -292,9 +291,6 @@ class AppQuote:
     version: int
     #: Its version when what it holds last changed; 0 for one written before that was kept.
     content_version: int
-    #: Whether the amounts it holds are those of what it holds: false while it has none, and for
-    #: one a Haute without them saved since.
-    amounts_held: bool
     saved_at: datetime
     saved_by: str
     #: The release whose pricing the output tables hold; None while unpriced.
@@ -914,8 +910,8 @@ class QuoteBook:
         self, connection: Connection, source: Source, term: int
     ) -> list[dict[str, Any]]:
         """What each bound and actioned entry of *term* charged, in order, to the one *source*
-        names, as a request holds them (:class:`haute._workbench_form.TermEntry`): one whose
-        amounts do not count its option and day alone. A change is made only of the version its
+        names, as a request holds them (:class:`haute._workbench_form.TermEntry`): one that holds
+        no amounts its option and day alone. A change is made only of the version its
         term stands at, and is given an option after it, so they are actioned in option order."""
         reference = source.reference
         details, amounts = self._details, self._schema.by_name(TRANSACTION_NAME).table
@@ -926,8 +922,6 @@ class QuoteBook:
                 details.c.source_relation,
                 details.c.inception_date,
                 details.c.change_date,
-                details.c.content_version,
-                details.c.charge_version,
             )
             .where(
                 details.c[self._reference] == reference,
@@ -944,6 +938,7 @@ class QuoteBook:
                 select(amounts.c.quote_option, *(amounts.c[name] for name in charges)).where(
                     amounts.c[self._reference] == reference,
                     amounts.c.quote_option.in_([int(entry.quote_option) for entry in entries]),
+                    amounts.c[TOTAL_CHARGED].is_not(None),
                 )
             )
         }
@@ -953,7 +948,7 @@ class QuoteBook:
             changes = entry.source_relation in ("mta", "cancellation")
             day = entry.change_date if changes else entry.inception_date
             said: dict[str, Any] = {"option": option, "from": day.isoformat()}
-            if entry.content_version and entry.charge_version == entry.content_version:
+            if option in charged:
                 said.update({name: charged[option][name] for name in charges})
             held.append(said)
         return held
@@ -995,8 +990,6 @@ class QuoteBook:
             self._check_tables(connection)
         quote = self._get(connection, reference, option)
         rows = self._rows(connection, reference, option)
-        if not quote.amounts_held:
-            rows = without_charges(self._form, rows)
         held, dropped = cells(self._form, rows, self._schema.kept, keyed=keyed)
         values = with_hidden_defaults(self._form, held, rows)
         outputs = rendered_outputs(self._form, rows) if quote.priced else None
@@ -1175,7 +1168,6 @@ class QuoteBook:
             archived=bool(mapping["archived"]),
             version=int(mapping["quote_version"]),
             content_version=contents,
-            amounts_held=contents > 0 and mapping["charge_version"] == contents,
             saved_at=mapping["saved_at"],
             saved_by=mapping["saved_by"],
             priced_release=mapping["priced_release"],
@@ -1614,7 +1606,6 @@ class QuoteBook:
                 source_version=None if source is None else source.content_version,
                 term=made.term,
                 **_change_columns(rows),
-                **_counting(worked, 1),
             )
         )
         self._write_rows(connection, rows)
@@ -1707,7 +1698,6 @@ class QuoteBook:
                         quote_version=self._details.c.quote_version + 1,
                         content_version=self._details.c.quote_version + 1,
                         **_change_columns(rows),
-                        **_counting(worked, self._details.c.quote_version + 1),
                     )
                 )
                 if moved.rowcount != 1:
@@ -2450,14 +2440,6 @@ class QuoteBook:
                         haute_version=self.haute_version,
                         quote_version=details.c.quote_version + 1,
                         content_version=details.c.quote_version + 1,
-                        # No amount changes: those that counted do still, and no others.
-                        charge_version=case(
-                            (
-                                details.c.charge_version == details.c.content_version,
-                                details.c.quote_version + 1,
-                            ),
-                            else_=details.c.charge_version,
-                        ),
                     )
                 )
                 if moved.rowcount != 1:
@@ -2545,8 +2527,9 @@ class QuoteBook:
         """Refuse to bind *quote*, final and its reference held, with the one it was renewed
         from, when another option of its term is bound or none of the term before is, when what it
         was renewed from was undone since, when it has not both policy dates, the first no later
-        than the second and no earlier than the day the term before ends, or when the amounts it
-        holds do not count, as those of one marked final before it held any."""
+        than the second and no earlier than the day the term before ends, or when it holds no
+        amounts: every refund of the policy is worked out from them. A save that passes its checks
+        always holds them, so only one that no save of this Haute wrote does not."""
         if quote.bound_option is not None:
             bound = identity_label(quote.reference, quote.bound_option)
             raise QuoteLockedError(f"{bound} is bound already: a term has one bound quote.")
@@ -2580,7 +2563,14 @@ class QuoteBook:
                 f"{quote.label} cannot be bound with its {labels[POLICY_DATES[0]]} before the term "
                 f"before it ends, on {day_text(quote.previous_ends)}: amend it."
             )
-        if not quote.amounts_held:
+        amounts = self._schema.by_name(TRANSACTION_NAME).table
+        charged = connection.execute(
+            select(amounts.c[TOTAL_CHARGED]).where(
+                amounts.c[self._reference] == quote.reference,
+                amounts.c.quote_option == quote.option,
+            )
+        ).scalar()
+        if charged is None:
             raise QuoteNotReadyError(
                 f"{quote.label} holds no amounts: amend it, then save it and mark it final again."
             )
@@ -2689,8 +2679,8 @@ class QuoteBook:
         to: str = "",
     ) -> None:
         """Refuse what a quote is only ready for priced on *release*, the release running, unless
-        it is a cancellation, which nothing prices, holding what it charges and passing every
-        check of its form: *doing* it *to* something, which it is *done* by."""
+        it is a cancellation, which nothing prices, and passing every check of its form, among
+        them that what it charges is known: *doing* it *to* something, which it is *done* by."""
         if quote.kind != "cancellation" and quote.priced_release != release:
             # Said as the underwriter knows it, by its saves: never priced or unpriced.
             raise QuoteNotReadyError(
@@ -2705,11 +2695,6 @@ class QuoteBook:
             raise QuoteNotReadyError(
                 f"{quote.label} cannot be {done} yet: " + "; ".join(failing) + ".",
                 failing=failing,
-            )
-        if not quote.amounts_held:
-            # As one a Haute without them saved since holds those of what it held before.
-            raise QuoteNotReadyError(
-                f"{quote.label} holds no amounts: save it again before {doing} it{to}."
             )
 
     def _set_validation(
@@ -3006,13 +2991,6 @@ def _refuse_dropped(version: str, kind: TransactionType, dropped: Sequence[str])
             f"{version} holds {', '.join(dropped)}, which the form no longer allows: "
             f"{CHANGE_NAMES[kind]} of it would take that off the policy."
         )
-
-
-def _counting(worked: Worked | None, version: Any) -> dict[str, Any]:
-    """The store's column saying that a quote's amounts are those of what it holds, written with
-    them at *version*: none while what it charges is not all known."""
-    counts = worked is not None and worked.charges.total is not None
-    return {"charge_version": version if counts else None}
 
 
 def _as_held(rows: Mapping[str, Rows]) -> str:
