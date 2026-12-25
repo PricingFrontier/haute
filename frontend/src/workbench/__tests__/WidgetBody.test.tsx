@@ -14,6 +14,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import type { ReactNode } from "react"
 import type { ShowWhen, WorkbenchAppQuote } from "../../api/types"
 import { importAppRows } from "../../api/app"
+import { charging } from "../../app/__tests__/fixtures"
 import { quoteExporter } from "../../app/useOpenQuoteStore"
 import useQuestionStore from "../../stores/useQuestionStore"
 import useToastStore from "../../stores/useToastStore"
@@ -1895,7 +1896,7 @@ describe("WidgetBody", () => {
           return withSampleCell(addExportCell(cells, "w_out", { table: "policy", column: "state" }), "policy", 0, "state", "NY")
         }),
       )
-      useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: { policy: { state: "NY" } }, tables: { premiums: [] } } })
+      useWorkbenchPricingStore.setState({ price: { charge: charging(120), basis: previewBasis(currentForm()), sample: { policy: { state: "NY" } }, tables: { premiums: [] } } })
       act(() => useWorkbenchViewStore.setState({ mode: "preview" }))
     }
     const slip = () => screen.getByRole("button", { name: "Slip" })
@@ -1933,7 +1934,7 @@ describe("WidgetBody", () => {
       await vi.waitFor(() => expect(clicked).toEqual(["Slip é.xlsx"]))
       const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
       expect(url).toBe("/api/workbench/export")
-      expect(JSON.parse(init.body as string)).toEqual({ form: currentForm(), component: "w_out", sample: { policy: { state: "NY" } }, tables: { premiums: [] }, charge: null })
+      expect(JSON.parse(init.body as string)).toEqual({ form: currentForm(), component: "w_out", sample: { policy: { state: "NY" } }, tables: { premiums: [] }, charge: { premium_charged: 120, fee_charged: 0, total_charged: 120 } })
       expect(slip()).toBeEnabled()
     })
 
@@ -1989,7 +1990,7 @@ describe("WidgetBody", () => {
       rerender(body("w_out"))
       expect(slip()).toBeDisabled()
 
-      useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: { policy: { state: "CA" } }, tables: {} } })
+      useWorkbenchPricingStore.setState({ price: { charge: charging(120), basis: previewBasis(currentForm()), sample: { policy: { state: "CA" } }, tables: {} } })
       rerender(body("w_out"))
       expect(slip()).toBeEnabled()
       rerender(

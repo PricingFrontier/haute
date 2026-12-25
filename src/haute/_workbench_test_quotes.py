@@ -326,7 +326,7 @@ def price_request(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[
     if entry.version is not None and isinstance(entry.dates, str):
         raise WorkbenchInputError(f"The change cannot be charged: {entry.dates}")
     priced = price_entry(entry, lambda each: _scored(release, each), failure_text)
-    charge = charged_amounts(work_out(entry, priced).answer)
+    charge = charged_amounts(work_out(entry, priced).answer).model_dump()
     return {**priced_tables(priced.document), CHARGE_KEY: charge}
 
 

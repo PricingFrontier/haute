@@ -7,6 +7,7 @@
  */
 import { CalendarX2, FilePenLine } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { isCharged } from "../api/workbench"
 import { ModalFormActions, ModalFormHeader, ModalTextInput } from "../components/ModalForm"
 import ModalShell from "../components/ModalShell"
 import { ConfigCheckbox } from "../components/form"
@@ -27,7 +28,7 @@ export default function PolicyChangeButtons({ disabled }: { disabled: boolean })
   const price = useWorkbenchPricingStore((s) => s.price)
   const context = usePricingContext()
   // The sample's own price, while it is priced as it stands: what the change is made from.
-  const current = !disabled && form !== null && price !== null && price.basis === previewBasis(form, context) ? price : null
+  const current = !disabled && form !== null && price !== null && isCharged(price) && price.basis === previewBasis(form, context) ? price : null
   const dates = current === null ? null : changeDates(current)
   const made = form === null ? "new" : transactionType(form.sample)
   const [asking, setAsking] = useState<(typeof CHANGES)[number] | null>(null)

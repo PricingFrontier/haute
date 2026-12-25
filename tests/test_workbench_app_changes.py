@@ -400,7 +400,6 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
         "exposure": 1000.0,
         "mileage": MILEAGE,
     }
-    assert previous["full_term_premium"] == 500.0
     [term] = previous["charges"]
     assert term == {
         "option": 1,
@@ -413,10 +412,10 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
     given = _ok(_price(page, {**changed(), **_identified(made)}, previous=previous))
     assert _charged(given) == charging(premium=round(300 * LEFT, 2))
     assert given["charge"]["other"] is None
-    # An app of an earlier Haute gives a version holding no charges, which none is worked out by.
-    earlier = {"inputs": previous["inputs"], "outputs": {"pricing_output": {"premium": 500.0}}}
-    refused = _price(page, {**changed(), **_identified(made)}, previous=earlier)
-    assert refused.status_code == 422 and "as an earlier Haute kept it" in refused.text
+    # None is worked out by a version that does not say what the policy was charged.
+    without = {name: held for name, held in previous.items() if name != "charges"}
+    refused = _price(page, {**changed(), **_identified(made)}, previous=without)
+    assert refused.status_code == 422 and "charges" in refused.text
     # From a release whose form held the exposure as text and the state as a number.
     held = {"state": 36, "exposure": "1000", "mileage": 7.0}
     other = {**previous, "inputs": {**previous["inputs"], "policy_details": held}}

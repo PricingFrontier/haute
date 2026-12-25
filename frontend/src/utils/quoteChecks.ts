@@ -19,10 +19,11 @@
  * changes are not checked, and none of a cancellation's outputs is, as no pipeline runs on one.
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
+import type { ChargedAmounts } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
 import { earliestChange, ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
-import { chargedAmounts, type ChargedAmounts, FEE_CHARGED, isMoney, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES, roundedAmount } from "./transactionAmounts"
+import { amountCharged, chargedAmounts, FEE_CHARGED, isMoney, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES, roundedAmount } from "./transactionAmounts"
 import { dayText } from "./isoDate"
 import { KEPT_KEY, rowFilled, typedIndexValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"
@@ -142,12 +143,12 @@ export const inPeriod = (day: string | null, [first, last]: Period): boolean => 
 /** What pricing a quote gave, as its checks read it: its output tables by name, and what it charges (`chargedAmounts`). */
 export interface CheckedPrice {
   tables: Readonly<Record<string, PricedRows>>
-  charged: ChargedAmounts
+  charged: ChargedAmounts | null
 }
 
 /** `price`, a pricing's answer, as the checks read it; null for none. */
 export const checkedPrice = (price: Pick<PricedQuote, "tables" | "charge"> | null): CheckedPrice | null =>
-  price === null ? null : { tables: price.tables, charged: chargedAmounts(price.charge) }
+  price === null ? null : { tables: price.tables, charged: price.charge && chargedAmounts(price.charge) }
 
 /**
  * Every check of `form` on the `values` typed into its sheets and the `price` they were given
@@ -200,7 +201,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
         if (kind === "period" && undated) continue
         const check = { kind, table: table.name, column: column.name, rows: [] }
         if (kind === "period") checks.push({ ...check, passed: inPeriod(cellText(row, column.name), period), period })
-        else checks.push({ ...check, passed: kind === "charged" ? (price?.charged[column.name] ?? null) !== null : cellText(row, column.name) !== null })
+        else checks.push({ ...check, passed: kind === "charged" ? amountCharged(price?.charged ?? null, column.name) !== null : cellText(row, column.name) !== null })
       }
       const off = !output && (hidden.has(columnKey(table.name, column.name)) || isLockedInput(table, column, type))
       const priced = isPricedOn(table, column.name, type)

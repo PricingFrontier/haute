@@ -362,7 +362,7 @@ describe("valuesBasis", () => {
     expect(valuesBasis(form.schema, new Set(["policy:state"]), form.sample)).not.toBe(basis)
     expect(valuesBasis({ tables: [equipment] }, new Set(), form.sample)).not.toBe(basis)
     expect(pricingBasis(form)).toBe(`${basis}|null`)
-    expect(pricingBasis({ ...form, previous: { inputs: {}, earliest: null, full_term_premium: null, charges: [] } })).not.toBe(pricingBasis(form))
+    expect(pricingBasis({ ...form, previous: { inputs: {}, earliest: null, charges: [] } })).not.toBe(pricingBasis(form))
     // The columns hidden are a set: the order they were found in changes nothing.
     expect(valuesBasis(form.schema, new Set(["b", "a"]), {})).toBe(valuesBasis(form.schema, new Set(["a", "b"]), {}))
   })

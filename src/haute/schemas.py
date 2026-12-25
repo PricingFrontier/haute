@@ -70,7 +70,7 @@ from haute._types import GraphNode as GraphNode
 from haute._types import NodeData as GraphNodeData  # noqa: F401
 from haute._types import NodeEditorState, NodeType
 from haute._types import PipelineGraph as Graph
-from haute._workbench_change import EntryCharge
+from haute._workbench_change import ChargedAmounts, EntryCharge
 from haute._workbench_form import Cell, FormSpec, HeldSample, PreviousVersion, TermEntry
 from haute._workbench_tables import WorkbenchTable
 
@@ -307,7 +307,7 @@ class WorkbenchExportRequest(BaseModel):
     tables: dict[
         BoundedName, Annotated[list[RequestEntry], Field(max_length=MAX_REQUEST_ITEMS)]
     ] = Field(max_length=MAX_REQUEST_ITEMS)
-    charge: EntryCharge
+    charge: ChargedAmounts
 
 
 #: The most of a file an Import is sent, as base64 text: 10 MiB of the file's bytes.
@@ -606,6 +606,7 @@ class WorkbenchHeldPreviousVersion(PreviousVersion):
     """The version a sample changes as a request carries it, its tables bounded."""
 
     inputs: RequestEntry
+    charges: list[TermEntry] = Field(max_length=MAX_REQUEST_ITEMS)
 
 
 class WorkbenchHeldSample(HeldSample):
@@ -797,14 +798,12 @@ class WorkbenchAppImportRequest(BaseModel):
 class WorkbenchAppPreviousVersion(BaseModel):
     """The version of the policy an MTA or a cancellation changes, as a request holds it under
     ``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's
-    under its name, the first day a change of it can take effect on, the premium it was priced at,
-    on an MTA alone, and what each entry of its term charged, which one an earlier Haute kept
-    lacks. Its whole numbers are as they are, so it is read by no browser."""
+    under its name, the first day a change of it can take effect on, and what each entry of its
+    term charged. Its whole numbers are as they are, so it is read by no browser."""
 
     inputs: RequestEntry
     earliest: BoundedName | None = None
-    full_term_premium: float | None = None
-    charges: list[TermEntry] | None = Field(default=None, max_length=MAX_REQUEST_ITEMS)
+    charges: list[TermEntry] = Field(max_length=MAX_REQUEST_ITEMS)
 
 
 class WorkbenchAppQuoteEntry(BaseModel):
@@ -998,12 +997,10 @@ class WorkbenchAppPolicyRenewal(BaseModel):
 
 class WorkbenchAppPolicyResponse(WorkbenchAppPolicyRow):
     """Everything under one reference: its entries in the order they were made, the option that
-    leads it, the one in force today (null while none is), and the references it was renewed
-    to."""
+    leads it, and the references it was renewed to."""
 
     entries: list[WorkbenchAppPolicyQuote]
     leads: int
-    in_force: int | None = None
     renewed_to: list[WorkbenchAppPolicyRenewal]
 
 
@@ -1069,7 +1066,7 @@ class WorkbenchAppQuoteSaveRequest(BaseModel):
     """The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated
     save write once; ``shown`` is the prices the page showed for these values, priced again
     on the server and kept, or null to save the quote unpriced; ``shown_charge`` is what it showed
-    each field charging, by the name of the column that holds it, null when it showed none."""
+    the quote charging, null when it showed nothing."""
 
     operation: str = Field(min_length=8, max_length=64)
     form_revision: BoundedName
@@ -1077,9 +1074,7 @@ class WorkbenchAppQuoteSaveRequest(BaseModel):
     version: int = Field(ge=1)
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
     shown: RequestWorkbenchPricedTables | None = Field(default=None, max_length=MAX_REQUEST_ITEMS)
-    shown_charge: dict[BoundedName, float | None] | None = Field(
-        default=None, max_length=MAX_REQUEST_ITEMS
-    )
+    shown_charge: ChargedAmounts | None = None
 
 
 class WorkbenchAppQuoteChange(BaseModel):

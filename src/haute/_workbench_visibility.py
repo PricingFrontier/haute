@@ -456,10 +456,11 @@ def _untested(table: SchemaTable, column: SchemaColumn) -> bool:
     """Whether no condition tests *column* of *table* or tests against it: quote_details'
     ``validation_passed``, which the checks work out from the rules of what shows, so were it to
     decide what shows, the quote's saved answer would change what the next check of the same
-    values reads; and what ``transaction_details`` holds of what an entry charges, which the
-    pipeline fills in part, and the price decides nothing that shows before it."""
+    values reads; and the inputs of ``transaction_details`` that hold what an entry charges, which
+    the pipeline, the underwriter or Haute fills by what the entry is. The premium for the full
+    term is an output, tested on the price as any other is."""
     charged = table.name == TRANSACTION_NAME and column.name in CHARGE_NAMES
-    return charged or worked_out(table, column.name)
+    return (charged and not table.is_output(column.name)) or worked_out(table, column.name)
 
 
 def _one_row_column(

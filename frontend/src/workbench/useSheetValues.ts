@@ -18,7 +18,7 @@
  */
 import { createContext, useContext, useMemo, useState } from "react"
 import type { FormSchema, FormSpec, Page } from "../api/types"
-import { exportWorkbenchFile, type CellsExporter } from "../api/workbench"
+import { exportWorkbenchFile, isCharged, type CellsExporter } from "../api/workbench"
 import { importWorkbenchRows, type RowsImporter } from "../api/workbenchImport"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore, { NOTHING_LOCKED, type EndorsingSheets } from "../stores/useWorkbenchPreviewStore"
@@ -30,7 +30,7 @@ import { ENTRY_DETAILS, entryDetails, TRANSACTION_NAME, QUOTE_DETAILS, QUOTE_DET
 import { sampleEarliest } from "../utils/policyChange"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
-import { chargedAmounts, isChargeWorkedOut, isFee, isPricedOn, isTransaction } from "../utils/transactionAmounts"
+import { amountCharged, chargedAmounts, isChargeWorkedOut, isFee, isPricedOn, isTransaction } from "../utils/transactionAmounts"
 import { withSampleCell, withSampleRows, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 import { holdsOutput } from "../utils/workbenchTables"
 
@@ -161,11 +161,11 @@ function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, p
   const table = form.schema.tables.find(isTransaction)
   const charge = price?.charge ?? null
   if (table === undefined || (charge === null && readOnly)) return settled
-  const amounts = chargedAmounts(charge)
+  const amounts = charge && chargedAmounts(charge)
   const [answered = {}] = price?.tables[TRANSACTION_NAME] ?? []
   const type = transactionType(values)
   const charged = table.inputs.flatMap(({ name }): [string, string][] => {
-    if (isChargeWorkedOut(table, name)) return [[name, String(amounts[name] ?? "")]]
+    if (isChargeWorkedOut(table, name)) return [[name, String(amountCharged(amounts, name) ?? "")]]
     return isFee(table, name) && isPricedOn(table, name, type) ? [[name, holdsOutput(answered[name]) ? String(answered[name]) : ""]] : []
   })
   return { ...settled, [TRANSACTION_NAME]: [{ ...transaction, ...Object.fromEntries(charged) }] }
@@ -249,7 +249,7 @@ export function useSampleValues(active = true): SheetValues {
   const basis = useMemo(() => (form === null ? "" : previewBasis(form, context)), [form, context])
   // The workbook holds the sample as last priced, so it runs while that price is current.
   const exportCells = useMemo<CellsExporter | null>(
-    () => (form === null || price === null || price.basis !== basis ? null : (componentId) => exportWorkbenchFile(form, componentId, price)),
+    () => (form === null || price === null || !isCharged(price) || price.basis !== basis ? null : (componentId) => exportWorkbenchFile(form, componentId, price)),
     [form, price, basis],
   )
   const importRows = useMemo<RowsImporter | null>(

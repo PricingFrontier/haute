@@ -7,10 +7,10 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { preparedGraph } from "../../test-utils/factories"
 import policyChange from "../../utils/__tests__/fixtures/policyChange.json"
 import type { FormSpec } from "../types"
-import { attachmentName, exportWorkbenchFile, priceWorkbenchSample, type PricedQuote } from "../workbench"
+import { attachmentName, exportWorkbenchFile, priceWorkbenchSample, type PricedSample } from "../workbench"
 
 const FORM = { name: "x" } as unknown as FormSpec
-const PRICE = policyChange.price as unknown as PricedQuote
+const PRICE = policyChange.price as unknown as PricedSample
 
 describe("priceWorkbenchSample", () => {
   afterEach(() => {
@@ -36,6 +36,9 @@ describe("priceWorkbenchSample", () => {
     answered({ sample: {}, tables: {}, charge: null, error: "price: column 'limit' not found" })
     await expect(priceWorkbenchSample(graph, FORM, "live")).rejects.toThrow("price: column 'limit' not found")
 
+    answered({ ...PRICE, charge: null, error: null })
+    await expect(priceWorkbenchSample(graph, FORM, "live")).rejects.toThrow("The price came back without what it charges")
+
     answered({ detail: "The pipeline has no Workbench Input, so the sheets reach nothing: add one." }, 422)
     await expect(priceWorkbenchSample(graph, FORM, "live")).rejects.toMatchObject({ status: 422, detail: "The pipeline has no Workbench Input, so the sheets reach nothing: add one." })
   })
@@ -53,7 +56,7 @@ describe("exportWorkbenchFile", () => {
     expect(attachmentName(null)).toBeNull()
   })
 
-  it("posts the form, the Export and the price, and answers the file by its name", async () => {
+  it("posts the form, the Export, the price and the amounts it charges, and answers the file by its name", async () => {
     const fetch = vi.fn(async () => new Response("PK", { status: 200, headers: { "Content-Disposition": 'attachment; filename="Slip.xlsx"' } }))
     vi.stubGlobal("fetch", fetch)
 
@@ -64,7 +67,7 @@ describe("exportWorkbenchFile", () => {
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe("/api/workbench/export")
     expect(init.method).toBe("POST")
-    expect(JSON.parse(init.body as string)).toEqual({ form: FORM, component: "w_out", ...PRICE })
+    expect(JSON.parse(init.body as string)).toEqual({ form: FORM, component: "w_out", ...PRICE, charge: { premium_charged: 1200, fee_charged: 25, total_charged: 1225 } })
   })
 
   it("refuses an answer that names no file", async () => {

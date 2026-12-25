@@ -176,7 +176,7 @@ export function policyOf(quotes: WorkbenchAppQuote[], overrides: Partial<Workben
     seen.set(`${quote.term} ${kind}`, number)
     return { ...quote, kind, number, failing: quote.details.validation_passed === false ? 1 : null }
   })
-  return { ...policyRow({ reference: quotes[0].reference, term: quotes[0].term }), entries, leads: quotes[0].option, in_force: null, renewed_to: [], ...overrides }
+  return { ...policyRow({ reference: quotes[0].reference, term: quotes[0].term }), entries, leads: quotes[0].option, renewed_to: [], ...overrides }
 }
 
 /**

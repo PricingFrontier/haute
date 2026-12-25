@@ -30,7 +30,6 @@ from haute._node_specs import REQUEST_INPUT_NODE_TYPES
 from haute._source_cache import new_staging_token
 from haute._types import NodeType, PipelineGraph
 from haute._workbench_change import (
-    EarlierVersionError,
     Entry,
     OtherRates,
     Price,
@@ -85,18 +84,6 @@ router = APIRouter(prefix="/api/workbench", tags=["workbench"])
 _OPERATION = "workbench_price"
 #: The most rows a table of the Workbench Output answers: a quote's many-row tables fit.
 _ROW_LIMIT = 10_000
-
-#: How a sample that changes a version an earlier Haute kept is made again, by what it is: the
-#: buttons to press, closing it and then making it.
-_MADE_AGAIN = {
-    "mta": (
-        "The sample is an MTA of a quote an earlier Haute kept: press Close MTA, then MTA again."
-    ),
-    "cancellation": (
-        "The sample is a cancellation of a quote an earlier Haute kept: press Close cancellation, "
-        "then Cancel policy again."
-    ),
-}
 
 
 class SamplePricingError(HauteError):
@@ -217,10 +204,7 @@ def _entry(form: FormSpec, sample: Mapping[str, Any]) -> Entry:
     """*sample*, the request *form*'s sample makes, as the entry it is."""
     if not sample:
         raise UnprocessableError("Type the quote first")
-    try:
-        return entry_of(form, with_stand_in(input_tables(form), sample))
-    except EarlierVersionError as exc:
-        raise UnprocessableError(_MADE_AGAIN[exc.kind]) from None
+    return entry_of(form, with_stand_in(input_tables(form), sample))
 
 
 def _output_id(graph: PipelineGraph) -> str | None:

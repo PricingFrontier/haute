@@ -2210,6 +2210,52 @@
       "title": "ChargeLine",
       "type": "object"
     },
+    "ChargedAmounts": {
+      "additionalProperties": false,
+      "description": "What an entry charges, by the names of the columns of ``transaction_details`` that hold it\n(:data:`haute._workbench_amounts.WORKED_OUT`), each None where it is not known: what a page\nsends back of an :class:`EntryCharge` it showed.",
+      "properties": {
+        "fee_charged": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fee Charged"
+        },
+        "premium_charged": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Premium Charged"
+        },
+        "total_charged": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total Charged"
+        }
+      },
+      "required": [
+        "premium_charged",
+        "fee_charged",
+        "total_charged"
+      ],
+      "title": "ChargedAmounts",
+      "type": "object"
+    },
     "ChartAxes": {
       "additionalProperties": false,
       "properties": {
@@ -23278,25 +23324,19 @@
     },
     "PreviousVersion": {
       "additionalProperties": false,
-      "description": "The version of the policy an MTA or a cancellation changes, as a request's\n:data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its\ninputs, each table's under its name, an object for a one-row table and a list for a many-row\none; the first day a change of it can take effect on; the premium for the full term the\npipeline priced it at; and what each bound and actioned entry of its term charged, in the order\nthey were made. The editor carries it, so a whole number past 2^53,\nwhich a browser would round, is its text, and\n:func:`haute._workbench_tables.version_in_request` reads it back.\n\nOne an earlier Haute kept, with the version's outputs and no charges, is read as holding\nneither (``charges`` None), so that the project opens: nothing prices a change of it.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request's\n:data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its\ninputs, each table's under its name, an object for a one-row table and a list for a many-row\none; the first day a change of it can take effect on; and what each bound and actioned entry\nof its term charged, in the order they were made. The editor carries it, so a whole number\npast 2^53, which a browser would round, is its text, and\n:func:`haute._workbench_tables.version_in_request` reads it back.",
       "properties": {
         "charges": {
-          "anyOf": [
-            {
-              "items": {
-                "$ref": "#/$defs/TermEntryOutput"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Charges"
+          "items": {
+            "$ref": "#/$defs/TermEntryOutput"
+          },
+          "title": "Charges",
+          "type": "array"
         },
         "earliest": {
           "anyOf": [
             {
+              "maxLength": 10,
               "type": "string"
             },
             {
@@ -23305,18 +23345,6 @@
           ],
           "default": null,
           "title": "Earliest"
-        },
-        "full_term_premium": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Full Term Premium"
         },
         "inputs": {
           "additionalProperties": true,
@@ -23327,7 +23355,6 @@
       "required": [
         "inputs",
         "earliest",
-        "full_term_premium",
         "charges"
       ],
       "title": "PreviousVersion",
@@ -26632,6 +26659,7 @@
           "title": "Fee Charged"
         },
         "from": {
+          "maxLength": 10,
           "title": "From",
           "type": "string"
         },
@@ -26676,6 +26704,7 @@
           "title": "Fee Charged"
         },
         "from": {
+          "maxLength": 10,
           "title": "From",
           "type": "string"
         },
@@ -30307,7 +30336,7 @@
       "type": "object"
     },
     "WorkbenchAppPolicyResponse": {
-      "description": "Everything under one reference: its entries in the order they were made, the option that\nleads it, the one in force today (null while none is), and the references it was renewed\nto.",
+      "description": "Everything under one reference: its entries in the order they were made, the option that\nleads it, and the references it was renewed to.",
       "properties": {
         "archived": {
           "default": false,
@@ -30349,18 +30378,6 @@
           },
           "title": "Entries",
           "type": "array"
-        },
-        "in_force": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "In Force"
         },
         "in_progress": {
           "items": {
@@ -30461,7 +30478,6 @@
         "saved_at",
         "entries",
         "leads",
-        "in_force",
         "renewed_to"
       ],
       "title": "WorkbenchAppPolicyResponse",
@@ -30595,23 +30611,15 @@
       "type": "object"
     },
     "WorkbenchAppPreviousVersion": {
-      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's\nunder its name, the first day a change of it can take effect on, the premium it was priced at,\non an MTA alone, and what each entry of its term charged, which one an earlier Haute kept\nlacks. Its whole numbers are as they are, so it is read by no browser.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's\nunder its name, the first day a change of it can take effect on, and what each entry of its\nterm charged. Its whole numbers are as they are, so it is read by no browser.",
       "properties": {
         "charges": {
-          "anyOf": [
-            {
-              "items": {
-                "$ref": "#/$defs/TermEntry"
-              },
-              "maxItems": 10000,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Charges"
+          "items": {
+            "$ref": "#/$defs/TermEntry"
+          },
+          "maxItems": 10000,
+          "title": "Charges",
+          "type": "array"
         },
         "earliest": {
           "anyOf": [
@@ -30626,18 +30634,6 @@
           "default": null,
           "title": "Earliest"
         },
-        "full_term_premium": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Full Term Premium"
-        },
         "inputs": {
           "additionalProperties": true,
           "maxProperties": 10000,
@@ -30649,7 +30645,8 @@
         }
       },
       "required": [
-        "inputs"
+        "inputs",
+        "charges"
       ],
       "title": "WorkbenchAppPreviousVersion",
       "type": "object"
@@ -32007,7 +32004,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteSaveRequest": {
-      "description": "The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated\nsave write once; ``shown`` is the prices the page showed for these values, priced again\non the server and kept, or null to save the quote unpriced; ``shown_charge`` is what it showed\neach field charging, by the name of the column that holds it, null when it showed none.",
+      "description": "The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated\nsave write once; ``shown`` is the prices the page showed for these values, priced again\non the server and kept, or null to save the quote unpriced; ``shown_charge`` is what it showed\nthe quote charging, null when it showed nothing.",
       "properties": {
         "form_revision": {
           "maxLength": 512,
@@ -32056,28 +32053,13 @@
         "shown_charge": {
           "anyOf": [
             {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "maxProperties": 10000,
-              "propertyNames": {
-                "maxLength": 512
-              },
-              "type": "object"
+              "$ref": "#/$defs/ChargedAmounts"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Shown Charge"
+          "default": null
         },
         "values": {
           "additionalProperties": {

@@ -3,11 +3,10 @@
  * server's checks are held to (`tests/test_workbench_checks.py`), and how the list says one.
  */
 import { describe, expect, it } from "vitest"
-import type { FormSpec } from "../../api/types"
+import type { ChargedAmounts, FormSpec } from "../../api/types"
 import { dayText } from "../isoDate"
 import { changePeriod, checkLine, inPeriod, periodText, quoteChecks, type QuoteCheck } from "../quoteChecks"
 import type { PricedRows, RowsByTable } from "../sheetValues"
-import type { ChargedAmounts } from "../transactionAmounts"
 import fixture from "./fixtures/quoteChecks.json"
 
 const form = fixture.form as unknown as FormSpec
@@ -25,7 +24,7 @@ interface ChangeCase extends Case {
   earliest: string | null
 }
 /** What was priced: nothing, or the tables given and what they were charged. */
-const priced = (tables: Case["tables"], charged: ChargedAmounts | null = null) => (tables === null && charged === null ? null : { tables: tables ?? {}, charged: charged ?? {} })
+const priced = (tables: Case["tables"], charged: ChargedAmounts | null = null) => (tables === null && charged === null ? null : { tables: tables ?? {}, charged })
 
 describe("quoteChecks", () => {
   it.each(fixture.cases as unknown as Case[])("$name", ({ values, tables, expected }) => {

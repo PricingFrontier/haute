@@ -1211,7 +1211,12 @@ def _iso_day(value: object) -> object:
 
 
 #: A day in a file or a request: a date, or its ISO text alone, which is what a browser reads.
-Day = Annotated[date, Strict(), BeforeValidator(_iso_day), WithJsonSchema({"type": "string"})]
+Day = Annotated[
+    date,
+    Strict(),
+    BeforeValidator(_iso_day),
+    WithJsonSchema({"type": "string", "maxLength": len("2026-01-01")}),
+]
 
 
 class TermEntry(_Strict):
@@ -1241,29 +1246,16 @@ class PreviousVersion(_Strict):
     """The version of the policy an MTA or a cancellation changes, as a request's
     :data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its
     inputs, each table's under its name, an object for a one-row table and a list for a many-row
-    one; the first day a change of it can take effect on; the premium for the full term the
-    pipeline priced it at; and what each bound and actioned entry of its term charged, in the order
-    they were made. The editor carries it, so a whole number past 2^53,
-    which a browser would round, is its text, and
-    :func:`haute._workbench_tables.version_in_request` reads it back.
-
-    One an earlier Haute kept, with the version's outputs and no charges, is read as holding
-    neither (``charges`` None), so that the project opens: nothing prices a change of it."""
+    one; the first day a change of it can take effect on; and what each bound and actioned entry
+    of its term charged, in the order they were made. The editor carries it, so a whole number
+    past 2^53, which a browser would round, is its text, and
+    :func:`haute._workbench_tables.version_in_request` reads it back."""
 
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
 
     inputs: dict[str, Any]
     earliest: Day | None = None
-    full_term_premium: float | None = None
-    charges: list[TermEntry] | None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _reads_an_earlier_one(cls, data: Any) -> Any:
-        if isinstance(data, Mapping) and "outputs" in data and "charges" not in data:
-            kept = {name: held for name, held in data.items() if name != "outputs"}
-            return {**kept, "charges": None}
-        return data
+    charges: list[TermEntry]
 
     @field_validator("inputs")
     @classmethod
@@ -1577,7 +1569,6 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "reason",
         "changes",
         "charge",
-        "effective_date",
     }
 )
 #: The column of ``transaction_details`` that says which of ``TRANSACTION_TYPES`` an entry is.

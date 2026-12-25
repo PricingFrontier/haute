@@ -477,14 +477,15 @@ describe("conditionFault", () => {
     expect(testFields(detailed.schema, "quote_details", details.inputs[1])).toEqual([])
   })
 
-  it("refuses a test of the fee, which the pipeline fills on a new quote, and of what an entry charges, and takes one of the project's own there", () => {
+  it("tests the premium and the project's own columns of transaction_details, and no input that holds what an entry charges", () => {
     const amounts = transactionTable({ inputs: [column("laid_up_days", { type: "int" })] })
     const charged = formOf([page("p", [])], [amounts])
     const above = (name: string) => conditionFault(charged, { table: "transaction_details", column: name, op: "above", values: ["0"], field: null, days: 0 })
 
     expect([above("full_term_premium"), above("laid_up_days")]).toEqual([null, null])
     expect(above("fee")).toBe("tests fee, which the pipeline fills on a new quote")
-    expect(above("fee_charged")).toBe("tests fee_charged, which Haute makes in transaction_details")
+    expect(above("fee_charged")).toBe("tests fee_charged, which holds what an entry charges")
+    expect(above("premium_override")).toBe("tests premium_override, which holds what an entry charges")
     expect(conditionInputs(amounts).map((each) => each.name)).not.toContain("fee")
     expect(conditionInputs(amounts).map((each) => each.name)).toContain("laid_up_days")
   })

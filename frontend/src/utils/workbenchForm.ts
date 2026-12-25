@@ -58,7 +58,6 @@ import {
   identityCount,
   identityNames,
   type IndexKind,
-  isEntryDetail,
   isIdentityColumn,
   isManagedDetail,
   isOutputColumn,
@@ -3630,7 +3629,7 @@ const STORE_OWN_NAMES: ReadonlySet<string> = new Set([
   "note",
   "reason",
   "changes",
-  "effective_date",
+  "charge",
 ])
 
 /**
@@ -3660,7 +3659,7 @@ export function referenceNameProblem(spec: FormSpec, name: string): string | nul
   if (name.startsWith(STORE_PREFIX)) return `${refused}: it starts ${STORE_PREFIX}, which the quote store keeps for its own names`
   const lower = folded(name)
   if (QUOTE_DETAILS_AFTER_REFERENCE.some(([held]) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} holds a column of that name`
-  if (isEntryDetail(lower)) return `${refused}: ${TRANSACTION_NAME} holds a column of that name`
+  if (isHauteColumn({ name: TRANSACTION_NAME }, lower)) return `${refused}: ${TRANSACTION_NAME} holds a column of that name`
   if ([...QUOTE_DETAILS_RETIRED].some((held) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} held a column of that name in an earlier Haute, which a form drops`
   if (STORE_OWN_NAMES.has(lower)) return `${refused}: the quote store keeps a column of that name beside it`
   for (const table of spec.schema.tables) {

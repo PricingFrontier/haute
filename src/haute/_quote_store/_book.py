@@ -118,7 +118,6 @@ from haute._workbench_amounts import (
     ENTRY_NAMES,
     FEE,
     FEE_CHARGED,
-    FULL_TERM_PREMIUM,
     INCEPTION_RATES,
     OVERRIDE_REASON,
     PREMIUM_CHARGED,
@@ -450,14 +449,13 @@ class Policy:
     """A reference with everything under it: its *row* on the Quotes page, its *entries* in the
     order they were made, each's *number* among those of its type in its term, by its option, how
     many checks each saved as failing them is *failing*, by its option, the option that *leads* it,
-    the one *in_force* today, and what it was renewed to."""
+    and what it was renewed to."""
 
     row: PolicyRow
     entries: list[AppQuote]
     numbers: Mapping[int, int]
     failing: Mapping[int, int]
     leads: int
-    in_force: int | None
     renewed_to: list[RenewedTo]
 
 
@@ -686,24 +684,6 @@ def _out_of_date(source: Source, versions: Sequence[_Version]) -> str | None:
     return None
 
 
-def _in_force(entries: Iterable[AppQuote], today: date) -> int | None:
-    """The option of *entries*, a reference's in order, that is the policy on *today*: of the
-    newest term begun by then, the newest version whose own date has come. None before the first
-    begins, once that is a cancellation, and after the term has expired."""
-    day = today.isoformat()
-    found: AppQuote | None = None
-    for entry in entries:
-        starts = entry.details.get("inception_date" if entry.kind == "new" else "effective_date")
-        if entry.stage not in LOCKED_STAGES or starts is None or starts > day:
-            continue
-        if found is None or entry.term >= found.term:
-            found = entry
-    if found is None or found.kind == "cancellation":
-        return None
-    expiry = found.details.get("expiry_date")
-    return found.option if expiry is not None and expiry >= day else None
-
-
 def _detail_cell(value: Any) -> Any:
     """A detail as a cell holds it: a whole number as its text; text and ticks as they are."""
     return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
@@ -907,9 +887,7 @@ class QuoteBook:
                         f"{quote.label} changes no policy, so it has no previous version."
                     )
                 _refuse_out_of_date(quote)
-                held = self._version_held(
-                    connection, quote.kind, source, quote.term, quote.earliest
-                )
+                held = self._version_held(connection, source, quote.term, quote.earliest)
                 # The version read is its term's last, so a write of any since says so here.
                 if self._get(connection, reference, option).out_of_date is None:
                     return held
@@ -921,30 +899,20 @@ class QuoteBook:
     def _version_held(
         self,
         connection: Connection,
-        kind: TransactionType,
         source: Source,
         term: int,
         earliest: str | None,
     ) -> dict[str, Any]:
         """The version of the policy that *source* names, its *term*'s last, as the request of a
-        change of it, *kind*, holds it under ``haute_previous``
+        change of it holds it under ``haute_previous``
         (:class:`haute._workbench_form.PreviousVersion`): its inputs, the *earliest* day a change
-        of it can take effect on, for an MTA the premium it was priced at while its amounts count,
-        and what each entry of the term charged."""
+        of it can take effect on, and what each entry of the term charged."""
         rows = self._rows(connection, source.reference, source.option)
-        entries = self._term_charges(connection, source.reference, term)
-        held = {
+        return {
             "inputs": version_inputs(self._form, rows),
             "earliest": earliest,
-            "charges": entries,
+            "charges": self._term_charges(connection, source.reference, term),
         }
-        counts = any(
-            each["option"] == source.option and PREMIUM_CHARGED in each for each in entries
-        )
-        if kind == "mta" and counts:
-            transaction = next(iter(rows[TRANSACTION_NAME]), {})
-            held[FULL_TERM_PREMIUM] = transaction.get(FULL_TERM_PREMIUM)
-        return held
 
     def _term_charges(
         self, connection: Connection, reference: str, term: int
@@ -1011,7 +979,7 @@ class QuoteBook:
         request = quote_request(self._form, written)
         if kind != "new":
             assert source is not None
-            request[PREVIOUS_KEY] = self._version_held(connection, kind, source, term, earliest)
+            request[PREVIOUS_KEY] = self._version_held(connection, source, term, earliest)
         return work_out(entry_of(self._form, request), priced)
 
     def _open(
@@ -1377,7 +1345,6 @@ class QuoteBook:
                     numbers={option: stands.number for option, stands in standings.items()},
                     failing=failing,
                     leads=next(option for option, stands in standings.items() if stands.leads),
-                    in_force=_in_force(entries, today),
                     renewed_to=[
                         RenewedTo(made[0], int(made[1]), made[0] not in in_use) for made in renewed
                     ],

@@ -21,7 +21,7 @@ from urllib.parse import quote as url_quoted
 from haute._json_safe import MAX_SAFE_INTEGER, to_json_safe
 from haute._json_values import JsonValueError, json_value
 from haute._workbench_amounts import TRANSACTION_NAME
-from haute._workbench_change import EntryCharge, charged_amounts
+from haute._workbench_change import ChargedAmounts
 from haute._workbench_checks import quote_checks
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
@@ -672,7 +672,7 @@ def preview_export(
     component: str,
     sample: Mapping[str, Any],
     tables: Mapping[str, list[Any]],
-    charge: EntryCharge,
+    charge: ChargedAmounts,
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run on what
     Preview's last pricing gave: *sample*, the server's typing of the sample it priced and
@@ -710,15 +710,15 @@ def preview_export(
     return _written(spec, target, quote, tables, None)
 
 
-def _charging(quote: Mapping[str, Any], charge: EntryCharge) -> dict[str, Any]:
-    """*quote*, as a request holds it, with the amounts *charge* gives in its
+def _charging(quote: Mapping[str, Any], charge: ChargedAmounts) -> dict[str, Any]:
+    """*quote*, as a request holds it, with the amounts of *charge* in its
     ``transaction_details``, as a save keeps them."""
     held = quote.get(TRANSACTION_NAME)
     typed = held if isinstance(held, Mapping) else {}
-    return {**quote, TRANSACTION_NAME: {**typed, **charged_amounts(charge)}}
+    return {**quote, TRANSACTION_NAME: {**typed, **charge.model_dump()}}
 
 
-def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: EntryCharge) -> bool:
+def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: ChargedAmounts) -> bool:
     """Whether *spec*'s sample and *tables*, the rows its price gave, pass every check
     marking a quote final makes (:func:`haute._workbench_checks.quote_checks`): what
     Preview's sheets show in ``validation_passed`` (``withValidationPassed`` in the view).

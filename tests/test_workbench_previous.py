@@ -21,7 +21,7 @@ from haute._json_safe import carried_whole, to_json_safe
 from haute._project_context import current_project
 from haute._types import NodeType
 from haute._workbench_app import resolve_release
-from haute._workbench_change import EarlierVersionError, entry_of, price_entry, work_out
+from haute._workbench_change import entry_of, price_entry, work_out
 from haute._workbench_folder import folder_files, form_from_files
 from haute._workbench_form import (
     CHARGE_KEY,
@@ -224,27 +224,6 @@ def _config(tmp_path: Path) -> Any:
 
     workbench_project(tmp_path, TABLES)
     return read_workbench_config(tmp_path)
-
-
-def test_a_version_an_earlier_haute_kept_opens_and_is_priced_by_nothing(tmp_path: Path) -> None:
-    """It holds no charges, which nothing can be worked out without, so the project opens and
-    whoever prices its sample is told how to make it again."""
-    config = _config(tmp_path)
-    earlier = {"inputs": PREVIOUS["inputs"], "outputs": {"fleet": {"factor": 3}}}
-    files = {
-        **folder_files(tables_form(TABLES, SAMPLE), tmp_path),
-        "previous.json": json.dumps(earlier).encode(),
-    }
-
-    read, _grown = form_from_files(config, files)
-
-    assert read.previous is not None and read.previous.charges is None
-    request = test_quotes.effective_request(read)
-    with pytest.raises(EarlierVersionError, match="make it again the same way and save it"):
-        entry_of(read, request)
-    # Saved as it is, it stays one no change is priced from.
-    again, _grown = form_from_files(config, folder_files(read, tmp_path))
-    assert again.previous == read.previous
 
 
 @pytest.mark.parametrize(

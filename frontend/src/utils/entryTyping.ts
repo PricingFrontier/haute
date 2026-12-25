@@ -75,10 +75,12 @@ export const isWorkedOut = (table: Table, column: Named): boolean =>
 /**
  * Whether no condition tests `column` of `table` or tests against it: one Haute works out,
  * which would change what the next check of the same values reads were it to decide what shows;
- * or one of `transaction_details` that holds what an entry charges, which the pipeline fills in
- * part, and the price decides nothing that shows before it (`_untested`).
+ * or an input of `transaction_details` that holds what an entry charges, which the pipeline, the
+ * underwriter or Haute fills by what the entry is. The premium for the full term is an output,
+ * tested on the price as any other is (`_untested`).
  */
-export const isUntested = (table: Table, column: Named): boolean => isWorkedOut(table, column) || isChargeColumn(table, column.name)
+export const isUntested = (table: Table, column: Named): boolean =>
+  isWorkedOut(table, column) || (isChargeColumn(table, column.name) && table.inputs.some((input) => input.name === column.name))
 
 /** Whether the table `name` is one of Haute's own two (`is_hautes`). */
 export const isHautes = (name: string): boolean => name === QUOTE_DETAILS_NAME || name === TRANSACTION_NAME

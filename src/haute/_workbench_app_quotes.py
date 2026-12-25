@@ -68,7 +68,7 @@ from haute._workbench_app import Pricing
 from haute._workbench_app_editing import EDIT_LEASE_SECONDS, EditHeldError, EditLeases
 from haute._workbench_app_endorse import Confirmations, price_warnings, unpriced
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate
-from haute._workbench_change import EntryCharge, charged_amounts
+from haute._workbench_change import ChargedAmounts, EntryCharge, charged_amounts
 from haute._workbench_export import (
     XLSX_MEDIA_TYPE,
     ExportRefusedError,
@@ -464,11 +464,12 @@ def _moved(
     )
 
 
-def _charge_moved(kept: EntryCharge | None, shown: Mapping[str, float | None] | None) -> bool:
+def _charge_moved(kept: EntryCharge | None, shown: ChargedAmounts | None) -> bool:
     """Whether what a save charges, *kept*, moved from what the page *shown*, by column."""
     if shown is None or kept is None:
         return False
-    return bool(response_changes(charged_amounts(kept), dict(shown), PRICE_TOLERANCE))
+    now = charged_amounts(kept).model_dump()
+    return bool(response_changes(now, shown.model_dump(), PRICE_TOLERANCE))
 
 
 def _without_identity(tables: Any, carrying: set[str], names: frozenset[str]) -> Any:
@@ -639,7 +640,6 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 for entry in policy.entries
             ],
             leads=policy.leads,
-            in_force=policy.in_force,
             renewed_to=[
                 WorkbenchAppPolicyRenewal(
                     reference=renewal.reference,

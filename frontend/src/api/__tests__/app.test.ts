@@ -26,7 +26,7 @@ const CREATION: QuoteCreation = {
   release: "rel-1",
   values: { policy: [{ "policy.state": "NY" }] },
 }
-const SAVE: QuoteSave = { ...CREATION, shown: { premiums: [{ item: "Crane", premium: 120 }] }, shown_charge: { premium_charged: 120, total_charged: 120 } }
+const SAVE: QuoteSave = { ...CREATION, shown: { premiums: [{ item: "Crane", premium: 120 }] }, shown_charge: { premium_charged: 120, fee_charged: 0, total_charged: 120 } }
 
 let fetchMock: ReturnType<typeof vi.fn>
 

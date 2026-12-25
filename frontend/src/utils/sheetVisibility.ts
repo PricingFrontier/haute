@@ -216,12 +216,12 @@ const countFits = (test: ConditionTest, count: number): boolean => {
   return takes === "none" ? count === 0 : takes === "one" ? count === 1 : count >= 1
 }
 
-/** A table's inputs a condition can test or test against: what is typed into it (`typedInputs`) but what Haute works out or makes (`isUntested`). */
+/** A table's inputs a condition can test or test against: what is typed into it (`typedInputs`) but those of Haute's none tests (`isUntested`). */
 export const conditionInputs = (table: SchemaTable): SchemaColumn[] => typedInputs(table).filter((column) => !isUntested(table, column))
 
 /** What a condition cannot test in `column` of `table`, one of Haute's (`isUntested`). */
 const untestedAs = (table: SchemaTable, column: SchemaColumn): string =>
-  `${column.name}, which ${table.name === QUOTE_DETAILS_NAME ? "the checks work out from what shows" : isFee(table, column.name) ? "the pipeline fills on a new quote" : `Haute makes in ${table.name}`}`
+  `${column.name}, which ${table.name === QUOTE_DETAILS_NAME ? "the checks work out from what shows" : isFee(table, column.name) ? "the pipeline fills on a new quote" : "holds what an entry charges"}`
 
 /**
  * What stops a condition holding as written, or null when it fits: a clause completing a

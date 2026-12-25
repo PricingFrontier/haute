@@ -13,9 +13,9 @@ import pytest
 
 from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import ExecutionProfile
+from haute._workbench_amounts import WORKED_OUT
 from haute._workbench_change import (
     ChargeLine,
-    EarlierVersionError,
     Worked,
     charged_amounts,
     compare_rates,
@@ -124,7 +124,6 @@ def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = 
             "vessels": [dict(vessel) for vessel in vessels],
         },
         "earliest": "2026-01-01",
-        "full_term_premium": 12000,
         "charges": [BOUND] if charges is None else charges,
     }
 
@@ -158,8 +157,6 @@ def mta(
 def cancellation(
     charges: list[dict[str, Any]], *, on: str = CHANGED, amounts: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
-    given = version(FERRY, TUG, charges=charges)
-    del given["full_term_premium"]
     return {
         "quote_details": {"quote_reference": "ABC-1", "quote_option": 3},
         "transaction_details": {
@@ -168,7 +165,7 @@ def cancellation(
             "fee": 50,
             **(amounts or {}),
         },
-        "haute_previous": given,
+        "haute_previous": version(FERRY, TUG, charges=charges),
     }
 
 
@@ -190,7 +187,7 @@ def shown(line: ChargeLine) -> tuple[float | None, ...]:
 
 def saved(option: int, on: str, result: Worked) -> dict[str, Any]:
     """*result*, saved and actioned, as one of its term's charges."""
-    charged = charged_amounts(result.answer)
+    charged = charged_amounts(result.answer).model_dump()
     del charged["total_charged"]
     return {"option": option, "from": on, **charged}
 
@@ -263,7 +260,7 @@ class TestWhatIsAsked:
         assert (changed.before, changed.after) == (365, 730)
         # One it adds as an output is what the pipeline answered and is no charge, whatever its
         # name.
-        assert "levy_charged" not in charged_amounts(answer)
+        assert charged_amounts(answer).model_dump().keys() == WORKED_OUT
 
     @pytest.mark.parametrize("on", ["2026-01-01", None])
     def test_nothing_is_compared_where_there_are_no_other_rates(self, on: str | None) -> None:
@@ -312,7 +309,7 @@ class TestTheExamples:
     def test_the_term_with_its_fees_costs_what_the_specification_says(self) -> None:
         quote = {"quote_details": {"quote_reference": "ABC-1", "quote_option": 1, **YEAR}}
         new = worked({**quote, "vessels": [FERRY, TUG]})
-        assert charged_amounts(new.answer) == {
+        assert charged_amounts(new.answer).model_dump() == {
             "premium_charged": 12000,
             "fee_charged": 100,
             "total_charged": 12100,
@@ -320,7 +317,7 @@ class TestTheExamples:
         bound = saved(1, "2026-01-01", new)
         change = worked(mta(FERRY, TUG, SECOND_TUG, previous=version(FERRY, TUG, charges=[bound])))
         # The pipeline answers its fee of 100 on an MTA too, and it is not charged again.
-        assert charged_amounts(change.answer) == {
+        assert charged_amounts(change.answer).model_dump() == {
             "premium_charged": 1200,
             "fee_charged": 25,
             "total_charged": 1225,
@@ -527,12 +524,6 @@ class TestWhatIsRefused:
     ) -> None:
         with pytest.raises(WorkbenchInputError, match=refusal):
             entry_of(FORM, {**mta(FERRY), **change})
-
-    def test_a_version_an_earlier_haute_kept_says_it_is_one(self) -> None:
-        earlier = {"inputs": version(FERRY)["inputs"], "outputs": {"pricing": {"premium": 1}}}
-        with pytest.raises(EarlierVersionError) as refused:
-            entry_of(FORM, mta(FERRY, previous=earlier))
-        assert refused.value.kind == "mta"
 
     def test_a_version_holding_a_row_the_form_no_longer_allows_is_refused(self) -> None:
         previous = version(FERRY)

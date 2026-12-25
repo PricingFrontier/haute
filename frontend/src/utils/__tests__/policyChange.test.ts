@@ -5,17 +5,17 @@
  */
 import { describe, expect, it } from "vitest"
 import type { FormSpec } from "../../api/types"
-import type { PricedQuote } from "../../api/workbench"
+import type { PricedSample } from "../../api/workbench"
 import { changeDates, sampleEarliest, withoutPolicyChange, withPolicyChange, type AskedOfChange } from "../policyChange"
 import cancelled from "./fixtures/policyCancelled.json"
 import fixture from "./fixtures/policyChange.json"
 
 const form = fixture.form as unknown as FormSpec
-const price = fixture.price as unknown as PricedQuote
+const price = fixture.price as unknown as PricedSample
 /** A change from the ISO date `effective`, at inception's rates. */
 const on = (effective: string): AskedOfChange => ({ effective, fromInception: false, rates: "Inception" })
 /** The price of a quote whose details are `details` and whose entry is `entry`. */
-const dated = (details: Record<string, unknown>, entry: Record<string, unknown> = {}): PricedQuote => ({ ...price, sample: { ...price.sample, quote_details: details, transaction_details: entry } })
+const dated = (details: Record<string, unknown>, entry: Record<string, unknown> = {}): PricedSample => ({ ...price, sample: { ...price.sample, quote_details: details, transaction_details: entry } })
 /** `form` with what its fee starts at on an MTA and on a cancellation. */
 const withDefaults = ({ mta = "", cancellation = "" }): FormSpec => {
   const spec = structuredClone(form)
@@ -34,24 +34,17 @@ describe("withPolicyChange", () => {
 
   it("makes a cancellation of an MTA, holding what each entry of the term charged and no price", () => {
     const changed = { ...form, sample: fixture.typed as unknown as FormSpec["sample"], previous: fixture.changed.previous as unknown as FormSpec["previous"] }
-    const made = withPolicyChange(changed, fixture.typed_price as unknown as PricedQuote, "cancellation", on("2026-10-01"))
+    const made = withPolicyChange(changed, fixture.typed_price as unknown as PricedSample, "cancellation", on("2026-10-01"))
 
     expect({ sample: made.sample, previous: made.previous }).toEqual(fixture.cancelled)
   })
 
   it("holds an entry with a charge not known as charging nothing known", () => {
-    const unknown = { ...price, charge: { ...price.charge!, premium: { ...price.charge!.premium, charged: null }, total: null } }
+    const unknown = { ...price, charge: { ...price.charge, premium: { ...price.charge.premium, charged: null }, total: null } }
 
     expect(withPolicyChange(form, unknown, "mta", on("2026-08-08")).previous).toMatchObject({
-      full_term_premium: null,
       charges: [{ option: 1, from: "2026-01-01", premium_charged: null, fee_charged: null }],
     })
-  })
-
-  it("holds a premium the pipeline gave no number for as empty", () => {
-    const tables = { ...price.tables, transaction_details: [{ full_term_premium: { __haute_type__: "non_finite_float", value: "nan" } }] }
-
-    expect(withPolicyChange(form, { ...price, tables }, "mta", on("2026-08-08")).previous?.full_term_premium).toBeNull()
   })
 
   it("starts a change's fee at its default, and the project's own columns at the version's", () => {
@@ -69,7 +62,7 @@ describe("withPolicyChange", () => {
 
   it("makes a cancellation hold every input as its version does: no value the sheets hid, each box unticked, and each row an index of values gives", () => {
     const version = cancelled.form as unknown as FormSpec
-    const priced = cancelled.price as unknown as PricedQuote
+    const priced = cancelled.price as unknown as PricedSample
 
     expect(withPolicyChange(version, priced, "cancellation", on("2026-09-01"))).toEqual({ ...version, ...cancelled.changed })
     // What an earlier change charged was its own: the next starts with nothing typed over.
@@ -126,7 +119,7 @@ describe("withoutPolicyChange", () => {
 
   it("makes a cancellation a new quote, without its reason and what it charged and with no cell for an unticked box, as a new quote's", () => {
     const version = cancelled.form as unknown as FormSpec
-    const changed = withPolicyChange(version, cancelled.price as unknown as PricedQuote, "cancellation", on("2026-09-01"))
+    const changed = withPolicyChange(version, cancelled.price as unknown as PricedSample, "cancellation", on("2026-09-01"))
     const [entry] = changed.sample.transaction_details
     const typed = { ...changed, sample: { ...changed.sample, transaction_details: [{ ...entry, cancellation_reason: "Sold", fee: "50", refund_fees: true }] } }
 

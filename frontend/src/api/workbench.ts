@@ -16,6 +16,7 @@
 
 import { expectGeneratedContract } from "../types/generatedContractValidation"
 import { post, postRawStream, request } from "./client"
+import { chargedAmounts } from "../utils/transactionAmounts"
 import type {
   EntryCharge,
   FormSpec,
@@ -129,9 +130,17 @@ export interface PricedQuote {
   /** A many-row input table's filled rows in order, which lines its output rows up with its input rows by key. */
   sample: Readonly<Record<string, unknown>>
   tables: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>
-  /** Null for a quote priced by a Haute that kept none. */
+  /** Null for a saved quote whose history another Haute kept, which this one does not read. */
   charge: EntryCharge | null
 }
+
+/** The sample as Preview priced it, which always says what it charges. */
+export interface PricedSample extends PricedQuote {
+  charge: EntryCharge
+}
+
+/** Whether `price` says what the quote charges. */
+export const isCharged = <P extends PricedQuote>(price: P): price is P & PricedSample => price.charge !== null
 
 /**
  * The sample of `form`, as the view holds it, saved or not, priced and charged on `graph`, the
@@ -139,7 +148,7 @@ export interface PricedQuote {
  * throws with the reason when the pipeline cannot price it. It is given no time limit, as a
  * preview of the pipeline is given none.
  */
-export async function priceWorkbenchSample(graph: PreparedGraph, form: FormSpec, source: string): Promise<PricedQuote> {
+export async function priceWorkbenchSample(graph: PreparedGraph, form: FormSpec, source: string): Promise<PricedSample> {
   const data = await post<unknown>("/api/workbench/price", { graph, form, source }, { timeout: null })
   const { error, ...priced } = expectGeneratedContract(
     "WorkbenchPriceResponse",
@@ -147,6 +156,7 @@ export async function priceWorkbenchSample(graph: PreparedGraph, form: FormSpec,
     data,
   )
   if (error !== null) throw new Error(error)
+  if (!isCharged(priced)) throw new Error("The price came back without what it charges")
   return priced
 }
 
@@ -180,8 +190,8 @@ export function attachmentName(disposition: string | null): string | null {
  * `price`, Preview's last pricing (POST /api/workbench/export), in one attempt: a refusal
  * throws with the server's reason.
  */
-export async function exportWorkbenchFile(form: FormSpec, componentId: string, { sample, tables, charge }: PricedQuote): Promise<ExportedFile> {
-  return exportedFile(await postRawStream("/api/workbench/export", { form, component: componentId, sample, tables, charge }))
+export async function exportWorkbenchFile(form: FormSpec, componentId: string, { sample, tables, charge }: PricedSample): Promise<ExportedFile> {
+  return exportedFile(await postRawStream("/api/workbench/export", { form, component: componentId, sample, tables, charge: chargedAmounts(charge) }))
 }
 
 export async function fetchWorkbenchForm(): Promise<WorkbenchFormResponse> {

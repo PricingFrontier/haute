@@ -430,12 +430,12 @@ def test_the_pipeline_fills_the_fee_on_a_new_quote_and_no_other_input() -> None:
     assert (priced_on("mta"), priced_on("cancellation")) == ({"full_term_premium"}, frozenset())
 
 
-def test_a_condition_tests_what_an_entry_is_and_the_projects_columns_and_no_charge() -> None:
+def test_a_condition_tests_the_premium_what_an_entry_is_and_the_projects_columns() -> None:
     def fits(column: str) -> bool:
         condition = Condition(table=TRANSACTION_NAME, column=column, op="above", values=["0"])
         return condition_fits(EXAMPLE, condition)
 
-    assert [name for name in CHARGE_NAMES if fits(name)] == []
+    assert [name for name in CHARGE_NAMES if fits(name)] == ["full_term_premium"]
     assert [name for name in TABLE["own"] if fits(name)] == TABLE["own"]
     basis = Condition(
         table=TRANSACTION_NAME, column="rates_basis", op="one_of", values=["Inception"]

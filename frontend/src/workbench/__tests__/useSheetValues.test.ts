@@ -192,7 +192,7 @@ describe("what Haute works out for the sheets", () => {
   const priced = policyChange.typed_price as unknown as SamplePrice
   /** The sample as an MTA, its cells of what it charges holding what an earlier pricing left. */
   const sample = { ...policyChange.typed, transaction_details: [{ ...(policyChange.typed as Record<string, Record<string, string>[]>).transaction_details?.[0], premium_charged: "1", total_charged: "2" }] } as unknown as FormSpec["sample"]
-  const expected = Object.fromEntries(Object.entries(chargedAmounts(priced.charge)).map(([name, amount]) => [name, String(amount ?? "")]))
+  const expected = Object.fromEntries(Object.entries(chargedAmounts(priced.charge!)).map(([name, amount]) => [name, String(amount ?? "")]))
 
   it("shows what the entry charges and the day it was rated on in Preview, whatever the sample's cells hold, and empty until it is priced", () => {
     useWorkbenchFormStore.setState({ form: { ...amounts, sample }, status: "ready" })

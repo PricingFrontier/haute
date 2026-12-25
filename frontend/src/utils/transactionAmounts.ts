@@ -9,7 +9,7 @@
  * held to one set of examples with these (`fixtures/transactionAmounts.json`). Who types which
  * column of Haute's two tables on which entry is `entryTyping`'s.
  */
-import type { EntryCharge, SchemaColumn, SchemaTable } from "../api/types"
+import type { ChargedAmounts, EntryCharge, SchemaColumn, SchemaTable } from "../api/types"
 import { TRANSACTION_NAME, isEntryDetail, type TransactionType } from "./quoteIdentity"
 
 type Named = Pick<SchemaTable, "name">
@@ -67,12 +67,11 @@ export const isPricedOn = (table: Named, name: string, type: TransactionType): b
 /** Whether the column `name` of `table` is the fee, an input the pipeline fills on a new quote and an underwriter types on every other entry. */
 export const isFee = (table: Named, name: string): boolean => isTransaction(table) && name === FEE
 
-/** What an entry charges by the columns of `transaction_details` that hold it, each null where it cannot be worked out (`charged_amounts`). */
-export type ChargedAmounts = Readonly<Record<string, number | null>>
+/** What `charge`, an entry's as it was worked out, says it charges, by the columns of `transaction_details` that hold it, each null where it is not known (`charged_amounts`). */
+export const chargedAmounts = (charge: EntryCharge): ChargedAmounts => ({ [PREMIUM_CHARGED]: charge.premium.charged, [FEE_CHARGED]: charge.fee.charged, [TOTAL_CHARGED]: charge.total })
 
-/** `charge`, an entry's as it was worked out, as `ChargedAmounts`; none for an entry not priced. */
-export const chargedAmounts = (charge: EntryCharge | null): ChargedAmounts =>
-  charge === null ? {} : { [PREMIUM_CHARGED]: charge.premium.charged, [FEE_CHARGED]: charge.fee.charged, [TOTAL_CHARGED]: charge.total }
+/** What the column `name` of `amounts` holds; null for any other column's, and while nothing is priced. */
+export const amountCharged = (amounts: ChargedAmounts | null, name: string): number | null => amounts?.[name as keyof ChargedAmounts] ?? null
 
 /** The number `text` writes, moved `places` decimal places up, as exactly as a number holds it. */
 const moved = (text: string, places: number): number => {

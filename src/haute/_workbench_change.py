@@ -29,15 +29,12 @@ from haute._workbench_amounts import (
     EFFECTIVE_RATES,
     ENTRY_NAMES,
     FEE,
-    FEE_CHARGED,
     FULL_TERM_PREMIUM,
     HAUTE_NAMES,
     INCEPTION_RATES,
     OVERRIDE_REASON,
-    PREMIUM_CHARGED,
     PREMIUM_OVERRIDE,
     REFUND_FEES,
-    TOTAL_CHARGED,
     TRANSACTION_NAME,
     RatesBasis,
     TransactionType,
@@ -89,18 +86,6 @@ Said = Callable[[Exception], str]
 def failure_text(exc: Exception) -> str:
     """Why a pricing failed, in its own words: what whoever builds the pipeline is told."""
     return str(getattr(exc, "message", None) or exc) or type(exc).__name__
-
-
-class EarlierVersionError(WorkbenchInputError):
-    """A change of a version as an earlier Haute kept it, which holds no charges to work one out
-    from: whoever priced it says how to make it again."""
-
-    def __init__(self, kind: TransactionType) -> None:
-        self.kind = kind
-        super().__init__(
-            f"{PREVIOUS_KEY} is as an earlier Haute kept it, without what the policy was charged: "
-            "open it in the workbench's Preview, make it again the same way and save it"
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,8 +230,6 @@ def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> PreviousVe
             f"[{part}]" if isinstance(part, int) else f".{part}" for part in first["loc"]
         )
         raise WorkbenchInputError(f"{PREVIOUS_KEY}{spot}: {first['msg']}") from None
-    if version.charges is None:
-        raise EarlierVersionError(kind)
     # As they were given: the model holds a number a browser would round as its text.
     version = version.model_copy(update={"inputs": given["inputs"]})
     for name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME):
@@ -451,6 +434,18 @@ class EntryCharge(BaseModel):
     notices: list[str]
 
 
+class ChargedAmounts(BaseModel):
+    """What an entry charges, by the names of the columns of ``transaction_details`` that hold it
+    (:data:`haute._workbench_amounts.WORKED_OUT`), each None where it is not known: what a page
+    sends back of an :class:`EntryCharge` it showed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    premium_charged: float | None
+    fee_charged: float | None
+    total_charged: float | None
+
+
 @dataclass(frozen=True, slots=True)
 class Worked:
     """What an entry charges: the sums, and the answer that shows them."""
@@ -497,13 +492,13 @@ def _line(before: float | None, after: float | None, line: Line) -> ChargeLine:
     )
 
 
-def charged_amounts(answer: EntryCharge) -> dict[str, float | None]:
-    """What *answer* says the entry charges, by the names of the columns that hold it."""
-    return {
-        PREMIUM_CHARGED: answer.premium.charged,
-        FEE_CHARGED: answer.fee.charged,
-        TOTAL_CHARGED: answer.total,
-    }
+def charged_amounts(answer: EntryCharge) -> ChargedAmounts:
+    """What *answer* says the entry charges."""
+    return ChargedAmounts(
+        premium_charged=answer.premium.charged,
+        fee_charged=answer.fee.charged,
+        total_charged=answer.total,
+    )
 
 
 def _own_amounts(entry: Entry, priced: Priced) -> Amounts:

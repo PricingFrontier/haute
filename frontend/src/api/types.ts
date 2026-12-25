@@ -178,6 +178,7 @@ export type {
 // ---------------------------------------------------------------------------
 
 export type {
+  ChargedAmounts,
   ChartWidget,
   CollectionWidget,
   ColumnLook,

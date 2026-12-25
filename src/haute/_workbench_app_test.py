@@ -325,7 +325,7 @@ def _change_run(
 
 def _shown_charge(charge: Mapping[str, Any]) -> dict[str, float | None]:
     """What the page shows a quote charges, a pricing's *charge*, as its save sends it."""
-    return charged_amounts(EntryCharge.model_validate(charge))
+    return charged_amounts(EntryCharge.model_validate(charge)).model_dump()
 
 
 def _quote_run(

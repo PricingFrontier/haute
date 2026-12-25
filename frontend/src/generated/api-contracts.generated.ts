@@ -6405,19 +6405,14 @@ export interface ExportCell {
  * The version of the policy an MTA or a cancellation changes, as a request's
  * :data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its
  * inputs, each table's under its name, an object for a one-row table and a list for a many-row
- * one; the first day a change of it can take effect on; the premium for the full term the
- * pipeline priced it at; and what each bound and actioned entry of its term charged, in the order
- * they were made. The editor carries it, so a whole number past 2^53,
- * which a browser would round, is its text, and
+ * one; the first day a change of it can take effect on; and what each bound and actioned entry
+ * of its term charged, in the order they were made. The editor carries it, so a whole number
+ * past 2^53, which a browser would round, is its text, and
  * :func:`haute._workbench_tables.version_in_request` reads it back.
- *
- * One an earlier Haute kept, with the version's outputs and no charges, is read as holding
- * neither (``charges`` None), so that the project opens: nothing prices a change of it.
  */
 export interface PreviousVersion {
-  charges: TermEntryOutput[] | null;
+  charges: TermEntryOutput[];
   earliest: string | null;
-  full_term_premium: number | null;
   inputs: {
     [k: string]: unknown;
   };
@@ -6922,8 +6917,7 @@ export interface WorkbenchAppPolicyEntry {
 }
 /**
  * Everything under one reference: its entries in the order they were made, the option that
- * leads it, the one in force today (null while none is), and the references it was renewed
- * to.
+ * leads it, and the references it was renewed to.
  */
 export interface WorkbenchAppPolicyResponse {
   archived: boolean;
@@ -6931,7 +6925,6 @@ export interface WorkbenchAppPolicyResponse {
   cancelled_from: string | null;
   cancelled_from_inception: boolean;
   entries: WorkbenchAppPolicyQuote[];
-  in_force: number | null;
   in_progress: WorkbenchAppPolicyEntry[];
   inception_date: string | null;
   insured: string | null;
@@ -7442,17 +7435,15 @@ export interface WorkbenchAppQuoteEntry {
 /**
  * The version of the policy an MTA or a cancellation changes, as a request holds it under
  * ``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's
- * under its name, the first day a change of it can take effect on, the premium it was priced at,
- * on an MTA alone, and what each entry of its term charged, which one an earlier Haute kept
- * lacks. Its whole numbers are as they are, so it is read by no browser.
+ * under its name, the first day a change of it can take effect on, and what each entry of its
+ * term charged. Its whole numbers are as they are, so it is read by no browser.
  */
 export interface WorkbenchAppPreviousVersion {
   /**
    * @maxItems 10000
    */
-  charges?: TermEntry[] | null;
+  charges: TermEntry[];
   earliest?: string | null;
-  full_term_premium?: number | null;
   inputs: {
     [k: string]: unknown;
   };
@@ -7502,7 +7493,7 @@ export interface WorkbenchAppQuoteSource {
  * The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated
  * save write once; ``shown`` is the prices the page showed for these values, priced again
  * on the server and kept, or null to save the quote unpriced; ``shown_charge`` is what it showed
- * each field charging, by the name of the column that holds it, null when it showed none.
+ * the quote charging, null when it showed nothing.
  */
 export interface WorkbenchAppQuoteSaveRequest {
   form_revision: string;
@@ -7516,9 +7507,7 @@ export interface WorkbenchAppQuoteSaveRequest {
       [k: string]: unknown;
     }[];
   } | null;
-  shown_charge?: {
-    [k: string]: number | null;
-  } | null;
+  shown_charge?: ChargedAmounts | null;
   values: {
     /**
      * @maxItems 10000
@@ -7528,6 +7517,16 @@ export interface WorkbenchAppQuoteSaveRequest {
     }[];
   };
   version: number;
+}
+/**
+ * What an entry charges, by the names of the columns of ``transaction_details`` that hold it
+ * (:data:`haute._workbench_amounts.WORKED_OUT`), each None where it is not known: what a page
+ * sends back of an :class:`EntryCharge` it showed.
+ */
+export interface ChargedAmounts {
+  fee_charged: number | null;
+  premium_charged: number | null;
+  total_charged: number | null;
 }
 /**
  * A change to a quote, made on ``version`` of it.

@@ -103,7 +103,7 @@ describe("PolicyPage", () => {
     const mta = changeQuote({ option: 3, stage: "actioned", current_option: 3, endorsements: 2 })
     const stale = changeQuote({ option: 4, current_option: 3, out_of_date: "ABC-1/3 was actioned since", endorsements: 1 })
     const renewal = option({ option: 5, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 3, archived: true }, { inception_date: "2027-01-01", expiry_date: null })
-    const policy = policyOf([{ ...BOUND, current_option: 3 }, other, mta, stale, renewal], { status: "bound", leads: 3, in_force: 1, cancelled_from: null, renews_on: null })
+    const policy = policyOf([{ ...BOUND, current_option: 3 }, other, mta, stale, renewal], { status: "bound", leads: 3, cancelled_from: null, renews_on: null })
     await show({ ...policy, entries: policy.entries.map((entry) => (entry.option === 3 ? { ...entry, details: { ...entry.details, insured: "Acme", broker: "Marsh" } } : entry)) })
 
     expect(fetchAppPolicy).toHaveBeenCalledWith("ABC-1")

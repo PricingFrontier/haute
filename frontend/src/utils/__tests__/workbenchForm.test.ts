@@ -1040,7 +1040,7 @@ describe("what the sheets show", () => {
 
   it("carries a rename, a removal and a move out of the inputs to what the version the sample changes was typed", () => {
     const equipment = [{ table_index: 1, item: "A", value: 100 }, { table_index: 2, item: "B", value: null }]
-    const previous = { inputs: { policy: { state: "NY" }, equipment }, earliest: null, full_term_premium: null, charges: [] }
+    const previous = { inputs: { policy: { state: "NY" }, equipment }, earliest: null, charges: [] }
     const spec = { ...sheet(), previous }
     const inputs = (changed: FormSpec) => changed.previous?.inputs
 
@@ -1069,7 +1069,7 @@ describe("what the sheets show", () => {
 
   it("starts the sample again with no version to change, and prices one changing another as another sample", () => {
     const fresh = newQuoteSample(sheet())
-    const previous = { inputs: { equipment: [] }, earliest: null, full_term_premium: null, charges: [] }
+    const previous = { inputs: { equipment: [] }, earliest: null, charges: [] }
     const changing = { ...fresh, previous }
 
     expect(isNewQuoteSample(fresh)).toBe(true)
@@ -3932,6 +3932,9 @@ describe("the quote's reference under the project's own name", () => {
       ["saved_at", "The quote's reference cannot be named saved_at: the quote store keeps a column of that name beside it"],
       ["actor", "The quote's reference cannot be named actor: the quote store keeps a column of that name beside it"],
       ["Source_Reference", "The quote's reference cannot be named Source_Reference: the quote store keeps a column of that name beside it"],
+      ["charge", "The quote's reference cannot be named charge: the quote store keeps a column of that name beside it"],
+      ["effective_date", "The quote's reference cannot be named effective_date: transaction_details holds a column of that name"],
+      ["Premium_Charged", "The quote's reference cannot be named Premium_Charged: transaction_details holds a column of that name"],
       ["currency", "The quote's reference cannot be named currency: quote_details held a column of that name in an earlier Haute, which a form drops"],
       ["Valid_Until", "The quote's reference cannot be named Valid_Until: quote_details held a column of that name in an earlier Haute, which a form drops"],
       ["class", "The quote's reference cannot be named with a Python keyword"],

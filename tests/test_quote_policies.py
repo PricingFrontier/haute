@@ -393,7 +393,7 @@ def test_a_policy_is_every_entry_under_its_reference_numbered_by_type_in_its_ter
         opened = book.get("A-1", option)
         assert entry == replace(opened, **dict.fromkeys(BY_ACTIVITY))
     assert policy.numbers == {1: 1, 2: 1, 3: 1, 4: 2, 5: 2}
-    assert (policy.leads, policy.in_force, policy.row.status) == (2, 2, "bound")
+    assert (policy.leads, policy.row.status) == (2, "bound")
     assert [(made.reference, made.source_option, made.archived) for made in policy.renewed_to] == [
         ("R-0", 2, True),
         ("R-1", 2, False),
@@ -412,8 +412,8 @@ def test_a_policy_is_every_entry_under_its_reference_numbered_by_type_in_its_ter
         book.policy("Z-1")
 
 
-def test_the_docs_sql_agrees_with_the_policys_page_on_every_day_of_two_terms(
-    book: QuoteBook, bound: Any, store: Target, monkeypatch: pytest.MonkeyPatch
+def test_the_docs_sql_reads_the_version_in_force_on_every_day_of_two_terms(
+    book: QuoteBook, bound: Any, store: Target
 ) -> None:
     in_force, cost = _documented_sql()
     adjusted = actioned(book, bound)
@@ -422,28 +422,19 @@ def test_the_docs_sql_agrees_with_the_policys_page_on_every_day_of_two_terms(
     actioned(book, book.get("A-1", adjusted.option), effective_date="2027-09-01")
     actioned(book, renewed, "cancellation", effective_date="2028-06-01")
 
-    read = {}
-    for day in [
-        "2026-12-31", "2027-01-01", "2027-02-28", MIDYEAR, "2027-08-31", "2027-09-01",
-        "2027-12-30", "2027-12-31", "2028-05-31", "2028-06-01", "2028-12-31",
-    ]:  # fmt: skip
-        on(book, monkeypatch, day)
-        read[day] = book.policy("A-1").in_force
-        assert sql(store, in_force.replace("2026-08-08", day)) == (
-            [] if read[day] is None else [("A-1", read[day])]
-        ), day
-    assert [read[day] for day in ("2026-12-31", "2027-09-01", "2027-12-31", "2028-06-01")] == [
-        None,
-        4,
-        3,
-        None,
-    ]
+    for day, option in {
+        "2026-12-31": None, "2027-01-01": 1, "2027-02-28": 1, MIDYEAR: 2, "2027-08-31": 2,
+        "2027-09-01": 4, "2027-12-30": 4, "2027-12-31": 3, "2028-05-31": 3, "2028-06-01": None,
+        "2028-12-31": None,
+    }.items():  # fmt: skip
+        listed = [] if option is None else [("A-1", option)]
+        assert sql(store, in_force.replace("2026-08-08", day)) == listed, day
     # The first term's MTAs change no price, and the second ran for 153 of its 366 days.
     ran = pytest.approx(round(500.0 * 153 / 366, 2))
     assert sorted(sql(store, cost)) == [("A-1", 1, 500.0, 500.0), ("A-1", 2, ran, ran)]
 
 
-def test_a_policy_is_in_force_at_the_newest_version_come_until_it_ends(
+def test_a_policy_is_led_by_the_term_the_day_is_in_at_the_version_it_stands_at(
     book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     adjusted = actioned(book, bound, effective_date=MIDYEAR)
@@ -461,7 +452,6 @@ def test_a_policy_is_in_force_at_the_newest_version_come_until_it_ends(
         policy = book.policy("A-1")
         return (
             policy.leads,
-            policy.in_force,
             policy.row.status,
             policy.row.cancelled_from,
             policy.row.renews_on,
@@ -469,14 +459,13 @@ def test_a_policy_is_in_force_at_the_newest_version_come_until_it_ends(
 
     begins, cancels = date(2028, 2, 1), date(2028, 10, 1)
     # Before it begins its first term leads all the same, at the version it stands at.
-    assert standing("2026-12-31") == (2, None, "bound", None, begins)
-    assert standing("2027-01-01") == (2, 1, "bound", None, begins)
-    assert standing(MIDYEAR) == (2, 2, "bound", None, begins)
-    assert standing("2027-12-31") == (2, 2, "bound", None, begins)
-    # Between the two terms nothing is.
-    assert standing("2028-01-01") == (2, None, "bound", None, begins)
-    assert standing("2028-02-01") == (4, 3, "bound", cancels, None)
-    assert standing("2028-10-01") == (4, None, "cancelled", cancels, None)
+    assert standing("2026-12-31") == (2, "bound", None, begins)
+    assert standing("2027-01-01") == (2, "bound", None, begins)
+    assert standing("2027-12-31") == (2, "bound", None, begins)
+    # Between the two terms the first leads yet.
+    assert standing("2028-01-01") == (2, "bound", None, begins)
+    assert standing("2028-02-01") == (4, "bound", cancels, None)
+    assert standing("2028-10-01") == (4, "cancelled", cancels, None)
 
 
 def test_a_policy_cancelled_and_renewed_since_is_listed_by_the_term_it_is_in(
@@ -504,7 +493,7 @@ def test_a_policy_cancelled_and_renewed_since_is_listed_by_the_term_it_is_in(
     assert done.option == 2
 
 
-def test_a_policy_cancelled_from_inception_was_never_in_force_and_leaves_every_other_term(
+def test_a_policy_cancelled_from_inception_leaves_every_other_term(
     book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The next year's renewal, cancelled from inception before it begins, and written again."""
@@ -516,23 +505,23 @@ def test_a_policy_cancelled_from_inception_was_never_in_force_and_leaves_every_o
         [listed] = book.policies(actor=ANA).policies
         assert listed == row
         said = (row.status, row.cancelled_from_inception, row.renews_on)
-        return policy.leads, policy.in_force, *said
+        return policy.leads, *said
 
     first, begins = "2027-06-01", date(2028, 1, 1)
     renewed = bind(book, final_quote(book, None, continued(1), **NEXT_YEAR))
-    assert standing(first) == (1, 1, "bound", False, begins)
+    assert standing(first) == (1, "bound", False, begins)
 
     ended = actioned(book, renewed, "cancellation", cancelled_from_inception=True)
     assert (ended.details["effective_date"], ended.current_option) == ("2028-01-01", 3)
     # This year's cover stands as it did, and is renewed by nothing.
-    assert standing(first) == (1, 1, "bound", False, None)
-    assert standing("2028-06-01") == (3, None, "cancelled", True, None)
+    assert standing(first) == (1, "bound", False, None)
+    assert standing("2028-06-01") == (3, "cancelled", True, None)
 
     # The next term can begin from the same day, and is what this one is renewed by.
     again = bind(book, final_quote(book, None, continued(3), **NEXT_YEAR))
     assert (again.term, again.previous_ends) == (3, "2028-01-01")
-    assert standing(first) == (1, 1, "bound", False, begins)
-    assert standing("2028-06-01") == (4, 4, "bound", False, None)
+    assert standing(first) == (1, "bound", False, begins)
+    assert standing("2028-06-01") == (4, "bound", False, None)
 
 
 def test_a_policy_cancelled_from_inception_before_it_begins_is_cancelled_at_once(

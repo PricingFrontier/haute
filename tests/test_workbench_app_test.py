@@ -139,7 +139,6 @@ def _changing(spec: FormSpec) -> dict[str, Any]:
     changed["haute_previous"] = {
         "inputs": {"quote_details": period, "policy": {"limit": 1}},
         "earliest": "2026-01-01",
-        "full_term_premium": 100.0,
         "charges": [
             {"option": 1, "from": "2026-01-01", "premium_charged": 100.0, "fee_charged": 0.0}
         ],
@@ -161,19 +160,6 @@ def test_a_test_quote_that_changes_a_policy_is_priced_on_the_version_it_holds(
         "Mid-term: priced on the version it changes",
         "Fleet: priced, saved and opened again",
     ]
-
-
-def test_a_change_an_earlier_haute_kept_fails_the_run_saying_so(project: Path) -> None:
-    spec = _sheets(project)
-    earlier = _changing(spec)
-    inputs = earlier["haute_previous"]["inputs"]
-    earlier["haute_previous"] = {"inputs": inputs, "outputs": {"pricing": {"premium": 100.0}}}
-
-    report = _run(project, spec, [("Mid-term", earlier)])
-
-    assert len(report.failed) == 1
-    assert "Mid-term: priced in the app, HTTP 422" in report.failed[0]
-    assert "as an earlier Haute kept it" in report.failed[0]
 
 
 def test_an_export_that_cannot_be_written_fails_the_run_naming_it(project: Path) -> None:

@@ -133,7 +133,6 @@ BOUND = {
         "voyages": [{"row_number": 1, "days": 10}, {"row_number": 3, "days": 30}],
     },
     "earliest": "2026-01-01",
-    "full_term_premium": 1200.0,
     "charges": [
         {"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0}
     ],
@@ -290,18 +289,10 @@ def test_a_pipeline_the_sheets_do_not_reach_is_refused_saying_what_to_add(
 
 
 @pytest.mark.usefixtures("project")
-def test_a_blank_sample_and_a_change_of_a_quote_an_earlier_haute_kept_are_refused() -> None:
+def test_a_blank_sample_is_refused() -> None:
     blank = _price(tables_form(TABLES, {}))
-    earlier = {"inputs": BOUND["inputs"], "outputs": {"fleet": {"factor": 3}}}
-    mta = _price(_changed(previous=earlier))
-    cancellation = _price(_changed("cancellation", previous=earlier))
 
     assert blank.status_code == 422 and "Type the quote first" in blank.text
-    assert mta.status_code == cancellation.status_code == 422
-    assert mta.json()["detail"] == (
-        "The sample is an MTA of a quote an earlier Haute kept: press Close MTA, then MTA again."
-    )
-    assert "press Close cancellation, then Cancel policy again." in cancellation.text
 
 
 @pytest.mark.usefixtures("project")
