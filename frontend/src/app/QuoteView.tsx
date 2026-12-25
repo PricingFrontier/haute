@@ -404,8 +404,13 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
               Amending
             </span>
           )}
-          {dirty && (
+          {/* Its place kept while nothing is unsaved: a press on Save commits what is being typed first, and Save would move out from under it. */}
+          {dirty ? (
             <span className="text-[10px]" style={{ color: "var(--warning)" }} data-testid="quote-unsaved">
+              Unsaved
+            </span>
+          ) : (
+            <span className="invisible text-[10px]" aria-hidden="true">
               Unsaved
             </span>
           )}

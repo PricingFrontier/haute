@@ -7,13 +7,13 @@
  * option; marked final, bound, the bind undone giving a reason, amended giving a reason and saved again, read again as a draft with
  * the new value and the activity of each step; bound again and renewed under its own reference,
  * its policy one row of the Quotes page and both terms on its own page; its wording amended at
- * the agreed price once bound; changed by an MTA and
+ * the agreed price once bound; changed by an MTA whose date is sent from its own calendar button and
  * cancelled from inception, each charge typed over on its panel and kept; and a column added to the form, in its table
  * once the app starts again, the quote opening at its address.
  */
 import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { expect, test } from "@playwright/test"
+import { expect, test, type Locator } from "@playwright/test"
 
 import { buildAppPage, makeDevStore, readStore, runOnStore, startAppServe, type AppServe } from "./appServe"
 import { e2eGit, e2eProjectRoot, resetE2eProject } from "./projectIsolation"
@@ -52,6 +52,8 @@ function writeTestQuotes(): void {
 
 const REFERENCE = "E2E-1"
 const LABEL = `${REFERENCE}/1`
+/** Another quote's, as long as a policy number. */
+const OTHER = "MAR-2026-000124"
 const AMENDED_BECAUSE = "The broker asked for a higher limit"
 const UNDONE_BECAUSE = "Bound before the broker agreed"
 
@@ -66,6 +68,16 @@ function quoteRows() {
     amounts: { ...quote, sql: `SELECT premium_charged, fee_charged, total_charged FROM transaction_details ${where}` },
     activity: { ...quote, sql: `SELECT action, reason FROM haute_activity ${where} ORDER BY activity_id` },
   })
+}
+
+/**
+ * `day` typed in the date box `box`, the focus left on the box's own calendar button, where a
+ * Tab from the year or a day picked in the calendar leaves it: the last of its four stops.
+ */
+async function typedToItsCalendar(box: Locator, day: string): Promise<void> {
+  await box.fill(day)
+  for (let stop = 1; stop < 4; stop += 1) await box.page().keyboard.press("Tab")
+  await expect(box).toBeFocused()
 }
 
 /** Every app started, each stopped once the test ends, however it ends. */
@@ -299,14 +311,21 @@ test.describe("the underwriter app's quotes", () => {
         await expect(page.getByTestId("notice-actioned")).toBeVisible()
       }
 
+      // Sent while the focus rests on a date's own calendar button, which a blur does not leave.
       const mta = await change(1, "MTA")
-      await mta.getByLabel("Effective date", { exact: true }).fill("2027-05-02")
+      await typedToItsCalendar(mta.getByLabel("Effective date", { exact: true }), "2027-06-01")
       await mta.getByRole("button", { name: "Create" }).click()
       await expect(page.getByTestId("quote-reference")).toHaveText(`${REFERENCE}/3`)
+      const held = () => readStore({ held: { sql: "SELECT effective_date, total_charged FROM transaction_details WHERE quote_reference = ? AND quote_option = 3", params: [REFERENCE] } }).held
+      expect(held()).toMatchObject([{ effective_date: "2027-06-01" }])
       await limit.fill("3500")
       await limit.press("Enter")
+      await typedToItsCalendar(panel.getByLabel("Effective date", { exact: true }), "2027-05-02")
+      await page.keyboard.press("Control+s")
+      await expect(page.getByText(`Saved ${REFERENCE}/3`)).toBeVisible({ timeout: 60_000 })
       // The difference of 100 for 183 of the policy's 365 days.
-      await expect(total).toHaveText("50.14", { timeout: 60_000 })
+      expect(held()).toEqual([{ effective_date: "2027-05-02", total_charged: 50.14 }])
+      await expect(total).toHaveText("50.14")
       await page.screenshot({ path: testInfo.outputPath("app-mta.png") })
       await panel.getByLabel("Premium override").fill("40")
       await panel.getByLabel("Premium override").press("Enter")
@@ -363,25 +382,35 @@ test.describe("the underwriter app's quotes", () => {
 
       await page.getByTestId("new-quote").click()
       const newQuote = page.getByRole("dialog", { name: "New quote" })
-      await newQuote.getByRole("textbox", { name: "Quote reference" }).fill("E2E-2")
+      await newQuote.getByRole("textbox", { name: "Quote reference" }).fill(OTHER)
       await newQuote.getByRole("textbox", { name: "Quote name" }).fill("Trawler")
       await newQuote.getByLabel("Inception date").fill("2026-11-01")
       await newQuote.getByLabel("Expiry date").fill("2027-10-31")
       await newQuote.getByRole("button", { name: "Create" }).click()
-      await expect(page).toHaveURL(`${app.url}/quotes/E2E-2/1/edit`)
+      await expect(page).toHaveURL(`${app.url}/quotes/${OTHER}/1/edit`)
+      // Save stands still as what was typed is committed, which a press on it does first.
+      const save = page.getByTestId("save-quote")
+      await expect(page.getByTestId("stage-draft")).toBeVisible()
+      const stood = await save.boundingBox()
+      await limit.fill("1000")
+      await limit.press("Enter")
+      await expect(unsaved).toBeVisible()
+      expect(await save.boundingBox()).toEqual(stood)
+      await save.click()
+      await expect(unsaved).toHaveCount(0)
       await page.goto(`${app.url}/?status=draft,final,bound,cancelled`)
-      await expect(row("E2E-2")).toBeVisible()
+      await expect(row(OTHER)).toBeVisible()
       await expect(row(REFERENCE)).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath("app-quotes-list.png") })
 
-      await page.getByRole("button", { name: "Archive E2E-2" }).click()
-      await expect(row("E2E-2")).toHaveCount(0)
+      await page.getByRole("button", { name: `Archive ${OTHER}` }).click()
+      await expect(row(OTHER)).toHaveCount(0)
       await page.getByTestId("status-filter-archived").click()
-      await expect(row("E2E-2").getByTestId("stage-archived")).toBeVisible()
+      await expect(row(OTHER).getByTestId("stage-archived")).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath("app-quotes-list-archived.png") })
       await page.getByRole("button", { name: "Undo" }).click()
       await page.getByTestId("status-filter-archived").click()
-      await expect(row("E2E-2").getByTestId("status-draft")).toBeVisible()
+      await expect(row(OTHER).getByTestId("status-draft")).toBeVisible()
     })
 
     const restarted = await test.step("a column added to the form refuses dev's quote, naming it, as the app starts again, its list still read and its table left as it was", async () => {

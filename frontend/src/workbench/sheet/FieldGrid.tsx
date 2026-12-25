@@ -1,7 +1,7 @@
 /** A Table on a sheet: its fields as a grid of rows, or on its side, with its groups, drawn as its look says (specs/workbench). */
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type MouseEvent } from "react"
 import { flushSync } from "react-dom"
-import { draftPart } from "../../components/form/useCommittedDraft"
+import { commitOpenDrafts, draftPart } from "../../components/form/useCommittedDraft"
 import { pastedCells } from "../../panels/editors/shared/tableClipboard"
 import useToastStore from "../../stores/useToastStore"
 import { answer as whenAnswered } from "../../utils/answers"
@@ -225,7 +225,10 @@ export function FieldGrid({
     if (readOnly || text === "" || (!isRange(text) && takesText)) return
     event.preventDefault()
     // Left first, so a draft in the cell is committed before the paste writes over it.
-    flushSync(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+    flushSync(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      commitOpenDrafts()
+    })
     const range = pastedCells(text)
     // The grid as it stands before the paste, which its stored values land on again.
     const land = landing.current

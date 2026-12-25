@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { FormSpec } from "../api/types"
 import ModalShell from "../components/ModalShell"
+import { commitOpenDrafts } from "../components/form/useCommittedDraft"
 import { ModalFormHeader } from "../components/ModalForm"
 import { NOTHING_LOCKED } from "../stores/useWorkbenchPreviewStore"
 import { cellKey } from "../utils/sheetValues"
@@ -119,9 +120,10 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          // The field being typed in commits on blur: committed before every field is checked.
+          // The field being typed in is left and what it holds committed, before every field is checked.
           const typed = document.activeElement
           if (typed instanceof HTMLElement && holder.current?.contains(typed)) typed.blur()
+          commitOpenDrafts()
           void create()
         }}
       >
