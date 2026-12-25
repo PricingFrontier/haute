@@ -38,7 +38,7 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 from haute._typed_numbers import trim_typed
-from haute._workbench_amounts import CHARGE_NAMES, TRANSACTION_NAME
+from haute._workbench_amounts import CHARGE_NAMES, HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_form import (
     TRANSACTION_TYPE,
     CollectionWidget,
@@ -63,7 +63,9 @@ from haute._workbench_form import (
     TextBoxWidget,
     Widget,
     cancels,
+    entry_details,
     entry_type,
+    rating_date,
     worked_out,
 )
 from haute._workbench_tables import _filled, _typed, preset_rows
@@ -133,7 +135,8 @@ class Visibility:
     #: The input columns left out of the quote, each a table name and a column name: columns
     #: other than the index on at least one Table or Collection, none of which shows them
     #: as a field that shows. None on a cancellation, which holds every input as the version it
-    #: cancels does, whatever its own sheets show.
+    #: cancels does, whatever its own sheets show; and none of Haute's own of
+    #: ``transaction_details``, which the charge panel shows whatever the sheets do.
     hidden: frozenset[tuple[str, str]]
 
 
@@ -198,7 +201,7 @@ def visibility(spec: FormSpec, rows: Rows) -> Visibility:
         for table in spec.data_schema.tables
         if table.has_inputs
         for column in table.inputs
-        if not column.index
+        if not column.index and not (table.name == TRANSACTION_NAME and column.name in HAUTE_NAMES)
     }
     hidden = set() if cancels(rows) else (on_widgets - shown) & inputs
     return Visibility(
@@ -315,7 +318,10 @@ def _holds(
 
 
 def _first_cell(rows: Rows, table_name: str, column_name: str) -> str | bool | None:
-    """The value typed into a one-row table's column: its first row's."""
+    """The value typed into a one-row table's column: its first row's; and for the day whose
+    rates price the entry, which nobody types, the day its dates and its rates come to."""
+    if (table_name, column_name) == (TRANSACTION_NAME, "rating_date"):
+        return rating_date(entry_details(rows))
     first = next(iter(rows.get(table_name, ())), None)
     value = None if first is None else first.get(column_name)
     if (table_name, column_name) == (TRANSACTION_NAME, TRANSACTION_TYPE):
@@ -338,7 +344,7 @@ def _list_holds(
         (table.name, column.name) in shown for column in table.inputs if column.index != "numbered"
     ):
         return False
-    typed = _typed_rows(table, rows.get(table.name, ()))
+    typed = _typed_rows(table, rows.get(table.name, ()), cancels(rows))
     passing = _passing_rows(table, condition.where, typed)
     if isinstance(condition, RowsCondition):
         if condition.rows == "any":
@@ -422,7 +428,7 @@ def _total(
 
 
 def _typed_rows(
-    table: SchemaTable, rows: Sequence[Mapping[str, str | bool]]
+    table: SchemaTable, rows: Sequence[Mapping[str, str | bool]], cancelled: bool
 ) -> list[Mapping[str, str | bool]]:
     """A many-row table's rows as a grid holds them (``preset_rows``), each with anything
     but a numbered index in it, so every row an index of values gives is one, whatever the
@@ -430,7 +436,7 @@ def _typed_rows(
     something again (``typedRows`` in the view)."""
     return [
         row
-        for row in preset_rows(table, rows)
+        for row in preset_rows(table, rows, cancelled)
         if any(
             _filled(row.get(column.name)) for column in table.inputs if column.index != "numbered"
         )

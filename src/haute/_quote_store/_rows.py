@@ -272,7 +272,7 @@ def input_rows(
             if kept is not None and table.name != QUOTE_DETAILS_NAME:
                 # In the order the request's rows stand, an index of values' order included,
                 # so each row's kept field is its own.
-                typed = preset_rows(table, values.get(table.name) or [])
+                typed = preset_rows(table, values.get(table.name) or [], cancels(values))
                 index = sheet[place] - 1 if many else 0
                 source = typed[index] if 0 <= index < len(typed) else {}
                 # Every row names each kept column, a value or null: one insert writes them.

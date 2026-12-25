@@ -4,7 +4,8 @@ its status, what is in progress under it and when any of its entries was last sa
 All of it is worked out in the database from ``quote_details`` alone, since nothing writes a row on
 the day a renewal begins or a cancellation takes effect. Each statement reads the table once and
 joins it to nothing: a SQL Server whose reads lock would otherwise hold one entry's row while it
-waited for another's, and a write of the reference wait the other way round.
+waited for another's, and a write of the reference wait the other way round. So a page is two, the
+first choosing its references with its counts, and holds only while the second finds them as it did.
 """
 
 from __future__ import annotations
@@ -49,6 +50,8 @@ PolicySort = Literal["saved", "reference", "insured"]
 #: A word of a search naming a reference and an option, as an entry is shown: ``ABC-1/2``.
 _REFERENCE_OPTION = re.compile(r"(.+)/(\d+)")
 _SEARCHED = ("quote_name", "insured", "broker")
+#: What a ``LIKE`` pattern reads as more than itself.
+_WILDCARDS = re.compile(r"[\\%_[]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +238,10 @@ def policy_page(
     sort: PolicySort,
     cursor: str | None,
     limit: int,
-) -> PolicyPage:
+) -> PolicyPage | None:
+    """A page of the list for *actor* (:meth:`haute._quote_store.QuoteBook.policies`), its counts
+    and its cursor of the moment its references were chosen; None when an entry of one was changed
+    or made before its row was read."""
     entries = _entries(details, reference, today).c
     leads = entries.place == 1
     words = [_matches(entries, word) for word in search.split()]
@@ -243,7 +249,7 @@ def policy_page(
     def any_of(*which: ColumnElement[bool]) -> ColumnElement[int]:
         return func.max(case((and_(*which), 1), else_=0))
 
-    grouped = (
+    policies = (
         select(
             entries.reference,
             func.max(entries.saved_at).label("saved_at"),
@@ -257,60 +263,69 @@ def policy_page(
             any_of(entries.open == 1, entries.assignee == actor).label("mine"),
             any_of(entries.open == 1, entries.assignee == (assignee or "")).label("theirs"),
             any_of(true(), *words).label("found"),
+            # Every change of an entry moves its version on, and one made adds its own.
+            func.sum(entries.version).label("versions"),
         )
         .group_by(entries.reference)
         .subquery("each_policy")
+        .c
     )
-    policies = grouped.c
     narrowed = [policies.found == 1]
     if assignee is not None:
         narrowed.append(policies.theirs == 1)
     listed = [*narrowed, policies.status.in_(statuses)]
     if cursor is not None:
         listed.append(_after(policies, sort, cursor))
-    key = policies[_SORTED[sort]]
-    order = [key.desc() if sort == "saved" else key.asc()]
-    if sort != "reference":
-        order.append(policies.reference.asc())
-    rows = connection.execute(
-        select(policies.reference, key.label("key"))
-        .where(*listed)
-        .order_by(*order)
-        .limit(limit + 1)
-    ).all()
 
     def counted(*which: ColumnElement[bool]) -> ColumnElement[int]:
-        return func.sum(case((and_(*which), 1), else_=0))
+        return func.sum(case((and_(*which), 1), else_=0)).over()
 
-    counts = connection.execute(
-        select(
-            counted(policies.mine == 1).label("mine"),
-            *(counted(*narrowed, policies.status == name).label(name) for name in POLICY_FILTERS),
-        )
-    ).one()
-    shown = [row.reference for row in rows[:limit]]
-    held = _rows(connection, details, reference, shown, today)
+    counts: dict[str, ColumnElement[int]] = {
+        "mine": counted(policies.mine == 1),
+        **{name: counted(*narrowed, policies.status == name) for name in POLICY_FILTERS},
+    }
+    key = policies[_SORTED[sort]]
+    chosen = select(
+        policies.reference,
+        key.label("key"),
+        policies.versions,
+        case((and_(*listed), 1), else_=0).label("listed"),
+        *(count.label(f"count_{name}") for name, count in counts.items()),
+    ).subquery("each_chosen")
+    of = chosen.c
+    order = [of.key.desc() if sort == "saved" else of.key.asc()]
+    if sort != "reference":
+        order.append(of.reference.asc())
+    # Those listed come first, so the first row holds the counts though the page has none.
+    rows = connection.execute(
+        select(chosen).order_by(of.listed.desc(), *order).limit(limit + 1)
+    ).all()
+    found = [row for row in rows if row.listed == 1]
+    held = _rows(connection, details, reference, [row.reference for row in found[:limit]], today)
+    if any(versions != row.versions for row, (_, versions) in zip(found, held, strict=False)):
+        return None
     return PolicyPage(
-        policies=[held[name] for name in shown],
-        next_cursor=cursor_of(rows[limit - 1].key, rows[limit - 1].reference)
-        if len(rows) > limit
+        policies=[policy for policy, _ in held],
+        next_cursor=cursor_of(found[limit - 1].key, found[limit - 1].reference)
+        if len(found) > limit
         else None,
-        counts={name: int(count or 0) for name, count in counts._mapping.items()},
+        counts={name: int(rows[0]._mapping[f"count_{name}"]) if rows else 0 for name in counts},
     )
 
 
 def _rows(
     connection: Connection, details: Table, reference: str, shown: Sequence[str], today: date
-) -> dict[str, PolicyRow]:
-    """The row of each reference *shown*, from its entries as they are now."""
+) -> list[tuple[PolicyRow, int]]:
+    """The row of each reference *shown*, in their order, from its entries as they are now, and
+    what their versions come to."""
     if not shown:
-        return {}
+        return []
     entries = _entries(details, reference, today, details.c[reference].in_(shown))
     found: dict[str, list[Row[Any]]] = {}
     query = select(entries).order_by(entries.c.reference, entries.c.option)
     for row in connection.execute(query):
         found.setdefault(row.reference, []).append(row)
-    return {name: _policy_row(rows) for name, rows in found.items()}
+    return [(_policy_row(found[name]), sum(e.version for e in found[name])) for name in shown]
 
 
 def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
@@ -355,8 +370,8 @@ def entry_title(details: Mapping[Any, Any], label: str) -> str:
 
 
 def _like(term: str) -> str:
-    """A ``LIKE`` pattern for *term* anywhere, its wildcards escaped."""
-    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    """A ``LIKE`` pattern for *term* anywhere, its wildcards escaped, SQL Server's ``[`` too."""
+    escaped = _WILDCARDS.sub(r"\\\g<0>", term)
     return f"%{escaped}%"
 
 

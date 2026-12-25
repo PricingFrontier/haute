@@ -511,7 +511,7 @@ def _dry_run(project: Project, capsys: pytest.CaptureFixture[str]) -> Answer:
     resolved = _resolved(project)
     try:
         # The requests the dry run sent and the answers it priced them to.
-        answers = _price_requests(resolved, endpoint_cases(quotes).cases)
+        answers = _price_requests(resolved, endpoint_cases(quotes, workbench=False).cases)
     finally:
         resolved.close()
     return Answer.of_frame(pl.concat(answers, how="vertical"))

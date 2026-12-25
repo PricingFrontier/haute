@@ -1,7 +1,7 @@
 """The book's endorsements (specs/workbench, Endorse): the wording of a final, bound or actioned
 quote changed at the price it was agreed at. What one changes, writes and refuses; which row of a
-table each row of the sheets is; what it leaves out of date; and the earliest day a change can take
-effect on after it. Each test runs on SQLite and on each SQL Server or PostgreSQL server the
+table each row of the sheets is; what it leaves out of date; and that it holds back no later change.
+Each test runs on SQLite and on each SQL Server or PostgreSQL server the
 environment names, as tests/test_quote_book.py's do."""
 
 # The fixtures the files share are imported, and each test names those it takes.
@@ -50,7 +50,6 @@ from tests.test_quote_book import (
 )
 from tests.test_quote_book_changes import MIDYEAR, action, change
 
-#: The day the endorsements below take effect on, inside the policy's year.
 COVERS = ("Fire", "Flood", "Theft")
 
 

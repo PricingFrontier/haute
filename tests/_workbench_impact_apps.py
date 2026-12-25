@@ -262,10 +262,15 @@ class TwoApps:
             self._sent(f"{address}/bind", {"operation": f"bind-{reference}", "version": version})
 
     def _saved(
-        self, reference: str, values: dict[str, Any], premium: float, named: dict[str, Any]
+        self,
+        reference: str,
+        values: dict[str, Any],
+        premium: float | None,
+        named: dict[str, Any],
     ) -> dict[str, Any]:
-        """A quote made of *values* as *named* says and saved with the *premium* shown."""
-        what = "change" if "source" in named else "make"
+        """A quote made of *values* as *named* says and saved with the *premium* shown, none on a
+        cancellation, which nothing prices."""
+        what = named["source"]["relation"] if "source" in named else "make"
         made = self._sent(
             "/api/app/quotes",
             {"operation": f"{what}-{reference}", "values": values, **named, **self._drawn()},
@@ -275,7 +280,7 @@ class TwoApps:
             "operation": f"{what}-save-{reference}",
             "version": made["version"],
             "values": values,
-            "shown": {"pricing_output": [{"premium": premium}]},
+            "shown": {} if premium is None else {"pricing_output": [{"premium": premium}]},
         }
         saved: dict[str, Any] = self._sent(f"{address}/save", {**body, **self._drawn()})["quote"]
         return saved
@@ -283,24 +288,43 @@ class TwoApps:
     def actioned_change(self, reference: str) -> None:
         """An MTA of the bound quote *reference*/1 raising its exposure, saved priced on
         production and actioned."""
-        address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}"
-        opened = self.prod.get(f"{address}/1", headers=SIGNED_IN).json()
         entry = {"effective_date": "2027-03-01", "rates_basis": "Inception"}
-        policy = {**opened["values"]["policy_details"][0], "exposure": "1600"}
+        self._actioned(reference, 1, "mta", entry, 800.0, exposure="1600")
+
+    def cancelled(self, reference: str, option: int) -> None:
+        """A cancellation of the version *reference*/*option* of a policy, with a fee, saved on
+        production and actioned."""
+        entry = {"effective_date": "2027-05-01", "cancellation_reason": "Sold", "fee": "20"}
+        self._actioned(reference, option, "cancellation", entry, None)
+
+    def _actioned(
+        self,
+        reference: str,
+        option: int,
+        relation: str,
+        entry: dict[str, Any],
+        premium: float | None,
+        **changed: str,
+    ) -> None:
+        """A change of the version *reference*/*option* made on production as the *relation* it
+        is, with *entry* in its ``transaction_details`` and the policy's details *changed*, saved
+        at the *premium* shown and actioned."""
+        address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}"
+        opened = self.prod.get(f"{address}/{option}", headers=SIGNED_IN).json()
         values = {
             "quote_details": opened["values"]["quote_details"],
             "transaction_details": [entry],
-            "policy_details": [policy],
+            "policy_details": [{**opened["values"]["policy_details"][0], **changed}],
         }
         source = {
             "reference": reference,
-            "option": 1,
-            "relation": "mta",
+            "option": option,
+            "relation": relation,
             "content_version": opened["quote"]["content_version"],
         }
-        saved = self._saved(reference, values, 800.0, {"source": source})
-        body = {"operation": f"action-{reference}", "version": saved["version"]}
-        self._sent(f"{address}/2/action", body)
+        saved = self._saved(reference, values, premium, {"source": source})
+        body = {"operation": f"action-{reference}-{saved['option']}", "version": saved["version"]}
+        self._sent(f"{address}/{saved['option']}/action", body)
 
     def _client_for(self, url: str, headers: Mapping[str, str]) -> tuple[TestClient, str]:
         parts = urllib.parse.urlsplit(url)

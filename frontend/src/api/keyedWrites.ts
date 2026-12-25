@@ -83,8 +83,9 @@ export function keyedWriteSettled(error: unknown): boolean {
  * Send `write`, a keyed write, through `send`, holding it in `hold` from the moment it is
  * sent until an answer settles it (`keyedWriteSettled`); its answer is returned and its
  * failure thrown. While a write is held, only that write goes, exactly: one under another
- * key, or other content under its key, is refused before it is sent. `send` sends the body
- * through `sendKeyed` with the ticket it is given.
+ * key, or other content under its key, is refused before it is sent. An answer settles its own
+ * write alone: one come late, once a newer write is held, lets go of nothing of that one's.
+ * `send` sends the body through `sendKeyed` with the ticket it is given.
  */
 export async function sendHeld<W, T>(
   hold: KeyedHold<W>,
@@ -99,16 +100,20 @@ export async function sendHeld<W, T>(
     throw new Error("A held keyed write is sent again exactly: other content takes a new key.")
   }
   const ticket: KeyedTicket = { sending: true }
+  const settle = (): void => {
+    const now = hold.held()
+    if (now !== null && hold.key(now) === hold.key(write)) hold.hold(null)
+  }
   liveTickets.add(ticket)
   hold.hold(write)
   try {
     const answer = await send(write, ticket)
-    hold.hold(null)
+    settle()
     return answer
   } catch (error: unknown) {
     // Sent again, the write was held with its fate unknown (`answeredResends`).
     if (held !== null && error instanceof ApiError) answeredResends.add(error)
-    if (keyedWriteSettled(error)) hold.hold(null)
+    if (keyedWriteSettled(error)) settle()
     throw error
   } finally {
     liveTickets.delete(ticket)

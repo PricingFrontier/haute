@@ -156,16 +156,30 @@ def _quotes(folder: Path, **files: list[dict[str, Any]]) -> Path:
 
 
 def test_a_file_is_read_as_an_endpoint_is_sent_it(tmp_path: Path) -> None:
-    # A Quote Input's own test quote is as it was written, whatever its fields are named.
-    other = {"input": {"transaction_details": [1]}, "expected": {"haute_charge": 2}}
-    folder = _quotes(tmp_path, mixed=[NEW, MTA], other=[other])
+    folder = _quotes(tmp_path, mixed=[NEW, MTA])
 
-    mixed, left_out = endpoint_cases(folder / "mixed.json")
+    mixed, left_out = endpoint_cases(folder / "mixed.json", workbench=True)
 
     [case] = mixed
     assert (left_out, case.input) == (1, QUOTE)
     assert case.expected == {"transaction_details": {"full_term_premium": 1200.01, "fee": 25.0}}
-    assert validators.test_quote_requests(folder) == ([QUOTE, other["input"]], 1)
+    assert validators.test_quote_requests(folder, workbench=True) == ([QUOTE], 1)
+
+
+def test_a_quote_inputs_own_test_quotes_are_as_written_whatever_their_fields_are_named(
+    tmp_path: Path,
+) -> None:
+    named = {"input": {"quote_details": {}, "haute_previous": 1}, "expected": {"haute_charge": 2}}
+    folder = _quotes(tmp_path, named=[named])
+
+    [case], left_out = endpoint_cases(folder / "named.json", workbench=False)
+
+    assert (case.input, case.expected, left_out) == (named["input"], named["expected"], 0)
+    assert validators.test_quote_requests(folder, workbench=False) == ([named["input"]], 0)
+    answered = validators.price_test_quotes_live(
+        folder / "named.json", lambda _: [{"haute_charge": 3}], workbench=False
+    )
+    assert answered.checked == 1 and answered.errors
 
 
 def test_a_deploy_prices_the_new_quotes_and_says_how_many_it_left_out(project: Path) -> None:
@@ -192,6 +206,7 @@ def test_a_smoke_sends_the_new_quotes_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     folder = _setup_smoke_project(tmp_path, monkeypatch)
+    _write(pipeline(), tmp_path, "main")
     _quotes(folder, new=[NEW], change=[MTA])
     ws = MagicMock()
     ws.serving_endpoints.get.return_value = _ready_endpoint_mock()
@@ -217,6 +232,7 @@ def test_an_impact_compares_the_new_quotes_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _setup_impact_project(tmp_path, monkeypatch, impact_dataset="")
+    _write(pipeline(), tmp_path, "main")
     toml = tmp_path / "haute.toml"
     toml.write_text(toml.read_text() + '[test_quotes]\ndir = "tests/quotes"\n')
     folder = _quotes(tmp_path / "tests" / "quotes", new=[NEW], change=[MTA])

@@ -28,8 +28,9 @@ from haute._quote_store import (
     QuoteStoreError,
     Source,
     StaleQuoteError,
+    _book,
 )
-from haute._quote_store._policy_list import policy_standings
+from haute._quote_store._policy_list import policy_standings, read_cursor
 from tests._store_servers import Target
 from tests.test_quote_book import (
     ANA,
@@ -443,6 +444,84 @@ def test_a_policy_is_of_one_set_of_entries_whichever_read_a_write_lands_before(
         seen = book.policy("A-1")
         assert due == -1
         assert seen == book.policy("A-1"), each
+
+
+def test_the_list_is_of_one_moment_whichever_read_a_write_lands_before(
+    book: QuoteBook, store: Target
+) -> None:
+    """Its rows, its counts and its cursor: an entry archived, or named anew, as the list is read is
+    listed, counted and ordered as it was or as it is, never a part of each."""
+    for number, insured in enumerate(("Acme", "Bravo", "Crown"), 1):
+        make(book, f"L-{number}", values=policy_values(insured=insured))
+    due = -1
+    ran = 0
+
+    def landing(*_: Any) -> None:
+        nonlocal due, ran
+        ran += 1
+        if ran - 1 == due:
+            due = -1
+            quote = book.get("L-1", 1)
+            write = book.restore if quote.archived else book.archive
+            write("L-1", 1, version=quote.version, actor=ANA)
+
+    def read() -> Any:
+        return book.policies(actor=ANA, statuses=["draft"], sort="insured", limit=2)
+
+    assert [row.reference for row in read().policies] == ["L-1", "L-2"]
+    event.listen(book._engine, "before_cursor_execute", landing)
+    read()
+    statements = ran
+    for each in range(1 if store.backend == "sqlite" else statements):
+        for _ in range(2):
+            ran, due = 0, each
+            page = read()
+            assert due == -1
+            shown = [(row.reference, row.archived) for row in page.policies]
+            expected = [
+                ([("L-1", False), ("L-2", False)], 3, 0, "bravo"),
+                ([("L-2", False), ("L-3", False)], 2, 1, None),
+            ]
+            cursor = None if page.next_cursor is None else read_cursor(page.next_cursor, str, str)
+            last = None if cursor is None else cursor[0]
+            assert (shown, page.counts["draft"], page.counts["archived"], last) in expected, each
+
+
+def test_a_list_that_never_stands_still_is_refused(
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[int] = []
+    monkeypatch.setattr(_book, "policy_page", lambda *_, **__: read.append(1))
+
+    with pytest.raises(QuoteStoreError, match="kept changing while they were read: try again"):
+        book.policies(actor=ANA)
+
+    assert len(read) == _book.READS
+
+
+@pytest.mark.parametrize(
+    ("typed", "found"),
+    [
+        ("abc[12]", ["ABC[12]"]),
+        ("abc[12]/1", ["ABC[12]"]),
+        ("abc1", ["ABC1"]),
+        ("café", ["CAFÉ-1"]),
+        ("CAFÉ-1/1", ["CAFÉ-1"]),
+        ("øresund", ["ABC1"]),
+        ("ØRESUND", ["ABC1"]),
+        ("50%", ["ABC[12]"]),
+        ("5_%", []),
+    ],
+)
+def test_a_search_takes_what_is_typed_as_it_is_written_whatever_its_case(
+    book: QuoteBook, typed: str, found: list[str]
+) -> None:
+    make(book, "ABC1", values=policy_values(insured="Øresund Line"))
+    make(book, "ABC[12]", values=policy_values(insured="50% Shipping"))
+    make(book, "CAFÉ-1", values=policy_values(insured="Acme"))
+
+    page = book.policies(actor=ANA, search=typed, sort="reference")
+    assert [row.reference for row in page.policies] == found
 
 
 def test_a_policy_that_keeps_changing_as_it_is_read_is_read_again_and_then_refused(

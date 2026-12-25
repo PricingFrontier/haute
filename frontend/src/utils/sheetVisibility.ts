@@ -7,7 +7,7 @@
  * are held to the cases in __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { detailsHome, ENTRY_DETAILS, entryDetails, entryType, fromInception, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, sheetColumns, tableColumns, tableIndex, TRANSACTION_NAME, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
+import { detailsHome, ENTRY_DETAILS, entryDetails, entryType, fromInception, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, sheetColumns, tableColumns, tableIndex, TRANSACTION_NAME, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
 import { isHautes, isLockedInput, isUntested, keptWhole, requestInputs, typedOn } from "./entryTyping"
 import { isDay } from "./isoDate"
 import {
@@ -23,7 +23,7 @@ import {
   withPresetRows,
   type RowsByTable,
 } from "./sheetValues"
-import { isFee } from "./transactionAmounts"
+import { isFee, isHauteColumn } from "./transactionAmounts"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 
 export type ConditionTest = Condition["op"]
@@ -498,7 +498,7 @@ const showWhenPasses = (showWhen: ShowWhen, holds: (condition: SingleCondition) 
  * the sheets hide: counting only what shows would let hiding a column drop a row and show
  * something again (`_typed_rows` on the server).
  */
-const typedRows = (table: SchemaTable, rows: readonly Row[]): readonly Row[] => presetRows(table, rows).filter((row) => rowFilled(table, row))
+const typedRows = (table: SchemaTable, rows: readonly Row[], cancelled: boolean): readonly Row[] => presetRows(table, rows, cancelled).filter((row) => rowFilled(table, row))
 
 /** The rows passing every test of a condition on a list's rows, in the same row, its columns fitting (`_passing_rows` on the server). */
 function passingRows(table: SchemaTable, where: readonly RowTest[], rows: readonly Row[]): readonly Row[] {
@@ -537,10 +537,16 @@ function totalOf(table: SchemaTable, condition: RowTotal, rows: readonly Row[]):
   return Number(found.toPrecision(15))
 }
 
-/** The value of a one-row table's column, its first row's; an entry's transaction type left empty is `new`, as the pipeline is sent it. */
+/**
+ * The value of a one-row table's column, its first row's; an entry's transaction type left empty
+ * is `new`, as the pipeline is sent it, and the day whose rates price it, which nobody types, is
+ * the day its dates and its rates come to (`_first_cell` on the server).
+ */
 function firstCell(rows: RowsByTable, tableId: string, columnId: string) {
   const value = rows[tableId]?.[0]?.[columnId]
-  return tableId === TRANSACTION_NAME && columnId === ENTRY_DETAILS.transaction_type ? (entryType(value) ?? value) : value
+  if (tableId !== TRANSACTION_NAME) return value
+  if (columnId === ENTRY_DETAILS.rating_date) return ratingDate(entryDetails(rows)) ?? undefined
+  return columnId === ENTRY_DETAILS.transaction_type ? (entryType(value) ?? value) : value
 }
 
 /** The keys of a counted table's inputs other than the index, any of which on a component that shows lets a count without tests hold. */
@@ -569,7 +575,7 @@ function conditionTester(spec: FormSpec, rows: RowsByTable, priced = false) {
   const typedOf = (table: SchemaTable): readonly Row[] => {
     let held = typed.get(table)
     if (held === undefined) {
-      held = priced ? (rows[table.name] ?? []) : typedRows(table, rows[table.name] ?? [])
+      held = priced ? (rows[table.name] ?? []) : typedRows(table, rows[table.name] ?? [], transactionType(rows) === "cancellation")
       typed.set(table, held)
     }
     return held
@@ -669,12 +675,13 @@ function decide(spec: FormSpec, rows: RowsByTable): SheetVisibility {
   const shown = shownColumns()
   const onWidgets = new Set(entered.map(({ column }) => column))
   const hidden = new Set<string>()
-  // A cancellation leaves nothing out: it holds every input as the version it cancels does.
+  // A cancellation leaves nothing out: it holds every input as the version it cancels does. Nor
+  // does anything hide Haute's own of transaction_details, which the charge panel shows.
   for (const table of transactionType(rows) === "cancellation" ? [] : spec.schema.tables) {
     if (!hasInputs(table)) continue
     for (const column of table.inputs) {
       const key = columnKey(table.name, column.name)
-      if (!column.index && onWidgets.has(key) && !shown.has(key)) hidden.add(key)
+      if (!column.index && !isHauteColumn(table, column.name) && onWidgets.has(key) && !shown.has(key)) hidden.add(key)
     }
   }
   return { pages, sections, widgets, fields, hidden }

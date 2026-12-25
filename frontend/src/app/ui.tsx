@@ -4,7 +4,7 @@
  * release, a titled part that folds, and a menu behind an icon button.
  */
 import { AlertTriangle, ChevronDown, ChevronRight, Info, X, type LucideIcon } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import type { WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
 import { useMenuKeyboard } from "../hooks/useMenuKeyboard"
@@ -181,10 +181,12 @@ const MENU_GAP = 4
  * has no room below, or to its left where it has none above either, so a list's scrolling
  * never clips it and it never covers its button. A press or the focus elsewhere, a
  * scroll or the window's resize closes it, so one menu is open at a time, and Escape, which
- * gives the focus back to the button.
+ * gives the focus back to the button. An item that is off says why in its title, and beneath it
+ * while the keyboard is on it.
  */
 export function Menu({ label, icon: Icon, text, items, testId }: { label: string; icon: LucideIcon; text?: string; items: MenuItem[]; testId?: string }) {
   const [open, setOpen] = useState(false)
+  const id = useId()
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpen(false), [])
@@ -252,25 +254,37 @@ export function Menu({ label, icon: Icon, text, items, testId }: { label: string
             className="fixed z-50 flex max-h-[calc(100vh-8px)] min-w-[190px] flex-col overflow-y-auto rounded-md py-1 shadow-xl"
             style={{ top: 0, left: 0, background: "var(--bg-elevated)", border: "1px solid var(--border-bright)" }}
           >
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                disabled={item.disabled}
-                title={item.title}
-                onClick={() => {
-                  // The button has the focus again, for a window the item opens to give back.
-                  escape()
-                  item.run()
-                }}
-                className="flex h-7 shrink-0 items-center gap-2 px-2.5 text-left text-xs hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none disabled:opacity-40"
-                style={{ color: "var(--text-primary)" }}
-              >
-                <item.icon size={13} aria-hidden="true" style={{ color: "var(--text-secondary)" }} />
-                {item.label}
-              </button>
-            ))}
+            {items.map((item, place) => {
+              const why = item.disabled === true ? item.title : undefined
+              return (
+                <div key={item.label} role="none" className="shrink-0">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    // Off, it still takes the focus, for a keyboard to reach why.
+                    aria-disabled={item.disabled === true || undefined}
+                    aria-describedby={why === undefined ? undefined : `${id}-${place}`}
+                    title={item.title}
+                    onClick={() => {
+                      if (item.disabled === true) return
+                      // The button has the focus again, for a window the item opens to give back.
+                      escape()
+                      item.run()
+                    }}
+                    className="peer flex h-7 w-full items-center gap-2 px-2.5 text-left text-xs hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none aria-disabled:opacity-40"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <item.icon size={13} aria-hidden="true" style={{ color: "var(--text-secondary)" }} />
+                    {item.label}
+                  </button>
+                  {why !== undefined && (
+                    <span id={`${id}-${place}`} className="hidden w-0 min-w-full px-2.5 pb-1.5 text-[11px] peer-focus-visible:block" style={{ color: "var(--text-secondary)" }}>
+                      {why}
+                    </span>
+                  )}
+                </div>
+              )
+            })}
           </div>,
           document.body,
         )}

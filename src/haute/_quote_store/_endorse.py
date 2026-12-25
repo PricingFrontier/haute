@@ -43,6 +43,7 @@ from haute._workbench_form import (
     FormSpec,
     SchemaColumn,
     SchemaTable,
+    cancels,
     column_label,
     kept_whole,
     managed_details,
@@ -97,6 +98,7 @@ def endorsed(
         label=label,
         was_hidden=visibility(form, opened).hidden,
         hidden=visibility(form, sent).hidden,
+        cancelled=cancels(sent),
     )
     [details] = rows[QUOTE_DETAILS_NAME]
     identity = (details[form.reference], int(details[QUOTE_OPTION]))
@@ -197,6 +199,8 @@ class _Comparison:
     #: The input columns the sheets hide for the values stored, and for those sent.
     was_hidden: Collection[tuple[str, str]]
     hidden: Collection[tuple[str, str]]
+    #: Whether the quote is a cancellation, which gains no row of a value allowed since.
+    cancelled: bool
     changes: list[Change] = field(default_factory=list)
     broken: dict[tuple[CheckKind, str, str], list[str]] = field(default_factory=dict)
 
@@ -235,7 +239,7 @@ class _Comparison:
             if row is not None
         }
         opened = {row[ROW_KEY]: row for row in before if ROW_KEY in row}
-        sheet = preset_rows(table, asked)
+        sheet = preset_rows(table, asked, self.cancelled)
         self._refuse_strangers(table, sheet, on_sheet)
         filled = dict(zip(places, now, strict=True))
         for place, sent in enumerate(sheet, 1):

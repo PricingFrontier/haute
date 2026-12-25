@@ -12,6 +12,7 @@ vi.mock("../../api/app", () => ({
   changeAppQuote: vi.fn(),
   changeAppQuoteOnce: vi.fn(),
   createAppQuote: vi.fn(),
+  fetchAppPolicy: vi.fn(),
   fetchAppPeople: vi.fn(),
   fetchAppQuoteActivity: vi.fn(),
   openAppQuote: vi.fn(),
@@ -20,7 +21,7 @@ vi.mock("../../api/app", () => ({
   saveAppQuote: vi.fn(),
 }))
 
-import { changeAppQuote, changeAppQuoteOnce, createAppQuote, editAppQuote, fetchAppPeople, fetchAppQuoteActivity, openAppQuote, releaseAppQuote, saveAppQuote } from "../../api/app"
+import { changeAppQuote, changeAppQuoteOnce, createAppQuote, editAppQuote, fetchAppPeople, fetchAppPolicy, fetchAppQuoteActivity, openAppQuote, releaseAppQuote, saveAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
 import type { WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry } from "../../api/types"
 import ToastContainer from "../../components/Toast"
@@ -39,7 +40,8 @@ import QuestionDialog from "../../components/QuestionDialog"
 import useQuestionStore from "../../stores/useQuestionStore"
 import useAppStore from "../useAppStore"
 import useOpenQuoteStore from "../useOpenQuoteStore"
-import { answer, appQuote, changed, changeQuote, charging, release, TABLES, VALUES } from "./fixtures"
+import usePolicyStore from "../usePolicyStore"
+import { answer, appQuote, changed, changeQuote, charging, policyOf, release, TABLES, VALUES } from "./fixtures"
 import { ServerUnreachableError } from "../../api/transportErrors"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
@@ -102,6 +104,8 @@ describe("QuoteView", () => {
     useWorkbenchPricingStore.setState({ quotePricer: null })
     useOpenQuoteStore.setState({ status: "idle", quote: null, base: null, pending: null, conflict: null, refusal: null, error: null, historyOpen: false, activity: null })
     useToastStore.setState({ toasts: [] })
+    usePolicyStore.setState({ reference: null, policy: null, status: "idle", error: null, refusals: 0 })
+    vi.mocked(fetchAppPolicy).mockImplementation(async (reference) => policyOf([appQuote({ reference, stage: "bound" })]))
     vi.mocked(fetchAppPeople).mockResolvedValue({ people: ["jo@example.com"] })
     vi.mocked(fetchAppQuoteActivity).mockResolvedValue({ entries: [], source: null, derived: [] })
     await navigate("/quotes/Q-000001/1/edit", { force: true })
@@ -323,6 +327,17 @@ describe("QuoteView", () => {
       expect(screen.getByRole("button", { name: "Action" })).toBeDisabled()
       expect(screen.getByTestId("save-quote")).toBeDisabled()
       expect(useWorkbenchPreviewStore.getState().readOnly).toBe(true)
+    })
+
+    it("undoes no version a change at quote rests on, naming it, once the policy is read", async () => {
+      const locked = { locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" }
+      vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([appQuote({ reference: "ABC-1", stage: "bound", ...locked }), changeQuote()]))
+      vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", ...locked }))
+      await opened({ ...MTA, option: 1 })
+
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "Undo bind" })).toBeDisabled())
+      expect(screen.getByRole("button", { name: "Undo bind" })).toHaveAttribute("title", "Archive ABC-1/2 first")
+      expect(fetchAppPolicy).toHaveBeenCalledWith("ABC-1")
     })
 
     it("undoes no version a later one stands on, naming it", async () => {

@@ -467,11 +467,9 @@ def _moved(
 
 
 def _charge_moved(kept: EntryCharge | None, shown: ChargedAmounts | None) -> bool:
-    """Whether what a save charges, *kept*, moved from what the page *shown*, by column."""
-    if shown is None or kept is None:
-        return False
-    now = charged_amounts(kept).model_dump()
-    return bool(response_changes(now, shown.model_dump(), PRICE_TOLERANCE))
+    """Whether what a save charges, *kept*, moved at all from what the page *shown*: money
+    already rounded, so the least it can differ by is a difference to say."""
+    return shown is not None and kept is not None and charged_amounts(kept) != shown
 
 
 def _without_identity(tables: Any, carrying: set[str], names: frozenset[str]) -> Any:

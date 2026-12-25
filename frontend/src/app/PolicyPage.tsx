@@ -12,14 +12,15 @@ import type { QuoteChange, QuoteChangeFields } from "../api/app"
 import { apiErrorStatus } from "../api/errors"
 import type { WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../api/types"
 import { useRequestKind } from "../hooks/useRequestKind"
+import useQuestionStore from "../stores/useQuestionStore"
 import useToastStore from "../stores/useToastStore"
-import { answer, under } from "../utils/answers"
+import { answer, requestKind, under } from "../utils/answers"
 import { dayText } from "../utils/isoDate"
 import { fromInception } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
 import { ENTRY_DETAILS, QUOTE_DETAILS, type QuoteDetailName } from "../utils/quoteIdentity"
 import AppHeader from "./AppHeader"
-import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
+import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, restoreBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
@@ -66,6 +67,9 @@ export default function PolicyPage({ reference }: { reference: string }) {
   useEffect(() => {
     void load(reference)
   }, [load, reference])
+
+  // A question asked about an entry of the policy the page has left is nobody's now.
+  useEffect(() => () => useQuestionStore.getState().answer(null), [reference])
 
   // One the quote store refused is asked for again on the store's own bound, as the list is.
   useEffect(() => {
@@ -240,6 +244,9 @@ function Term({ term, policy, entries, shown }: { term: number; policy: Workbenc
   )
 }
 
+/** An Undo pressed on what said an entry was archived, which outlives the page it was archived on, so what came of it is said there too. */
+const undone = requestKind()
+
 /** An entry's row, with what is done to it as a whole. */
 function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: WorkbenchAppPolicyResponse }) {
   const form = useAppStore((s) => s.form)
@@ -252,9 +259,9 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
   const passed = entry.details[QUOTE_DETAILS.validation_passed]
 
   const reload = () => void usePolicyStore.getState().reload(entry.reference)
-  /** `change` made of the entry as it was at `version`, while the page shows, the policy read again after it. */
-  const make = <C extends QuoteChange>(change: C, version: number, fields: QuoteChangeFields<C>, failed: string, ok: (quote: WorkbenchAppQuote) => void) =>
-    answer([under(page)], sendChange(change, entry, version, fields), {
+  /** `change` made of the entry as it was at `version`, its answer taken for the `life` given, while the page shows unless said, the policy read again after it. */
+  const make = <C extends QuoteChange>(change: C, version: number, fields: QuoteChangeFields<C>, failed: string, ok: (quote: WorkbenchAppQuote) => void, life = page) =>
+    answer([under(life)], sendChange(change, entry, version, fields), {
       ok: ({ quote }) => {
         reload()
         ok(quote)
@@ -268,8 +275,8 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
       },
     })
   const archive = () =>
-    make("archive", entry.version, {}, `Could not archive ${label}`, ({ version }) => addToast("success", `Archived ${label}`, { label: "Undo", run: () => void restore(version) }))
-  const restore = (version = entry.version) => make("restore", version, {}, `Could not restore ${label}`, () => addToast("success", `Restored ${label}`))
+    make("archive", entry.version, {}, `Could not archive ${label}`, ({ version }) => addToast("success", `Archived ${label}`, { label: "Undo", run: () => void restore(version, undone) }))
+  const restore = (version = entry.version, life = page) => make("restore", version, {}, `Could not restore ${label}`, () => addToast("success", `Restored ${label}`), life)
   /** Ask whether to make `change` of the entry, here, and make it. */
   const ask = async (change: AskedChange) => {
     const { question, done, failed } = changeAsked(change, entry)
@@ -287,7 +294,8 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
       addToast("error", "This browser would not copy the link")
     }
   }
-  const archiveWhy = archiveBlock(entry)
+  const archiveWhy = entry.archived ? restoreBlock(entry, policy) : archiveBlock(entry)
+  const putBack = entry.archived ? "Restore" : "Archive"
   const stale = outOfDate(entry)
   const release = useAppStore((s) => s.release?.id)
   /** `step`, done by `run`: off for the entry's stage, as archived, or for the step's own `rule`. */
@@ -369,8 +377,8 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
               className={ROW_ICON_BUTTON}
               onClick={() => void (entry.archived ? restore() : archive())}
               disabled={archiveWhy !== null}
-              title={entry.archived ? "Restore" : archiveWhy === null ? "Archive" : `Archive: ${archiveWhy}`}
-              aria-label={`${entry.archived ? "Restore" : "Archive"} ${label}`}
+              title={archiveWhy === null ? putBack : `${putBack}: ${archiveWhy}`}
+              aria-label={`${putBack} ${label}`}
             >
               {entry.archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
             </button>

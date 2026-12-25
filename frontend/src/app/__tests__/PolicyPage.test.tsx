@@ -72,7 +72,7 @@ const undoOf = async (said: string) => within((await screen.findByText(said)).cl
 /** What the menu of the entry labelled `label` holds, each with why it is off, null while it is on. */
 const menu = (label: string): [string | null, string | null][] => {
   fireEvent.click(screen.getByRole("button", { name: `Actions for ${label}` }))
-  const said = screen.getAllByRole("menuitem").map((item): [string | null, string | null] => [item.textContent, (item as HTMLButtonElement).disabled ? item.title : null])
+  const said = screen.getAllByRole("menuitem").map((item): [string | null, string | null] => [item.textContent, item.getAttribute("aria-disabled") === "true" ? item.title : null])
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
   return said
 }
@@ -506,6 +506,63 @@ describe("PolicyPage", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
     expect(screen.queryByRole("menu")).toBeNull()
     expect(second).toHaveFocus()
+  })
+
+  it("takes the keyboard to an action that is off, says why there, and does nothing on it", async () => {
+    await show(policyOf([option()]))
+    fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowDown" })
+
+    const bind = screen.getByRole("menuitem", { name: "Bind" })
+    expect(bind).toHaveFocus()
+    expect(bind).toHaveAttribute("aria-disabled", "true")
+    expect(bind).toHaveAccessibleDescription("Mark it final first")
+    fireEvent.click(bind)
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+    expect(screen.queryByTestId("question")).toBeNull()
+  })
+
+  it.each([
+    ["left", null],
+    ["moved to another policy", "XYZ-2"],
+  ])("drops a question asked about an entry once the page is %s", async (_, next) => {
+    const view = await show(policyOf([option({ stage: "final" })]))
+    pick("ABC-1/1", "Bind")
+    expect(screen.getByTestId("question")).toHaveTextContent("Bind ABC-1/1?")
+
+    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([option({ reference: "XYZ-2" })]))
+    if (next === null) view.unmount()
+    else view.rerender(<Shown reference={next} />)
+
+    expect(useQuestionStore.getState().question).toBeNull()
+    await act(async () => useQuestionStore.getState().answer({ choice: "confirm", reason: "" }))
+    expect(changeAppQuoteOnce).not.toHaveBeenCalled()
+  })
+
+  it("says what came of an archive's Undo pressed once its page was left", async () => {
+    vi.mocked(changeAppQuote)
+      .mockResolvedValueOnce(changed({ reference: "ABC-1", archived: true, version: 2 }))
+      .mockRejectedValueOnce(new ApiError("HTTP 409", 409, "moved", {}, { message: "ABC-1/1 has changed" }))
+    const view = await show(policyOf([option()]))
+    press("Archive ABC-1/1")
+    const undo = await undoOf("Archived ABC-1/1")
+
+    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([option({ reference: "XYZ-2" })]))
+    view.rerender(<Shown reference="XYZ-2" />)
+    await screen.findByRole("heading", { name: "Quote reference XYZ-2" })
+    fireEvent.click(undo)
+
+    expect(await screen.findByText("Could not restore ABC-1/1: ABC-1/1 has changed")).toBeInTheDocument()
+  })
+
+  it("restores no change of a version undone since, saying what to do first", async () => {
+    const draft = changeQuote({ option: 2, archived: true })
+    await show(policyOf([option({ stage: "final" }), draft]))
+    press("Archive (1)")
+
+    const restore = screen.getByRole("button", { name: "Restore ABC-1/2" })
+    expect(restore).toBeDisabled()
+    expect(restore).toHaveAttribute("title", "Restore: ABC-1/1 was undone: bind it first")
   })
 
   it("archives an entry with Undo, which restores it, the page read again after each", async () => {

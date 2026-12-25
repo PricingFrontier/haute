@@ -887,7 +887,7 @@ class QuoteBook:
                         f"{quote.label} changes no policy, so it has no previous version."
                     )
                 _refuse_out_of_date(quote)
-                held = self._version_held(connection, source, quote.term, quote.earliest)
+                held = self._version_held(connection, source, quote.term)
                 # The version read is its term's last, so a write of any since says so here.
                 if self._get(connection, reference, option).out_of_date is None:
                     return held
@@ -896,30 +896,27 @@ class QuoteBook:
             "open it again."
         )
 
-    def _version_held(
-        self,
-        connection: Connection,
-        source: Source,
-        term: int,
-        earliest: str | None,
-    ) -> dict[str, Any]:
-        """The version of the policy that *source* names, its *term*'s last, as the request of a
+    def _version_held(self, connection: Connection, source: Source, term: int) -> dict[str, Any]:
+        """The version of the policy that *source* names, an entry of *term*, as the request of a
         change of it holds it under ``haute_previous``
-        (:class:`haute._workbench_form.PreviousVersion`): its inputs, the *earliest* day a change
-        of it can take effect on, and what each entry of the term charged."""
+        (:class:`haute._workbench_form.PreviousVersion`): its inputs, the earliest day a change of
+        it can take effect on, and what each entry of the term charged up to it, so all of it is
+        the same once that change, or one after it, is actioned."""
         rows = self._rows(connection, source.reference, source.option)
         return {
             "inputs": version_inputs(self._form, rows),
-            "earliest": earliest,
-            "charges": self._term_charges(connection, source.reference, term),
+            "earliest": earliest_change(entry_details(rows)),
+            "charges": self._term_charges(connection, source, term),
         }
 
     def _term_charges(
-        self, connection: Connection, reference: str, term: int
+        self, connection: Connection, source: Source, term: int
     ) -> list[dict[str, Any]]:
-        """What each bound and actioned entry of *term* of *reference* charged, in order, as a
-        request holds them (:class:`haute._workbench_form.TermEntry`): one whose amounts do not
-        count its option and day alone."""
+        """What each bound and actioned entry of *term* charged, in order, to the one *source*
+        names, as a request holds them (:class:`haute._workbench_form.TermEntry`): one whose
+        amounts do not count its option and day alone. A change is made only of the version its
+        term stands at, and is given an option after it, so they are actioned in option order."""
+        reference = source.reference
         details, amounts = self._details, self._schema.by_name(TRANSACTION_NAME).table
         charges = (PREMIUM_CHARGED, FEE_CHARGED)
         entries = connection.execute(
@@ -935,6 +932,7 @@ class QuoteBook:
                 details.c[self._reference] == reference,
                 details.c.stage.in_(LOCKED_STAGES),
                 func.coalesce(details.c.term, 1) == term,
+                details.c.quote_option <= source.option,
             )
             .order_by(details.c.quote_option)
         ).all()
@@ -965,7 +963,6 @@ class QuoteBook:
         kind: TransactionType,
         source: Source | None,
         term: int,
-        earliest: str | None,
         written: Values,
         priced: Priced | None,
     ) -> Worked | None:
@@ -979,7 +976,7 @@ class QuoteBook:
         request = quote_request(self._form, written)
         if kind != "new":
             assert source is not None
-            request[PREVIOUS_KEY] = self._version_held(connection, source, term, earliest)
+            request[PREVIOUS_KEY] = self._version_held(connection, source, term)
         return work_out(entry_of(self._form, request), priced)
 
     def _open(
@@ -1265,23 +1262,29 @@ class QuoteBook:
         archived whole unless given, with one entry matching every word of *search* in its
         reference (``ABC-1/2`` that option alone), name, insured or broker whatever their case,
         and with one in progress *assignee* has when given, in *sort*'s order, from *cursor* (the
-        page before's ``next_cursor``)."""
+        page before's ``next_cursor``). Read again, :data:`READS` times at most, when an entry of
+        it was changed while it was read."""
         if not 1 <= limit <= MAX_PAGE_SIZE:
             raise QuoteStoreError(f"A page holds 1 to {MAX_PAGE_SIZE} policies.")
-        with self._engine.connect() as connection:
-            return policy_page(
-                connection,
-                self._details,
-                self._reference,
-                self._today(),
-                actor=actor,
-                statuses=statuses,
-                search=search,
-                assignee=assignee,
-                sort=sort,
-                cursor=cursor,
-                limit=limit,
-            )
+        today = self._today()
+        for _ in range(READS):
+            with self._engine.connect() as connection:
+                page = policy_page(
+                    connection,
+                    self._details,
+                    self._reference,
+                    today,
+                    actor=actor,
+                    statuses=statuses,
+                    search=search,
+                    assignee=assignee,
+                    sort=sort,
+                    cursor=cursor,
+                    limit=limit,
+                )
+            if page is not None:
+                return page
+        raise QuoteStoreError("The quotes kept changing while they were read: try again.")
 
     def policy(self, reference: str) -> Policy:
         """Everything under *reference* (:class:`Policy`). Read again, :data:`READS` times at
@@ -1592,7 +1595,7 @@ class QuoteBook:
         earliest = None if made.version is None else made.version.earliest
         if made.version is not None:
             self._refuse_misdated(made.kind, made.version, rows, earliest)
-        worked = self._worked(connection, made.kind, source, made.term, earliest, written, None)
+        worked = self._worked(connection, made.kind, source, made.term, written, None)
         rows = with_charges(rows, None if worked is None else worked.charges)
         details = rows.pop(QUOTE_DETAILS_NAME)[0]
         connection.execute(
@@ -1677,7 +1680,6 @@ class QuoteBook:
                     current.kind,
                     current.source,
                     current.term,
-                    earliest,
                     written,
                     None if priced is None else Priced(priced.document, priced.old),
                 )

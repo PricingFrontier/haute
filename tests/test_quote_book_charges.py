@@ -610,3 +610,25 @@ def test_the_docs_sql_reads_what_each_entry_charged_and_which_amounts_do_not_cou
 
     assert sql(store, charged) == []
     assert [tuple(row) for row in sql(store, uncounted)] == [("A-1", 1, "new", "bound")]
+
+
+def test_what_a_change_is_worked_out_from_ends_at_the_version_it_changes(
+    book: QuoteBook,
+) -> None:
+    """Priced again once actioned, as the impact report prices it, a cancellation is not given its
+    own refund, nor an MTA what was charged after it."""
+    mta = _price(book, _change(book, _bound(book)), full_term_premium=1400.1)
+    before_mta = book.previous("A-1", 2)
+    mta = action(book, mta)
+    source = Source("A-1", 2, "cancellation", mta.content_version)
+    later = _sheets({"refund_fees": True}, effective_date="2027-06-01")
+    ended = make(book, None, source=source, values=later)  # type: ignore[arg-type]
+    before_ended = book.previous("A-1", 3)
+    assert (before_mta["earliest"], before_ended["earliest"]) == ("2027-01-01", "2027-03-01")
+    assert [entry["option"] for entry in before_mta["charges"]] == [1]
+    assert [entry["option"] for entry in before_ended["charges"]] == [1, 2]
+
+    action(book, ended)
+
+    assert book.previous("A-1", 2) == before_mta
+    assert book.previous("A-1", 3) == before_ended

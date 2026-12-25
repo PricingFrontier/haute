@@ -1369,7 +1369,7 @@ def test_the_rows_a_column_gives_a_table_are_read_by_the_rule_the_view_applies(
 ) -> None:
     table = SchemaTable.model_validate({"name": "coverage", **case["table"]})
 
-    assert preset_rows(table, case["rows"]) == case["read"]
+    assert preset_rows(table, case["rows"], case.get("cancelled", False)) == case["read"]
 
 
 def test_the_sample_sends_every_row_an_index_of_values_gives_once_anything_else_is_typed() -> None:

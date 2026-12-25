@@ -18,7 +18,10 @@ from openpyxl import load_workbook
 
 import haute._workbench_app as workbench_app
 from haute._project_context import current_project
+from haute._workbench_app_quotes import _charge_moved
+from haute._workbench_change import charged_amounts
 from tests._project import use_project
+from tests._workbench_helpers import charge_of
 from tests._workbench_impact_apps import (
     amounts_code,
     client_of,
@@ -207,6 +210,13 @@ def test_a_save_says_the_price_moved_when_only_what_it_charges_did(page: Page) -
 
     assert saved["moved"] is True
     assert _charged(saved) == _charged(priced)
+
+
+@pytest.mark.parametrize(("shown", "kept"), [(20_000_000.0, 20_000_000.01), (2000.0, 2000.000001)])
+def test_a_charge_has_moved_by_as_little_as_it_can_be_shown_to(shown: float, kept: float) -> None:
+    held = charge_of(kept)
+    assert _charge_moved(held, charged_amounts(charge_of(shown)))
+    assert not _charge_moved(held, charged_amounts(held))
 
 
 def test_a_cancellation_refunds_what_is_unused_with_no_pipeline_and_no_price(

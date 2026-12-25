@@ -31,7 +31,7 @@ import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
 import { applyBlock, warningTexts, type ConfirmedEndorsement, type EndorsementDraft } from "./endorsing"
 import HistoryPanel from "./HistoryPanel"
-import { bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, savedBlock, savedOn, savedUnpriced, takesEndorsement, undoBlock } from "./quoteActions"
+import { bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, restingBlock, savedBlock, savedOn, savedUnpriced, takesEndorsement, undoBlock } from "./quoteActions"
 import { askChange, changeAsked, type AskedChange } from "./quoteChanges"
 import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
 import { editPath, followLink, listPath, navigate, policyPath, quotePath, setLeaveGuard, type AppRoute } from "./route"
@@ -39,6 +39,7 @@ import { BUTTON, ChangeLabel, Notice, ReleaseNotice, StageChip } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import useOpenQuoteStore, { busy, canEdit, openQuotePart, readOnlyReason, takesChanges } from "./useOpenQuoteStore"
+import usePolicyStore from "./usePolicyStore"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
 
@@ -344,7 +345,15 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
       },
     })
   }
-  const undoTitle = quote === null || (reason !== "bound" && reason !== "actioned") ? closedWhy : undoBlock(quote)
+  // What rests on a version of a policy is read with the policy, again as the quote changes.
+  const standing = quote !== null && (reason === "bound" || reason === "actioned")
+  const policy = usePolicyStore((s) => (standing && s.reference === quote.reference ? s.policy : null))
+  useEffect(() => {
+    if (standing) void usePolicyStore.getState().load(quote.reference)
+    // The version says when any of it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [standing, quote?.reference, quote?.version])
+  const undoTitle = !standing ? closedWhy : (undoBlock(quote) ?? (policy === null ? null : restingBlock(quote, policy)))
 
   // Only a quote read only for its stage alone is endorsed, and one sent before is answered first.
   const endorseTitle = quote === null || reason !== quote.stage ? closedWhy : (endorseBlock(quote) ?? (offered !== null && offered.pending !== null ? "An amendment sent before has no answer yet" : null))

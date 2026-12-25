@@ -12,7 +12,7 @@ import { typedOn } from "./entryTyping"
 import { isFee } from "./transactionAmounts"
 import { indexTextLimit, keyText, listed } from "./indexText"
 import { isDay } from "./isoDate"
-import { hasInputs, isOutputColumn, tableIndex, type TransactionType } from "./quoteIdentity"
+import { hasInputs, isOutputColumn, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 
 /** Rows by table id, as the sample and a quote hold them. */
@@ -52,10 +52,12 @@ export const valuesIndex = (table: SchemaTable): SchemaColumn | null => {
  * `rows` as `table` holds them: with an index of values, a row for each of its values, in
  * their order, each value's row the first holding it in the index's type, the rows holding nothing there
  * filling the rows left in order, each holding its value, and any other row left out; else
- * `rows` as they are. The server reads a table's rows by the same rule (`preset_rows` in
- * `src/haute/_workbench_tables.py`), so a grid's rows are the rows priced.
+ * `rows` as they are. A quote `cancelled` holds what the version it cancels does, so a value
+ * allowed since, which none of `rows` holds, gives it no row. The server reads a table's rows by
+ * the same rule (`preset_rows` in `src/haute/_workbench_tables.py`), so a grid's rows are the
+ * rows priced.
  */
-export function presetRows(table: SchemaTable, rows: readonly SampleRow[]): readonly SampleRow[] {
+export function presetRows(table: SchemaTable, rows: readonly SampleRow[], cancelled = false): readonly SampleRow[] {
   const column = valuesIndex(table)
   if (column === null) return rows
   const places = new Map<string, number>()
@@ -76,15 +78,22 @@ export function presetRows(table: SchemaTable, rows: readonly SampleRow[]): read
     if (place !== undefined && placed[place] === undefined) placed[place] = row
   }
   let next = 0
-  return column.options.map((value, place) => ({ ...(placed[place] ?? loose[next++] ?? {}), [column.name]: value }))
+  return column.options.flatMap((value, place) => {
+    const row = placed[place]
+    return row === undefined && cancelled ? [] : [{ ...(row ?? loose[next++] ?? {}), [column.name]: value }]
+  })
 }
 
-/** The values with each table an index of values gives its rows read as `presetRows` reads it; the values themselves while none has one. */
-export function withPresetRows(schema: FormSchema, values: RowsByTable): RowsByTable {
+/**
+ * The values with each table an index of values gives its rows read as `presetRows` reads it, a
+ * cancellation's (`cancelled`) as the version it cancels holds them; the values themselves while
+ * none has one.
+ */
+export function withPresetRows(schema: FormSchema, values: RowsByTable, cancelled = transactionType(values) === "cancellation"): RowsByTable {
   const tables = schema.tables.filter((table) => valuesIndex(table) !== null)
   if (tables.length === 0) return values
   const read: Record<string, readonly SampleRow[]> = { ...values }
-  for (const table of tables) read[table.name] = presetRows(table, values[table.name] ?? [])
+  for (const table of tables) read[table.name] = presetRows(table, values[table.name] ?? [], cancelled)
   return read
 }
 

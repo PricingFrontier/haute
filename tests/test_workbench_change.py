@@ -374,6 +374,27 @@ class TestTheExamples:
         assert (answer.total, answer.reason) == (185, "Agreed with the broker")
         assert answer.other is not None and answer.other.total == 185
 
+    def test_what_was_charged_is_refunded_as_it_was_whatever_the_form_rounds_to_since(self) -> None:
+        """Charged to the penny by a release before, and refunded in whole pounds by this one."""
+        spec = FORM.model_dump(mode="json", by_alias=True)
+        own = next(t for t in spec["schema"]["tables"] if t["name"] == "transaction_details")
+        own["outputs"][0]["decimal_places"] = 0
+        whole = FormSpec.model_validate(spec)
+        term = [
+            {"option": 1, "from": "2026-01-01", "premium_charged": 100.5, "fee_charged": 1.49},
+            {"option": 2, "from": "2026-01-01", "premium_charged": 0.0, "fee_charged": 1.49},
+        ]
+        made = cancellation(term, on="2026-01-02", amounts={"fee": 0, "refund_fees": True})
+        two_days = {"inception_date": "2026-01-01", "expiry_date": "2026-01-02"}
+        made["haute_previous"]["inputs"]["quote_details"].update(two_days)
+
+        entry = entry_of(whole, made)
+        answer = work_out(entry, price_entry(entry, rated, said)).answer
+
+        # Half of 100.50 is 50.25, where half of 101 would round to 51; and 2.98 is 3, not 1 and 1.
+        assert (answer.premium.charged, answer.fee.charged) == (-50, -3)
+        assert (answer.premium.before, answer.fee.before) == (100.5, 2.98)
+
     def test_cancelled_from_inception_the_policy_costs_the_fees_or_nothing(self) -> None:
         """Dated by the tick, whatever date came with it, and before the MTA it cancels."""
         change = worked(mta(FERRY, TUG, SECOND_TUG))

@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest"
 import type { WorkbenchAppQuote } from "../../api/types"
 import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
-import { archiveBlock, bindBlock, madeBlock, quoteKind, undoBlock, underSource, type Relation } from "../quoteActions"
-import { appQuote, changeQuote } from "./fixtures"
+import { archiveBlock, bindBlock, madeBlock, quoteKind, restoreBlock, undoBlock, underSource, type Relation } from "../quoteActions"
+import { appQuote, changeQuote, policyOf } from "./fixtures"
 
 const RELATIONS: readonly Relation[] = ["duplicate", "renewal", "alternative", "mta", "cancellation"]
 /** Why each relation is ruled out of `quote`, those it takes left out. */
@@ -49,6 +49,28 @@ describe("madeBlock", () => {
     ],
   ])("says what %s rules out", (_what, quote, why) => {
     expect(ruledOut(quote)).toEqual(why)
+  })
+})
+
+describe("restoreBlock", () => {
+  const renewed = (overrides: Partial<WorkbenchAppQuote> = {}) => policy({ option: 3, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 2, archived: true, ...overrides })
+  it.each<[string, WorkbenchAppQuote[], string | null]>([
+    ["an option of its own", [policy({ archived: true })], null],
+    ["an MTA of the bound option", [changeQuote({ archived: true }), policy({ stage: "bound" })], null],
+    ["an MTA of an option undone since", [changeQuote({ archived: true }), policy({ stage: "final" })], "ABC-1/1 was undone: bind it first"],
+    ["an MTA of an MTA undone since", [changeQuote({ option: 3, source_option: 2, archived: true }), policy({ stage: "bound" }), changeQuote()], "ABC-1/2 was undone: action it first"],
+    ["a renewal of an actioned MTA", [renewed(), policy({ stage: "bound" }), changeQuote({ stage: "actioned" })], null],
+    ["a renewal of an MTA undone since", [renewed(), policy({ stage: "bound" }), changeQuote()], "ABC-1/2 was undone: action it first"],
+    ["a renewal of an option no longer bound", [renewed({ option: 2, source_option: 1 }), policy({ stage: "final" })], null],
+    [
+      "an alternative of a renewal of an MTA undone since",
+      [renewed({ option: 4, relation: "alternative", source_option: 3 }), policy({ stage: "bound" }), changeQuote(), renewed()],
+      "ABC-1/2 was undone: action it first",
+    ],
+    ["a renewal of another reference", [renewed({ option: 1, source_reference: "XYZ-2", source_option: 1 })], null],
+  ])("says of %s what it needs first", (_what, quotes, why) => {
+    const { entries, reference } = policyOf(quotes)
+    expect(restoreBlock(entries[0], { reference, entries })).toBe(why)
   })
 })
 

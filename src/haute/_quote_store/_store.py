@@ -249,6 +249,11 @@ def store_url(path: Path) -> str:
     return f"sqlite:///{path.resolve().as_posix()}"
 
 
+def _lower(value: object) -> object:
+    """SQL's ``lower`` of text in any alphabet, as a server database's is."""
+    return value.lower() if isinstance(value, str) else value
+
+
 def make_engine(url: str, *, sign_in: SignIn | None = None) -> Engine:
     """An engine for the store at *url*: on SQLite with the store's transactions, on a server
     database signed in as *sign_in* says (:func:`._providers.make_server_engine`)."""
@@ -266,6 +271,8 @@ def make_engine(url: str, *, sign_in: SignIn | None = None) -> Engine:
     def _connect(dbapi_connection: Any, _record: Any) -> None:
         # SQLAlchemy begins every transaction itself, so DDL is transactional too.
         dbapi_connection.isolation_level = None
+        # SQLite's own knows the 26 letters alone; a search is whatever the case of any other.
+        dbapi_connection.create_function("lower", 1, _lower, deterministic=True)
         cursor = dbapi_connection.cursor()
         try:
             cursor.execute("PRAGMA foreign_keys=ON")

@@ -14,6 +14,7 @@ vi.mock("../../api/app", () => ({
   endorseAppQuote: vi.fn(),
   exportAppQuote: vi.fn(),
   fetchAppPeople: vi.fn(),
+  fetchAppPolicy: vi.fn(() => new Promise(() => {})),
   fetchAppQuoteActivity: vi.fn(),
   openAppQuote: vi.fn(),
   openToEndorse: vi.fn(),

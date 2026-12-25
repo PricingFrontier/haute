@@ -519,7 +519,7 @@ def _charges(entry: Entry, priced: Priced) -> Charges:
             own.premium, old, entry.dates, places, fee=own.fee, override=entry.override
         )
     return cancellation_charges(
-        [_term_charge(entry, held, places) for held in _term(entry)],
+        [_term_charge(entry, held) for held in _term(entry)],
         entry.dates,
         places,
         fee=own.fee,
@@ -534,12 +534,10 @@ def _term(entry: Entry) -> list[TermEntry]:
     return [] if entry.version is None else entry.version.charges or []
 
 
-def _term_charge(entry: Entry, held: TermEntry, places: int) -> TermCharge:
-    # As they were charged, rounded; one written by hand is rounded as it is read.
-    premium, fee = (
-        None if amount is None else rounded_amount(amount, places)
-        for amount in (held.premium_charged, held.fee_charged)
-    )
+def _term_charge(entry: Entry, held: TermEntry) -> TermCharge:
+    """What *held* charged, as it did: rounded as it was charged, and never again to the places
+    the form running rounds to, which may have changed since."""
+    premium, fee = held.premium_charged, held.fee_charged
     return TermCharge(
         label=f"{entry.details.get(entry.form.reference)}/{held.option}",
         effective=held.effective,

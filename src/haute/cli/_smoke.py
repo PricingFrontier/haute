@@ -329,13 +329,20 @@ def _smoke_files(json_files: list[Path], price: Callable[[dict[str, Any]], list[
     """Price every file's test quotes, each a request of its own, and check their expected
     outputs as deploy does; report each file, how many the endpoint does not price, and whether
     every one it does passed, none to price failing as no file does."""
-    from haute.deploy._validators import left_out_text, price_test_quotes_live
+    from haute.deploy._config import DeployConfig
+    from haute.deploy._validators import (
+        asks_a_workbench,
+        left_out_text,
+        price_test_quotes_live,
+    )
 
+    pipeline = DeployConfig.from_settings(require_command_settings()).pipeline_file
+    workbench = asks_a_workbench(current_project().root / pipeline)
     all_ok = True
     priced = left_out = 0
     for jf in json_files:
         try:
-            result = price_test_quotes_live(jf, price)
+            result = price_test_quotes_live(jf, price, workbench=workbench)
         except (OSError, ValueError) as exc:
             click.echo(f"  \u2717 {jf.name}: {exc}", err=True)
             all_ok = False

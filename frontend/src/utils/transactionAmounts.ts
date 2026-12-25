@@ -73,20 +73,22 @@ export const chargedAmounts = (charge: EntryCharge): ChargedAmounts => ({ [PREMI
 /** What the column `name` of `amounts` holds; null for any other column's, and while nothing is priced. */
 export const amountCharged = (amounts: ChargedAmounts | null, name: string): number | null => amounts?.[name as keyof ChargedAmounts] ?? null
 
-/** The number `text` writes, moved `places` decimal places up, as exactly as a number holds it. */
-const moved = (text: string, places: number): number => {
-  const [digits, exponent = "0"] = text.split("e")
-  return Number(`${digits}e${Number(exponent) + places}`)
-}
-
 /**
  * `value` rounded to `places` decimal places, half away from zero, by the number it is written
- * as, not by the binary number that holds it: 1.005 to two is 1.01 (`rounded_amount`).
+ * as, not by the binary number that holds it: 1.005 to two is 1.01 (`rounded_amount`). Its digits
+ * are read as they are written, for a number moved by a power of ten may itself round, and take
+ * one just below a half up to it.
  */
 export function roundedAmount(value: number, places: number): number {
-  const whole = Math.round(moved(String(Math.abs(value)), places))
+  const [written, exponent = "0"] = String(Math.abs(value)).split("e")
+  const [whole, part = ""] = written.split(".")
+  const digits = whole + part
+  // How many of the digits are kept; none of a number too small for any.
+  const kept = whole.length + Number(exponent) + places
+  if (kept < 0) return 0
+  const cut = BigInt(digits.slice(0, kept).padEnd(kept, "0")) + (digits.charAt(kept) >= "5" ? 1n : 0n)
   // Never a negative nothing.
-  return whole === 0 ? 0 : Math.sign(value) * moved(String(whole), -places)
+  return cut === 0n ? 0 : Math.sign(value) * Number(`${cut}e-${places}`)
 }
 
 /** The settings of how numbers show that every amount takes from the premium (`SHOWN_AS`). */

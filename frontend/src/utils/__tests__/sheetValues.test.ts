@@ -148,6 +148,7 @@ describe("a row for each value", () => {
     table: { rows: SchemaTable["rows"]; inputs: (Partial<SchemaColumn> & { name: string })[]; outputs: (Partial<SchemaColumn> & { name: string })[] }
     rows: SampleRow[]
     read: SampleRow[]
+    cancelled?: boolean
   }
   const cases = presetCases.cases as unknown as Case[]
   const tableOf = ({ table }: Case): SchemaTable => ({
@@ -158,7 +159,7 @@ describe("a row for each value", () => {
   })
 
   it.each(cases.map((one) => [one.name, one] as const))("%s", (_, one) => {
-    expect(presetRows(tableOf(one), one.rows)).toEqual(one.read)
+    expect(presetRows(tableOf(one), one.rows, one.cancelled)).toEqual(one.read)
   })
 
   it("names a table's index of values, which gives its rows, and no other index", () => {

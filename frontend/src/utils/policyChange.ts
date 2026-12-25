@@ -154,7 +154,7 @@ function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["samp
   const { hidden } = sheetVisibility(form, form.sample)
   // The app sets these itself, and Preview's sample holds none of them.
   const managed = managedDetails(referenceName(form))
-  const priced = withPresetRows(form.schema, sample)
+  const priced = withPresetRows(form.schema, sample, false)
   const held: FormSpec["sample"] = { ...sample }
   for (const table of form.schema.tables) {
     const rows = priced[table.name]

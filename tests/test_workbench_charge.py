@@ -198,6 +198,21 @@ class TestRounding:
         assert last(11, 10, places=0) == 1
         assert last(10, 11, places=0) == -1
 
+    def test_a_leap_day_is_a_day_of_the_policy_as_any_other(self) -> None:
+        leap = Period(date(2028, 1, 1), date(2028, 12, 31))
+        assert leap.days == 366
+        # From the leap day itself, and from the day after it.
+        assert mta(1366, 1000, period=leap, on=date(2028, 2, 29)).total == 307
+        assert mta(1366, 1000, period=leap, on=date(2028, 3, 1)).total == 306
+        term = term_charge(new_quote(366), leap.inception)
+        assert cancellation(term, period=leap, on=date(2028, 2, 29)).total == -307
+
+    def test_a_policy_of_one_day_is_changed_and_cancelled_whole(self) -> None:
+        day = Period(date(2026, 6, 1), date(2026, 6, 1))
+        assert mta(150, 100, period=day, on=day.inception).total == 50
+        term = term_charge(new_quote(100, 5), day.inception)
+        assert charged(cancellation(term, period=day, on=day.inception)) == (-100, 0)
+
     def test_a_sum_a_binary_float_gets_wrong_is_right(self) -> None:
         assert 0.1 + 0.2 != 0.3
         assert new_quote(0.1, 0.2).total == 0.3

@@ -842,7 +842,7 @@ def _quoted(
         if not table.has_inputs:
             continue
         # Numbered as the rows stand, from 1, so deleting a row renumbers those after it.
-        rows = numbered_rows(table, spec.sample.get(table.name, []), cancelled=held)
+        rows = list(enumerate(preset_rows(table, spec.sample.get(table.name, []), held), 1))
         if table.rows == "one":
             rows = rows[:1]
         # Haute's own are whole but for what is typed on other entries alone, which is empty on
@@ -991,13 +991,14 @@ def _values_index(table: SchemaTable) -> SchemaColumn | None:
 
 
 def preset_rows(
-    table: SchemaTable, rows: Sequence[Mapping[str, str | bool]]
+    table: SchemaTable, rows: Sequence[Mapping[str, str | bool]], cancelled: bool = False
 ) -> list[Mapping[str, str | bool]]:
     """*rows* as *table* holds them: with an index giving it a row for each value, those
     rows in the values' order, each value's row the first holding it in the index's type,
     the rows holding
     nothing there filling the rows left in order, each holding its value, and any other row
-    left out; else *rows* as they are.
+    left out; else *rows* as they are. A quote *cancelled* holds what the version it cancels does,
+    so a value allowed since, which none of *rows* holds, gives it no row.
 
     The view reads a table's rows by the same rule (``presetRows`` in
     ``frontend/src/utils/sheetValues.ts``), so a grid's rows are the rows priced; the cases
@@ -1023,28 +1024,7 @@ def preset_rows(
     return [
         {**(row if row is not None else next(free, {})), column.name: value}
         for row, value in zip(placed, column.options, strict=True)
-    ]
-
-
-def numbered_rows(
-    table: SchemaTable, rows: Sequence[Mapping[str, str | bool]], *, cancelled: bool
-) -> list[tuple[int, Mapping[str, str | bool]]]:
-    """*rows* as *table* holds them (:func:`preset_rows`), each under its number on the sheet. A
-    quote *cancelled* holds what the version it cancels does, so a value allowed since, which none
-    of *rows* holds, gives it no row."""
-    numbered = list(enumerate(preset_rows(table, rows), 1))
-    column = _values_index(table)
-    if column is None or not cancelled:
-        return numbered
-    held = {
-        _typed(column.type, trim_typed(raw))
-        for row in rows
-        if isinstance(raw := row.get(column.name), str)
-    }
-    return [
-        (number, row)
-        for number, row in numbered
-        if _typed(column.type, str(row[column.name])) in held
+        if row is not None or not cancelled
     ]
 
 

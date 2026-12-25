@@ -15,7 +15,7 @@ import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import { inModalDialog, isFormControl } from "../hooks/keyboardTargets"
 import { useRequestKind } from "../hooks/useRequestKind"
 import useToastStore from "../stores/useToastStore"
-import { answer, under, type RequestKind } from "../utils/answers"
+import { answer, requestKind, under, type RequestKind } from "../utils/answers"
 import { relativeTime } from "../utils/relativeTime"
 import { archiveAllBlock, entryName } from "./quoteActions"
 import { appErrorMessage, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords, STATUS_LABEL } from "./quoteValues"
@@ -42,13 +42,16 @@ function openNewQuote(event: MouseEvent): void {
   useNewQuoteStore.getState().openNew()
 }
 
+/** An Undo pressed on what said a reference was archived, which outlives the page it was archived on, so what came of it is said there too. */
+const undone = requestKind()
+
 /** Archive a reference from its row, everything under it, with Undo on what says it is done: under the `page`'s life, as the row leaves the list. */
 function ArchiveButton({ policy, page }: { policy: WorkbenchAppPolicyRow; page: RequestKind }) {
   const { reference } = policy
   const addToast = useToastStore((s) => s.addToast)
   const [working, setWorking] = useState(false)
-  const send = (request: Promise<WorkbenchAppPolicyEntries>, done: (entries: WorkbenchAppPolicyEntries) => void, failed: string) =>
-    answer([under(page)], request, {
+  const send = (request: Promise<WorkbenchAppPolicyEntries>, done: (entries: WorkbenchAppPolicyEntries) => void, failed: string, life = page) =>
+    answer([under(life)], request, {
       ok: (entries) => {
         done(entries)
         void useQuoteListStore.getState().reload()
@@ -58,7 +61,7 @@ function ArchiveButton({ policy, page }: { policy: WorkbenchAppPolicyRow; page: 
         void useQuoteListStore.getState().reload()
       },
     }, { pending: setWorking })
-  const restore = (archived: WorkbenchAppPolicyEntries) => void send(restoreAppPolicy(reference, archived), () => addToast("success", `Restored ${reference}`), `Could not restore ${reference}`)
+  const restore = (archived: WorkbenchAppPolicyEntries) => void send(restoreAppPolicy(reference, archived), () => addToast("success", `Restored ${reference}`), `Could not restore ${reference}`, undone)
   const archive = () => void send(archiveAppPolicy(reference), (archived) => addToast("success", `Archived ${reference}`, { label: "Undo", run: () => restore(archived) }), `Could not archive ${reference}`)
   const why = archiveAllBlock(policy)
   return (

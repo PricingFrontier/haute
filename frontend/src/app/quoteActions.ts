@@ -4,7 +4,7 @@
  * the words its control says it in. The server's answer is the one that counts.
  */
 import type { QuoteSource } from "../api/app"
-import type { FormSpec, WorkbenchAppPolicyEntry, WorkbenchAppPolicyResponse, WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
+import type { FormSpec, WorkbenchAppPolicyEntry, WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse, WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
 import { ENTRY_DETAILS, entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
 import { dayText } from "../utils/isoDate"
 import type { PolicyChange } from "../utils/policyChange"
@@ -63,6 +63,25 @@ export const outOfDate = (quote: Pick<WorkbenchAppQuote, "out_of_date">): string
 
 /** Why `quote` is not archived: a version of a policy stands. */
 export const archiveBlock = (quote: WorkbenchAppQuote): string | null => (quote.stage === "bound" || quote.stage === "actioned" ? `${quote.label} is ${quote.stage}` : null)
+
+type Entry = Pick<WorkbenchAppPolicyQuote, "option" | "label" | "kind" | "stage" | "relation" | "source_reference" | "source_option">
+
+/**
+ * Why `entry`, archived, is not restored among `policy`'s entries: what it rests on there was
+ * undone since (`QuoteBook._refuse_restore`), the version an MTA or a cancellation changes, or the
+ * change a renewal, or the option it is an alternative of, was renewed from; null where nothing
+ * there stops it.
+ */
+export function restoreBlock(entry: Entry, policy: { reference: string; entries: readonly Entry[] }): string | null {
+  const under = (option: number | null | undefined) => policy.entries.find((one) => one.option === option)
+  let at: Entry | undefined = entry
+  while (at?.relation === "alternative") at = under(at.source_option)
+  if (at === undefined || (at.kind === "new" && (at.relation !== "renewal" || at.source_reference !== policy.reference))) return null
+  const source = under(at.source_option)
+  // A renewal is made of any quote but a change that is not actioned; a change, of a version alone.
+  const stands = source === undefined || (at.kind === "new" ? source.stage !== "quote" : source.stage === "bound" || source.stage === "actioned")
+  return stands ? null : `${source.label} was undone: ${source.kind === "new" ? "bind" : "action"} it first`
+}
 
 /** Why a reference is not archived whole from its row of the Quotes page: something under it, not closed, is past Draft, or all of it is archived. */
 export function archiveAllBlock({ reference, status, archived, in_progress }: Pick<WorkbenchAppPolicyRow, "reference" | "status" | "archived" | "in_progress">): string | null {
@@ -149,7 +168,7 @@ export const nextBound = (quote: Pick<WorkbenchAppQuote, "reference" | "next_bou
 export const undoBlock = (quote: Versions & Pick<WorkbenchAppQuote, "next_bound">): string | null => supersededBy(quote) ?? nextBound(quote)
 
 /**
- * What on `policy`'s page rests on its entry `quote`, not archived, and is undone or archived before
+ * What of `policy` rests on its entry `quote`, not archived, and is undone or archived before
  * that is undone (`QuoteBook._refuse_undo`): an MTA or a cancellation made of it, an entry of the
  * next term, or a reference it was renewed to; null while nothing does.
  */

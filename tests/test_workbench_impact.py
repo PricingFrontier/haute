@@ -1134,6 +1134,7 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
         apps.final_quote("Q-000002", vehicles="three", note="private")
         apps.final_quote("Q-000003", vehicles="3", note="private", bound=True)
         apps.actioned_change("Q-000003")
+        apps.cancelled("Q-000003", 2)
 
         report = impact(
             apps.prod_host,
@@ -1170,6 +1171,8 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
         "transaction_details.premium_charged": charged,
         "transaction_details.total_charged": charged,
     }
+    # What the policy was charged is given back as it was charged, and neither app prices it.
+    assert (outcomes["Q-000003/3"].outcome, outcomes["Q-000003/3"].moves) == ("unchanged", ())
     assert outcomes["Q-000002/1"].outcome == "refused"
     assert outcomes["Q-000002/1"].reason == "HTTP 422: the release refuses the quote's values"
     assert report.fields is not None and report.fields.added == ("pricing_output.fee",)

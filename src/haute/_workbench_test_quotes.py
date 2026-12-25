@@ -60,7 +60,7 @@ from haute._workbench_tables import (
     allowed_values,
     finite_document,
     input_tables,
-    numbered_rows,
+    preset_rows,
     previewed_quote,
     priced_tables,
     sheet_cell,
@@ -579,8 +579,7 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
             read = _row_values(table, row, where, not_opened, cancelled=cancelled)
             if read is not None:
                 cells.append(read)
-        placed = numbered_rows(table, cells, cancelled=cancelled)
-        values[table.name] = [dict(row) for _, row in placed]
+        values[table.name] = [dict(row) for row in preset_rows(table, cells, cancelled)]
     return HeldSample(values=values, previous=previous), not_opened
 
 

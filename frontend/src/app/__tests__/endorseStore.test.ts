@@ -291,6 +291,32 @@ describe("endorsing the open quote", () => {
     expect(preview().readOnly).toBe(true)
   })
 
+  it("keeps a newer endorsement of the quote when the answer to an older one comes late", async () => {
+    await typed()
+    let land: (value: Awaited<ReturnType<typeof endorseAppQuote>>) => void = () => {}
+    vi.mocked(endorseAppQuote).mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
+    const older = store().applyEndorsement()
+    // The quote opened again while it is on its way: sent again, it is answered, and another is typed.
+    vi.mocked(openAppQuote).mockResolvedValue(bound({ ...BOUND, version: 4, content_version: 3 }))
+    await store().openQuote("Q-000001", 1, "edit")
+    const landed = { opened: bound({ ...BOUND, version: 4, content_version: 3 }), check: null }
+    vi.mocked(endorseAppQuote).mockResolvedValueOnce(landed)
+    await store().applyEndorsement()
+    vi.mocked(openToEndorse).mockResolvedValue(endorsing({ ...BOUND, version: 4, content_version: 3 }))
+    await store().startEndorsing()
+    preview().setCell("policy", 0, "state", "TX")
+    vi.mocked(endorseAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
+    await store().applyEndorsement()
+    const newer = store().unanswered
+    expect(newer).not.toBeNull()
+
+    land(landed)
+    await older
+
+    expect(store().unanswered).toEqual(newer)
+    expect(kept()?.pending).toEqual(newer)
+  })
+
   it("forgets what it kept when the answer comes after another quote was opened", async () => {
     await typed()
     let land: (value: Awaited<ReturnType<typeof endorseAppQuote>>) => void = () => {}
