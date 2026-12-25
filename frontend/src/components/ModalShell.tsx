@@ -54,6 +54,9 @@ export default function ModalShell({
   const previousFocusRef = useRef<Element | null>(null)
   const onCloseRef = useRef(onClose)
   const extraCloseKeysRef = useRef(extraCloseKeys)
+  // Whether the pointer last went down inside the panel. Text selected past the panel's edge
+  // ends as a click on the backdrop, which holds both ends of it.
+  const pressedInsideRef = useRef(false)
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -146,8 +149,16 @@ export default function ModalShell({
       aria-label={active ? ariaLabel : undefined}
       tabIndex={active ? -1 : undefined}
       style={active ? { background: "rgba(0,0,0,.5)" } : undefined}
+      // Heard on its way down: a field of a sheet stops it on its way up.
+      onPointerDownCapture={(e) => {
+        pressedInsideRef.current = e.target !== e.currentTarget
+      }}
       onClick={(e) => {
-        if (active && e.target === e.currentTarget) onClose()
+        const pressedInside = pressedInsideRef.current
+        pressedInsideRef.current = false
+        // The second click of a double click on the button that opened this lands here too.
+        const again = e.detail > 1
+        if (active && e.target === e.currentTarget && !pressedInside && !again) onClose()
       }}
     >
       <div
