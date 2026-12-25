@@ -351,7 +351,6 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
   useEffect(() => {
     if (standing) void usePolicyStore.getState().load(quote.reference)
     // The version says when any of it changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [standing, quote?.reference, quote?.version])
   const undoTitle = !standing ? closedWhy : (undoBlock(quote) ?? (policy === null ? null : restingBlock(quote, policy)))
 

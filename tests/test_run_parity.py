@@ -1623,9 +1623,9 @@ def test_an_mta_is_priced_for_the_full_term_on_its_rating_date_every_way(
     unnamed = {"premium": 300.0, "state": "NY"}
     assert [json.loads(row)["pricing"] for row in scored.rows] == [unnamed]
     assert test_quote["pricing"] == sample_priced["tables"]["pricing"] == [expected]
-    # Its pipeline fills no transaction_details, so neither knows what it charges.
-    assert test_quote["haute_charge"]["total_charged"] is None
-    assert sample_priced["charge"]["total"] is None
+    # 300 for 200, the old details priced on the same day's rates, with 146 of 365 days left.
+    assert test_quote["haute_charge"]["total_charged"] == 40
+    assert sample_priced["charge"]["total"] == 40
 
 
 def _sample_priced(project: Project, form: Any) -> dict[str, Any]:
@@ -1651,7 +1651,7 @@ def _workbench_project(
     """A workbench project: a Workbench Input's quote priced by a Transform into a
     Workbench Output, its form beside the pipeline, as the editor saves them, the form
     naming the quote's reference *reference*. For an *mta* its sample changes a policy, and
-    the premium is twice as much from July."""
+    the premium, the one it is charged by, is twice as much from July."""
     from haute._types import GraphEdge, PipelineGraph
     from haute.codegen import graph_to_code_multi
     from haute.graph_utils import GraphNode, NodeData
@@ -1670,11 +1670,15 @@ def _workbench_project(
             f".with_columns(premium={premium} * pl.when(pl.col('rating_date') >= "
             "pl.date(2026, 7, 1)).then(2.0).otherwise(1.0))"
         )
+    full_term = (
+        f"df = priced.select('{reference}', 'quote_option', full_term_premium=pl.col('premium'))"
+    )
     graph = PipelineGraph(
         nodes=[
             node("workbench_input", NodeType.WORKBENCH_INPUT, {}),
             node("priced", NodeType.POLARS, {"code": priced}),
             node("workbench_output", NodeType.WORKBENCH_OUTPUT, {}),
+            *([node("full_term", NodeType.POLARS, {"code": full_term})] if mta else []),
         ],
         edges=[
             GraphEdge(
@@ -1690,7 +1694,14 @@ def _workbench_project(
                         source="workbench_input",
                         target="priced",
                         sourceHandle="transaction_details_input",
-                    )
+                    ),
+                    GraphEdge(id="e4", source="priced", target="full_term"),
+                    GraphEdge(
+                        id="e5",
+                        source="full_term",
+                        target="workbench_output",
+                        targetHandle="transaction_details_output",
+                    ),
                 ]
                 if mta
                 else []
