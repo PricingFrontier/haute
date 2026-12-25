@@ -4593,7 +4593,9 @@ effect, and never more than 1.
   term's fees go back whole or not at all. To give back part, or one of several, the underwriter
   leaves `refund_fees` unticked and types what goes back in `fee`, below 0.
 - **Rounding.** Old, new and the term's charges are already rounded, as they entered the table. The
-  sum is rounded once, and an unused share never.
+  sum is rounded once, and an unused share never. A cancellation is rounded to as many places as any
+  charge of its term holds, where the project has shown fewer since, so a policy that never was gives
+  back all it was charged and nothing is left on it.
 - **Exact arithmetic.** The sums are made on exact fractions of the numbers as they are written, never
   on binary floats, so a half is a half. One module does them; the browser never does, and shows what
   the server answers.

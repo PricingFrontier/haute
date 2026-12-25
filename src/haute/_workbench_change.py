@@ -535,8 +535,8 @@ def _term(entry: Entry) -> list[TermEntry]:
 
 
 def _term_charge(entry: Entry, held: TermEntry) -> TermCharge:
-    """What *held* charged, as it did: rounded as it was charged, and never again to the places
-    the form running rounds to, which may have changed since."""
+    """What *held* charged, as it did, never rounded again to the places the form running shows,
+    which may be fewer since."""
     premium, fee = held.premium_charged, held.fee_charged
     return TermCharge(
         label=f"{entry.details.get(entry.form.reference)}/{held.option}",

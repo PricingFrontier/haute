@@ -20,6 +20,7 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from fractions import Fraction
 
 from haute._workbench_amounts import AMOUNT_DECIMALS, FULL_TERM_PREMIUM, TRANSACTION_NAME
@@ -42,6 +43,13 @@ def _rounded(value: Fraction, places: int) -> float:
     scale = 10**places
     whole = math.floor(abs(value) * scale + Fraction(1, 2))
     return float(Fraction(whole if value >= 0 else -whole, scale))
+
+
+def _written_places(amount: float | None) -> int:
+    """The decimal places *amount* is written to: none for 12000.0, or for None."""
+    if amount is None:
+        return 0
+    return max(0, -int(Decimal(repr(amount)).normalize().as_tuple().exponent))
 
 
 def summed(amounts: Iterable[float | None]) -> float:
@@ -182,10 +190,14 @@ def cancellation_charges(
 ) -> Charges:
     """What a cancellation charges: the unused share of each premium the *term* was charged, given
     back, or *override* typed over it; all of the term's fees given back where *refund_fees*
-    says; and the *fee* typed on it. *dates* are as an MTA's are (:func:`mta_charges`)."""
+    says; and the *fee* typed on it. *dates* are as an MTA's are (:func:`mta_charges`). It is
+    worked out to *places*, or to as many as the term was charged to where the project showed more
+    then, so that what was charged is what goes back."""
     unknown = next((entry.label for entry in term if entry.charged is None), None)
     why = None if unknown is None else f"{unknown} holds no amounts"
     held = [(entry.effective, entry.charged) for entry in term if entry.charged is not None]
+    charges = [amount for _, charged in held for amount in (charged.premium, charged.fee)]
+    places = max([places, *map(_written_places, charges)])
     premium: float | None = None
     if why is None and not isinstance(dates, str):
         refund = sum(

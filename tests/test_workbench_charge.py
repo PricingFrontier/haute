@@ -126,6 +126,19 @@ def test_what_a_cancellation_gives_back_of_the_fees_is_told_from_its_own() -> No
     assert cancellation(odd, fee=0.3, refund_fees=True).fee.charged == 0.2
 
 
+def test_what_was_charged_is_given_back_whole_however_few_places_the_project_shows_since() -> None:
+    term = term_charge(new_quote(1234.56, 40.5), YEAR.inception)
+
+    whole = cancellation(term, on=YEAR.inception, refund_fees=True, places=0)
+    assert (charged(whole), whole.total) == ((-1234.56, -40.5), -1275.06)
+    assert cancellation(term, fee=10, places=0).total == -483.82
+
+    # What was charged in whole amounts is refunded to the places shown, as anything is.
+    pounds = term_charge(new_quote(12000, 100), YEAR.inception)
+    assert cancellation(pounds, on=date(2026, 7, 1), places=0).total == -6049
+    assert cancellation(pounds, on=date(2026, 7, 1)).total == -6049.32
+
+
 def test_a_fee_below_nothing_on_an_mta_gives_money_back_and_a_refund_takes_that_off() -> None:
     change = mta(12000, 12000, fee=-30)
     assert (change.fee.charged, change.total) == (-30, -30)
