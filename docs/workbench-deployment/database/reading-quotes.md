@@ -102,7 +102,7 @@ Both are empty for a term with an entry whose amounts are missing or are of an e
 
 ## What each entry charged
 
-[`transaction_details`](../../building-the-workbench/schema.md#transaction-details) has two figures for each amount:
+[`transaction_details`](../../building-the-workbench/schema.md#transaction-details) has two figures for the premium:
 
 - **full_term_premium** is what the policy costs from inception to expiry, as the quote or MTA leaves it. Adding these up counts the same cover more than once.
 - **premium_charged** is what that quote, MTA or cancellation charged, negative for a refund. Added up over the bound quote and its actioned changes, it is the policy's written premium. **total_charged** is the same with the fees.
@@ -184,7 +184,6 @@ A table holds each quote as it was last saved:
 | **source_reference**, **source_option**, **source_relation** | The quote it was made from, and how |
 | **content_version**, **source_version** | **quote_version** when its values last changed, and the same for the quote it was made from, as it was then |
 | **charge_version** | **content_version** when its amounts were last worked out ([What each entry charged](#what-each-entry-charged)) |
-| **charge_fields** | The amounts its total is made of, by name, separated by commas |
 | **handover_note**, **note_by**, **note_at** | The handover note, who wrote it and when |
 
 Beside your tables sits `haute_activity`, a row for each thing done to a quote:
@@ -195,7 +194,7 @@ Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 | **occurred_at**, **actor** | When, and by whom |
 | **quote_version** | The quote's **quote_version** after it, or the one exported |
 | **reason** | Why, where the app asked |
-| **charge** | On a save, what was worked out, as JSON text: each amount before and after, anything typed over it and why, and the total |
+| **charge** | On a save, what was worked out, as JSON text: the premium and the fee, the premium typed over and why, and the total |
 | **changes** | On an [amendment of a bound quote](../../building-the-workbench/underwriter-app.md#amending-a-bound-quote), `endorsed`: what it changed and was warned of, as JSON text |
 
 Your tables hold a quote's newest wording from the moment it is amended. What it said before is in **changes**:

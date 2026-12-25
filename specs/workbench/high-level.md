@@ -2842,8 +2842,10 @@ Out of scope:
   A quote is named by its reference and option, the reference URL-encoded. The Quotes page
   reads a page of policies (`GET /api/app/policies`: the filters on, search, assignee,
   order, cursor and size) and the policy's page one (`GET /api/app/policies/{reference}`:
-  its entries, each with its number, which of them leads and which is in force, and the
-  references it was renewed to). The quote routes name the entries at any of the stages
+  its entries, each with its number, which of them leads, and the references it was renewed
+  to), archives everything under one (`POST /api/app/policies/{reference}/archive`, answering
+  with the entries it archived and their versions) and restores what that answer names
+  (`.../restore`), each one write of the store. The quote routes name the entries at any of the stages
   asked for, archived ones left out, newest saved first and a page at a time, for the impact
   report (`GET /api/app/quotes`), create one (`POST /api/app/quotes`, made from another
   quote when it names
@@ -2913,9 +2915,10 @@ Out of scope:
   accent blue, which opens the policy's page and is the one thing in a row that opens anything.
   Archive puts by every entry under the reference, with Undo, so that the row is under Archived alone.
   It is for a reference at Draft (decided 2026-12-24): off, saying why, while the row's status is
-  any other, while an entry in progress is past Draft, or once all of it is archived. The entries
-  are read again as it is pressed and archived one at a time, a declined or not taken up one with
-  the rest, and none is while one has moved past Draft since.
+  any other, while an entry in progress is past Draft, or once all of it is archived. Pressed, the
+  entries not archived are archived together, a declined or not taken up one with the rest, or none
+  is: refused while one is past Draft by then or anyone else is editing one, naming it. Undo restores
+  the entries it archived and no other, together too, refused once one of them has changed since.
   Relative times in the app read as everywhere in Haute: "just now" under a minute, then
   minutes, hours and days ago ("5m ago", "3h ago", "2d ago") below a week, then the day and
   month, with the year when it is not this year.
@@ -4658,7 +4661,6 @@ reads and no node does:
                "transaction_details": {"transaction_type": "new", "rating_date": "2026-01-01"},
                "policy": {"sum_insured": 400000}},
     "earliest": "2026-01-01",
-    "full_term_premium": 12000,
     "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 12000, "fee_charged": 100}]
   }
 }
@@ -4666,10 +4668,9 @@ reads and no node does:
 
 - `inputs` is each input table as the version holds it, `transaction_details` holding what the version is
   and the project's own inputs, and nothing of what it charged.
-- `earliest` is the first day a change of the version can take effect on: its inception, or the later
-  effective date of an MTA or an amendment already made. A change made in Preview or a test quote is so
+- `earliest` is the first day a change of the version can take effect on: its inception, or the
+  effective date of the MTA it is. A change made in Preview or a test quote is so
   refused the same days as one in the app.
-- `full_term_premium` is what the version was priced at, for the first notice below.
 - `charges` is the term's charges, an entry each in the order they were made: its option; the day it
   took effect, which is the inception date on a new quote or a renewal; its `premium_charged` and
   its `fee_charged`. One whose amounts do not count holds its option and day alone. An MTA uses it only
@@ -4713,7 +4714,7 @@ It is not priced: no pipeline runs, so it needs no release's price and its outpu
 charges are worked out as it is made, and again at every save and whenever its panel's boxes change.
 
 - Its inputs are the cancelled version's, but for the columns typed on a cancellation.
-- `haute_previous` holds `inputs`, `earliest` and `charges`, and no `priced`.
+- `haute_previous` holds what an MTA's does.
 - An Export writes its details with its outputs empty, and the workbook names no release.
 - Its validations are the pipeline's, so none is checked.
 - **Fees.** `refund_fees` starts unticked, so fees are kept. Ticked, every fee of the term is refunded
@@ -4726,7 +4727,7 @@ no typing, so the two never disagree. Unticked, the date is emptied to be typed.
 - **Its fees.** Ticking it also ticks `refund_fees` and empties the cancellation's `fee`, and
   unticking it undoes both, putting the fee's default back. Each happens once, as the box is pressed, and
   can be changed after.
-- **Its date** can be before the MTAs and amendments already made. It is the one change that can,
+- **Its date** can be before the MTAs already made. It is the one change that can,
   and only by the tick: the same date typed is refused as before the last change. The version it
   cancels keeps its own earliest day, so Undo leaves the dates as they were.
 - **The term** reads **Cancelled from inception** as soon as it is actioned, even where its
@@ -4804,7 +4805,7 @@ than old ones. An amendment changes no amount, and moves both on together while 
 `charge_version` alone when they are not.
 
 The version a change is priced from, `haute_previous`, is read from the store in one transaction: the
-version's inputs, what it was priced at and the term's charges.
+version's inputs, its earliest day and the term's charges.
 
 *Checks.* A change and a quote are held to these beside those there are (Validation, above):
 
@@ -4869,15 +4870,10 @@ the underwriter app". It never prices one as a new quote. Haute's own pricings s
 caller cannot. Its schema does not hold `haute_previous`.
 
 *A Show when* tests the six columns saying what the entry is and the project's own as any other table's,
-and none of the eight, as it tests no `validation_passed`: the pipeline fills `fee` on a new quote, and
-a price decides nothing that shows before it.
-
-*A version an earlier Haute kept*, with `outputs` and no charges, is read as holding none. In
-`previous.json` the project so opens, and Preview refuses to price the sample until it is closed, naming
-the buttons of what it is: "The sample is an MTA of a quote an earlier Haute kept: press Close MTA, then
-MTA again.", or "The sample is a cancellation of a quote an earlier Haute kept: press Close cancellation,
-then Cancel policy again." A test quote holding one fails, saying to open it in Preview, make it again the
-same way and save it. Nothing is converted, as the charges are not in it.
+and `full_term_premium` as any other output, on the price shown. It tests none of the seven inputs that
+hold what an entry charges, as it tests no `validation_passed`: the fee is the pipeline's on a new quote,
+and what an entry charges decides nothing that shows. The editor offers none of them, and one named in a
+form's file is refused, naming it.
 
 ## Design rationale
 

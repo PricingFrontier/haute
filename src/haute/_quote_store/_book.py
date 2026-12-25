@@ -1294,11 +1294,7 @@ class QuoteBook:
         for _ in range(READS):
             with self._engine.connect() as connection:
                 found = policy_standings(connection, details, self._reference, reference, today)
-                rows = connection.execute(
-                    select(details).where(entries_of).order_by(details.c.quote_option)
-                ).all()
-                policies = self._policies(connection, [reference])
-                entries = [self._quote(held, policies) for held in rows]
+                entries = self._entries(connection, reference)
                 # Counted for those alone, by the rules of the form running.
                 failing = {
                     entry.option: len(
@@ -2115,6 +2111,101 @@ class QuoteBook:
             renewal=True,
         )
 
+    def open_entries(self, reference: str) -> dict[int, int]:
+        """The version of each entry under *reference* that is not archived, by its option: what
+        archiving the reference whole archives (:meth:`archive_reference`)."""
+        with self._engine.connect() as connection:
+            entries = self._entries(connection, reference)
+        if not entries:
+            raise QuoteNotFoundError(f"The app keeps nothing under the reference {reference}.")
+        return _versions(entry for entry in entries if not entry.archived)
+
+    def archive_reference(
+        self, reference: str, *, versions: Mapping[int, int], actor: str
+    ) -> dict[int, int]:
+        """Archive every entry under *reference* not archived, *versions* of them by option as
+        they were read, all of them or none: each one's version after, by its option. Only a draft
+        is archived so: refused while an entry is past Draft and not closed, and with no draft
+        among them."""
+        actor = _check_principal(actor, "Who changes a quote")
+        at = self._clock()
+        with self._changing(reference, 1) as connection:
+            entries = [
+                entry for entry in self._entries(connection, reference) if not entry.archived
+            ]
+            if _versions(entries) != dict(versions):
+                raise StaleQuoteError(f"{reference} changed as it was being archived: try again.")
+            if not entries:
+                raise QuoteLockedError(f"{reference} is archived already.")
+            stands = next((e for e in entries if e.stage not in ("draft", *CLOSED_STAGES)), None)
+            if stands is None and all(entry.stage != "draft" for entry in entries):
+                stands = entries[0]
+            if stands is not None:
+                raise QuoteLockedError(
+                    f"Only a draft can be archived: {stands.label} is "
+                    f"{stands.stage.replace('_', ' ')}."
+                )
+            return self._set_archived(connection, entries, True, at, actor)
+
+    def restore_reference(
+        self, reference: str, *, versions: Mapping[int, int], actor: str
+    ) -> dict[int, int]:
+        """Bring back the entries of *reference* that *versions* names by option, archived at
+        those versions, all of them or none, each as :meth:`restore` does: each one's version
+        after, by its option."""
+        actor = _check_principal(actor, "Who changes a quote")
+        at = self._clock()
+        with self._changing(reference, 1, renewal=True) as connection:
+            entries = [
+                entry for entry in self._entries(connection, reference) if entry.option in versions
+            ]
+            if _versions(entry for entry in entries if entry.archived) != dict(versions):
+                raise StaleQuoteError(
+                    f"{reference} has changed since it was archived: open it to restore it."
+                )
+            for entry in entries:
+                self._refuse_restore(connection, entry)
+            return self._set_archived(connection, entries, False, at, actor)
+
+    def _entries(self, connection: Connection, reference: str) -> list[AppQuote]:
+        """Every entry under *reference*, in the order they were made."""
+        details = self._details
+        rows = connection.execute(
+            select(details)
+            .where(details.c[self._reference] == reference)
+            .order_by(details.c.quote_option)
+        ).all()
+        policies = self._policies(connection, [reference])
+        return [self._quote(row, policies) for row in rows]
+
+    def _set_archived(
+        self,
+        connection: Connection,
+        entries: Iterable[AppQuote],
+        archived: bool,
+        at: datetime,
+        actor: str,
+    ) -> dict[int, int]:
+        """*entries*, read holding their reference, archived or restored, each with its activity
+        row: each one's version after, by its option."""
+        made: dict[int, int] = {}
+        for entry in entries:
+            moved = self._swap(
+                connection,
+                entry.reference,
+                entry.option,
+                entry.version,
+                at,
+                actor,
+                "archived" if archived else "restored",
+                {"archived": archived},
+                archived=not archived,
+            )
+            if not moved:
+                raise StaleQuoteError(f"{entry.label} has changed since it was read: try again.")
+            made[entry.option] = entry.version + 1
+        return made
+
     def _refuse_restore(self, connection: Connection, quote: AppQuote) -> None:
         """Refuse to restore *quote*, its reference held and the one it was renewed from: an MTA
         or a cancellation while the version it changes is neither bound nor actioned, and an option
@@ -2727,7 +2818,6 @@ class QuoteBook:
         if operation is not None:
             _check_operation(operation)
         at = self._clock()
-        details = self._details
         with self._changing(reference, option, renewal=renewal) as connection:
             if operation is not None:
                 done = self._replayed(connection, operation, actor, action, reference, option)
@@ -2742,34 +2832,20 @@ class QuoteBook:
                     and quote.stage in stages
                 ):
                     refuse(connection, quote)
-            moved = connection.execute(
-                update(details)
-                .where(
-                    *self._is(reference, option),
-                    details.c.quote_version == version,
-                    details.c.archived == archived,
-                    details.c.stage.in_(stages),
-                )
-                .values(
-                    **changed,
-                    modified_date=at.astimezone(UTC).date(),
-                    modified_by=actor,
-                    haute_version=self.haute_version,
-                    quote_version=details.c.quote_version + 1,
-                )
-            )
-            if moved.rowcount == 1:
-                self._record(
-                    connection,
-                    operation or _server_key(),
-                    reference,
-                    option,
-                    version + 1,
-                    at,
-                    actor,
-                    action,
-                    **dict(carried or {}),
-                )
+            if self._swap(
+                connection,
+                reference,
+                option,
+                version,
+                at,
+                actor,
+                action,
+                changed,
+                archived=archived,
+                stages=stages,
+                carried=carried,
+                operation=operation,
+            ):
                 return self._get(connection, reference, option)
         self._refuse_change(reference, option, version, action)
         quote = self.get(reference, option)
@@ -2807,6 +2883,56 @@ class QuoteBook:
             raise QuoteLockedError(f"{quote.label} is not {stands}.")
         raise QuoteLockedError(f"{quote.label} does not take this change as it stands.")
 
+    def _swap(
+        self,
+        connection: Connection,
+        reference: str,
+        option: int,
+        version: int,
+        at: datetime,
+        actor: str,
+        action: Action,
+        changed: Mapping[str, Any],
+        *,
+        archived: bool,
+        stages: Sequence[Stage] = STAGES,
+        carried: Mapping[str, Any] | None = None,
+        operation: str | None = None,
+    ) -> bool:
+        """The compare-and-swap of :meth:`_change`, its reference held, with its activity row:
+        whether it was made, nothing written when it was not."""
+        details = self._details
+        moved = connection.execute(
+            update(details)
+            .where(
+                *self._is(reference, option),
+                details.c.quote_version == version,
+                details.c.archived == archived,
+                details.c.stage.in_(stages),
+            )
+            .values(
+                **changed,
+                modified_date=at.astimezone(UTC).date(),
+                modified_by=actor,
+                haute_version=self.haute_version,
+                quote_version=details.c.quote_version + 1,
+            )
+        )
+        if moved.rowcount != 1:
+            return False
+        self._record(
+            connection,
+            operation or _server_key(),
+            reference,
+            option,
+            version + 1,
+            at,
+            actor,
+            action,
+            **dict(carried or {}),
+        )
+        return True
+
 
 @dataclass(frozen=True, slots=True)
 class _Made:
@@ -2821,6 +2947,11 @@ class _Made:
     term: int
     version: AppQuote | None = None
     held: Values | None = None
+
+
+def _versions(entries: Iterable[AppQuote]) -> dict[int, int]:
+    """The version each of *entries*, of one reference, is at, by its option."""
+    return {entry.option: entry.version for entry in entries}
 
 
 def _resting(quote: AppQuote, reference: str, option: int) -> QuoteLockedError:

@@ -27,7 +27,7 @@ tables again at once, 503 when they no longer fit.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from typing import Annotated, Any, TypeVar
 
@@ -108,8 +108,10 @@ from haute.schemas import (
     WorkbenchAppEditingResponse,
     WorkbenchAppEndorsementCheck,
     WorkbenchAppEndorsementWarning,
+    WorkbenchAppEntryVersion,
     WorkbenchAppPeopleResponse,
     WorkbenchAppPoliciesResponse,
+    WorkbenchAppPolicyEntries,
     WorkbenchAppPolicyEntry,
     WorkbenchAppPolicyQuote,
     WorkbenchAppPolicyRenewal,
@@ -648,6 +650,51 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 )
                 for renewal in policy.renewed_to
             ],
+        )
+
+    async def change_policy(
+        reference: str,
+        actor: str,
+        versions: Mapping[int, int],
+        work: Callable[[QuoteBook], dict[int, int]],
+    ) -> WorkbenchAppPolicyEntries:
+        """*work*, *actor*'s write of the entries of *reference* that *versions* names, with each
+        held as one written alone is (:func:`_writing`): refused, nothing written, while anyone
+        else is editing one."""
+        with ExitStack() as held:
+            for option in sorted(versions):
+                held.enter_context(_writing(app, reference, option, actor))
+            made = await _call(app, work)
+        return WorkbenchAppPolicyEntries(
+            entries=[
+                WorkbenchAppEntryVersion(option=option, version=version)
+                for option, version in made.items()
+            ]
+        )
+
+    @router.post("/policies/{reference}/archive", response_model=WorkbenchAppPolicyEntries)
+    async def archive_policy(reference: str, http: Request) -> WorkbenchAppPolicyEntries:
+        """Every entry under the reference archived, all of them or none."""
+        actor = _editor(http)
+        versions = await _call(app, lambda book: book.open_entries(reference))
+        return await change_policy(
+            reference,
+            actor,
+            versions,
+            lambda book: book.archive_reference(reference, versions=versions, actor=actor),
+        )
+
+    @router.post("/policies/{reference}/restore", response_model=WorkbenchAppPolicyEntries)
+    async def restore_policy(reference: str, http: Request) -> WorkbenchAppPolicyEntries:
+        """The entries the request names restored as they were archived, all of them or none."""
+        actor = _editor(http)
+        body = await app_body(http, WorkbenchAppPolicyEntries)
+        versions = {entry.option: entry.version for entry in body.entries}
+        return await change_policy(
+            reference,
+            actor,
+            versions,
+            lambda book: book.restore_reference(reference, versions=versions, actor=actor),
         )
 
     @router.get("/quotes", response_model=WorkbenchAppQuotesResponse)

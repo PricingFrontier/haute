@@ -16,6 +16,7 @@ import { fileText, importedRows, IMPORT_TIMEOUT_MS } from "./workbenchImport"
 import type { KeyedTicket } from "./keyedWrites"
 import type {
   WorkbenchAppPoliciesResponse,
+  WorkbenchAppPolicyEntries,
   WorkbenchAppPolicyResponse,
   WorkbenchAppPolicyRow,
   WorkbenchAppEditing,
@@ -166,6 +167,17 @@ export async function fetchAppPolicy(reference: string): Promise<WorkbenchAppPol
   const data = await request<unknown>(`/api/app/policies/${encodeURIComponent(reference)}`)
   return expectGeneratedContract("WorkbenchAppPolicyResponse", (await workbenchValidators()).validateWorkbenchAppPolicyResponse, data)
 }
+
+async function policyEntries(reference: string, change: "archive" | "restore", body: WorkbenchAppPolicyEntries | null): Promise<WorkbenchAppPolicyEntries> {
+  const data = await post<unknown>(`/api/app/policies/${encodeURIComponent(reference)}/${change}`, body)
+  return expectGeneratedContract("WorkbenchAppPolicyEntries", (await workbenchValidators()).validateWorkbenchAppPolicyEntries, data)
+}
+
+/** Archive every entry under `reference`, all or none, answered with those it archived, as they then are. */
+export const archiveAppPolicy = (reference: string): Promise<WorkbenchAppPolicyEntries> => policyEntries(reference, "archive", null)
+
+/** Restore the entries of `reference` that `archived`, `archiveAppPolicy`'s answer, names, all or none. */
+export const restoreAppPolicy = (reference: string, archived: WorkbenchAppPolicyEntries): Promise<WorkbenchAppPolicyEntries> => policyEntries(reference, "restore", archived)
 
 async function quoteResponse(data: unknown): Promise<WorkbenchAppQuoteResponse> {
   return expectGeneratedContract("WorkbenchAppQuoteResponse", (await workbenchValidators()).validateWorkbenchAppQuoteResponse, data)

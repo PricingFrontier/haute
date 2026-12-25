@@ -27,6 +27,7 @@ from haute._quote_store import (
     QuoteNotReadyError,
     QuoteStoreError,
     Source,
+    StaleQuoteError,
 )
 from haute._quote_store._policy_list import policy_standings
 from tests._store_servers import Target
@@ -264,6 +265,107 @@ def test_an_option_renewed_from_an_mta_undone_goes_no_further_and_those_beside_i
 
     action(book, back)
     assert book.restore("A-1", 5, version=put_by[5].version, actor=ANA).stage == "final"
+
+
+def test_a_reference_is_archived_and_restored_whole(book: QuoteBook) -> None:
+    """What was archived before stays so, and each entry keeps its stage and its activity."""
+    draft = make(book)
+    declined = make(book, None, source=Source("A-1", 1, "alternative"))
+    declined = book.record_outcome(
+        "A-1", 2, outcome="declined", version=declined.version, actor=ANA, reason="Too large"
+    )
+    make(book, None, source=Source("A-1", 1, "alternative"))
+    before = book.archive("A-1", 3, version=1, actor=ANA)
+
+    versions = book.open_entries("A-1")
+    made = book.archive_reference("A-1", versions=versions, actor=JO)
+
+    assert versions == {1: draft.version, 2: declined.version}
+    assert made == {1: draft.version + 1, 2: declined.version + 1}
+    held = [book.get("A-1", option) for option in (1, 2, 3)]
+    assert [(q.archived, q.stage, q.archived_by) for q in held] == [
+        (True, "draft", JO),
+        (True, "declined", JO),
+        (True, "draft", ANA),
+    ]
+    assert held[2].version == before.version
+    assert book.open_entries("A-1") == {}
+    with pytest.raises(QuoteLockedError, match="A-1 is archived already"):
+        book.archive_reference("A-1", versions={}, actor=ANA)
+
+    back = book.restore_reference("A-1", versions=made, actor=ANA)
+
+    assert back == {option: version + 1 for option, version in made.items()}
+    held = [book.get("A-1", option) for option in (1, 2, 3)]
+    assert [(q.archived, q.stage) for q in held] == [
+        (False, "draft"),
+        (False, "declined"),
+        (True, "draft"),
+    ]
+    for option in (1, 2):
+        entries = book.activity("A-1", option).entries
+        assert [(e.action, e.actor, e.version) for e in entries][-2:] == [
+            ("archived", JO, made[option]),
+            ("restored", ANA, back[option]),
+        ]
+
+
+def test_a_reference_is_archived_only_as_a_draft_and_all_or_nothing(book: QuoteBook) -> None:
+    with pytest.raises(QuoteNotFoundError, match="nothing under the reference A-1"):
+        book.open_entries("A-1")
+    draft = make(book)
+    beside = make(book, None, source=Source("A-1", 1, "alternative"))
+    read = book.open_entries("A-1")
+
+    # Moved on, or joined by another, since it was read.
+    noticed = book.assign("A-1", 2, version=beside.version, actor=JO, assignee=JO)
+    with pytest.raises(StaleQuoteError, match="A-1 changed as it was being archived"):
+        book.archive_reference("A-1", versions=read, actor=ANA)
+    with pytest.raises(StaleQuoteError):
+        book.archive_reference("A-1", versions={1: draft.version}, actor=ANA)
+    assert book.open_entries("A-1") == {1: draft.version, 2: noticed.version}
+
+    # Closed alone, or beside one past Draft.
+    closed = [
+        book.record_outcome(
+            "A-1", q.option, outcome="declined", version=q.version, actor=ANA, reason="Too large"
+        )
+        for q in (draft, noticed)
+    ]
+    with pytest.raises(QuoteLockedError, match="Only a draft .*: A-1/1 is declined"):
+        book.archive_reference("A-1", versions=book.open_entries("A-1"), actor=ANA)
+    book.amend("A-1", 1, version=closed[0].version, actor=ANA, reason="Back again")
+    final = final_quote(book, None, Source("A-1", 1, "alternative"))
+    versions = book.open_entries("A-1")
+    with pytest.raises(QuoteLockedError, match="Only a draft can be archived: A-1/3 is final"):
+        book.archive_reference("A-1", versions=versions, actor=ANA)
+    assert book.open_entries("A-1") == versions
+    assert not book.get("A-1", final.option).archived
+
+
+def test_a_reference_restored_is_restored_as_it_was_archived_or_not_at_all(
+    book: QuoteBook, bound: Any
+) -> None:
+    """One entry restored or moved on since, and one renewed from what was undone since, keep all
+    of them archived."""
+    adjusted = actioned(book, bound)
+    make(book, "R-1", source=Source("A-1", adjusted.option, "renewal"), values=policy_values())
+    make(book, None, source=Source("R-1", 1, "alternative"))
+    made = book.archive_reference("R-1", versions=book.open_entries("R-1"), actor=ANA)
+    for versions in ({**made, 2: made[2] - 1}, {**made, 3: 1}):
+        with pytest.raises(StaleQuoteError, match="R-1 has changed since it was archived"):
+            book.restore_reference("R-1", versions=versions, actor=ANA)
+
+    undo(book, adjusted)
+    with pytest.raises(QuoteLockedError, match="was renewed from A-1/2, which was undone since"):
+        book.restore_reference("R-1", versions=made, actor=ANA)
+    assert book.open_entries("R-1") == {}
+
+    action(book, book.get("A-1", adjusted.option))
+    book.restore("R-1", 2, version=made[2], actor=ANA)
+    with pytest.raises(StaleQuoteError):
+        book.restore_reference("R-1", versions=made, actor=ANA)
+    assert book.get("R-1", 1).archived
 
 
 def test_no_term_of_a_reference_renewed_from_an_mta_undone_goes_further(

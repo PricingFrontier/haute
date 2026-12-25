@@ -17,7 +17,8 @@ import {
   validateWorkbenchAppQuoteSaveRequest,
   validateWorkbenchAppQuoteUndo,
 } from "../../generated/api-contracts.workbench-app-requests.validators.mjs"
-import { changeAppQuote, changeAppQuoteOnce, createAppQuote, fetchAppQuoteActivity, openAppQuote, priceAppQuote, saveAppQuote, type QuoteCreation, type QuoteSave } from "../app"
+import { validateWorkbenchAppPolicyEntries } from "../../generated/api-contracts.workbench-app.validators.mjs"
+import { archiveAppPolicy, changeAppQuote, changeAppQuoteOnce, createAppQuote, fetchAppQuoteActivity, openAppQuote, priceAppQuote, restoreAppPolicy, saveAppQuote, type QuoteCreation, type QuoteSave } from "../app"
 import { sentHeld } from "../../testSupport/keyedWrites"
 
 const CREATION: QuoteCreation = {
@@ -47,6 +48,21 @@ describe("the app's quote routes on the wire", () => {
   })
 
   afterEach(() => vi.unstubAllGlobals())
+
+  it("archives a reference whole, and restores the entries that archived", async () => {
+    const archived = { entries: [{ option: 1, version: 4 }, { option: 3, version: 2 }] }
+    answering(archived)
+    expect(await archiveAppPolicy("Q 1/a")).toEqual(archived)
+    expect(sent()).toEqual({ method: "POST", url: "/api/app/policies/Q%201%2Fa/archive", body: null })
+
+    fetchMock.mockReset()
+    answering({ entries: [{ option: 1, version: 5 }, { option: 3, version: 3 }] })
+    await restoreAppPolicy("Q 1/a", archived)
+    const { method, url, body } = sent()
+    expect([method, url]).toEqual(["POST", "/api/app/policies/Q%201%2Fa/restore"])
+    expect(validateWorkbenchAppPolicyEntries(body)).toBe(true)
+    expect(body).toEqual(archived)
+  })
 
   it("prices the values typed on the sheets of a revision and a release", async () => {
     answering({ tables: {}, request: {}, charge: charging(120) })

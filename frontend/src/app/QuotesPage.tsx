@@ -9,8 +9,8 @@
  */
 import { Archive, Ban, BadgeCheck, CircleDashed, CircleX, FileText, Lock, Plus, RotateCw, Search, UserRound, UserX, type LucideIcon } from "lucide-react"
 import { useEffect, useRef, useState, type MouseEvent } from "react"
-import type { PoliciesQuery, PolicyFilter } from "../api/app"
-import type { FormSpec, WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
+import { archiveAppPolicy, restoreAppPolicy, type PoliciesQuery, type PolicyFilter } from "../api/app"
+import type { FormSpec, WorkbenchAppPolicyEntries, WorkbenchAppPolicyRow } from "../api/types"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import { inModalDialog, isFormControl } from "../hooks/keyboardTargets"
 import { useRequestKind } from "../hooks/useRequestKind"
@@ -18,7 +18,6 @@ import useToastStore from "../stores/useToastStore"
 import { answer, under, type RequestKind } from "../utils/answers"
 import { relativeTime } from "../utils/relativeTime"
 import { archiveAllBlock, entryName } from "./quoteActions"
-import { archiveAll, restoreAll } from "./quoteChanges"
 import { appErrorMessage, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords, STATUS_LABEL } from "./quoteValues"
 import { FILTERS, navigate, newQuotePath, policyPath, quotesPath, quotesQueryOf, SHOWN } from "./route"
 import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, PolicyStatusChip, ROW, ROW_FILL_BUTTON, ROW_ICON_BUTTON } from "./ui"
@@ -48,10 +47,10 @@ function ArchiveButton({ policy, page }: { policy: WorkbenchAppPolicyRow; page: 
   const { reference } = policy
   const addToast = useToastStore((s) => s.addToast)
   const [working, setWorking] = useState(false)
-  const send = (request: Promise<WorkbenchAppQuote[] | void>, done: (quotes: WorkbenchAppQuote[]) => void, failed: string) =>
+  const send = (request: Promise<WorkbenchAppPolicyEntries>, done: (entries: WorkbenchAppPolicyEntries) => void, failed: string) =>
     answer([under(page)], request, {
-      ok: (quotes) => {
-        done(quotes ?? [])
+      ok: (entries) => {
+        done(entries)
         void useQuoteListStore.getState().reload()
       },
       failed: (error) => {
@@ -59,8 +58,8 @@ function ArchiveButton({ policy, page }: { policy: WorkbenchAppPolicyRow; page: 
         void useQuoteListStore.getState().reload()
       },
     }, { pending: setWorking })
-  const restore = (quotes: WorkbenchAppQuote[]) => void send(restoreAll(quotes), () => addToast("success", `Restored ${reference}`), `Could not restore ${reference}`)
-  const archive = () => void send(archiveAll(reference), (quotes) => addToast("success", `Archived ${reference}`, { label: "Undo", run: () => restore(quotes) }), `Could not archive ${reference}`)
+  const restore = (archived: WorkbenchAppPolicyEntries) => void send(restoreAppPolicy(reference, archived), () => addToast("success", `Restored ${reference}`), `Could not restore ${reference}`)
+  const archive = () => void send(archiveAppPolicy(reference), (archived) => addToast("success", `Archived ${reference}`, { label: "Undo", run: () => restore(archived) }), `Could not archive ${reference}`)
   const why = archiveAllBlock(policy)
   return (
     <button type="button" className={ROW_ICON_BUTTON} onClick={archive} disabled={why !== null || working} title={why ?? "Archive"} aria-label={`Archive ${reference}`}>

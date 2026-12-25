@@ -12,11 +12,11 @@ vi.mock("../../api/app", () => ({
   fetchAppPolicies: vi.fn(),
   fetchAppPeople: vi.fn(),
   createAppQuote: vi.fn(),
-  fetchAppPolicy: vi.fn(),
-  changeAppQuote: vi.fn(),
+  archiveAppPolicy: vi.fn(),
+  restoreAppPolicy: vi.fn(),
 }))
 
-import { changeAppQuote, fetchAppPeople, fetchAppPolicies, fetchAppPolicy, type PoliciesQuery } from "../../api/app"
+import { archiveAppPolicy, fetchAppPeople, fetchAppPolicies, restoreAppPolicy, type PoliciesQuery } from "../../api/app"
 import { ApiError } from "../../api/client"
 import type { WorkbenchAppPoliciesResponse, WorkbenchAppPolicyRow } from "../../api/types"
 import ToastContainer from "../../components/Toast"
@@ -29,7 +29,7 @@ import { navigate, quotesQueryOf, setLeaveGuard } from "../route"
 import useAppStore from "../useAppStore"
 import useNewQuoteStore from "../useNewQuoteStore"
 import useQuoteListStore from "../useQuoteListStore"
-import { appQuote, changed, policyOf, policyRow, release } from "./fixtures"
+import { policyRow, release } from "./fixtures"
 
 const ALL: PoliciesQuery = quotesQueryOf("")
 const page = (policies: WorkbenchAppPolicyRow[], next: string | null = null): WorkbenchAppPoliciesResponse => ({
@@ -289,13 +289,11 @@ describe("QuotesPage", () => {
     }
   })
 
-  it("archives everything under a reference at Draft from its row, one declined among it, with Undo", async () => {
-    const draft = appQuote({ version: 3 })
-    const declined = appQuote({ option: 2, stage: "declined", version: 5 })
-    const put = appQuote({ option: 3, archived: true })
+  it("archives everything under a reference at Draft from its row, with Undo restoring what it archived", async () => {
+    const archived = { entries: [{ option: 1, version: 4 }, { option: 2, version: 6 }] }
     vi.mocked(fetchAppPolicies).mockResolvedValueOnce(page([policyRow()])).mockResolvedValue(page([]))
-    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([draft, declined, put]))
-    vi.mocked(changeAppQuote).mockImplementation(async (_, option, change, version) => changed({ option, version: version + 1, archived: change === "archive" }))
+    vi.mocked(archiveAppPolicy).mockResolvedValue(archived)
+    vi.mocked(restoreAppPolicy).mockResolvedValue({ entries: [{ option: 1, version: 5 }, { option: 2, version: 7 }] })
     show()
 
     fireEvent.click(await screen.findByRole("button", { name: "Archive Q-000001" }))
@@ -304,12 +302,8 @@ describe("QuotesPage", () => {
     fireEvent.click(within(said).getByRole("button", { name: "Undo" }))
     expect(await screen.findByText("Restored Q-000001")).toBeInTheDocument()
 
-    expect(vi.mocked(changeAppQuote).mock.calls).toEqual([
-      ["Q-000001", 1, "archive", 3, {}],
-      ["Q-000001", 2, "archive", 5, {}],
-      ["Q-000001", 1, "restore", 4, {}],
-      ["Q-000001", 2, "restore", 6, {}],
-    ])
+    expect(vi.mocked(archiveAppPolicy).mock.calls).toEqual([["Q-000001"]])
+    expect(vi.mocked(restoreAppPolicy).mock.calls).toEqual([["Q-000001", archived]])
     expect(fetchAppPolicies).toHaveBeenCalledTimes(3)
   })
 
@@ -318,7 +312,7 @@ describe("QuotesPage", () => {
     vi.mocked(fetchAppPolicies).mockResolvedValue(
       page([policyRow(), policyRow({ reference: "beside", in_progress: [entry] }), policyRow({ reference: "bound", status: "bound", in_progress: [] }), policyRow({ reference: "put-by", archived: true, in_progress: [] })]),
     )
-    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([appQuote({ stage: "final" })]))
+    vi.mocked(archiveAppPolicy).mockRejectedValue(new ApiError("HTTP 409", 409, "Only a draft can be archived: Q-000001/1 is final."))
     show()
 
     const why = async (reference: string) => {
@@ -330,8 +324,8 @@ describe("QuotesPage", () => {
     expect(await why("bound")).toBe("Only a draft can be archived: bound is bound")
     expect(await why("put-by")).toBe("Archived already: open it to restore it")
     fireEvent.click(screen.getByRole("button", { name: "Archive Q-000001" }))
-    expect(await screen.findByText("Could not archive Q-000001: Q-000001/1 is final")).toBeInTheDocument()
-    expect(changeAppQuote).not.toHaveBeenCalled()
+    expect(await screen.findByText(/^Could not archive Q-000001: Only a draft can be archived: Q-000001\/1 is final/)).toBeInTheDocument()
+    expect(fetchAppPolicies).toHaveBeenCalledTimes(2)
   })
 
   it("offers one who may only read quotes no New quote, and each policy to open", async () => {

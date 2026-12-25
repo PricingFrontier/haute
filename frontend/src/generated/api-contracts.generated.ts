@@ -6996,6 +6996,24 @@ export interface WorkbenchAppPolicyRenewal {
   source_option: number;
 }
 /**
+ * Entries of one reference: those archiving it whole archived, as they then are, which its
+ * Undo sends back to be restored.
+ */
+export interface WorkbenchAppPolicyEntries {
+  /**
+   * @minItems 1
+   * @maxItems 10000
+   */
+  entries: WorkbenchAppEntryVersion[];
+}
+/**
+ * An entry under a reference, by its option, at a version of it.
+ */
+export interface WorkbenchAppEntryVersion {
+  option: number;
+  version: number;
+}
+/**
  * A quote with what it holds: its values as on the release's sheets, its output tables
  * as the pricing rendered them (null while unpriced), the request its values price as, and
  * each row that no longer fits the sheets, ``table row N (value)``. ``charge`` is what its last

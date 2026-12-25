@@ -234,7 +234,6 @@ def _version(vessels: list[dict[str, Any]], *entries: dict[str, Any]) -> dict[st
     return {
         "inputs": {"quote_details": YEAR, "vessels": vessels},
         "earliest": starts[-1],
-        "full_term_premium": None,
         "charges": charges,
     }
 

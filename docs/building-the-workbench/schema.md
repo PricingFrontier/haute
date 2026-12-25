@@ -205,7 +205,7 @@ After a rename:
 
 ### What the transaction is
 
-The table starts with six columns, fixed in this order:
+The table starts with six columns:
 
 | Column | What it holds |
 |---|---|
@@ -222,16 +222,24 @@ The pipeline receives the six as `transaction_details_input`, whatever the sheet
 
 ### What it charges
 
-Two fields come next, each a Decimal:
+Eight columns hold what the transaction charges, the same in every workbench:
 
-| Field | Charged | Filled by |
+| Column | What it holds | Filled by |
 |---|---|---|
-| **full_term_premium** | Pro rata | Your pipeline: what the policy costs from inception to expiry, without fees |
-| **fee** | Once | On a new quote or a renewal, your pipeline. On an MTA or a cancellation, the underwriter: the fee for making it |
+| **full_term_premium** | What the policy costs from inception to expiry, without fees | Your pipeline |
+| **fee** | The fee, charged once | On a new quote or a renewal, your pipeline. On an MTA or a cancellation, the underwriter: the fee for making it |
+| **premium_override** | The premium typed over the one Haute worked out | The underwriter, on an MTA or a cancellation |
+| **override_reason** | Why it was typed over | The underwriter |
+| **refund_fees** | Whether a cancellation refunds the fees charged | The underwriter |
+| **premium_charged** | The premium this one transaction charges: the full-term premium on a new quote, the additional or return premium on an MTA, and the return premium on a cancellation | Haute |
+| **fee_charged** | The fee it charges, less any fees it refunds | Haute |
+| **total_charged** | The two together | Haute |
 
-To show the premium on a sheet, use **full_term_premium** from this table rather than keep a second one in a table of your own.
+A refund is negative. Added up over the bound quote and its actioned changes, **premium_charged** is the policy's written premium.
 
-You can label the two, give them help and set how they show. Every amount in the table is rounded to the premium's decimal places.
+The schema lists the last three under **Worked out by Haute**. None of the eight can be renamed, given another type, moved or removed, and you can give each a label, a group and help. You needn't put the underwriter's on a sheet: the app shows them [above the sheets](underwriter-app.md#what-it-charges). To show the premium on a sheet, use **full_term_premium** from this table rather than keep a second one in a table of your own.
+
+The format and decimal places you set on **full_term_premium** hold for every amount here, and each is rounded to them.
 
 **fee** also takes these, for the fees the underwriter types:
 
@@ -240,51 +248,13 @@ You can label the two, give them help and set how they show. Every amount in the
 
 A new quote needs a fee from your pipeline before it can be marked final. If you charge none, give 0.
 
-### Adding an amount
+A **Show when** can test **full_term_premium**, but none of the other seven.
 
-Press **Add amount** under **Outputs** for an amount your pipeline works out, such as a levy, or under **Inputs** for one the underwriter types, such as an inspection fee. Its details hold these settings beside the usual ones:
+### Columns of your own
 
-| Setting | What it does |
-|---|---|
-| **Charged** | **Pro rata**: your pipeline gives the amount for the full term. An MTA charges the change in it for the days left, and a cancellation refunds the unused part. Outputs only. **Once**: charged whole, and kept or refunded whole. Beside **Once**, choose what it is charged on: new quotes and renewals, MTAs, both, or cancellations |
-| **In the total** | Whether it is part of what the customer pays. Untick it for an amount already inside another, such as a commission inside the premium |
+Add inputs and outputs to the table as you would to any other. The pipeline receives your inputs in `transaction_details_input`, and fills your outputs through `transaction_details_output`.
 
-A share of the premium, such as a tax or a levy, is **Pro rata**. A flat charge is **Once**.
-
-An output must hold a value on each quote it is charged on before the quote can be marked final. If there is none to charge, give 0. An amount the underwriter leaves empty counts as 0, unless you made it **Required**.
-
-### The columns Haute adds
-
-The schema lists these under **Added by Haute**, below the outputs. They are locked, and each says who fills it: Haute, with what the transaction charges, or the underwriter, in the app.
-
-Each field, such as `levy`, has two:
-
-| Column | What it holds |
-|---|---|
-| **levy_charged** | What this quote, MTA or cancellation charges. A refund is negative |
-| **levy_override** | What the underwriter typed over the amount Haute worked out |
-
-The full-term premium's are **premium_charged** and **premium_override**. **premium_charged** is the premium this one transaction charges: the full-term premium on a new quote, the additional or return premium on an MTA, and the return premium on a cancellation. Added up over the bound quote and its actioned changes, it is the policy's written premium.
-
-The table has one each of these:
-
-| Column | What it holds |
-|---|---|
-| **total_charged** | What it charges in all: every **_charged** amount that is in the total |
-| **refund_fees** | Whether a cancellation refunds the fees charged |
-| **override_reason** | Why an amount was typed over |
-
-You can put any of them on a sheet or in an Export, as other columns, but a **Show when** can't test one, nor **fee**, which your pipeline fills on a new quote. You don't need to for underwriters to use them: the app shows them [above the sheets](underwriter-app.md#what-it-charges).
-
-### Changing a field while policies run
-
-A cancellation refunds what the policy was charged, so a field on a live policy has to go on meaning what it meant.
-
-- **To change what a field is called,** change its **Label**. Its name stays, and nothing else moves.
-- **To stop charging an amount,** have the pipeline give 0 for it. Remove the field once every policy charged it has ended.
-- **To charge something different,** add a new field. It counts as 0 on policies sold before it.
-
-If you remove or rename a field, change **In the total**, or move a fee to cancellations, Haute can't work out the refund of a policy that was charged it. The underwriter types each refund instead.
+Haute charges none of them. To charge a levy and show it on its own, put it inside **full_term_premium** and give it an output as well ([Levies, commission and other fees](mtas-and-cancellations.md#levies-commission-and-other-fees)).
 
 ## The quote's reference and option
 

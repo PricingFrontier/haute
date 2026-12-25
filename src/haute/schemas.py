@@ -1207,6 +1207,20 @@ class WorkbenchAppQuoteNote(BaseModel):
     note: str = Field(max_length=4000)
 
 
+class WorkbenchAppEntryVersion(BaseModel):
+    """An entry under a reference, by its option, at a version of it."""
+
+    option: int = Field(ge=1)
+    version: int = Field(ge=1)
+
+
+class WorkbenchAppPolicyEntries(BaseModel):
+    """Entries of one reference: those archiving it whole archived, as they then are, which its
+    Undo sends back to be restored."""
+
+    entries: list[WorkbenchAppEntryVersion] = Field(min_length=1, max_length=MAX_REQUEST_ITEMS)
+
+
 class WorkbenchAppQuoteChangeResponse(BaseModel):
     """The quote as the change left it."""
 

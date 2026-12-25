@@ -1132,6 +1132,44 @@ def test_mark_final_archive_restore_and_amend_through_the_routes(page: Page) -> 
     assert entries[-2]["reason"] == "Broker asked"
 
 
+def test_a_reference_archived_and_restored_whole_through_the_routes(page: Page) -> None:
+    first = page.priced()
+    reference = first["reference"]
+    page.create(source={"reference": reference, "option": 1, "relation": "alternative"})
+    of, beside = f"/api/app/policies/{reference}", f"/api/app/quotes/{reference}/2"
+    session = {"session": "jo-session-1"}
+
+    def post(what: str, headers: dict[str, str] = ANA, body: Any = None) -> Any:
+        return page.client.post(f"{of}/{what}", json=body, headers=headers)
+
+    def archived() -> list[bool]:
+        return [entry["archived"] for entry in page.client.get(of, headers=ANA).json()["entries"]]
+
+    # One of them held by another to edit keeps the whole of it.
+    assert page.client.post(f"{beside}/edit", json=session, headers=JO).status_code == 200
+    held = post("archive")
+    assert (held.status_code, held.json()["detail"]["error_code"]) == (409, "quote_being_edited")
+    assert archived() == [False, False]
+
+    page.client.post(f"{beside}/edit/release", json=session, headers=JO)
+
+    put_by = post("archive")
+    assert put_by.status_code == 200, put_by.text
+    assert [entry["option"] for entry in put_by.json()["entries"]] == [1, 2]
+    assert archived() == [True, True]
+    again = post("archive")
+    assert (again.status_code, again.json()["detail"]["error_code"]) == (409, "quote_locked")
+
+    back = post("restore", body=put_by.json())
+    assert back.status_code == 200, back.text
+    assert archived() == [False, False]
+    twice = post("restore", body=put_by.json())
+    assert (twice.status_code, twice.json()["detail"]["error_code"]) == (409, "stale_quote")
+    assert post("restore", body={"entries": []}).status_code == 422
+    missing = page.client.post("/api/app/policies/none/archive", headers=ANA)
+    assert missing.status_code == 404
+
+
 #: A quote with both its policy dates, which a quote is bound with.
 POLICY_YEAR = {
     **VALUES,
@@ -2008,6 +2046,13 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
                 for path, json in writes.items()
             ]
             changes.append(client.get(f"{address(quote)}/endorse", headers=reader))
+            changes += [
+                client.post(f"/api/app/policies/Q-000001/{path}", json=json, headers=reader)
+                for path, json in (
+                    ("archive", None),
+                    ("restore", {"entries": [{"option": 1, "version": 1}]}),
+                )
+            ]
             # A reader prices the quote as it is shown, under its reference and option.
             shown = {k: body[k] for k in ("form_revision", "release")}
             priced = client.post(

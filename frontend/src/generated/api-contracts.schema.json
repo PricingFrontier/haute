@@ -29669,6 +29669,27 @@
       "title": "WorkbenchAppEndorsementWarning",
       "type": "object"
     },
+    "WorkbenchAppEntryVersion": {
+      "description": "An entry under a reference, by its option, at a version of it.",
+      "properties": {
+        "option": {
+          "minimum": 1,
+          "title": "Option",
+          "type": "integer"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "option",
+        "version"
+      ],
+      "title": "WorkbenchAppEntryVersion",
+      "type": "object"
+    },
     "WorkbenchAppFormResponse": {
       "description": "The release's form, without its sample, with the revision a price quotes.",
       "properties": {
@@ -29811,6 +29832,25 @@
         "counts"
       ],
       "title": "WorkbenchAppPoliciesResponse",
+      "type": "object"
+    },
+    "WorkbenchAppPolicyEntries": {
+      "description": "Entries of one reference: those archiving it whole archived, as they then are, which its\nUndo sends back to be restored.",
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppEntryVersion"
+          },
+          "maxItems": 10000,
+          "minItems": 1,
+          "title": "Entries",
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "title": "WorkbenchAppPolicyEntries",
       "type": "object"
     },
     "WorkbenchAppPolicyEntry": {
@@ -34542,6 +34582,9 @@
     "WorkbenchAppPoliciesResponse": {
       "$ref": "#/$defs/WorkbenchAppPoliciesResponse"
     },
+    "WorkbenchAppPolicyEntries": {
+      "$ref": "#/$defs/WorkbenchAppPolicyEntries"
+    },
     "WorkbenchAppPolicyResponse": {
       "$ref": "#/$defs/WorkbenchAppPolicyResponse"
     },
@@ -34812,6 +34855,7 @@
     "WorkbenchAppPriceResponse",
     "WorkbenchAppPoliciesResponse",
     "WorkbenchAppPolicyResponse",
+    "WorkbenchAppPolicyEntries",
     "WorkbenchAppQuoteResponse",
     "WorkbenchAppQuoteChangeResponse",
     "WorkbenchAppQuoteEndorsing",
@@ -35152,6 +35196,7 @@
       "WorkbenchAppPriceResponse",
       "WorkbenchAppPoliciesResponse",
       "WorkbenchAppPolicyResponse",
+      "WorkbenchAppPolicyEntries",
       "WorkbenchAppQuoteResponse",
       "WorkbenchAppQuoteChangeResponse",
       "WorkbenchAppQuoteEndorsing",

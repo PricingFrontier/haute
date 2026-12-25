@@ -12,7 +12,7 @@ Every workbench has Haute's table [`transaction_details`](schema.md#transaction-
 
 | Column | What to give |
 |---|---|
-| `full_term_premium` | What the policy costs from its inception to its expiry, without any fees |
+| `full_term_premium` | What the policy costs from its inception to its expiry, without any fees. Include everything that is part refunded with it, such as a levy |
 | `fee` | The fee for a new quote or a renewal. Give 0 if you charge none |
 
 A new quote can't be marked final while either is empty, so a fee your pipeline failed to find is never taken for no fee.
@@ -33,19 +33,20 @@ The underwriter types the fee of an MTA or a cancellation. Your pipeline can go 
 - The first and last days of the policy both count.
 - For an MTA, Haute runs your pipeline twice on the same day's rates: once on the policy as it was, and once as it is now. The two differ only by what the underwriter changed.
 - For a cancellation it doesn't run your pipeline. The refund comes from what the policy was charged.
-- The underwriter can type over any amount, giving a reason.
+- The underwriter can type over the premium, giving a reason.
 - To start the underwriter off with your standard fees, set the fee's [defaults](schema.md#what-it-charges): one for MTAs and one for cancellations.
 
 ## The example
 
-A policy covers a list of vessels. It carries a fee of 100 and a levy of 5% of the premium.
+A policy covers a list of vessels. Its fee is 100.
 
 ### The schema
 
-| Table | Rows | Inputs | Outputs |
-|---|---|---|---|
-| `vessels` | Many | `vessel`: Text, the table's **Typed** index<br>`vessel_type`: Text<br>`hull_value`: Decimal | |
-| `transaction_details` | One | | `levy`: Decimal, added to Haute's own fields and charged **Pro rata** |
+| Table | Rows | Inputs |
+|---|---|---|
+| `vessels` | Many | `vessel`: Text, the table's **Typed** index<br>`vessel_type`: Text<br>`hull_value`: Decimal |
+
+`transaction_details` needs nothing added.
 
 ### The nodes
 
@@ -55,7 +56,7 @@ A policy covers a list of vessels. It carries a fee of 100 and a levy of 5% of t
 | `vessels_to_rate` | [Transform](../building-models/nodes/transform.md) | `vessels_input`, `rates_in_force` | Puts the name of the rates on each vessel |
 | `vessel_rate` | [Rating Step](../building-models/nodes/rating-step.md) | `vessels_to_rate` | Looks up each vessel's rate |
 | `total_premium` | Transform | `vessel_rate` | Adds up the vessels' premiums |
-| `amounts` | Transform | `quote_details_input`, `total_premium` | Gives the premium, the levy and the fee |
+| `amounts` | Transform | `quote_details_input`, `total_premium` | Gives the premium and the fee |
 
 `amounts` connects to the **transaction_details_output** input of the Workbench Output.
 
@@ -107,10 +108,7 @@ df = df.join(
     how="left",
     validate="1:1",
 )
-df = df.with_columns(
-    levy=pl.col("full_term_premium") * 0.05,
-    fee=pl.lit(100),
-)
+df = df.with_columns(fee=pl.lit(100))
 ```
 
 Nothing here asks whether the quote is an MTA.
@@ -129,21 +127,21 @@ The policy runs from 1 January to 31 December 2026 and covers two vessels:
 
 An MTA from 8 August, with 146 of the 365 days left, adds a tug worth 150,000. The underwriter types a fee of 25:
 
-| Entry | Rates | Premium | Levy | Fee | Total |
-|---|---|---:|---:|---:|---:|
-| New quote | Inception | 12,000 | 600 | 100 | 12,700 |
-| MTA | Inception | 1,200 | 60 | 25 | 1,285 |
-| MTA | Effective date | 1,320 | 66 | 25 | 1,411 |
+| Entry | Rates | Premium | Fee | Total |
+|---|---|---:|---:|---:|
+| New quote | Inception | 12,000 | 100 | 12,100 |
+| MTA | Inception | 1,200 | 25 | 1,225 |
+| MTA | Effective date | 1,320 | 25 | 1,345 |
 
 The tug adds 3,000 to the full-term premium on the January rates, and 146/365 of that is 1,200.
 
 If the policy is then cancelled, after the MTA on the inception rates:
 
-| Cancellation | Premium | Levy | Fee | Total |
-|---|---:|---:|---:|---:|
-| From 8 August, with a fee of 50 | -6,000 | -300 | 50 | -6,250 |
-| The same, refunding the fees | -6,000 | -300 | -75 | -6,375 |
-| From inception, refunding the fees, with no fee of its own | -13,200 | -660 | -125 | -13,985 |
+| Cancellation | Premium | Fee | Total |
+|---|---:|---:|---:|
+| From 8 August, with a fee of 50 | -6,000 | 50 | -5,950 |
+| The same, refunding the fees | -6,000 | -75 | -6,075 |
+| From inception, refunding the fees, with no fee of its own | -13,200 | -125 | -13,325 |
 
 Refunding the fees gives back the 100 and the 25, less the cancellation's own 50: 75 in all.
 
@@ -161,27 +159,26 @@ The choice reaches your pipeline as **rating_date** in `transaction_details`. It
 - **Look rates up by `rating_date`**, never by today's date. If the pipeline takes no notice of it, both choices charge the same.
 - **Keep the old rates in the pipeline** while a policy sold on them can still change, and with them any model or logic that has changed since. Choose between the versions by the rating date, as `rates_in_force` does.
 
-## Amounts of your own
+## Levies, commission and other fees
 
-Add any other amount as a field of `transaction_details` ([Transaction details](schema.md#transaction-details)). Three common ones:
+Haute charges one premium and one fee. Put any other amount inside one of them:
 
-| Amount | Add it under | Charged | In the total |
-|---|---|---|---|
-| A levy, or anything else that is a share of the premium | Outputs | **Pro rata** | Ticked |
-| The broker's commission, when it is already inside the premium | Outputs | **Pro rata** | Not ticked. It is worked out and kept, and isn't added to what the customer pays |
-| An MTA fee your pipeline works out | Outputs | **Once**, on **MTAs** | Ticked. Leave **fee** empty on an MTA |
+| Amount | Where it goes |
+|---|---|
+| A levy, terrorism cover, or anything else that is a share of the premium | Inside `full_term_premium`. It is then charged and refunded pro rata with the rest |
+| The broker's commission | Inside `full_term_premium`, where the customer pays it |
+| A second fee, such as a survey fee | Added to `fee` |
 
-Your pipeline can fill a **Once** output on every quote. Haute reads it only on the entries it is charged on.
+To show or report one of these on its own, add an output for it to `transaction_details` ([Columns of your own](schema.md#columns-of-your-own)) and fill it from your pipeline too. Haute stores it and never charges it.
 
 ## When an amount can't be worked out
 
-Its line in the app says **Could not be worked out**, with the reason. The change can't be actioned until the underwriter types the amount and gives a reason.
+Its line in the app says **Could not be worked out**, with the reason. The change can't be actioned until the underwriter types the premium under **Override** and gives a reason.
 
 | What it says | Why |
 |---|---|
 | An error from your pipeline | The policy as it was before the MTA can't be priced any more: the pipeline has dropped its rates, or refuses a value it used to take |
-| "ABC-1/1 holds no amounts, so type each refund" | That quote or MTA was last saved by a version of Haute without this table |
-| "ABC-1/1 was charged on fields that have changed since, so type each refund" | A field in its total has been removed or renamed, or a setting of it has changed ([Changing a field](schema.md#changing-a-field-while-policies-run)) |
+| "ABC-1/1 holds no amounts" | Haute has no charges for that quote or MTA, so it can't work out a refund of them. To refund its fees as well, untick **Refund fees** and type them under **Fee**, below 0 |
 
 ## What the underwriter is warned of
 
@@ -190,7 +187,8 @@ None of these stops the change:
 | Warning | Why |
 |---|---|
 | "What is taken off is refunded at 8 August 2026's rates, not at what was paid." | The MTA takes cover off on the effective date's rates. Choose **Inception** to refund it at the rates it was sold on |
-| "This refunds more premium than was charged." | An amount typed over, or cover taken off at dearer rates, gives back more than the policy has paid |
+| "This refunds more premium than was charged." | A premium typed over, or cover taken off at dearer rates, gives back more than the policy has paid |
+| "This refunds more in fees than was charged." | A fee typed below 0 gives back more than the policy has paid in fees |
 | "This cancellation charges the customer." | Its fee is more than its refund |
 
 ## What a deployed endpoint does

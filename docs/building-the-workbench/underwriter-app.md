@@ -221,21 +221,20 @@ A panel above the sheets of an MTA or a cancellation shows what it charges, line
 - The premium's line shows what the policy was **Charged so far**, the premium for the **Full term before** and the **Full term after** the change, and what is **Charged**, pro rata for the days left. A charge below 0 is a return premium.
 - **Full term before** is the old details priced again, on the rates you chose. It differs from **Charged so far** when the policy was amended at its agreed price, has had an MTA already, or was sold on rates the pipeline no longer has.
 - Type the MTA's own fee on its line.
-- **Add a fee or refund** adds a line for another fee the policy was charged, such as a survey fee, to charge it again or give some of it back.
 - **What changed** lists everything that differs from the policy as it was.
 
 **On a cancellation:**
 
 - Each line shows what has been **Charged so far** and the **Refund**. The premium's line is **Return premium**.
 - **Fee** is what the cancellation itself charges: type it on its line. **Fee refunded** is what goes back of the fees charged before it.
-- Fees are kept unless you tick **Refund fees**, which refunds them all. To refund only some, type each one's refund.
+- Fees are kept unless you tick **Refund fees**, which refunds them all. To refund only some, leave it unticked and type what goes back under **Fee**, below 0.
 - **Cancelled from inception** refunds everything. It ticks **Refund fees** and clears the cancellation's own fee, and you can change either after.
 
-**To charge or refund a different amount,** type it under **Override** on its line, and say why. On a cancellation, type what goes back to the customer. Clear it to go back to the amount worked out.
+**To charge or refund a different premium,** type it under **Override** on the premium's line, and say why. On a cancellation, type what goes back to the customer. Clear it to go back to the amount worked out.
 
-If a line says **Could not be worked out**, type its amount before you press **Action**. A warning in the panel tells you something to check, and doesn't stop you ([What the underwriter is warned of](mtas-and-cancellations.md#what-the-underwriter-is-warned-of)).
+If the premium's line says **Could not be worked out**, type it before you press **Action**. If the fees refunded couldn't be, untick **Refund fees** and type them under **Fee**, below 0. A warning in the panel tells you something to check, and doesn't stop you ([What the underwriter is warned of](mtas-and-cancellations.md#what-the-underwriter-is-warned-of)).
 
-**History** shows what each save charged, and each amount typed over with its reason.
+**History** shows what each save charged, and a premium typed over with its reason.
 
 ### When someone else saved it
 
