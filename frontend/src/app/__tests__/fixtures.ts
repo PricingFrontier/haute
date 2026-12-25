@@ -87,7 +87,6 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     reference: "Q-000001",
     option: 1,
     label,
-    title: "Fleet",
     details: { quote_reference: "Q-000001", quote_option: 1, quote_name: "Fleet", insured: "Acme", stage: "draft", assignee: "ana@example.com", archived: false },
     stage: "draft",
     assignee: "ana@example.com",

@@ -540,19 +540,11 @@ def test_a_form_the_tables_already_fit_says_only_what_two_forms_cannot_show() ->
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql", "mssql"])
 def test_the_same_plan_writes_the_same_sql(dialect: str) -> None:
-    # quote_details holds two indexes and haute_activity one: each rendering makes them
-    # afresh, so a set's order would give either order of quote_details' two.
+    # Each rendering makes the tables afresh, so anything written in a set's order, as Alembic
+    # writes the indexes of a table holding more than one, would come out in either.
     release = form(POLICY)
-    written = {render_sql(offline_plan(None, release), release, dialect) for _ in range(20)}
 
-    assert len(written) == 1
-    # Each table's indexes in their names' order.
-    details = [
-        line.split(" ON ")[0]
-        for line in next(iter(written)).splitlines()
-        if line.startswith("CREATE INDEX") and " quote_details " in line
-    ]
-    assert len(details) == 2 and details == sorted(details)
+    assert len({render_sql(offline_plan(None, release), release, dialect) for _ in range(20)}) == 1
 
 
 # -- The quote's reference has one name in every table, whatever else the plan does to it --

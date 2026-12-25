@@ -30158,10 +30158,6 @@
           "default": null,
           "title": "Note By"
         },
-        "number": {
-          "title": "Number",
-          "type": "integer"
-        },
         "option": {
           "title": "Option",
           "type": "integer"
@@ -30291,10 +30287,6 @@
           "title": "Term",
           "type": "integer"
         },
-        "title": {
-          "title": "Title",
-          "type": "string"
-        },
         "version": {
           "title": "Version",
           "type": "integer"
@@ -30304,7 +30296,6 @@
         "reference",
         "option",
         "label",
-        "title",
         "details",
         "stage",
         "assignee",
@@ -30340,7 +30331,6 @@
         "source_label",
         "relation",
         "kind",
-        "number",
         "failing"
       ],
       "title": "WorkbenchAppPolicyQuote",
@@ -30792,7 +30782,7 @@
       "type": "object"
     },
     "WorkbenchAppQuote": {
-      "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row\nand what kind of entry it is, with who marked it final, bound or actioned it, closed it or\narchived it and when. Times are ISO 8601, in UTC.",
+      "description": "An app quote as its policy's page and its own bar show it: its ``quote_details`` row\nand what kind of entry it is, with who marked it final, bound or actioned it, closed it or\narchived it and when. Times are ISO 8601, in UTC.",
       "properties": {
         "archived": {
           "default": false,
@@ -31152,10 +31142,6 @@
           "title": "Term",
           "type": "integer"
         },
-        "title": {
-          "title": "Title",
-          "type": "string"
-        },
         "version": {
           "title": "Version",
           "type": "integer"
@@ -31165,7 +31151,6 @@
         "reference",
         "option",
         "label",
-        "title",
         "details",
         "stage",
         "assignee",

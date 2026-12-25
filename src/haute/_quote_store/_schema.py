@@ -150,8 +150,8 @@ def column_type(kind: ColumnType | str) -> TypeEngine[Any]:
     return _TYPES[kind]()  # type: ignore[index]
 
 
-#: quote_details' columns the app sets that the store keys or indexes, bounded so every
-#: engine can: the stage, who it is with and who made and changed it.
+#: quote_details' columns the app sets whose greatest length is known: the stage, who it is with
+#: and who made and changed it.
 _BOUNDED_DETAILS: dict[str, Callable[[], TypeEngine[Any]]] = {
     "stage": lambda: _exact(STAGE_LENGTH),
     "assignee": lambda: _exact(PRINCIPAL_LENGTH),
@@ -399,11 +399,8 @@ def _stored(metadata: MetaData, table: SchemaTable, reference: str) -> StoredTab
         keys.append(table.index.name)
     constraints: list[Any] = [PrimaryKeyConstraint(*keys, name=_named("pk", table.name))]
     if details:
-        constraints.extend(
-            [
-                Index(_named("ix_list", table.name), "archived", "assignee", "saved_at"),
-                Index(_named("ix_source", table.name), "source_reference", "source_option"),
-            ]
+        constraints.append(
+            Index(_named("ix_source", table.name), "source_reference", "source_option")
         )
     else:
         constraints.append(

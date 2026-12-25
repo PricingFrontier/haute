@@ -67,7 +67,6 @@ from haute._quote_store._policy_list import (
     PolicyRow,
     PolicySort,
     cursor_of,
-    entry_title,
     policy_page,
     policy_standings,
     read_cursor,
@@ -342,11 +341,6 @@ class AppQuote:
         return entry_type(self.details.get(TRANSACTION_TYPE)) or "new"
 
     @property
-    def title(self) -> str:
-        """What a list shows as the quote: its name, else its insured, else its label."""
-        return entry_title(self.details, self.label)
-
-    @property
     def priced(self) -> bool:
         return self.priced_release is not None
 
@@ -445,13 +439,11 @@ class RenewedTo:
 @dataclass(frozen=True, slots=True)
 class Policy:
     """A reference with everything under it: its *row* on the Quotes page, its *entries* in the
-    order they were made, each's *number* among those of its type in its term, by its option, how
-    many checks each saved as failing them is *failing*, by its option, the option that *leads* it,
-    and what it was renewed to."""
+    order they were made, how many checks each saved as failing them is *failing*, by its option,
+    the option that *leads* it, and what it was renewed to."""
 
     row: PolicyRow
     entries: list[AppQuote]
-    numbers: Mapping[int, int]
     failing: Mapping[int, int]
     leads: int
     renewed_to: list[RenewedTo]
@@ -1355,7 +1347,6 @@ class QuoteBook:
                 return Policy(
                     row=row,
                     entries=entries,
-                    numbers={option: stands.number for option, stands in standings.items()},
                     failing=failing,
                     leads=next(option for option, stands in standings.items() if stands.leads),
                     renewed_to=[

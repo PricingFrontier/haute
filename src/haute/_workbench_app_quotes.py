@@ -198,7 +198,6 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         reference=quote.reference,
         option=quote.option,
         label=quote.label,
-        title=quote.title,
         details=quote.details,
         stage=quote.stage,
         assignee=quote.assignee,
@@ -636,7 +635,6 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 WorkbenchAppPolicyQuote(
                     **quote_model(entry).model_dump(),
                     kind=entry.kind,
-                    number=policy.numbers[entry.option],
                     failing=policy.failing.get(entry.option),
                 )
                 for entry in policy.entries

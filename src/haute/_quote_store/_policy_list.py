@@ -121,8 +121,6 @@ class Standing:
     """Where an entry stands among those of its reference, as of its *version*."""
 
     version: int
-    #: Which of its term's entries of its kind it is, from 1.
-    number: int
     leads: bool
 
 
@@ -239,7 +237,7 @@ def policy_standings(
     if not rows:
         return None
     return _policy_row(rows), {
-        int(row.option): Standing(int(row.version), int(row.number), row.place == 1) for row in rows
+        int(row.option): Standing(int(row.version), row.place == 1) for row in rows
     }
 
 

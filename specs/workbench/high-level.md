@@ -4353,8 +4353,7 @@ Out of scope:
   note that the SQL does not change it, and each note on a table or column that holds
   values with the quotes holding them; and a name its engine does not keep whole
   (PostgreSQL's 63 bytes), or a table or column taking the name of one the form removes, as
-  a note. The same plan writes the same SQL, line for line, each table's indexes in their
-  names' order. The SQL is one transaction, so a statement that fails leaves the tables as they
+  a note. The same plan writes the same SQL, line for line. The SQL is one transaction, so a statement that fails leaves the tables as they
   were, and holds nothing of Haute's beyond the tables: nothing reads it back or records
   that it ran, and the check alone judges the tables. No location, credential or value read
   from a database is shown, logged or written to the project. A Haute release that adds

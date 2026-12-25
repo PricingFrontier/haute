@@ -301,12 +301,8 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
     assert saved.status_code == 200, saved.text
     answered = saved.json()
     quote = answered["quote"]
-    assert (quote["reference"], quote["option"], quote["label"], quote["title"]) == (
-        "Q-000001",
-        1,
-        "Q-000001/1",
-        "Fleet",
-    )
+    assert (quote["reference"], quote["option"], quote["label"]) == ("Q-000001", 1, "Q-000001/1")
+    assert quote["details"]["quote_name"] == "Fleet"
     assert (quote["stage"], quote["assignee"], quote["version"]) == ("draft", "ana@example.com", 2)
     assert (quote["priced"], quote["priced_release"], quote["saved_by"]) == (
         True,
@@ -738,7 +734,7 @@ def test_a_save_keeps_the_name_the_quote_was_made_with_whatever_the_page_sends(
         saved = page.save(quote, values=sent, shown=None)
         assert saved.status_code == 200, saved.text
         quote = saved.json()["quote"]
-        assert (quote["details"]["quote_name"], quote["title"]) == ("Fleet", "Fleet")
+        assert quote["details"]["quote_name"] == "Fleet"
     opened = page.client.get(address(quote), headers=ANA).json()
     assert opened["values"]["quote_details"][0]["quote_name"] == "Fleet"
 
@@ -971,12 +967,8 @@ def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> 
         policy = answered.json()
         assert (policy["reference"], policy["status"], policy["leads"]) == (reference, "bound", 1)
         assert [
-            (each["label"], each["kind"], each["number"], each["term"], each["stage"])
-            for each in policy["entries"]
-        ] == [
-            (f"{reference}/1", "new", 1, 1, "bound"),
-            (f"{reference}/2", "new", 1, 2, "draft"),
-        ]
+            (each["label"], each["kind"], each["term"], each["stage"]) for each in policy["entries"]
+        ] == [(f"{reference}/1", "new", 1, "bound"), (f"{reference}/2", "new", 2, "draft")]
         assert {key: policy["entries"][0][key] for key in bound} == {
             # Who marked it final and who bound it are read as a quote is opened.
             **bound,

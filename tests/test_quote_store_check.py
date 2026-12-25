@@ -69,7 +69,7 @@ from haute._quote_store._catalogue import (
 )
 from haute._quote_store._compare import Difference, compare, read_store_catalogue
 from haute._quote_store._environment import StoreLocation
-from haute._quote_store._migrate import _SCRIPT_TRANSACTIONS, PROVIDER_DIALECTS, create_table
+from haute._quote_store._migrate import _SCRIPT_TRANSACTIONS, PROVIDER_DIALECTS
 from haute._quote_store._providers import PROVIDERS
 from haute._quote_store._schema import (
     ACTIVITY_TABLE,
@@ -381,8 +381,7 @@ def _tables(lines: tuple[TableLines, ...], sql_schema: str | None) -> list[Table
 
 def render(lines: tuple[TableLines, ...], backend: str, sql_schema: str | None = None) -> str:
     """*lines* as SQL for *backend*, rendered as the SQL Haute writes is: each table made by
-    Alembic offline as the store's are (:func:`_migrate.create_table`), in turn, in the
-    script's one transaction."""
+    Alembic offline as the store's are, in turn, in the script's one transaction."""
     dialect = PROVIDER_DIALECTS[backend]
     buffer = io.StringIO()
     options: dict[str, Any] = {"as_sql": True, "output_buffer": buffer, "literal_binds": True}
@@ -392,7 +391,7 @@ def render(lines: tuple[TableLines, ...], backend: str, sql_schema: str | None =
     begin, commit = _SCRIPT_TRANSACTIONS[dialect]
     buffer.write(begin)
     for table in _tables(lines, sql_schema):
-        create_table(operations, table)
+        operations.impl.create_table(table)
     buffer.write(commit)
     return buffer.getvalue()
 

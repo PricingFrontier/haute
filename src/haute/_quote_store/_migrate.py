@@ -31,7 +31,6 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import Column, MetaData, Table
 from sqlalchemy.engine import Dialect
-from sqlalchemy.schema import CreateIndex
 from sqlalchemy.types import TypeEngine
 
 from haute._quote_store._providers import PROVIDERS, Provider, name_problems
@@ -767,23 +766,9 @@ def _make_table(operations: Operations, plan: Plan, name: str, table: Table) -> 
     a table, so none goes round the rule."""
     reason = held_back(plan, name)
     if reason is None:
-        create_table(operations, table)
+        operations.impl.create_table(table)
     else:
         _note(operations, reason)
-
-
-def create_table(operations: Operations, table: Table) -> None:
-    """*table* made through *operations* as Alembic makes it, then each of its indexes in
-    its name's order: Alembic writes a table's indexes in the order of its set of them, which
-    differs from run to run, so the same plan would not write the same SQL."""
-    indexes = sorted(table.indexes, key=lambda index: str(index.name))
-    table.indexes.clear()
-    try:
-        operations.impl.create_table(table)
-    finally:
-        table.indexes.update(indexes)
-    for index in indexes:
-        operations.execute(CreateIndex(index))
 
 
 #: What a step's or note's ``quotes`` holds when a table was read for a counted comparison

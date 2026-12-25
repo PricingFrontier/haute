@@ -683,7 +683,7 @@ def test_a_policy_that_keeps_changing_as_it_is_read_is_read_again_and_then_refus
 # ── The policy's page ───────────────────────────────────────────────────────
 
 
-def test_a_policy_is_every_entry_under_its_reference_numbered_by_type_in_its_term(
+def test_a_policy_is_every_entry_under_its_reference_and_what_it_was_renewed_to(
     book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     make(book, "B-1")
@@ -708,7 +708,6 @@ def test_a_policy_is_every_entry_under_its_reference_numbered_by_type_in_its_ter
         # As a list has it, without who marked it final or bound it, which its activity says.
         opened = book.get("A-1", option)
         assert entry == replace(opened, **dict.fromkeys(BY_ACTIVITY))
-    assert policy.numbers == {1: 1, 2: 1, 3: 1, 4: 2, 5: 2}
     assert (policy.leads, policy.row.status) == (2, "bound")
     assert [(made.reference, made.source_option, made.archived) for made in policy.renewed_to] == [
         ("R-0", 2, True),

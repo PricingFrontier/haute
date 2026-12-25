@@ -6967,7 +6967,6 @@ export interface WorkbenchAppPolicyQuote {
   note: string;
   note_at: string | null;
   note_by: string | null;
-  number: number;
   option: number;
   out_of_date: string | null;
   previous_ends: string | null;
@@ -6982,7 +6981,6 @@ export interface WorkbenchAppPolicyQuote {
   source_reference: string | null;
   stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
   term: number;
-  title: string;
   version: number;
 }
 /**
@@ -7039,7 +7037,7 @@ export interface WorkbenchAppQuoteResponse {
   };
 }
 /**
- * An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row
+ * An app quote as its policy's page and its own bar show it: its ``quote_details`` row
  * and what kind of entry it is, with who marked it final, bound or actioned it, closed it or
  * archived it and when. Times are ISO 8601, in UTC.
  */
@@ -7082,7 +7080,6 @@ export interface WorkbenchAppQuote {
   source_reference: string | null;
   stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
   term: number;
-  title: string;
   version: number;
 }
 /**

@@ -845,7 +845,7 @@ WorkbenchAppPolicyStatus = Literal[
 
 
 class WorkbenchAppQuote(BaseModel):
-    """An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row
+    """An app quote as its policy's page and its own bar show it: its ``quote_details`` row
     and what kind of entry it is, with who marked it final, bound or actioned it, closed it or
     archived it and when. Times are ISO 8601, in UTC."""
 
@@ -854,8 +854,6 @@ class WorkbenchAppQuote(BaseModel):
     option: int
     #: The quote as the app shows it: its reference and option, ``Q-000123/2``.
     label: str
-    #: What the list shows as the quote: its name, else its insured, else its label.
-    title: str
     #: The ``quote_details`` row, by column name, with the ``transaction_type``,
     #: ``effective_date`` and ``cancelled_from_inception`` its ``transaction_details`` says:
     #: dates as ISO text, blanks left out.
@@ -972,8 +970,6 @@ class WorkbenchAppPolicyQuote(WorkbenchAppQuote):
     """An entry of a policy, as the policy's page shows it."""
 
     kind: WorkbenchAppTransactionType
-    #: Which of its term's entries of its kind it is, from 1.
-    number: int
     #: How many of the form's checks it fails, null for one not saved as failing any.
     failing: int | None
 
