@@ -24,6 +24,7 @@ from typing import Any, Literal, get_args
 from sqlalchemy import (
     ColumnElement,
     Connection,
+    Dialect,
     Row,
     Subquery,
     Table,
@@ -31,6 +32,7 @@ from sqlalchemy import (
     case,
     false,
     func,
+    literal,
     or_,
     select,
     true,
@@ -58,6 +60,10 @@ _SEARCHED = ("quote_name", "insured", "broker")
 #: that reads by snapshots, as every other database here does, reads one moment already and takes
 #: no lock for this.
 _ONE_MOMENT = "WITH (TABLOCK)"
+#: What a SQL Server compares a search's texts under, whatever the case. The collation most of its
+#: databases have knows none of the letters of some alphabets and passes over each, so that a
+#: search for a word of one would find every quote.
+_SEARCH_COLLATION = "Latin1_General_100_CI_AS"
 #: What a ``LIKE`` pattern reads as more than itself.
 _WILDCARDS = re.compile(r"[\\%_[]")
 
@@ -256,7 +262,7 @@ def policy_page(
     or made before its row was read."""
     entries = _entries(details, reference, today, hint=_ONE_MOMENT).c
     leads = entries.place == 1
-    words = [_matches(entries, word) for word in search.split()]
+    words = [_matches(entries, word, connection.dialect) for word in search.split()]
 
     def any_of(*which: ColumnElement[bool]) -> ColumnElement[int]:
         return func.max(case((and_(*which), 1), else_=0))
@@ -388,22 +394,23 @@ def _like(term: str) -> str:
     return f"%{escaped}%"
 
 
-def _matches(entries: Any, word: str) -> ColumnElement[bool]:
+def _matches(entries: Any, word: str, dialect: Dialect) -> ColumnElement[bool]:
     """A search word's match of an entry, whatever the case: its reference; ``ABC-1/2`` that
-    option alone; its name, insured or broker."""
+    option alone; its name, insured or broker. The database puts what is typed in small letters
+    as it does what is held, since Python has others for a few capitals (``İ``, a last ``Σ``)."""
+
+    def small(value: Any) -> ColumnElement[str]:
+        return func.lower(value.collate(_SEARCH_COLLATION) if dialect.name == "mssql" else value)
+
+    def holds(held: Any, typed: str) -> ColumnElement[bool]:
+        return small(held).like(small(literal(_like(typed))), escape="\\")
+
     named = _REFERENCE_OPTION.fullmatch(word)
     if named is not None:
-        return and_(
-            func.lower(entries.reference).like(_like(named.group(1).lower()), escape="\\"),
-            entries.option == int(named.group(2)),
-        )
-    like = _like(word.lower())
+        return and_(holds(entries.reference, named.group(1)), entries.option == int(named.group(2)))
     return or_(
-        func.lower(entries.reference).like(like, escape="\\"),
-        *(
-            func.lower(func.coalesce(entries[name], "")).like(like, escape="\\")
-            for name in _SEARCHED
-        ),
+        holds(entries.reference, word),
+        *(holds(func.coalesce(entries[name], ""), word) for name in _SEARCHED),
     )
 
 

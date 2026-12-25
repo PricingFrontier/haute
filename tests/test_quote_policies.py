@@ -642,6 +642,23 @@ def test_a_search_takes_what_is_typed_as_it_is_written_whatever_its_case(
     assert [row.reference for row in page.policies] == found
 
 
+def test_a_search_finds_the_quotes_holding_a_word_and_no_other_in_any_alphabet(
+    book: QuoteBook,
+) -> None:
+    """Some of these are letters that SQL Server's older collations do not know, and some have a
+    small letter that the database and Python do not agree on."""
+    words = ["Harbour", "Știința", "İstanbul", "ΑΙΓΑΙΟΣ", "ភ្នំពេញ", "አዲስአበባ", "\U0001f6a2", "\u2693"]
+    for number, word in enumerate(words, 1):
+        make(book, f"Q-{number}", values=policy_values(insured=f"{word} Line"))
+
+    found = {
+        word: [row.reference for row in book.policies(actor=ANA, search=word).policies]
+        for word in words
+    }
+
+    assert found == {word: [f"Q-{number}"] for number, word in enumerate(words, 1)}
+
+
 def test_a_policy_that_keeps_changing_as_it_is_read_is_read_again_and_then_refused(
     book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
