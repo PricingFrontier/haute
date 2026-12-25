@@ -626,6 +626,48 @@ def test_the_docs_sql_reads_what_each_entry_charged(book: QuoteBook, store: Targ
     assert (str(day)[:10], premium, total) == (str(inception)[:10], 1000.1, 1075.6)
 
 
+def test_the_docs_sql_counts_the_quotes_now_on_offer_alone(book: QuoteBook, store: Target) -> None:
+    _, on_offer = documented_sql("Example queries")
+    for of_the_page, of_the_form in {
+        "vessels AS v": "items AS v",
+        "v.vessel_type": "v.described",
+        "v.vessel_premium": "v.item_premium",
+    }.items():
+        assert of_the_page in on_offer
+        on_offer = on_offer.replace(of_the_page, of_the_form)
+
+    def final(reference: str | None, source: Source | None = None, **details: Any) -> Any:
+        values = {**TYPED, "quote_details": [{**TYPED["quote_details"][0], **details}]}
+        made = make(book, reference, source=source, values=values)  # type: ignore[arg-type]
+        document = {**DOCUMENT, "transaction_details": PRICED}
+        return _final(book, save(book, made, values=values, document=document))
+
+    def counted() -> list[tuple[Any, ...]]:
+        return sorted((row[0], row[1], row[2]) for row in sql(store, on_offer))
+
+    # A draft is no offer, and one offer holds a crane and a truck.
+    _saved(book, make(book, "D-1", values=TYPED))
+    final("K-1")
+    assert counted() == [("Crane", 1, 200.0), ("Truck", 1, 312.4)]
+
+    # One archived keeps its stage.
+    archived = final("L-1")
+    book.archive("L-1", 1, version=archived.version, actor=ANA)
+    assert counted() == [("Crane", 1, 200.0), ("Truck", 1, 312.4)]
+
+    # Two options of one reference are both offers, until one of them is bound.
+    first = final("B-1")
+    second = final(None, Source("B-1", first.option, "alternative"))
+    assert counted() == [("Crane", 3, 600.0), ("Truck", 3, pytest.approx(937.2))]
+    bind(book, second)
+    assert counted() == [("Crane", 1, 200.0), ("Truck", 1, 312.4)]
+
+    # The policy's renewal, in its next term, is on offer beside it.
+    renewal = Source("B-1", second.option, "renewal", continues=True)
+    final(None, renewal, inception_date="2028-01-01", expiry_date="2028-12-31")
+    assert counted() == [("Crane", 2, 400.0), ("Truck", 2, 624.8)]
+
+
 def test_the_docs_sql_reads_what_was_booked_by_whom_and_what_was_taken_back(
     book: QuoteBook, store: Target
 ) -> None:

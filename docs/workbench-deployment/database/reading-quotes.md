@@ -30,7 +30,7 @@ Every row holds the quote's reference (**quote_reference**, or the name your sch
 
 ## Example queries
 
-Say which quotes you mean in every query. The tables hold drafts, offers and policies alike, and an MTA holds the whole policy again, so a sum over every row counts the same cover more than once.
+Say which quotes you mean in every query. The tables hold drafts, offers, policies and archived quotes alike, and an MTA holds the whole policy again, so a sum over every row counts the same cover more than once.
 
 The premium written with each broker, refunds taken off. Join tables on the reference and **quote_option**:
 
@@ -51,8 +51,18 @@ FROM quote_details AS d
 JOIN vessels AS v ON v.quote_reference = d.quote_reference
                  AND v.quote_option = d.quote_option
 WHERE d.stage = 'final'
+  AND CAST(d.archived AS INTEGER) = 0
+  AND NOT EXISTS (
+    SELECT 1
+    FROM quote_details AS b
+    WHERE b.quote_reference = d.quote_reference
+      AND COALESCE(b.term, 1) = COALESCE(d.term, 1)
+      AND b.stage = 'bound'
+  )
 GROUP BY v.vessel_type;
 ```
+
+A quote marked final stays `final` when it is archived, and when another option is bound instead of it, so the query leaves both out.
 
 ## Policies and their changes
 
