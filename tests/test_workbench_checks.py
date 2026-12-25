@@ -18,6 +18,7 @@ from openpyxl import load_workbook
 from haute._json_safe import to_json_safe
 from haute._quote_store._rows import input_rows, output_rows, with_outputs
 from haute._workbench_amounts import TRANSACTION_NAME
+from haute._workbench_change import charged_amounts
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
@@ -146,8 +147,10 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
         "w_slip",
         priced,
         {**own, **(case["tables"] or {})},
-        charge_of(
-            *((case.get("charged") or {}).get(n) for n in ("premium_charged", "fee_charged"))
+        charged_amounts(
+            charge_of(
+                *((case.get("charged") or {}).get(n) for n in ("premium_charged", "fee_charged"))
+            )
         ),
     )
 
