@@ -1225,10 +1225,15 @@ Out of scope:
     stands, on SQL Server and PostgreSQL; SQLite, which cannot, gets a note and the change is
     manual (2026-11-23, reversing 2026-11-07's additions only for types). The script is one
     transaction, so a value that does not convert stops it and nothing changes, additions
-    included; so does a number that would be rounded, which the engines convert without a
-    word: before a number's type changes, the script looks for one that is another once
-    converted and back. quote_details' and the identity's types and a table of other rows are never
-    changed. A many-row table's index, known by its place in the primary key whatever it is
+    included; so does one the new type would change, which the engines convert without a
+    word: SQL Server cuts 12.5 to 12, takes a blank or a lone minus for 0 and any number for a
+    tick, and writes a number as text to six digits, and either reads 08/02/2026 by its own
+    setting. So before a type changes the script holds the table and looks for a value that is
+    another once converted, by converting it back or by how it is written: a text becoming a
+    number is written plainly, and one becoming a Date year first. No engine turns a number or
+    a True/false into a Date or a Date into either, so such a change is manual on every one, as
+    any is on SQLite: a note says to change the type back or give the field a new name. quote_details' and the
+    identity's types and a table of other rows are never changed. A many-row table's index, known by its place in the primary key whatever it is
     named, moves the key with it (2026-11-23, reversing 2026-11-07's rule for keys too): a
     key column of the index's type and comparison under another name, no column holding the
     index's name, is renamed for the index, keeping its values and the key; a table keyed by

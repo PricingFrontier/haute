@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 
 from haute._quote_store import _migrate, offline_plan, open_book, render_sql, store_url
+from haute._quote_store._providers import PROVIDERS
+from haute._quote_store._review import review_plan
 from haute._quote_store._rows import KEPT_KEY
 from haute._quote_store._schema import structure
 from haute._workbench_form import FormSpec, with_own_tables
@@ -239,24 +241,45 @@ def test_a_retype_is_the_engines_alter_in_place_with_its_note() -> None:
 
     postgresql = script(form(POLICY), retyped, "postgresql")
     assert "-- policy.value changes from DOUBLE PRECISION to BIGINT" in postgresql
-    assert "ALTER TABLE policy ALTER COLUMN value TYPE BIGINT USING value::BIGINT" in postgresql
+    converted = "ALTER TABLE policy ALTER COLUMN value TYPE BIGINT USING CAST(value AS BIGINT)"
     back = "WHERE CAST(CAST(value AS BIGINT) AS DOUBLE PRECISION) <> value"
-    assert 0 < postgresql.index(back) < postgresql.index("ALTER COLUMN")
+    # The table is held from the check to the change, so no value is saved between them.
+    held = "LOCK TABLE policy IN ACCESS EXCLUSIVE MODE"
+    assert 0 < postgresql.index(held) < postgresql.index(back) < postgresql.index(converted)
 
     sqlserver = script(form(POLICY), retyped, "mssql")
     assert "-- policy.value changes from FLOAT(53) to BIGINT" in sqlserver
     assert "ALTER TABLE policy ALTER COLUMN value BIGINT NULL" in sqlserver
-    back = "WHERE CAST(CAST(value AS BIGINT) AS FLOAT(53)) <> value"
+    back = "policy WITH (TABLOCKX) WHERE CAST(CAST(value AS BIGINT) AS FLOAT(53)) <> value"
     assert 0 < sqlserver.index(back) < sqlserver.index("ALTER COLUMN")
-
-    # What is no number is converted by the engine alone, which stops at what it cannot.
-    typed = script(form(POLICY), form(table("policy", column("region", "int"))), "mssql")
-    assert "ALTER COLUMN region" in typed and "sp_executesql" not in typed
 
     # SQLite cannot change a column's type: the note says what to do, and no statement tries.
     sqlite = script(form(POLICY), retyped)
     assert "which SQLite cannot do\n-- in place" in sqlite
     assert "ALTER COLUMN" not in sqlite
+
+
+@pytest.mark.parametrize("dialect", ["sqlite", "postgresql", "mssql"])
+@pytest.mark.parametrize(
+    ("was", "to"),
+    [each for kind in ("int", "float", "bool") for each in ((kind, "date"), ("date", kind))],
+)
+def test_a_type_change_no_database_makes_is_a_note_and_a_change_made_by_hand(
+    was: str, to: str, dialect: str
+) -> None:
+    before = form(table("policy", column("region"), column("value", was)))
+    after = form(table("policy", column("region"), column("value", to), column("extra")))
+    planned = _migrate.plan(structure(after), structure(before))
+
+    written = render_sql(planned, after, dialect, additions_only=True)
+
+    assert "which no database converts: change the type back" in written.replace("\n-- ", " ")
+    # The rest of the script runs: the column added beside it is, and nothing tries the change.
+    assert "ALTER COLUMN" not in written and "extra" in written
+    provider = PROVIDERS["sqlserver" if dialect == "mssql" else dialect]
+    changes = review_plan(planned, after, provider, additions_only=True)
+    [change] = [each for each in changes if each.kind == "retype column"]
+    assert change.disposition == "manual" and "give the field a new name" in change.description
 
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql", "mssql"])
@@ -286,14 +309,11 @@ def test_additions_only_sql_keeps_old_columns_and_keys_and_converts_types(dialec
     # value, kept under its name, is converted in place where the engine can; SQLite cannot.
     converted = {
         "sqlite": "which SQLite cannot do\n-- in place",
-        "postgresql": "ALTER TABLE policy ALTER COLUMN value TYPE BIGINT USING value::BIGINT",
+        "postgresql": "ALTER COLUMN value TYPE BIGINT USING CAST(value AS BIGINT)",
         "mssql": "ALTER TABLE policy ALTER COLUMN value BIGINT NULL",
     }
     assert converted[dialect] in written
     assert ("ALTER COLUMN" in written) is (dialect != "sqlite")
-    from haute._quote_store._providers import PROVIDERS
-    from haute._quote_store._review import review_plan
-
     provider = PROVIDERS["sqlserver" if dialect == "mssql" else dialect]
     review = review_plan(planned, proposed, provider, additions_only=True)
     manual = {change.column for change in review if change.disposition == "manual"}
@@ -317,9 +337,6 @@ def test_additions_only_sql_keeps_old_columns_and_keys_and_converts_types(dialec
 def test_additions_only_sql_omits_invalid_names_but_keeps_valid_additions(
     provider_name: str,
 ) -> None:
-    from haute._quote_store._providers import PROVIDERS
-    from haute._quote_store._review import review_plan
-
     provider = PROVIDERS[provider_name]
     long_name = "field_" + "x" * 128
     base = form(POLICY)
@@ -351,9 +368,6 @@ def test_additions_only_sql_omits_invalid_names_but_keeps_valid_additions(
 def test_additions_only_sql_adds_a_renamed_and_retyped_column_at_its_new_type(
     dialect: str,
 ) -> None:
-    from haute._quote_store._providers import PROVIDERS
-    from haute._quote_store._review import review_plan
-
     base = form(table("policy", column("region"), column("value", "float")))
     proposed = form(table("policy", column("region"), column("amount", "int")))
     before = structure(base)

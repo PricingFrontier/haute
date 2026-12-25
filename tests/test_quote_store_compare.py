@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -185,11 +186,11 @@ def test_review_distinguishes_generated_type_changes_from_manual_key_migrations(
     assert "Integer" in change.description
     if target.backend == "sqlite":
         assert change.disposition == "manual"
-        assert "this SQL does not perform it" in change.description
+        assert "rebuild the column and copy its values manually" in change.description
         assert "ALTER TABLE" not in sql(target, retyped, comparison)
     else:
         assert change.disposition == "sql"
-        assert "Review value conversion" in change.description
+        assert "or that the new type would change, stops the script" in change.description
         assert "ALTER TABLE" in sql(target, retyped, comparison)
 
     many = form(
@@ -516,43 +517,150 @@ def test_a_value_the_export_cannot_convert_stops_it_changing_nothing(server: Tar
     assert server.read("SELECT drivers FROM policy") == [("n/a",)]
 
 
+#: A value that stops the script, nothing changed.
+STOPS = "stops"
+#: What a change of a field's type makes of each value its column holds, a day as its ISO text
+#: and True/false as 1 or 0. The engines agree but where a mapping says what each does.
+RETYPED: dict[tuple[str, str], dict[Any, Any]] = {
+    ("int", "str"): {0: "0", -7: "-7", 1000000: "1000000", 2**53 + 1: "9007199254740993"},
+    ("int", "float"): {0: 0.0, 1000000: 1000000.0, 2**53 + 1: STOPS, 2**63 - 1: STOPS},
+    ("int", "bool"): {0: 0, 1: 1, 2: STOPS, -1: STOPS},
+    ("float", "str"): {
+        0.5: "0.5",
+        2.0: "2",
+        123456.0: "123456",
+        # SQL Server writes a number to six digits, a round million as 1e+006.
+        1000000.0: {"sqlserver": STOPS, "postgresql": "1000000"},
+        1234567.89: {"sqlserver": STOPS, "postgresql": "1234567.89"},
+        0.00001: STOPS,
+        1e15: STOPS,
+    },
+    ("float", "int"): {0.0: 0, 1000000.0: 1000000, 0.5: STOPS, 800000.5: STOPS, 1e300: STOPS},
+    ("float", "bool"): {0.0: 0, 1.0: 1, 0.5: STOPS, 2.0: STOPS},
+    ("str", "int"): {
+        "0": 0,
+        "-7": -7,
+        "12345678901234567": 12345678901234567,
+        **dict.fromkeys(("", "-", "+5", "007", "12.5", "n/a"), STOPS),
+    },
+    ("str", "float"): {
+        "0": 0.0,
+        "-12.50": -12.5,
+        "1234567.89": 1234567.89,
+        **dict.fromkeys(("", "-", "007", "1e5", "1,000", "12345678901234567", "NaN"), STOPS),
+    },
+    ("str", "bool"): {
+        "true": 1,
+        "False": 0,
+        "1": 1,
+        "0": 0,
+        "yes": {"sqlserver": STOPS, "postgresql": 1},
+        **dict.fromkeys(("", "-", "12"), STOPS),
+    },
+    ("str", "date"): {
+        "2026-02-08": "2026-02-08",
+        **dict.fromkeys(("", "08/02/2026", "8 Feb 2026", "20260208", "today", "infinity"), STOPS),
+    },
+    ("bool", "str"): {
+        True: {"sqlserver": "1", "postgresql": "true"},
+        False: {"sqlserver": "0", "postgresql": "false"},
+    },
+    ("bool", "int"): {True: 1, False: 0},
+    ("bool", "float"): {True: 1.0, False: 0.0},
+    ("date", "str"): {date(2026, 2, 8): "2026-02-08"},
+}
+#: A server set to read and write days another way than the one the test's login is given.
+DAYS_FIRST = {"sqlserver": "SET LANGUAGE British;", "postgresql": "SET datestyle = 'SQL, DMY';"}
+
+
+def written_as(value: Any, backend: str) -> str:
+    """*value* as a statement on *backend* writes it."""
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return str(int(value)) if backend == "sqlserver" else str(value).lower()
+    return repr(value) if isinstance(value, int | float) else f"'{value}'"
+
+
+def holding(server: Target, values: list[Any]) -> list[tuple[Any]]:
+    """``policy.value`` made to hold each of *values* in a quote's row, as it then reads."""
+    for number, value in enumerate(values):
+        held = written_as(value, server.backend)
+        server.run(f"UPDATE policy SET value = {held} WHERE quote_reference = 'A-{number}'")
+    return server.read("SELECT value FROM policy ORDER BY quote_reference")
+
+
 @pytest.mark.parametrize(
-    ("kind", "held", "exact_on"),
-    [("int", "800000.5", ()), ("str", "1234567.89", ("postgresql",))],
+    ("was", "to", "settings"),
+    [
+        *((*pair, {}) for pair in RETYPED),
+        *((*pair, DAYS_FIRST) for pair in RETYPED if "date" in pair),
+    ],
 )
-def test_a_number_the_export_would_round_stops_it_changing_nothing(
-    server: Target, kind: str, held: str, exact_on: tuple[str, ...]
+def test_a_type_change_keeps_every_value_or_stops_with_nothing_changed(
+    server: Target, was: str, to: str, settings: dict[str, str]
 ) -> None:
-    """SQL Server cuts 800000.5 to a whole number and writes 1234567.89 as 1.23457e+006, and
-    PostgreSQL rounds the first, none of them an error."""
-    made_from_sql(server, RELEASED)
-    quote(server, RELEASED, "A-1", value=held)
-    retyped = form(table("policy", column("region"), column("drivers"), column("value", kind)))
-    written = exported(server, retyped)
+    """An engine converts a value with no error whatever it makes of it: SQL Server cuts 12.5
+    to 12, takes a blank for 0 and 08/02/2026 for 2 August, and PostgreSQL rounds 12.5."""
+    before = form(table("policy", column("region"), column("value", was)))
+    after = form(table("policy", column("region"), column("value", to)))
+    answers = {
+        value: answer[server.backend] if isinstance(answer, dict) else answer
+        for value, answer in RETYPED[was, to].items()
+    }
+    kept = {value: answer for value, answer in answers.items() if answer is not STOPS}
+    made_from_sql(server, before)
+    for number in range(len(kept) + 1):
+        quote(server, before, f"A-{number}")
+    script = settings.get(server.backend, "") + exported(server, after)
 
-    if server.backend in exact_on:
-        server.script(written)
-        assert server.read("SELECT value FROM policy") == [(held,)]
+    # Each value that would become another, among those that would not and an empty one.
+    for value in answers.keys() - kept.keys():
+        held = holding(server, [value, *kept])
+        with pytest.raises(Exception, match=r"(?i)policy\.value holds|invalid input|error|range"):
+            server.script(script)
+        assert server.read("SELECT value FROM policy ORDER BY quote_reference") == held
+        opens(server, before)
+
+    holding(server, [None, *kept])
+    server.script(script)
+
+    converted = server.read("SELECT value FROM policy ORDER BY quote_reference")
+    assert converted == [(None,), *((answer,) for answer in kept.values())]
+    opens(server, after)
+
+
+@pytest.mark.parametrize(
+    ("made", "to", "held", "becomes"),
+    [
+        ("DECIMAL(18, 4)", "float", "12.34", 12.34),
+        ("DECIMAL(18, 4)", "int", "12.34", STOPS),
+        ("DECIMAL(28, 10)", "float", "1234567890.0123456789", STOPS),
+        ("DATETIME2|TIMESTAMP", "date", "'2026-02-08 00:00'", "2026-02-08"),
+        ("DATETIME2|TIMESTAMP", "date", "'2026-02-08 10:30'", STOPS),
+    ],
+)
+def test_a_column_its_owner_made_of_another_type_is_converted_as_exactly(
+    server: Target, made: str, to: str, held: str, becomes: Any
+) -> None:
+    made_from_sql(server, RELEASED)
+    quote(server, RELEASED, "A-1")
+    sql_type = made.split("|")[0 if server.backend == "sqlserver" else -1]
+    server.run("ALTER TABLE policy DROP COLUMN value")
+    server.run(f"ALTER TABLE policy ADD value {sql_type}")
+    server.run(f"UPDATE policy SET value = {held}")
+    before = server.read("SELECT value FROM policy")
+    after = form(table("policy", column("region"), column("drivers"), column("value", to)))
+    script = exported(server, after)
+
+    if becomes is STOPS:
+        with pytest.raises(Exception, match=r"policy\.value holds a"):
+            server.script(script)
+        assert server.read("SELECT value FROM policy") == before
         return
-    with pytest.raises(Exception, match=r"policy\.value holds a number .* would round"):
-        server.script(written)
-
-    policy = catalogue(server).table("policy")
-    assert policy is not None
-    value = policy.column("value")
-    assert value is not None and value.kind == "float"
-    assert server.read("SELECT value FROM policy") == [(float(held),)]
-
-
-def test_a_whole_number_held_as_a_decimal_is_converted_to_an_integer(server: Target) -> None:
-    made_from_sql(server, RELEASED)
-    quote(server, RELEASED, "A-1", value="800000")
-    retyped = form(table("policy", column("region"), column("drivers"), column("value", "int")))
-
-    server.script(exported(server, retyped))
-
-    opens(server, retyped)
-    assert server.read("SELECT value FROM policy") == [(800000,)]
+    server.script(script)
+    assert server.read("SELECT value FROM policy") == [(becomes,)]
+    opens(server, after)
 
 
 def test_the_export_converts_no_identity_column(server: Target) -> None:
@@ -832,6 +940,35 @@ def test_an_index_value_too_long_for_the_index_stops_the_export_changing_nothing
     made = catalogue(server).table("perils")
     assert made is not None and made.primary_key == (*IDENTITY, "quote_row")
     assert server.read("SELECT peril, quote_row FROM perils") == [(long, 1)]
+
+
+def test_an_index_value_another_as_the_indexs_type_stops_the_export_changing_nothing(
+    server: Target,
+) -> None:
+    """A key a type change would alter is another row's, or no longer the one typed."""
+    lanes = table(
+        "lanes",
+        {"name": "lane", "type": "int", "index": "typed"},
+        column("cover", "float"),
+        rows="many",
+    )
+    release = form(table("policy", column("region")), lanes)
+    _kept_by_row_number(server, {"lanes": ["7, 1.5, 1"]}, release)
+    server.run("ALTER TABLE lanes DROP COLUMN lane")
+    server.run("ALTER TABLE lanes ADD lane VARCHAR(10)")
+    server.run("UPDATE lanes SET lane = '007'")
+    written = exported(server, release)
+    assert "DROP CONSTRAINT" in written
+
+    with pytest.raises(Exception, match=r"lanes\.lane holds a text that is not a whole number"):
+        server.script(written)
+
+    made = catalogue(server).table("lanes")
+    assert made is not None and made.primary_key == (*IDENTITY, "quote_row")
+    server.run("UPDATE lanes SET lane = '7'")
+    server.script(written)
+    assert server.read("SELECT lane, cover FROM lanes") == [(7, 1.5)]
+    opens(server, release)
 
 
 def _vehicles_of(index: str, other: str) -> dict[str, Any]:

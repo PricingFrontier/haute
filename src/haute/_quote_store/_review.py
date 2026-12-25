@@ -13,12 +13,14 @@ from typing import Literal
 from haute._quote_store._catalogue import Catalogue
 from haute._quote_store._compare import Rename
 from haute._quote_store._migrate import (
+    NEVER_CONVERTS,
     Plan,
     Step,
     StepKind,
     _structure_column,
     addition_problem,
     held_back,
+    never_converts,
     retype_superseded,
 )
 from haute._quote_store._providers import Provider
@@ -94,17 +96,19 @@ def _describe(
             before = _structure_column(plan.before, step)
             after = _structure_column(plan.recorded, step)
             old = before.get("sql_type", _TYPES.get(before["type"], before["type"]))
-            description = f"Change {old} to {_TYPES[after['type']]}. "
-            if provider.dialect == "sqlite":
+            if never_converts(before["type"], after["type"]):
                 disposition = "manual"
-                description += (
-                    "SQLite needs a table/column rebuild and data migration; "
-                    "this SQL does not perform it."
+                description = f"Change {old} to {_TYPES[after['type']]}, {NEVER_CONVERTS}."
+            elif provider.dialect == "sqlite":
+                disposition = "manual"
+                description = (
+                    f"Change {old} to {_TYPES[after['type']]}. SQLite cannot change a column's "
+                    "type in place: rebuild the column and copy its values manually."
                 )
             else:
-                description += (
-                    "Review value conversion before running; "
-                    "a value that cannot convert stops the script."
+                description = (
+                    f"Change {old} to {_TYPES[after['type']]}. A value that cannot convert, or "
+                    "that the new type would change, stops the script."
                 )
         case "reshape table":
             disposition = "manual"

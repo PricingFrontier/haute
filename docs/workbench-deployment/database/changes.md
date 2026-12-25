@@ -35,7 +35,7 @@ The script for a type change alters a column the running release reads. In each 
 Run the script first, then roll the release out straight away, one environment at a time:
 
 1. Change the type in **Schema**, export the script and keep the file ([Exporting the SQL](#exporting-the-sql)).
-2. Run the script on the environment's database. It converts every value or none: if a value can't convert, or is a number that would be rounded, it stops with nothing changed and no quote closed, so you can put the value right and run it again.
+2. Run the script on the environment's database. It converts every value or none: if a value can't convert, or would be another value once converted, it stops with nothing changed and no quote closed, so you can put the value right and run it again ([Exporting the SQL](#exporting-the-sql) lists what it stops at).
 3. Roll the release out to that environment. Its quotes are closed from when the script has run until the release is out.
 
 On `dev`, run the script when you make the change, so `haute app serve` opens your quotes. On staging, run it just before you merge. On production, run it just before you start the production rollout.
@@ -61,7 +61,21 @@ The script:
 
 - creates new tables and columns;
 - changes a column the database holds under the field's name to the field's type, converting each value as it stands. That works on SQL Server and PostgreSQL. SQLite can't change a column's type, so there the script says how to rebuild the column instead;
-- runs as one transaction: if a value can't convert (`n/a` in a column becoming Integer), or is a number that would be rounded (`12.5`), it stops and nothing changes, additions included. SQL Server rounds a number becoming Text to six digits, so it stops at `1234567.89`: add a field under a new name instead, and copy the values into it yourself.
+- runs as one transaction: if a value can't convert (`n/a` in a column becoming Integer), or the new type would change it, the script stops and nothing changes, additions included.
+
+A type change stops at these values, naming the column:
+
+| The field becomes | It stops at |
+|---|---|
+| Integer | A number that isn't whole (`12.5`). A text not written like `1250`: blank, `1,250`, `007` |
+| Decimal | A text not written like `1250.5`, or of more than 15 digits |
+| True/false | A number other than 0 and 1. On SQL Server, a text other than `true`, `false`, `1` and `0` |
+| Date | A text not written like `2026-02-08`: databases differ on whether `08/02/2026` is in February or August |
+| Text | A number the database would write differently. SQL Server keeps six digits, so it stops at `1234567.89` and at a round million |
+
+Put the values right in SQL and run it again. Where you can't, add a field under a new name instead, and copy the values into it yourself.
+
+No database turns a number or a True/false into a Date, or a Date into either. The script leaves such a column as it is and says so: change the type back, or give the field a new name.
 
 A renamed field becomes a new, empty column of its type. The old column and its values stay intact, even if you chose it in **Renamed from**. Moving the values across is manual work in SQL.
 

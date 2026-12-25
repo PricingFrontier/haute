@@ -119,8 +119,8 @@ export function fieldDatabaseIssues(
         const narrow = DATABASE_TYPES[found.kind] === expectedType
         const retype = answer.changes.find((each) => each.kind === "retype column" && each.table === table.name && each.column === column.name)
         const action = retype?.disposition === "sql"
-          ? `Export SQL ${narrow ? "widens" : "converts"} this column. Run the query on this database; a value that cannot convert stops it, changing nothing.`
-          : retype !== undefined ? "SQLite cannot change a column's type in place: rebuild the column and copy its values manually."
+          ? `Export SQL ${narrow ? "widens" : "converts"} this column. Run the query on this database; a value that cannot convert, or that the new type would change, stops it, changing nothing.`
+          : retype !== undefined ? retype.description
             : narrow ? "Widen the database column as SQL details shows. Export SQL leaves its type unchanged."
               : identity || keptWhole(table, column)
                 ? `Convert this database column to ${expectedType} manually after checking its values; Haute has a fixed type.`
