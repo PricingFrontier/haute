@@ -168,6 +168,7 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 
 - A renewal that keeps the reference can be bound once the term before it has a bound quote. Its inception date can't be before the day that term ends: its expiry, or its cancellation's date.
 - You can make several options of a renewal, by renewing again or with **Create alternative**. Once one of them is bound, renew that one.
+- A renewal starts from the policy as it stands when you press **Renew**. An MTA actioned after that isn't in it, and the app doesn't say so: before you bind the renewal, type the change into it too, or renew again from the MTA.
 - The Quotes page lists the policy by the term it is in, and moves on to the renewal the day it begins.
 - **To extend a policy,** renew it under its own reference from the day after it expires, for the extra days, and check that the premium is for those days alone. A bound policy's own dates can't be changed.
 - A renewal under a new reference is linked both ways: **Renewed to** on the old policy's page and **Renewed from** on the new one's.
