@@ -72,6 +72,14 @@ class Amounts:
     fee: float | None = None
 
 
+def refund_places(places: int, term: Iterable[Amounts]) -> int:
+    """The decimal places a cancellation of what the *term* was charged is made to: *places*, or
+    as many as any of it was charged to where the project showed more then, so that what was
+    charged is what goes back."""
+    charges = [amount for charged in term for amount in (charged.premium, charged.fee)]
+    return max([places, *map(_written_places, charges)])
+
+
 @dataclass(frozen=True, slots=True)
 class Period:
     """The days a policy runs, the first and the last both counted."""
@@ -191,13 +199,11 @@ def cancellation_charges(
     """What a cancellation charges: the unused share of each premium the *term* was charged, given
     back, or *override* typed over it; all of the term's fees given back where *refund_fees*
     says; and the *fee* typed on it. *dates* are as an MTA's are (:func:`mta_charges`). It is
-    worked out to *places*, or to as many as the term was charged to where the project showed more
-    then, so that what was charged is what goes back."""
+    worked out to *places*, or to as many as the term was charged to (:func:`refund_places`)."""
     unknown = next((entry.label for entry in term if entry.charged is None), None)
     why = None if unknown is None else f"{unknown} holds no amounts"
     held = [(entry.effective, entry.charged) for entry in term if entry.charged is not None]
-    charges = [amount for _, charged in held for amount in (charged.premium, charged.fee)]
-    places = max([places, *map(_written_places, charges)])
+    places = refund_places(places, (charged for _, charged in held))
     premium: float | None = None
     if why is None and not isinstance(dates, str):
         refund = sum(

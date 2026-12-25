@@ -4525,7 +4525,8 @@ Eight columns hold what it charges, the same eight in every project (decided wit
   amount is rounded to those places once, half away from zero, as it enters the table: one the pipeline
   fills by the Workbench Output as it fills it, a typed one as it is read, a charge as it is worked
   out. So what the pipeline's answer shows, what a sum uses, what is stored and what a later change
-  reads are one number.
+  reads are one number. One typed on a cancellation is stored and checked as it was typed, and
+  charged to the places the cancellation is rounded to (Rounding, below).
 - **Each of Haute's fourteen columns**, the six before these and the eight, is made as the form
   loads, as the quote's identity is, keeps its name, type and place, and takes a label, a group, help
   and a placeholder from the project. They are placed on sheets and exports as any column.
@@ -4616,7 +4617,8 @@ effect, and never more than 1.
 - **Rounding.** Old, new and the term's charges are already rounded, as they entered the table. The
   sum is rounded once, and an unused share never. A cancellation is rounded to as many places as any
   charge of its term holds, where the project has shown fewer since, so a policy that never was gives
-  back all it was charged and nothing is left on it.
+  back all it was charged and nothing is left on it. What is typed on one is too: a refund of
+  1,234.56 typed in a project that has shown whole amounts since goes back as 1,234.56.
 - **Exact arithmetic.** The sums are made on exact fractions of the numbers as they are written, never
   on binary floats, so a half is a half. One module does them; the browser never does, and shows what
   the server answers.
@@ -4813,7 +4815,7 @@ sheet, stands what it charges. An analyst places nothing for it.
 
 | When | Said |
 |---|---|
-| On the effective date's rates and no premium typed over, a row is taken off or the premium's charge is below 0 | "What is taken off is refunded at 8 August 2026's rates, not at what was paid." |
+| An MTA on the effective date's rates changes or takes off something the policy held, and no premium is typed over | "Anything taken off is refunded at 8 August 2026's rates, which may not be what was paid." |
 | The charge would take what the term was charged of the premium, or of its fees, below 0 | "This refunds more premium than was charged.", or "This refunds more in fees than was charged." |
 | A cancellation's total is above 0 | "This cancellation charges the customer." |
 
@@ -4846,7 +4848,7 @@ version's inputs, its earliest day and the term's charges.
 |---|---|
 | New quote, MTA | `full_term_premium` is Required, and so is `fee` on a new quote |
 | MTA, cancellation | The rules the project gives `fee` |
-| MTA | `effective_date`: Required, and the period. `rates_basis`: Required, and one of its two values. `premium_charged`: "Could not be worked out: type what it charges" |
+| MTA | `effective_date`: Required, and the period. `rates_basis`: Required, and one of its two values. `premium_charged`: "Could not be worked out: type what it charges", but not where the pipeline left `full_term_premium` empty, which no charge typed stands in for |
 | Cancellation | `effective_date`: Required, and the period unless from inception. `cancellation_reason`: Required. `premium_charged`, said as an MTA's, and `fee_charged`: "Could not be worked out: untick Refund fees" |
 | Either change | `override_reason`: Required once the premium is typed over |
 

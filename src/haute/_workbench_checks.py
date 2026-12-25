@@ -54,6 +54,7 @@ from haute._workbench_form import (
 from haute._workbench_tables import allowed_values
 from haute._workbench_transaction import (
     FEE_CHARGED,
+    FULL_TERM_PREMIUM,
     OVERRIDE_REASON,
     PREMIUM_CHARGED,
     PREMIUM_OVERRIDE,
@@ -191,6 +192,7 @@ def quote_checks(
         # A many-row table's rows are named by its index; a one-row table has none.
         index = table.index
         own: Mapping[str, tuple[CheckKind, ...]] = {}
+        unpriced = table.name == TRANSACTION_NAME and _blank(tested[0].get(FULL_TERM_PREMIUM))
         if table.name == TRANSACTION_NAME and entry != "new":
             own = CHANGE_CHECKS[entry]
             if tested[0].get(PREMIUM_OVERRIDE) is not None:
@@ -203,6 +205,9 @@ def quote_checks(
                 if kind == "period" and undated:
                     continue
                 value = tested[0].get(column.name)
+                if kind == "charged" and entry == "mta" and _blank(value) and unpriced:
+                    # Not worked out for want of the premium, which is asked for below.
+                    continue
                 within = period if kind == "period" else None
                 passed = in_period(_iso(value), period) if within else not _blank(value)
                 checks.append(Check(kind, table.name, column.name, passed, period=within))

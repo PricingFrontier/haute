@@ -7343,7 +7343,7 @@
       ]
     },
     {
-      "name": "an MTA that is not priced has nothing it charges",
+      "name": "an MTA that is not priced needs its premium, and is not asked for what it charges",
       "values": {
         "quote_details": [
           {
@@ -7415,10 +7415,140 @@
           "rows": []
         },
         {
-          "kind": "charged",
+          "kind": "range",
           "table": "transaction_details",
-          "column": "premium_charged",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
           "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA the pipeline leaves without a premium is asked for that alone",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": null,
+        "fee_charged": 0.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
           "rows": []
         },
         {
@@ -7453,7 +7583,160 @@
           "kind": "required",
           "table": "policy",
           "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA the pipeline leaves without a premium still needs it once what it charges is typed over",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception",
+            "premium_override": "40",
+            "override_reason": "Agreed"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 40.0,
+        "fee_charged": 0.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "override_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
           "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
           "rows": []
         },
         {
@@ -8098,6 +8381,107 @@
           "table": "transaction_details",
           "column": "fee",
           "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "override_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a fee typed on a cancellation is held to its rules as it is typed, since what it gives back may have been charged to more places",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-12-31",
+            "cancellation_reason": "Sold",
+            "premium_override": "-30",
+            "override_reason": "Agreed",
+            "fee": "25.004"
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -30.0,
+        "fee_charged": 25.0
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": false,
           "rows": []
         },
         {

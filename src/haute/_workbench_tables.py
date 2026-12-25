@@ -1147,8 +1147,9 @@ def _record(
     """Row *number*'s values in *columns* of *table* by column name, or nothing when nothing was
     typed in them: a numbered index holds the row's number, a typed one left blank nothing, and
     an amount of ``transaction_details`` is rounded to the table's decimal places. In a
-    row *held* as a cancellation's is, its cells say which boxes are unticked, and one left out
-    holds nothing."""
+    row *held* as a cancellation's is, its cells say which boxes are unticked, one left out
+    holds nothing, and an amount is as typed: what it gives back may have been charged to more
+    places than the table has now (:func:`haute._workbench_charge.refund_places`)."""
     typing = [row.get(column.name) for column in columns if column.index != "numbered"]
     if not any(_filled(raw) or (held and raw is False) for raw in typing):
         return {}
@@ -1160,7 +1161,7 @@ def _record(
         elif isinstance(raw, str) and trim_typed(raw):
             # Typed text, even in a box: a column whose type changed keeps what was typed.
             value = _typed(column.type, trim_typed(raw))
-            places = _amount_places(table, column)
+            places = None if held else _amount_places(table, column)
             if places is not None and isinstance(value, float):
                 value = rounded_amount(value, places)
             record[column.name] = value

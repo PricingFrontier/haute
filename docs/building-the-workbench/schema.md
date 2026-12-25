@@ -239,7 +239,7 @@ A refund is negative. Added up over the bound quote and its actioned changes, **
 
 The schema lists the last three under **Worked out by Haute**. None of the eight can be renamed, given another type, moved or removed, and you can give each a label, a group and help. You needn't put the underwriter's on a sheet: the app shows them [above the sheets](underwriter-app.md#what-it-charges). To show the premium on a sheet, use **full_term_premium** from this table rather than keep a second one in a table of your own.
 
-The format and decimal places you set on **full_term_premium** hold for every amount here, and each is rounded to them.
+The format and decimal places you set on **full_term_premium** hold for every amount here, and each is rounded to them. If you show fewer places later, a cancellation still gives back exactly what was charged.
 
 **fee** also takes these, for the fees the underwriter types:
 

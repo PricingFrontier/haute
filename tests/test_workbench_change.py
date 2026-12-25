@@ -396,6 +396,40 @@ class TestTheExamples:
         assert answer.total == -53.23
         assert (answer.premium.before, answer.fee.before) == (100.5, 2.98)
 
+    def test_a_refund_typed_as_it_was_charged_goes_back_as_typed(self) -> None:
+        """Whatever the project shows since: some of the fees go back by typing them."""
+        spec = FORM.model_dump(mode="json", by_alias=True)
+        own = next(t for t in spec["schema"]["tables"] if t["name"] == "transaction_details")
+        own["outputs"][0]["decimal_places"] = 0
+        whole = FormSpec.model_validate(spec)
+        term = [
+            {"option": 1, "from": "2026-01-01", "premium_charged": 1234.56, "fee_charged": 40.5}
+        ]
+
+        def refunded(premium: str, fee: str) -> tuple[float | None, ...]:
+            sheets = {"transaction_type": "cancellation", "effective_date": "2026-01-01"}
+            typed = {"premium_override": premium, "override_reason": "All of it", "fee": fee}
+            read = quote_request(whole, {"transaction_details": [{**sheets, **typed}]})
+            made = {**cancellation(term, on="2026-01-01"), **read}
+            entry = entry_of(whole, made)
+            answer = work_out(entry, price_entry(entry, rated, said)).answer
+            return answer.premium_override, answer.premium.charged, answer.fee.charged, answer.total
+
+        assert refunded("-1234.56", "-40.50") == (-1234.56, -1234.56, -40.5, -1275.06)
+        # To no more places than it was charged to.
+        assert refunded("-1234.5678", "-40.504") == (-1234.57, -1234.57, -40.5, -1275.07)
+        # An MTA's, which gives nothing back that was charged before, to the places shown.
+        change = quote_request(
+            whole,
+            {
+                "transaction_details": [
+                    {"transaction_type": "mta", "premium_override": "-100.56", "fee": "10.4"}
+                ]
+            },
+        )
+        assert change["transaction_details"]["premium_override"] == -101
+        assert change["transaction_details"]["fee"] == 10
+
     def test_cancelled_from_inception_the_policy_costs_the_fees_or_nothing(self) -> None:
         """Dated by the tick, whatever date came with it, and before the MTA it cancels."""
         change = worked(mta(FERRY, TUG, SECOND_TUG))
@@ -611,11 +645,20 @@ class TestWhatChanged:
 
 class TestNotices:
     def test_what_is_taken_off_at_the_effective_dates_rates_is_said(self) -> None:
-        off = "What is taken off is refunded at 8 August 2026's rates, not at what was paid."
+        off = (
+            "Anything taken off is refunded at 8 August 2026's rates, which may not be what was "
+            "paid."
+        )
         assert worked(mta(FERRY, basis="Effective date")).answer.notices == [off]
         swapped = mta(FERRY, {**TUG, "vessel": "New tug"}, basis="Effective date")
         assert worked(swapped).answer.notices == [off]
+        # One worth less, though another worth more leaves something to pay.
+        risen = mta({**FERRY, "worth": 4000}, {**TUG, "worth": 9000}, basis="Effective date")
+        assert (worked(risen).answer.premium.charged or 0) > 0
+        assert worked(risen).answer.notices == [off]
         assert worked(mta(FERRY)).answer.notices == []
+        # Where something is only added, nothing goes back.
+        assert worked(mta(FERRY, TUG, SECOND_TUG, basis="Effective date")).answer.notices == []
         # Typed over, what goes back is what the underwriter said, at no day's rates.
         agreed = mta(FERRY, basis="Effective date", amounts={"premium_override": -1600})
         assert worked(agreed).answer.notices == []

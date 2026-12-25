@@ -451,14 +451,14 @@ def test_an_mta_whose_old_details_cannot_be_priced_is_actioned_on_what_is_typed(
 def test_an_mta_the_pipeline_does_not_price_is_not_actioned_on_a_typed_charge(
     book: QuoteBook,
 ) -> None:
+    """Nor told to type one, which would not let it be actioned."""
     quote = _change(book, _bound(book))
-    typed = {"premium_override": "10", "override_reason": "Agreed"}
 
-    quote = _price(book, quote, full_term_premium=None, typed=typed)
-
-    with pytest.raises(QuoteNotReadyError) as refused:
-        action(book, quote)
-    assert refused.value.failing == ["transaction_details.Full-term premium needs a value"]
+    for typed in ({}, {"premium_override": "10", "override_reason": "Agreed"}):
+        quote = _price(book, quote, full_term_premium=None, typed=typed)
+        with pytest.raises(QuoteNotReadyError) as refused:
+            action(book, quote)
+        assert refused.value.failing == ["transaction_details.Full-term premium needs a value"]
 
 
 def _fees(store: Target) -> list[tuple[Any, ...]]:

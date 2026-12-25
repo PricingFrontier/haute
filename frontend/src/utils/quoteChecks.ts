@@ -23,7 +23,7 @@ import type { ChargedAmounts } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
 import { earliestChange, ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
-import { amountCharged, chargedAmounts, FEE_CHARGED, isMoney, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES, roundedAmount } from "./transactionDetails"
+import { amountCharged, chargedAmounts, FEE_CHARGED, FULL_TERM_PREMIUM, isMoney, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES, roundedAmount } from "./transactionDetails"
 import { dayText } from "./isoDate"
 import { KEPT_KEY, rowFilled, typedIndexValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"
@@ -89,8 +89,8 @@ const typedSame = (column: SchemaColumn, text: string): string => {
   return read === null ? `text:${text}` : `number:${String(read)}`
 }
 
-/** Whether a typed cell passes a rule of its input `column` of `table`, as the server reads the value stored for it, an amount of Haute's rounded as it is stored. */
-function typedPasses(kind: CheckKind, table: SchemaTable, column: SchemaColumn, value: SampleValue | undefined, rowHeld: boolean): boolean {
+/** Whether a typed cell passes a rule of its input `column` of `table`, as the server reads the value stored for it on an entry of `type`: an amount of Haute's rounded as it is stored, but on a cancellation, which gives back what may have been charged to more places. */
+function typedPasses(kind: CheckKind, table: SchemaTable, column: SchemaColumn, type: TransactionType, value: SampleValue | undefined, rowHeld: boolean): boolean {
   // A tick box in a row holding anything is stored ticked or not, and false is a value; a
   // one-row table's row with nothing typed in it holds null.
   if (column.type === "bool") return rowHeld
@@ -100,7 +100,7 @@ function typedPasses(kind: CheckKind, table: SchemaTable, column: SchemaColumn, 
   if (kind === "allowed") return column.options.some((option) => typedSame(column, trimTyped(option)) === typedSame(column, text))
   const read = readTypedNumber(text) ?? (readTypedWhole(text) === null ? null : Number(readTypedWhole(text)))
   if (read === null) return false
-  const number = isMoney(table, column.name) && column.decimal_places !== null ? roundedAmount(read, column.decimal_places) : read
+  const number = type !== "cancellation" && isMoney(table, column.name) && column.decimal_places !== null ? roundedAmount(read, column.decimal_places) : read
   return (column.min === null || number >= column.min) && (column.max === null || number <= column.max)
 }
 
@@ -194,11 +194,14 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
     // The reason is asked for once a change's premium is typed over.
     const reason: Record<string, readonly CheckKind[]> = type !== "new" && cellText(row, PREMIUM_OVERRIDE) !== null ? { [OVERRIDE_REASON]: ["required"] } : {}
     const own: Readonly<Record<string, readonly CheckKind[]>> = isTransaction(table) ? { ...CHANGE_CHECKS[type], ...reason } : {}
+    // What an MTA without its premium charges is not worked out for want of it, which is asked for alone.
+    const unpriced = type === "mta" && !pricedPasses("required", held[0]?.priced?.[FULL_TERM_PREMIUM])
     for (const column of tableColumns(table)) {
       const output = isOutputColumn(table, column)
       if (output && type === "cancellation") continue
       for (const kind of own[column.name] ?? []) {
         if (kind === "period" && undated) continue
+        if (kind === "charged" && unpriced && amountCharged(price?.charged ?? null, column.name) === null) continue
         const check = { kind, table: table.name, column: column.name, rows: [] }
         if (kind === "period") checks.push({ ...check, passed: inPeriod(cellText(row, column.name), period), period })
         else checks.push({ ...check, passed: kind === "charged" ? amountCharged(price?.charged ?? null, column.name) !== null : cellText(row, column.name) !== null })
@@ -206,7 +209,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
       const off = !output && (hidden.has(columnKey(table.name, column.name)) || isLockedInput(table, column, type))
       const priced = isPricedOn(table, column.name, type)
       for (const kind of kinds(column, off, priced)) {
-        const failing = held.filter((row) => !(output || priced ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, table, column, row.typed[column.name], row.filled)))
+        const failing = held.filter((row) => !(output || priced ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, table, column, type, row.typed[column.name], row.filled)))
         checks.push({ kind, table: table.name, column: column.name, passed: failing.length === 0, rows: table.rows === "many" ? failing.map((row) => row.name) : [] })
       }
     }

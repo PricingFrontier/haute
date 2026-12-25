@@ -36,6 +36,7 @@ from haute._workbench_charge import (
     cancellation_charges,
     mta_charges,
     quote_charges,
+    refund_places,
     rounded_amount,
     summed,
 )
@@ -191,6 +192,11 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
         }
     own = _typed_charge(form, kind, request)
     places = amount_places(form)
+    if version is not None and kind == "cancellation":
+        places = refund_places(
+            places,
+            (Amounts(held.premium_charged, held.fee_charged) for held in version.charges or ()),
+        )
 
     def amount(name: str) -> float | None:
         return None if (value := own.get(name)) is None else rounded_amount(value, places)
@@ -578,11 +584,14 @@ def _notices(entry: Entry, worked: Charges, changed: list[ChangedInput]) -> list
         entry.compared is not None
         and entry.rates == EFFECTIVE_RATES
         and entry.override is None
-        and (premium < 0 or any(each.change == "removed" for each in changed))
+        and any(each.change != "added" for each in changed)
         and not isinstance(entry.dates, str)
     ):
+        # Whether that day's rates differ from those it was sold on is not known here.
         day = day_text(entry.dates.effective.isoformat())
-        notices.append(f"What is taken off is refunded at {day}'s rates, not at what was paid.")
+        notices.append(
+            f"Anything taken off is refunded at {day}'s rates, which may not be what was paid."
+        )
     so_far = _so_far(entry)
     for charge, paid, what in (
         (premium, so_far.premium, "premium"),
