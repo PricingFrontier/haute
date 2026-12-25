@@ -23,7 +23,6 @@ from pydantic import ValidationError
 from haute._quote_store import PricedOutputs, offline_plan, open_book
 from haute._quote_store._rows import KEPT_KEY
 from haute._quote_store._schema import STORE_COLUMN_NAMES, _named, store_schema, structure
-from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_folder import FormFolderNameError, read_form_document
 from haute._workbench_folder_files import TableFile
 from haute._workbench_form import (
@@ -37,6 +36,7 @@ from haute._workbench_form import (
     render_form,
     with_own_tables,
 )
+from haute._workbench_transaction import TRANSACTION_NAME
 from tests._store_servers import Target, backends, database
 from tests._workbench_helpers import enable, form_folder, write_files, write_form
 

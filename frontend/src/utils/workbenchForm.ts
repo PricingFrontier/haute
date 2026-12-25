@@ -94,7 +94,7 @@ import {
   type PricedRows,
   type RowsByTable,
 } from "./sheetValues"
-import { FEE, hauteColumnTakes, isFee, isHauteColumn, isTransaction, REFUND_FEES, withAmountsShown } from "./transactionAmounts"
+import { FEE, hauteColumnTakes, isFee, isHauteColumn, isTransaction, REFUND_FEES, withAmountsShown } from "./transactionDetails"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { keyCollisions } from "./workbenchTables"
 import {

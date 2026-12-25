@@ -14,7 +14,6 @@ import pytest
 from pydantic import ValidationError
 
 from haute._explore_pivots import PIVOT_DECIMAL_PLACES_MAX
-from haute._workbench_amounts import ENTRY_COLUMNS, TRANSACTION_NAME
 from haute._workbench_config import WorkbenchConfig
 from haute._workbench_folder import read_form_document
 from haute._workbench_form import (
@@ -47,6 +46,7 @@ from haute._workbench_form import (
     transaction_table,
     with_own_tables,
 )
+from haute._workbench_transaction import ENTRY_COLUMNS, TRANSACTION_NAME
 from tests._workbench_helpers import form_files, write_files
 
 

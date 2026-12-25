@@ -1,5 +1,5 @@
 {
-  "about": "What transaction_details holds and who types what, which haute._workbench_amounts and the view's transactionAmounts.ts both answer (tests/test_workbench_amounts.py, transactionAmounts.test.ts).",
+  "about": "What transaction_details holds and who types what, which haute._workbench_transaction and the view's transactionDetails.ts both answer (tests/test_workbench_transaction.py, transactionDetails.test.ts).",
   "table": {
     "given": {
       "inputs": [

@@ -24,13 +24,6 @@ from haute._json_values import JsonValueError, json_value
 from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
-from haute._workbench_amounts import (
-    FEE_CHARGED,
-    PREMIUM_CHARGED,
-    TOTAL_CHARGED,
-    TRANSACTION_NAME,
-    unread_on,
-)
 from haute._workbench_charge import Charges
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
@@ -62,6 +55,13 @@ from haute._workbench_tables import (
     sheet_cell,
     starting_value,
     typed_index_problems,
+)
+from haute._workbench_transaction import (
+    FEE_CHARGED,
+    PREMIUM_CHARGED,
+    TOTAL_CHARGED,
+    TRANSACTION_NAME,
+    unread_on,
 )
 from haute._workbench_visibility import visibility
 
@@ -394,7 +394,7 @@ def with_outputs(
 
 def _unread(rows: Mapping[str, Rows]) -> frozenset[str]:
     """The columns of ``transaction_details`` the pipeline fills on some entries and not on the
-    one *rows* are (:func:`haute._workbench_amounts.unread_on`)."""
+    one *rows* are (:func:`haute._workbench_transaction.unread_on`)."""
     transaction = next(iter(rows.get(TRANSACTION_NAME) or ()), {})
     return unread_on(entry_type(transaction.get(TRANSACTION_TYPE)) or "new")
 

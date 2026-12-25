@@ -38,7 +38,6 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 from haute._typed_numbers import trim_typed
-from haute._workbench_amounts import CHARGE_NAMES, HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_form import (
     TRANSACTION_TYPE,
     CollectionWidget,
@@ -69,6 +68,7 @@ from haute._workbench_form import (
     worked_out,
 )
 from haute._workbench_tables import _filled, _typed, preset_rows
+from haute._workbench_transaction import CHARGE_NAMES, HAUTE_NAMES, TRANSACTION_NAME
 
 #: The values typed into the sheets: rows by table name, each a cell (text, or a tick) by
 #: column name, as the sample holds them.

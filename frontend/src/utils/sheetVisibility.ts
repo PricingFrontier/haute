@@ -23,7 +23,7 @@ import {
   withPresetRows,
   type RowsByTable,
 } from "./sheetValues"
-import { isFee, isHauteColumn } from "./transactionAmounts"
+import { isFee, isHauteColumn } from "./transactionDetails"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 
 export type ConditionTest = Condition["op"]

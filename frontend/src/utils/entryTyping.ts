@@ -10,7 +10,7 @@
  */
 import type { SchemaColumn, SchemaTable } from "../api/types"
 import { TRANSACTION_NAME, type EntryDetailName, isEntryDetail, isManagedDetail, QUOTE_DETAILS, QUOTE_DETAILS_NAME, type TransactionType } from "./quoteIdentity"
-import { chargeTypedOn, isChargeColumn, isChargeWorkedOut, isFee, isHauteColumn, isTransaction } from "./transactionAmounts"
+import { chargeTypedOn, isChargeColumn, isChargeWorkedOut, isFee, isHauteColumn, isTransaction } from "./transactionDetails"
 
 type Table = Pick<SchemaTable, "name" | "inputs" | "outputs">
 type Named = Pick<SchemaColumn, "name">

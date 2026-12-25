@@ -18,9 +18,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from haute._workbench_amounts import HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
 from haute._workbench_tables import input_tables, key_text, request_columns
+from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
 
 #: A value as a request's JSON holds it.
 Value = str | int | float | bool | None

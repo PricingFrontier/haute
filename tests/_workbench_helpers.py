@@ -12,7 +12,6 @@ from typing import Any
 
 from haute._config_validation import FORM_GIVEN_KEYS
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
-from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_change import ChargeLine, EntryCharge
 from haute._workbench_folder import folder_files
 from haute._workbench_form import (
@@ -22,6 +21,7 @@ from haute._workbench_form import (
     with_own_tables,
 )
 from haute._workbench_tables import WorkbenchTables, output_tables, parse_workbench_tables
+from haute._workbench_transaction import TRANSACTION_NAME
 
 #: Where a test project's pipeline is, and so its form folder.
 PIPELINE = "rating/main.py"

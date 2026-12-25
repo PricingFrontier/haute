@@ -5,8 +5,8 @@
  * premium for the full term and the entry's fee; what the underwriter types over the premium,
  * why, and whether a cancellation refunds the fees; and, worked out by Haute, the premium and the
  * fee it charges and their total. The columns a project adds follow Haute's, and are any other
- * table's: nothing here charges one. The server's rules are `src/haute/_workbench_amounts.py`,
- * held to one set of examples with these (`fixtures/transactionAmounts.json`). Who types which
+ * table's: nothing here charges one. The server's rules are `src/haute/_workbench_transaction.py`,
+ * held to one set of examples with these (`fixtures/transactionDetails.json`). Who types which
  * column of Haute's two tables on which entry is `entryTyping`'s.
  */
 import type { ChargedAmounts, EntryCharge, SchemaColumn, SchemaTable } from "../api/types"

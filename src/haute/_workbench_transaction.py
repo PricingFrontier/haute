@@ -76,7 +76,7 @@ _CHARGE_INPUTS: tuple[tuple[str, _ColumnType], ...] = (
 #: The columns that hold what an entry charges, and the entries an underwriter types each on:
 #: none for one the pipeline or Haute fills. A request holds those typed alone, which are Haute's
 #: to read and never the pipeline's. The view holds the same (``CHARGE_TYPED_ON`` in
-#: ``frontend/src/utils/transactionAmounts.ts``).
+#: ``frontend/src/utils/transactionDetails.ts``).
 CHARGE_TYPED_ON: Mapping[str, frozenset[TransactionType]] = {
     FULL_TERM_PREMIUM: frozenset(),
     FEE: frozenset({"mta", "cancellation"}),

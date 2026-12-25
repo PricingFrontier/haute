@@ -26,7 +26,6 @@ from typing import Any
 from urllib.parse import quote as url_quoted
 from urllib.parse import urlsplit
 
-from haute._workbench_amounts import HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
@@ -43,6 +42,7 @@ from haute._workbench_form import (
     with_own_tables,
 )
 from haute._workbench_tables import quote_request, sheet_cell
+from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
 
 #: The most rows an Import fills a table with.
 IMPORT_ROW_LIMIT = 10_000

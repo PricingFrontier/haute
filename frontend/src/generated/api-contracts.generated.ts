@@ -7536,7 +7536,7 @@ export interface WorkbenchAppQuoteSaveRequest {
 }
 /**
  * What an entry charges, by the names of the columns of ``transaction_details`` that hold it
- * (:data:`haute._workbench_amounts.WORKED_OUT`), each None where it is not known: what a page
+ * (:data:`haute._workbench_transaction.WORKED_OUT`), each None where it is not known: what a page
  * sends back of an :class:`EntryCharge` it showed.
  */
 export interface ChargedAmounts {

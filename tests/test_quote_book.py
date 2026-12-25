@@ -38,10 +38,10 @@ from haute._quote_store import (
     open_book,
 )
 from haute._quote_store._store import writing
-from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_charge import OldPremium
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
+from haute._workbench_transaction import TRANSACTION_NAME
 from tests._store_servers import Target, backends, configured, database
 from tests._workbench_helpers import AMOUNTS, entry_rows
 

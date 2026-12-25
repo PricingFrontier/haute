@@ -16,8 +16,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from haute._workbench_amounts import FEE, TRANSACTION_NAME
 from haute._workbench_form import identity_names, raw_reference
+from haute._workbench_transaction import FEE, TRANSACTION_NAME
 
 #: A number has moved when it differs from the value before by more than this part of it: a
 #: millionth of a percent, as the endpoint's impact counts a change.

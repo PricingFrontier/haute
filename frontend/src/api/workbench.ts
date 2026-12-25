@@ -16,7 +16,7 @@
 
 import { expectGeneratedContract } from "../types/generatedContractValidation"
 import { post, postRawStream, request } from "./client"
-import { chargedAmounts } from "../utils/transactionAmounts"
+import { chargedAmounts } from "../utils/transactionDetails"
 import type {
   EntryCharge,
   FormSpec,

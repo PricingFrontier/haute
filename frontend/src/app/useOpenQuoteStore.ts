@@ -32,7 +32,7 @@ import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { answer, ask, newest, requestKind, under, watch, type Part } from "../utils/answers"
 import { QUOTE_DETAILS, referenceName, transactionType } from "../utils/quoteIdentity"
 import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
-import { chargedAmounts } from "../utils/transactionAmounts"
+import { chargedAmounts } from "../utils/transactionDetails"
 import {
   applyBlock,
   endorsementKey,

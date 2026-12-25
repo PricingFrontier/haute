@@ -22,7 +22,6 @@ from pydantic import (
     model_validator,
 )
 
-from haute._workbench_amounts import FEE, FULL_TERM_PREMIUM, HAUTE_NAMES, MONEY, SHOWN_AS
 from haute._workbench_form import (
     DEFAULT_REFERENCE,
     DETAILS_TYPED,
@@ -59,6 +58,7 @@ from haute._workbench_form import (
     managed_details,
     reference_problem,
 )
+from haute._workbench_transaction import FEE, FULL_TERM_PREMIUM, HAUTE_NAMES, MONEY, SHOWN_AS
 
 #: A table's, a column's or a component's name: an ASCII identifier.
 NAME_PATTERN = r"[A-Za-z_][A-Za-z0-9_]*"

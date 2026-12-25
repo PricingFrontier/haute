@@ -26,7 +26,6 @@ from pydantic import ValidationError
 from haute._input_files import without_bom
 from haute._json_files import render_json_bytes
 from haute._output_assembler import render_output_document
-from haute._workbench_amounts import TRANSACTION_NAME, WORKED_OUT
 from haute._workbench_change import (
     charged_amounts,
     entry_of,
@@ -65,6 +64,7 @@ from haute._workbench_tables import (
     priced_tables,
     sheet_cell,
 )
+from haute._workbench_transaction import TRANSACTION_NAME, WORKED_OUT
 
 if TYPE_CHECKING:
     from haute._workbench_app import ResolvedRelease

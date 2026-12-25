@@ -33,7 +33,6 @@ from haute._graph_utils import is_frame_label
 from haute._json_safe import carried_whole, non_finite_float_token, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
-from haute._workbench_amounts import CHARGE_NAMES, FEE, MONEY, TRANSACTION_NAME
 from haute._workbench_charge import rounded_amount
 from haute._workbench_form import (
     PREVIOUS_KEY,
@@ -56,11 +55,12 @@ from haute._workbench_form import (
     table_reference,
     typed_on,
 )
+from haute._workbench_transaction import CHARGE_NAMES, FEE, MONEY, TRANSACTION_NAME
 from haute.errors import HauteError
 
 if TYPE_CHECKING:
-    from haute._workbench_amounts import TransactionType
     from haute._workbench_form import FormSpec, PreviousVersion, SchemaColumn, SchemaTable
+    from haute._workbench_transaction import TransactionType
 
 #: Each column type's dtype in a frame. ``tests/test_workbench_tables.py`` holds it equal to
 #: the Quote Input's, so a step reads either input's columns alike.

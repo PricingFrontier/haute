@@ -26,7 +26,6 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, TypeGuard
 
 from haute import _workbench_rollout as rollouts
-from haute._workbench_amounts import FEE_CHARGED, PREMIUM_CHARGED, TOTAL_CHARGED
 from haute._workbench_compare import (
     Move,
     SharedFields,
@@ -52,6 +51,7 @@ from haute._workbench_rollout import (
     HttpAnswer,
     Post,
 )
+from haute._workbench_transaction import FEE_CHARGED, PREMIUM_CHARGED, TOTAL_CHARGED
 
 #: The whole run, every request and wait included.
 IMPACT_TIMEOUT_SECONDS = 600

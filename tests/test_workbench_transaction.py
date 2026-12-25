@@ -12,16 +12,6 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from haute._workbench_amounts import (
-    CHARGE_NAMES,
-    HAUTE_NAMES,
-    MONEY,
-    TRANSACTION_NAME,
-    WORKED_OUT,
-    TransactionType,
-    priced_on,
-    unread_on,
-)
 from haute._workbench_charge import rounded_amount
 from haute._workbench_config import WorkbenchConfig
 from haute._workbench_folder import folder_files, form_from_files
@@ -49,12 +39,22 @@ from haute._workbench_tables import (
     starting_value,
     stored_quote,
 )
+from haute._workbench_transaction import (
+    CHARGE_NAMES,
+    HAUTE_NAMES,
+    MONEY,
+    TRANSACTION_NAME,
+    WORKED_OUT,
+    TransactionType,
+    priced_on,
+    unread_on,
+)
 from haute._workbench_visibility import condition_fits
 from tests._workbench_helpers import tables_form
 
 FIXTURE = (
     Path(__file__).resolve().parents[1]
-    / "frontend/src/utils/__tests__/fixtures/transactionAmounts.json"
+    / "frontend/src/utils/__tests__/fixtures/transactionDetails.json"
 )
 EXAMPLES: dict[str, Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))
 TABLE = EXAMPLES["table"]

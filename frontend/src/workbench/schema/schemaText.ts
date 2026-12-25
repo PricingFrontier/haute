@@ -5,7 +5,7 @@ import { INPUT_STYLE } from "../../components/form"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, tableColumns } from "../../utils/quoteIdentity"
 import { formattedNumber } from "../../utils/sheetValues"
-import { FULL_TERM_PREMIUM, isChargeWorkedOut, isFee, isMoney } from "../../utils/transactionAmounts"
+import { FULL_TERM_PREMIUM, isChargeWorkedOut, isFee, isMoney } from "../../utils/transactionDetails"
 import { columnDefaults } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 

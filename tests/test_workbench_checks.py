@@ -17,12 +17,12 @@ from openpyxl import load_workbook
 
 from haute._json_safe import to_json_safe
 from haute._quote_store._rows import input_rows, output_rows, with_outputs
-from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_change import charged_amounts
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_tables, previewed_quote
+from haute._workbench_transaction import TRANSACTION_NAME
 from haute._workbench_visibility import visibility
 from tests._workbench_helpers import AMOUNTS, charge_of
 

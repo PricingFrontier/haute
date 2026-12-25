@@ -20,7 +20,6 @@ from urllib.parse import quote as url_quoted
 
 from haute._json_safe import MAX_SAFE_INTEGER, to_json_safe
 from haute._json_values import JsonValueError, json_value
-from haute._workbench_amounts import TRANSACTION_NAME
 from haute._workbench_change import ChargedAmounts
 from haute._workbench_checks import quote_checks
 from haute._workbench_config import WorkbenchError
@@ -47,6 +46,7 @@ from haute._workbench_tables import (
     quote_request_rows,
     stored_quote,
 )
+from haute._workbench_transaction import TRANSACTION_NAME
 from haute._workbench_visibility import visibility
 
 #: The custom property of a workbook the app exports naming the release that priced it.

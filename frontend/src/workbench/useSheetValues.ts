@@ -30,7 +30,7 @@ import { ENTRY_DETAILS, entryDetails, TRANSACTION_NAME, QUOTE_DETAILS, QUOTE_DET
 import { sampleEarliest } from "../utils/policyChange"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
-import { amountCharged, chargedAmounts, isChargeWorkedOut, isFee, isPricedOn, isTransaction } from "../utils/transactionAmounts"
+import { amountCharged, chargedAmounts, isChargeWorkedOut, isFee, isPricedOn, isTransaction } from "../utils/transactionDetails"
 import { withSampleCell, withSampleRows, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 import { holdsOutput } from "../utils/workbenchTables"
 

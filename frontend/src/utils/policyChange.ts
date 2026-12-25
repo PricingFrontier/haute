@@ -24,7 +24,7 @@ import {
 import { isUntyped, keptWhole, typedOn } from "./entryTyping"
 import { rowFilled, startingValue, withPresetRows } from "./sheetValues"
 import { columnKey, sheetVisibility } from "./sheetVisibility"
-import { FEE, isChargeColumn, isTransaction } from "./transactionAmounts"
+import { FEE, isChargeColumn, isTransaction } from "./transactionDetails"
 import { withTyped, type SampleRow } from "./workbenchForm"
 
 type PreviousVersion = NonNullable<FormSpec["previous"]>

@@ -23,8 +23,8 @@ export const QUOTE_DETAILS_NAME = "quote_details"
 
 /**
  * The name of Haute's own table of what each entry of the quotes is and charges, second in every
- * form (`TRANSACTION_NAME` in `haute._workbench_amounts`): `ENTRY_COLUMNS` lead it, and what it
- * charges is `transactionAmounts`'.
+ * form (`TRANSACTION_NAME` in `haute._workbench_transaction`): `ENTRY_COLUMNS` lead it, and what it
+ * charges is `transactionDetails`'.
  */
 export const TRANSACTION_NAME = "transaction_details"
 

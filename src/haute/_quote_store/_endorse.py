@@ -34,7 +34,6 @@ from haute._quote_store._rows import (
 )
 from haute._quote_store._store import QuoteNotReadyError, QuoteStoreError
 from haute._typed_numbers import trim_typed
-from haute._workbench_amounts import HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_checks import Check, CheckKind, broken_rules, check_text
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
@@ -50,6 +49,7 @@ from haute._workbench_form import (
     typed_on,
 )
 from haute._workbench_tables import _typed, numbered_value, preset_rows
+from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_visibility import visibility
 
 #: A change as the history keeps it: a cell's ``table``, ``row``, ``column``, ``before`` and

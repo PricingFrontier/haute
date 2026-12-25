@@ -164,9 +164,9 @@ const NOT_TYPED: Record<string, string> = {
     "a Decimal type's scale, matched by its pattern from the type's name",
   "frontend/src/utils/indexText.ts::pythonFloat::parse::Number(exponentText)":
     "the exponent of a number's own text",
-  "frontend/src/utils/transactionAmounts.ts::roundedAmount::parse::Number(`${cut}e-${places}`)":
+  "frontend/src/utils/transactionDetails.ts::roundedAmount::parse::Number(`${cut}e-${places}`)":
     "an amount's own digits, already cut to its decimal places",
-  "frontend/src/utils/transactionAmounts.ts::roundedAmount::parse::Number(exponent)":
+  "frontend/src/utils/transactionDetails.ts::roundedAmount::parse::Number(exponent)":
     "a number's own exponent, as String writes it",
   "frontend/src/utils/sheetVisibility.ts::dayNumber::parse::Number(day.slice(0, 4))":
     "a day's digits, held to YYYY-MM-DD",

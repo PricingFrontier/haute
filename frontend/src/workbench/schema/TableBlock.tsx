@@ -20,7 +20,7 @@ import useWorkbenchViewStore, { type SchemaDetails } from "../../stores/useWorkb
 import { isHautes } from "../../utils/entryTyping"
 import { type Block, isQuoteKey } from "../../utils/quoteIdentity"
 import { columnKey } from "../../utils/sheetVisibility"
-import { isChargeWorkedOut, isHauteColumn } from "../../utils/transactionAmounts"
+import { isChargeWorkedOut, isHauteColumn } from "../../utils/transactionDetails"
 import { addSchemaColumn, buttonUses, createSchemaColumn, conditionUses, fieldUses, isQuoteDetails, keptUses, moveSchemaColumn, moveSchemaTable, nameTaken, removeSchemaTable, setSchemaTableRows, updateSchemaTable } from "../../utils/workbenchForm"
 import { DatabaseMark } from "../StoreCompare"
 import { TableDatabaseDetails } from "../ColumnDatabaseDetails"

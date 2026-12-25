@@ -13,7 +13,7 @@ sheets hide for the quote's values are not checked: nobody could put it right. A
 are always checked, as the pipeline fills it whatever the sheets show. The premium of
 ``transaction_details`` is Required on every entry the pipeline prices, and so is the fee on a new
 quote, which the pipeline fills there though it is an input
-(``haute._workbench_amounts.priced_on``), so an amount the pipeline failed to work out is
+(``haute._workbench_transaction.priced_on``), so an amount the pipeline failed to work out is
 never taken for none. The fee's own rules are those of what is typed, on an MTA or a cancellation.
 
 An MTA and a cancellation have checks of their own, made whatever the sheets hide: Required on
@@ -39,15 +39,6 @@ from datetime import date
 from typing import Any, Literal
 
 from haute._typed_numbers import read_typed_number, read_typed_whole
-from haute._workbench_amounts import (
-    FEE_CHARGED,
-    OVERRIDE_REASON,
-    PREMIUM_CHARGED,
-    PREMIUM_OVERRIDE,
-    REFUND_FEES,
-    TRANSACTION_NAME,
-    priced_on,
-)
 from haute._workbench_form import (
     POLICY_DATES,
     TRANSACTION_TYPE,
@@ -61,6 +52,15 @@ from haute._workbench_form import (
     locked_inputs,
 )
 from haute._workbench_tables import allowed_values
+from haute._workbench_transaction import (
+    FEE_CHARGED,
+    OVERRIDE_REASON,
+    PREMIUM_CHARGED,
+    PREMIUM_OVERRIDE,
+    REFUND_FEES,
+    TRANSACTION_NAME,
+    priced_on,
+)
 
 #: Which of a column's rules a check is of, the period a change's effective date is in, or that
 #: a change has what it charges for a field.

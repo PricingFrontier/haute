@@ -12,7 +12,7 @@ import useWorkbenchPricingStore, { type SamplePrice } from "../../stores/useWork
 import policyChange from "../../utils/__tests__/fixtures/policyChange.json"
 import fixture from "../../utils/__tests__/fixtures/quoteChecks.json"
 import { appSetColumns, columnKey } from "../../utils/sheetVisibility"
-import { chargedAmounts } from "../../utils/transactionAmounts"
+import { chargedAmounts } from "../../utils/transactionDetails"
 import { renameReference } from "../../utils/workbenchForm"
 import { useQuoteValues, useSampleValues } from "../useSheetValues"
 import { transactionTable, detailsTable } from "./fixtures"

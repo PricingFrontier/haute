@@ -15,7 +15,7 @@ import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore, { type SchemaDetails } from "../../stores/useWorkbenchViewStore"
 import useStoreCompareStore from "../../stores/useStoreCompareStore"
 import { type Block, isManagedDetail, isQuoteKey, tableColumns, tableReference } from "../../utils/quoteIdentity"
-import { isHauteColumn } from "../../utils/transactionAmounts"
+import { isHauteColumn } from "../../utils/transactionDetails"
 import {
   buttonUses,
   keptUses,

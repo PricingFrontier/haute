@@ -16,7 +16,7 @@ its option, which the app sets too). Its structure is Haute's and a form that ch
 refused; a form read or saved without it has it added, and one holding its columns as an
 earlier Haute wrote them has the newer ones added after them, the one exception to nothing
 migrating, so a project written before either takes them on. Second is Haute's
-``transaction_details`` (``haute._workbench_amounts``), what each entry of the quotes is and
+``transaction_details`` (``haute._workbench_transaction``), what each entry of the quotes is and
 charges, added the same way: Haute's columns lead it, and the project adds its own after them.
 Every table but ``quote_details`` leads with the quote's identity, its reference and option,
 locked, added the same way to a table without it unless a column of the table's own holds
@@ -48,7 +48,8 @@ from pydantic import (
 from haute._explore_pivots import PIVOT_DECIMAL_PLACES_MAX
 from haute._hashing import content_hash_bytes
 from haute._json_safe import to_json_safe
-from haute._workbench_amounts import (
+from haute._workbench_config import WorkbenchError
+from haute._workbench_transaction import (
     CHARGE_NAMES,
     CHARGE_TYPED_ON,
     EFFECTIVE_RATES,
@@ -65,7 +66,6 @@ from haute._workbench_amounts import (
     priced_on,
     raw_transaction,
 )
-from haute._workbench_config import WorkbenchError
 
 #: The column types of the Quote Input's tables (``haute._api_input_schema.ColumnType``).
 ColumnType = Literal["int", "float", "str", "bool", "date"]
@@ -1053,7 +1053,7 @@ class SchemaTable(_Strict):
     def priced_inputs(self, kind: TransactionType | None = None) -> list[SchemaColumn]:
         """Its inputs that pricing fills all the same on an entry of *kind*, or on any while None,
         which its answer holds beside the outputs: the fee of Haute's ``transaction_details``, on
-        a new quote (:func:`haute._workbench_amounts.priced_on`)."""
+        a new quote (:func:`haute._workbench_transaction.priced_on`)."""
         if self.name != TRANSACTION_NAME or FEE not in priced_on(kind or "new"):
             return []
         return [column for column in self.inputs if column.name == FEE]
@@ -1414,8 +1414,8 @@ class FormSpec(_Strict):
     def _holds_what_each_entry_charges(cls, data: Any) -> Any:
         """Every form holding ``quote_details`` holds Haute's ``transaction_details`` after it,
         Haute's columns leading it as the form gives them and the project's own after them
-        (:func:`haute._workbench_amounts.raw_transaction`), added to one from before it. The quote's
-        identity is given it as to every table
+        (:func:`haute._workbench_transaction.raw_transaction`), added to one from before it. The
+        quote's identity is given it as to every table
         (:meth:`_gives_every_table_the_quote_identity`), which runs after this, a model's
         before-validators running from the last to the first. The caller's data is left as it
         was."""
@@ -1674,7 +1674,7 @@ VERSION_DETAILS = ("quote_name", *POLICY_DATES)
 def entry_details(rows: Mapping[str, Any]) -> dict[str, Any]:
     """What an entry's *rows*, by table name, say of it, by column name: its ``quote_details``
     with the columns of ``transaction_details`` that say what it is over them
-    (:data:`haute._workbench_amounts.ENTRY_NAMES`). Every rule that goes by both reads this one
+    (:data:`haute._workbench_transaction.ENTRY_NAMES`). Every rule that goes by both reads this one
     mapping. Neither the quote's reference nor a column a project adds takes one of their names,
     so none stands for another. A table's row is the row itself or the one row of its list; one of
     neither shape says nothing. The view holds the same: ``entryDetails`` in

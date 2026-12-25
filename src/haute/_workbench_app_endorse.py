@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from haute._json_safe import to_json_safe
-from haute._workbench_amounts import CHARGE_NAMES, TRANSACTION_NAME
 from haute._workbench_form import FormSpec, SchemaColumn, SchemaTable, TransactionType
+from haute._workbench_transaction import CHARGE_NAMES, TRANSACTION_NAME
 from haute.deploy._validators import response_changes
 
 #: The rows a warning of a many-row table's column shows, the first of them; it counts the rest.

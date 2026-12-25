@@ -15,10 +15,10 @@ from fastapi.testclient import TestClient
 import haute._workbench_app
 from haute._project_context import current_project
 from haute._quote_store import StoreLocation, store_url
-from haute._workbench_amounts import TransactionType
 from haute._workbench_app import create_app
 from haute._workbench_app_endorse import WARNED_ROWS, Confirmations, price_warnings
 from haute._workbench_form import FormSpec
+from haute._workbench_transaction import TransactionType
 from haute.errors import RequestRefusedError
 from tests._project import use_project
 from tests._workbench_helpers import form_table, tables_form

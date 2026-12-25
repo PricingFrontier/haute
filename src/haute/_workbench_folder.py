@@ -51,7 +51,8 @@ from haute._file_lock import FileLock
 from haute._hashing import content_hash_bytes
 from haute._json_files import ANY, JsonPath, at, render_json_bytes
 from haute._temp_folder import haute_temp_root
-from haute._workbench_amounts import (
+from haute._workbench_config import WorkbenchConfig
+from haute._workbench_transaction import (
     AMOUNT_DECIMALS,
     ENTRY_OPTIONS,
     FEE,
@@ -62,7 +63,6 @@ from haute._workbench_amounts import (
     SHOWN_AS,
     TRANSACTION_NAME,
 )
-from haute._workbench_config import WorkbenchConfig
 
 if TYPE_CHECKING:
     from haute._workbench_params import ParamValues

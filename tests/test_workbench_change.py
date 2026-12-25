@@ -13,7 +13,6 @@ import pytest
 
 from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import ExecutionProfile
-from haute._workbench_amounts import WORKED_OUT
 from haute._workbench_change import (
     ChargeLine,
     Worked,
@@ -26,6 +25,7 @@ from haute._workbench_change import (
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_input import WorkbenchInputError
 from haute._workbench_tables import quote_request
+from haute._workbench_transaction import WORKED_OUT
 from tests._workbench_helpers import tables_form
 
 

@@ -25,7 +25,7 @@ import {
   type Widget,
 } from "../../utils/workbenchForm"
 import { TRANSACTION_NAME, identityColumns, ENTRY_COLUMNS, ENTRY_DETAILS, RATES_BASES } from "../../utils/quoteIdentity"
-import { withAmountsShown } from "../../utils/transactionAmounts"
+import { withAmountsShown } from "../../utils/transactionDetails"
 
 const ALWAYS: ShowWhen = { match: "all", conditions: [] }
 

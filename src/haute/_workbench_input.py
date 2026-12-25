@@ -27,7 +27,6 @@ import polars as pl
 
 from haute._json_values import JsonValueError, json_value
 from haute._polars_utils import execution_collect
-from haute._workbench_amounts import CHARGE_NAMES, TRANSACTION_NAME
 from haute._workbench_form import (
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
@@ -48,6 +47,7 @@ from haute._workbench_tables import (
     request_columns,
     request_key_problem,
 )
+from haute._workbench_transaction import CHARGE_NAMES, TRANSACTION_NAME
 
 #: The identity a quote that is not one of the app's is priced under: the sample in the
 #: editor, Preview and generated code, the quote of nulls deploy's dry run reads, and the

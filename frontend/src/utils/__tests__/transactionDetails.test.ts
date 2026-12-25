@@ -2,15 +2,15 @@
  * The columns of `transaction_details` that hold what each entry of the quotes charges
  * (specs/workbench): the same in every form, whatever the project adds beside them, how each is
  * filled and on which entries it is typed, and how their numbers show, on the examples the
- * server is held to as well (tests/test_workbench_amounts.py).
+ * server is held to as well (tests/test_workbench_transaction.py).
  */
 import { describe, expect, it } from "vitest"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
 import { column, transactionTable } from "../../workbench/__tests__/fixtures"
 import { typedOn } from "../entryTyping"
 import { isEntryDetail, tableColumns } from "../quoteIdentity"
-import { chargeTypedOn, hauteColumnTakes, isChargeColumn, isChargeWorkedOut, isHauteColumn, isMoney, isPricedOn, isTransaction, roundedAmount, withAmountsShown } from "../transactionAmounts"
-import examples from "./fixtures/transactionAmounts.json"
+import { chargeTypedOn, hauteColumnTakes, isChargeColumn, isChargeWorkedOut, isHauteColumn, isMoney, isPricedOn, isTransaction, roundedAmount, withAmountsShown } from "../transactionDetails"
+import examples from "./fixtures/transactionDetails.json"
 
 const { given } = examples.table
 const settings = (name: string) => [...given.inputs, ...given.outputs].find((set) => set.name === name) ?? {}

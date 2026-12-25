@@ -8,7 +8,7 @@ import type { SchemaTable } from "../../api/types"
 import { isLockedInput, isUntested, isUntyped, isWorkedOut, keptWhole, requestInputs, takesRule, typedOn } from "../entryTyping"
 import { ENTRY_COLUMNS, blankColumn, detailsColumns, QUOTE_DETAILS_NAME, type TransactionType } from "../quoteIdentity"
 import { column, transactionTable } from "../../workbench/__tests__/fixtures"
-import examples from "./fixtures/transactionAmounts.json"
+import examples from "./fixtures/transactionDetails.json"
 
 const DETAILS: SchemaTable = { name: QUOTE_DETAILS_NAME, rows: "one", inputs: detailsColumns().map(([name, type]) => blankColumn(name, type)), outputs: [] }
 const POLICY: SchemaTable = { name: "policy", rows: "one", inputs: ["state", "expiry_date", "effective_date"].map((name) => blankColumn(name, "str")), outputs: [] }

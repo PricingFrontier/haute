@@ -23,8 +23,8 @@ from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 
-from haute._workbench_amounts import AMOUNT_DECIMALS, FULL_TERM_PREMIUM, TRANSACTION_NAME
 from haute._workbench_form import FormSpec
+from haute._workbench_transaction import AMOUNT_DECIMALS, FULL_TERM_PREMIUM, TRANSACTION_NAME
 
 
 def rounded_amount(value: float, places: int) -> float:
