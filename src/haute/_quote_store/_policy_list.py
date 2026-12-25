@@ -6,8 +6,9 @@ the day a renewal begins or a cancellation takes effect. Each statement reads th
 joins it to nothing: a SQL Server whose reads lock would otherwise hold one entry's row while it
 waited for another's, and a write of the reference wait the other way round. So a page is two, the
 first choosing its references with its counts, and holds only while the second finds them as it did.
-That first reads every entry, and on such a server is of one moment only while nothing writes the
-table as it does, so it asks for the whole table (:data:`_ONE_MOMENT`), holding nothing as it waits.
+On such a server a reading of many entries is of one moment only while nothing writes the table
+as it is made, and holds those it has read as it waits for the next. So each of the two asks for the
+whole table (:data:`_ONE_MOMENT`), holding nothing as it waits.
 """
 
 from __future__ import annotations
@@ -53,8 +54,9 @@ PolicySort = Literal["saved", "reference", "insured"]
 _REFERENCE_OPTION = re.compile(r"(.+)/(\d+)")
 _SEARCHED = ("quote_name", "insured", "broker")
 #: Asks a SQL Server whose reads lock for the whole table while a statement reads it, so that
-#: nothing writes to the rows it has read before it reads the rest. One that reads by snapshots,
-#: as every other database here does, reads one moment already and takes no lock for this.
+#: nothing writes to the rows it has read before it reads the rest, nor waits for one of them. One
+#: that reads by snapshots, as every other database here does, reads one moment already and takes
+#: no lock for this.
 _ONE_MOMENT = "WITH (TABLOCK)"
 #: What a ``LIKE`` pattern reads as more than itself.
 _WILDCARDS = re.compile(r"[\\%_[]")
@@ -330,7 +332,8 @@ def _rows(
     what their versions come to."""
     if not shown:
         return []
-    entries = _entries(details, reference, today, details.c[reference].in_(shown))
+    picked = details.c[reference].in_(shown)
+    entries = _entries(details, reference, today, picked, hint=_ONE_MOMENT)
     found: dict[str, list[Row[Any]]] = {}
     query = select(entries).order_by(entries.c.reference, entries.c.option)
     for row in connection.execute(query):

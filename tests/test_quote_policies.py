@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import random
 import re
+import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -31,6 +32,7 @@ from haute._quote_store import (
     Source,
     StaleQuoteError,
     _book,
+    _policy_list,
     open_book,
 )
 from haute._quote_store._policy_list import policy_standings, read_cursor
@@ -501,6 +503,19 @@ def test_the_list_is_of_one_moment_whichever_read_a_write_lands_before(
             assert (shown, page.counts["draft"], page.counts["archived"], last) in expected, each
 
 
+def _until_waiting(watching: Any, statements: int) -> None:
+    """Wait, on SQL Server, until this many statements in *watching*'s database wait for
+    another's locks."""
+    waiting = text(
+        "SELECT COUNT(*) FROM sys.dm_exec_requests "
+        "WHERE blocking_session_id <> 0 AND database_id = DB_ID()"
+    )
+    until = time.monotonic() + 20
+    while watching.execute(waiting).scalar_one() < statements:
+        assert time.monotonic() < until, f"fewer than {statements} waited"
+        time.sleep(0.02)
+
+
 def test_the_list_is_of_one_moment_on_a_sql_server_whose_reads_lock(
     sqlserver_locking: Target,
 ) -> None:
@@ -529,14 +544,7 @@ def test_the_list_is_of_one_moment_on_a_sql_server_whose_reads_lock(
                 text("UPDATE quote_details SET insured = 'B' WHERE quote_reference = 'L-2'")
             )
             listed = apps.submit(reader.policies, actor=ANA, statuses=["archived"])
-            waits = text(
-                "SELECT COUNT(*) FROM sys.dm_exec_requests "
-                "WHERE blocking_session_id <> 0 AND database_id = DB_ID()"
-            )
-            until = time.monotonic() + 20
-            while watching.execute(waits).scalar_one() == 0:
-                assert time.monotonic() < until, "the list waited for nothing"
-                time.sleep(0.02)
+            _until_waiting(watching, 1)
             written = apps.submit(archived)
             # They land first, or wait behind the list for the table.
             wait([written], timeout=1)
@@ -551,6 +559,50 @@ def test_the_list_is_of_one_moment_on_a_sql_server_whose_reads_lock(
         (["L-3", "L-1"], 1, 2),
         (["L-1", "L-3"], 1, 2),
     ]
+
+
+def test_the_list_and_a_renewals_bind_end_neither_on_a_sql_server_whose_reads_lock(
+    sqlserver_locking: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list has chosen its references and comes to the policy as a write of it ends, for
+    which the Bind of its renewal waits too: having read the renewal's row, which the Bind
+    writes next, it would hold that one as it waits."""
+    sqlserver_locking.make(FORM)
+    chosen, held, reading = threading.Event(), threading.Event(), _policy_list._rows
+
+    def paused(*args: Any) -> Any:
+        chosen.set()
+        held.wait(20)
+        return reading(*args)
+
+    monkeypatch.setattr(_policy_list, "_rows", paused)
+
+    def opened() -> Any:
+        return open_book(
+            sqlserver_locking.url,
+            FORM,
+            environment=sqlserver_locking.environment,
+            haute_version=HAUTE,
+            sign_in=sqlserver_locking.sign_in,
+        )
+
+    with opened() as reader, opened() as writer, ThreadPoolExecutor(2) as apps:
+        bind(writer, final_quote(writer, "R-1"))
+        # Kept under a reference that sorts before its policy's.
+        renewal = final_quote(writer, "A-1", Source("R-1", 1, "renewal"), **NEXT_YEAR)
+        listed = apps.submit(reader.policies, actor=ANA)
+        assert chosen.wait(20)
+        with writer._engine.connect() as holding, writer._engine.connect() as watching:
+            holding.execute(
+                text("UPDATE quote_details SET insured = 'B' WHERE quote_reference = 'R-1'")
+            )
+            bound = apps.submit(bind, writer, renewal)
+            _until_waiting(watching, 1)
+            held.set()
+            _until_waiting(watching, 2)
+            holding.rollback()
+        assert [row.reference for row in listed.result(60).policies] == ["A-1", "R-1"]
+        assert bound.result(60).stage == "bound"
 
 
 def test_a_list_that_never_stands_still_is_refused(

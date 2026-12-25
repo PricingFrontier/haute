@@ -4154,10 +4154,11 @@ Out of scope:
   reading of `quote_details` a statement, joined to nothing, for the same reason. Its rows, its
   counts and its cursor are of one moment: one statement chooses the references with the counts,
   a second reads their rows, and a page an entry of which was changed or made between the two is
-  read again. The first reads every quote, and a SQL Server whose reads lock lets each row go
-  before it reads the next, so there it asks for the whole table, waiting for the writes under
-  way and holding back those that come until it is read. It holds nothing else as it waits, so
-  ends no write. A page asked for after another is of its own moment, so a reference saved between
+  read again. A SQL Server whose reads lock reads many quotes a row at a time, so what one write
+  changes in two of them could be read in one and not the other, and rows it still holds could be
+  what the write it waits for waits for. So there each of the two asks for the whole table, waiting
+  for the writes under way and holding back those that come until it is read. It holds nothing else
+  as it waits, so ends no write. A page asked for after another is of its own moment, so a reference saved between
   the two can be on both, or on neither.
 
   A database can still end one of two writes at once that share no reference, each having come
