@@ -15,10 +15,10 @@ from haute.deploy._config import DeployConfig, ResolvedDeploy
 from haute.deploy._project_modules import ProjectModules
 from haute.deploy._request_rows import RequestRows
 from haute.deploy._scorer import QuoteRequest
-from haute.deploy._validators import load_test_quote_file, score_test_quotes, validate_deploy
+from haute.deploy._validators import score_test_quotes, validate_deploy
 from haute.errors import DeployError
 from haute.graph_utils import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
-from tests._deploy_helpers import artifact_digests, resolved_paths
+from tests._deploy_helpers import artifact_digests, quote_requests, resolved_paths
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -65,7 +65,7 @@ def _resolved_with_quotes(
     )
 
 
-def test_load_test_quote_file_unwraps_golden_rows_and_strips_metadata(
+def test_a_test_quotes_request_is_its_input_without_its_metadata(
     tmp_path: Path,
 ) -> None:
     quote_file = tmp_path / "golden.json"
@@ -81,16 +81,16 @@ def test_load_test_quote_file_unwraps_golden_rows_and_strips_metadata(
         ],
     )
 
-    assert load_test_quote_file(quote_file) == [{"VehPower": 7, "Area": "C"}]
+    assert quote_requests(quote_file) == [{"VehPower": 7, "Area": "C"}]
 
 
-def test_load_test_quote_file_unwraps_input_without_expected_output(
+def test_a_test_quote_needs_no_expected_output(
     tmp_path: Path,
 ) -> None:
     quote_file = tmp_path / "single-input-field.json"
     _write_json(quote_file, [{"input": {"raw": 1}, "_note": "strip me"}])
 
-    assert load_test_quote_file(quote_file) == [{"raw": 1}]
+    assert quote_requests(quote_file) == [{"raw": 1}]
 
 
 def test_score_test_quotes_passes_expected_outputs_within_tolerance(
@@ -500,7 +500,7 @@ def test_score_test_quotes_reports_row_count_mismatch_for_expected_outputs(
         ({"input": {"VehPower": 7}, "tolerance_pct": 0.01}, "expected.*object"),
     ],
 )
-def test_load_test_quote_file_rejects_malformed_golden_rows(
+def test_a_malformed_test_quote_is_refused(
     tmp_path: Path,
     row: dict[str, object],
     message: str,
@@ -509,7 +509,7 @@ def test_load_test_quote_file_rejects_malformed_golden_rows(
     _write_json(quote_file, [row])
 
     with pytest.raises(ValueError, match=message):
-        load_test_quote_file(quote_file)
+        quote_requests(quote_file)
 
 
 def test_validate_deploy_blocks_expected_output_drift(tmp_path: Path) -> None:

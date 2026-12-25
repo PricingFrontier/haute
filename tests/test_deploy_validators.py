@@ -1,6 +1,6 @@
 """Tests for haute.deploy._validators.
 
-  * ``load_test_quote_file`` — non-array JSON raises ValueError, and the
+  * ``endpoint_cases`` — non-array JSON raises ValueError, and the
     metadata-stripping behaviour.
   * ``validate_deploy`` — an unparseable test quote (a ``.json`` file in the
     test-quotes dir that fails to parse) is collected as a test-quote error
@@ -28,7 +28,7 @@ from haute.deploy._project_modules import ProjectModules
 from haute.deploy._request_rows import RequestRows
 from haute.errors import DeployError
 from haute.graph_utils import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
-from tests._deploy_helpers import artifact_digests, resolved_paths
+from tests._deploy_helpers import artifact_digests, quote_requests, resolved_paths
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
 PIPELINE_FILE = FIXTURE_DIR / "pipeline.py"
@@ -81,25 +81,21 @@ def _make_resolved(
 
 
 # ===========================================================================
-# load_test_quote_file
+# endpoint_cases
 # ===========================================================================
 
 
-class TestLoadTestQuoteFile:
+class TestEndpointCases:
     def test_non_array_json_raises(self, tmp_path: Path) -> None:
         """A JSON object (not an array) must raise ValueError."""
-        from haute.deploy._validators import load_test_quote_file
-
         jf = tmp_path / "obj.json"
         jf.write_text(json.dumps({"a": 1}))
 
         with pytest.raises(ValueError, match="JSON array"):
-            load_test_quote_file(jf)
+            quote_requests(jf)
 
     def test_strips_underscore_metadata_fields(self, tmp_path: Path) -> None:
         """Keys prefixed with ``_`` are dropped from each quote dict."""
-        from haute.deploy._validators import load_test_quote_file
-
         jf = tmp_path / "q.json"
         jf.write_text(
             json.dumps(
@@ -110,7 +106,7 @@ class TestLoadTestQuoteFile:
             )
         )
 
-        cleaned = load_test_quote_file(jf)
+        cleaned = quote_requests(jf)
 
         assert cleaned == [{"age": 30, "premium": 100}, {"age": 40}]
 
@@ -129,7 +125,7 @@ class TestValidateDeployUnparseableQuote:
 
         tq_dir = tmp_path / "quotes"
         tq_dir.mkdir()
-        # Not valid JSON at all -> json.loads raises inside load_test_quote_file.
+        # Not valid JSON at all -> json.loads raises as it is read.
         (tq_dir / "broken.json").write_text("{ this is not valid json ]")
 
         config = DeployConfig(

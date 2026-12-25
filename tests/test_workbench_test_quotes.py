@@ -30,6 +30,7 @@ from haute._workbench_test_quotes import (
 from haute.deploy._validators import score_test_quote_file
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
+from tests._deploy_helpers import quote_requests
 from tests._project import use_project
 from tests._workbench_helpers import form_files, with_amounts, write_files
 from tests.test_workbench_output import (
@@ -1147,8 +1148,6 @@ def test_an_opened_test_quotes_row_whose_value_is_no_longer_allowed_is_left_out_
 
 def test_deploy_and_the_workbench_read_one_test_quote_file_alike(tmp_path: Path) -> None:
     """A file with a byte-order mark and a repeated key is one quote to both readers."""
-    from haute.deploy._validators import load_test_quote_file
-
     path = tmp_path / "north.json"
     path.write_bytes(
         b'\xef\xbb\xbf[{"input": {"region": "north", "region": "south"}, '
@@ -1158,4 +1157,4 @@ def test_deploy_and_the_workbench_read_one_test_quote_file_alike(tmp_path: Path)
     read = test_quotes.read_test_quote(path)
 
     assert read.problem is None
-    assert [read.input] == load_test_quote_file(path) == [{"region": "south"}]
+    assert [read.input] == quote_requests(path) == [{"region": "south"}]

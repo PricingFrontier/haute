@@ -178,20 +178,6 @@ def left_out_text(count: int) -> str:
     return f"{named}, which the endpoint does not price: left out"
 
 
-def load_test_quote_file(path: Path) -> list[dict]:
-    """Load a test quote JSON file, strip metadata fields (``_`` prefixed).
-
-    Rows use ``{"input": {...}, "expected": {...}?}``; a request is the
-    unwrapped input payload.
-
-    Returns a list of cleaned quote dicts ready for scoring.
-
-    Raises:
-        ValueError: If the file is not a JSON array.
-    """
-    return [case.input for case in _file_cases(path)]
-
-
 def test_quote_requests(directory: Path, *, workbench: bool) -> tuple[list[dict[str, Any]], int]:
     """The request of every test quote in *directory* an endpoint prices, file by file, as smoke
     sends them, and how many it does not (:func:`endpoint_cases`).

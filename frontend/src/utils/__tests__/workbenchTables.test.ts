@@ -14,7 +14,6 @@ import {
   columnFill,
   holdsOutput,
   keyCollisions,
-  ownColumns,
   workbenchDisconnections,
   workbenchNodePorts,
   workbenchNodeTables,
@@ -173,7 +172,6 @@ describe("a node table's identity", () => {
     const led = side("pricing", "output", "one", [...head, premium], null, "policy_number")
 
     expect(carriesIdentity(led)).toBe(true)
-    expect(ownColumns(led)).toEqual([premium])
     expect(head.map((_, at) => columnFill(led, at, true, frame))).toEqual([{ kind: "haute" }, { kind: "haute" }])
     expect(columnFill(led, 2, true, frame)).toEqual({ kind: "filled" })
   })
@@ -182,7 +180,6 @@ describe("a node table's identity", () => {
     const own = side("pricing", "output", "one", [...head, premium])
 
     expect(carriesIdentity(own)).toBe(false)
-    expect(ownColumns(own)).toEqual([...head, premium])
     expect(head.map((_, at) => columnFill(own, at, true, frame))).toEqual([{ kind: "missing" }, { kind: "missing" }])
   })
 
@@ -190,7 +187,6 @@ describe("a node table's identity", () => {
     const details = side("quote_details", "input", "one", [...head, { name: "insured", type: "str", decimal_places: null }], null, "policy_number")
 
     expect(carriesIdentity(details)).toBe(false)
-    expect(ownColumns(details)).toEqual(details.columns)
   })
 })
 

@@ -20,6 +20,7 @@ from haute._input_files import (
     text_encoding_refusal,
 )
 from haute.errors import InputFileError
+from tests._deploy_helpers import quote_requests
 
 # --------------------------------------------------------------------------- parse_json
 
@@ -268,7 +269,6 @@ def test_haute_reads_a_repeated_key_by_one_rule_and_a_data_input_by_polars(
     from haute._json_shred._records import _iter_records
     from haute._polars_io_registry import read_polars_input
     from haute.deploy._request_limits import read_limited_json_body
-    from haute.deploy._validators import load_test_quote_file
 
     record = b'{"quote_id": "q1", "region": "north", "region": "south"}'
     as_json = tmp_path / "quotes.json"
@@ -289,7 +289,7 @@ def test_haute_reads_a_repeated_key_by_one_rule_and_a_data_input_by_polars(
                 )
             )
         ],
-        "test quotes": [row["region"] for row in load_test_quote_file(test_quotes)],
+        "test quotes": [row["region"] for row in quote_requests(test_quotes)],
         "Load File": [row["region"] for row in load_json_file(as_json)],
     }
     polars = {

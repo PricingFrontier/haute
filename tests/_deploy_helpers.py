@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from haute._hashing import content_hash
 from haute._project_context import current_project
 from haute.deploy._config import ContainerConfig, DeployConfig, ResolvedDeploy
 from haute.deploy._project_modules import ProjectModules
 from haute.deploy._request_rows import RequestRows
+from haute.deploy._validators import endpoint_cases
 from haute.graph_utils import PipelineGraph
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
@@ -20,6 +22,11 @@ DEFAULT_PIPELINE_FILE = FIXTURE_DIR / "pipeline.py"
 TEST_PATCH_PINNED_BASE_IMAGE = "python:3.11.9-slim"
 
 _SENTINEL = object()
+
+
+def quote_requests(path: Path) -> list[dict[str, Any]]:
+    """The request of each test quote in the file at *path*, as an endpoint is sent it."""
+    return [case.input for case in endpoint_cases(path, workbench=False).cases]
 
 
 def make_resolved_deploy(

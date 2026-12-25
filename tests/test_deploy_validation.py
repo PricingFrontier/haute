@@ -1,7 +1,7 @@
 """Deploy validation, test-quote scoring and pruning edge cases.
 
-``load_test_quote_file``, ``validate_deploy`` and ``score_test_quotes`` refuse malformed inputs,
-and the deploy pruner keeps only the edges of the deploy graph.
+``validate_deploy`` and ``score_test_quotes`` refuse malformed inputs, and the deploy pruner keeps
+only the edges of the deploy graph.
 """
 
 from __future__ import annotations
@@ -24,20 +24,6 @@ pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 # ===========================================================================
 # Additional validator / test-quote edge cases
 # ===========================================================================
-
-
-class TestLoadTestQuoteFileEdgeCases:
-    """Edge cases for load_test_quote_file()."""
-
-    def test_non_array_json_raises_value_error(self, tmp_path):
-        """A JSON file containing an object (not an array) must raise ValueError."""
-        from haute.deploy._validators import load_test_quote_file
-
-        bad_file = tmp_path / "quotes.json"
-        bad_file.write_text('{"key": "value"}')
-
-        with pytest.raises(ValueError, match="JSON array"):
-            load_test_quote_file(bad_file)
 
 
 class TestValidateDeployEdgeCases:

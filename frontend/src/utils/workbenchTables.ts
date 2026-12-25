@@ -180,9 +180,6 @@ export type ColumnFill = { kind: "filled" | "missing" | "unknown" | "haute" } | 
  */
 export const carriesIdentity = (table: WorkbenchTable): boolean => table.name !== QUOTE_DETAILS_NAME && table.reference !== null
 
-/** A table's columns after the quote's identity it leads with (`carriesIdentity`): all of them for one that leads with none. */
-export const ownColumns = (table: WorkbenchTable): WorkbenchColumn[] => table.columns.slice(carriesIdentity(table) ? IDENTITY_LENGTH : 0)
-
 /**
  * How *table*'s column at *at* is filled: `haute` for the quote's identity and for a numbered
  * index of outputs alone (`index_kind`), which the Workbench Output numbers whatever the frame
