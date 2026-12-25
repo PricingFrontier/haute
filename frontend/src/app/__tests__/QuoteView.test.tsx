@@ -306,7 +306,7 @@ describe("QuoteView", () => {
       expect(screen.getByTestId("change-cancellation")).toHaveTextContent("Cancellation")
       await vi.waitFor(() => expect(screen.getByRole("button", { name: "Action" })).toBeEnabled())
       fireEvent.click(screen.getByRole("button", { name: "Action" }))
-      expect(screen.getByTestId("question")).toHaveTextContent(`It cancels the policy from ${dayText("2026-08-08")}`)
+      expect(screen.getByTestId("question")).toHaveTextContent(`It cancels this term from ${dayText("2026-08-08")}, its values and price kept as they are. The term then takes no other change, and a renewal of it is not cancelled.`)
       fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name: "Cancel" }))
 
       act(() => useWorkbenchPreviewStore.getState().setCell("transaction_details", 0, "cancellation_reason", ""))

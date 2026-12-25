@@ -132,7 +132,7 @@ def test_a_quote_written_before_the_column_is_in_the_first_term(
     assert book.get("A-1", 1) == bound
     assert make(book, None, source=continued(1)).term == 2
     # Its rests are told from it as from any other.
-    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to A-1/2: archive A-1/2 before"):
+    with pytest.raises(QuoteLockedError, match="A-1/2 is of the next term: archive A-1/2 before"):
         undo(book, bound)
 
 
@@ -237,15 +237,23 @@ def test_a_version_is_not_undone_while_an_entry_of_the_next_term_is_in_use(
     renewal = final_quote(book, None, continued(1), **NEXT_YEAR)
     beside = final_quote(book, None, Source("A-1", 2, "alternative"), **NEXT_YEAR)
     book.archive("A-1", 2, version=renewal.version, actor=ANA)
-    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to A-1/3: archive A-1/3 before"):
+    with pytest.raises(QuoteLockedError, match="A-1/3 is of the next term: archive A-1/3 before"):
         undo(book, bound)
     term = bind(book, beside)
-    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to A-1/3"):
+    # One bound takes no archiving until it is undone.
+    said = "A-1/3 is of the next term: undo and archive A-1/3 before undoing A-1/1"
+    with pytest.raises(QuoteLockedError, match=said):
         undo(book, bound)
+    # A change of the first term, which nothing was renewed from, is held back alike.
+    adjusted = actioned(book, bound)
+    with pytest.raises(QuoteLockedError, match=said.replace("undoing A-1/1", "undoing A-1/4")):
+        undo(book, adjusted)
 
-    # The later term undone and put by, the earlier one is undone.
+    # The later term undone and put by, the earlier one is undone, its last change first.
     back = undo(book, term)
     book.archive("A-1", 3, version=back.version, actor=ANA)
+    back = undo(book, adjusted)
+    book.archive("A-1", 4, version=back.version, actor=ANA)
     assert undo(book, bound).stage == "final"
 
 

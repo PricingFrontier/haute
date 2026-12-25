@@ -215,24 +215,24 @@ def test_a_premium_that_differs_is_warned_of_alone_and_kept_as_agreed_once_confi
 def test_a_validation_that_starts_to_fail_and_a_price_that_cannot_be_made_are_warned_of(
     page: Page,
 ) -> None:
-    final = _final(page)
+    bound = _bound(page)
 
-    values = _to_endorse(page, final, wording="With fireworks")
-    [failing] = _ok(_endorse(page, final, values))["check"]["warnings"]
+    values = _to_endorse(page, bound, wording="With fireworks")
+    [failing] = _ok(_endorse(page, bound, values))["check"]["warnings"]
     assert (failing["kind"], failing["column"]) == ("validation", "insurable")
     assert failing["rows"] == [{"row": None, "stored": True, "endorsed": False}]
 
-    values = _to_endorse(page, final, state="ZZ")
-    check = _ok(_endorse(page, final, values))["check"]
+    values = _to_endorse(page, bound, state="ZZ")
+    check = _ok(_endorse(page, bound, values))["check"]
     [unpriced] = check["warnings"]
     assert (unpriced["kind"], unpriced["which"]) == ("unpriced", "endorsed")
     assert unpriced["problem"]
-    done = _endorse(page, final, values, confirmed=check["confirm"], reason="Moved to a new state")
-    assert _ok(done)["opened"]["quote"]["stage"] == "final"
+    done = _endorse(page, bound, values, confirmed=check["confirm"], reason="Moved to a new state")
+    assert _ok(done)["opened"]["quote"]["stage"] == "bound"
     # Stored so now, neither is priced, and it can still be endorsed.
-    values = _to_endorse(page, final, wording="All risks but war")
-    final = _opened(page, final)["quote"]
-    warnings = _ok(_endorse(page, final, values))["check"]["warnings"]
+    values = _to_endorse(page, bound, wording="All risks but war")
+    bound = _opened(page, bound)["quote"]
+    warnings = _ok(_endorse(page, bound, values))["check"]["warnings"]
     assert [one["which"] for one in warnings] == ["stored", "endorsed"]
 
 

@@ -143,15 +143,15 @@ export const takesEndorsement = (quote: WorkbenchAppQuote): boolean => (quote.st
 
 type Saved = Pick<WorkbenchAppQuote, "priced_release" | "details" | "amounts_held">
 
-/** Whether `quote` was last saved with no price or, a cancellation, which nothing prices, without what it charges. */
-export const savedUnpriced = (quote: Saved): boolean => (quoteKind(quote) === "cancellation" ? !quote.amounts_held : quote.priced_release === null)
+/** Whether `quote` was last saved with no price, which a cancellation has no need of. */
+export const savedUnpriced = (quote: Saved): boolean => quoteKind(quote) !== "cancellation" && quote.priced_release === null
 
 /** Whether `quote`, last saved with a price, was priced on `release`, which a cancellation has no need of. */
 export const savedOn = (quote: Saved, release: string | undefined): boolean => quoteKind(quote) === "cancellation" || quote.priced_release === release
 
 /** Why `quote`, as it was last saved, is not marked final or actioned on `release` (`QuoteBook._refuse_unready`): it has no price of that release, failed its checks, or holds no amounts, as one saved before it held any. */
 export function savedBlock(quote: Saved, release: string | undefined): string | null {
-  if (savedUnpriced(quote)) return quoteKind(quote) === "cancellation" ? "Save it first" : "The quote has no price yet"
+  if (savedUnpriced(quote)) return "The quote has no price yet"
   if (!savedOn(quote, release)) return "Saved on an earlier release: save it again first"
   if (quote.details[QUOTE_DETAILS.validation_passed] === false) return "The quote does not pass Validation"
   return quote.amounts_held ? null : "The quote holds no amounts: save it again first"

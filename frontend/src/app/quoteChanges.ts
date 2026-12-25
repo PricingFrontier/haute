@@ -75,7 +75,7 @@ export function changeAsked(change: AskedChange, quote: WorkbenchAppQuote): Aske
           title: `Action ${label}?`,
           text:
             quoteKind(quote) === "cancellation"
-              ? `It cancels the policy from ${from}, its values and price kept as they are. The policy then takes no other change.`
+              ? `It cancels this term from ${from}, its values and price kept as they are. The term then takes no other change, and a renewal of it is not cancelled.`
               : `It changes the policy from ${from}, its values and price kept as they are. Any other MTA or cancellation at quote is then out of date.`,
           confirm: "Action",
         },

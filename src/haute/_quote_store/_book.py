@@ -15,8 +15,8 @@ cancellation changes the policy from the version it is made of, its term's curre
 current version itself, which takes none until that is undone. A save writes the quote's rows
 whole in one
 transaction: a compare-and-swap on its ``quote_details`` row by its version, every other table's
-rows deleted and inserted again, and its activity row. An endorsement changes what a final, bound
-or actioned quote holds at the price it was agreed at, writing the cells changed and no others
+rows deleted and inserted again, and its activity row. An endorsement changes what a bound or
+actioned quote holds at the price it was agreed at, writing the cells changed and no others
 (``_endorse``). Each change names the version it was made
 on and is refused, with nothing written, when the quote has moved on; each write carries an
 operation key, bound to who sent it, the quote and what it does, so one repeated after its answer
@@ -165,8 +165,6 @@ from haute._workbench_visibility import visibility
 STAGES: tuple[Stage, ...] = get_args(Stage)
 #: The stages that take saves.
 EDITED_STAGES: tuple[Stage, ...] = ("draft", "quote")
-#: The stages that take an endorsement, which leaves the price as it was agreed.
-ENDORSED_STAGES: tuple[Stage, ...] = ("final", "bound", "actioned")
 #: How a quote was made from another.
 Relation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
 #: Those of a quote always under its source's reference, as its next option.
@@ -2420,7 +2418,7 @@ class QuoteBook:
         (:meth:`_endorsement`), or its changes are not those that were priced. Repeated with
         *operation*'s key, it writes nothing more."""
         _check_operation(operation)
-        actor = _check_principal(actor, "Who endorses a quote")
+        actor = _check_principal(actor, "Who amends a quote")
         at = self._clock()
         details = self._details
         try:
@@ -2438,7 +2436,7 @@ class QuoteBook:
                         *self._is(reference, option),
                         details.c.quote_version == version,
                         details.c.archived == false(),
-                        details.c.stage.in_(ENDORSED_STAGES),
+                        details.c.stage.in_(LOCKED_STAGES),
                     )
                     .values(
                         **(own[0][1] if own else {}),
@@ -2515,11 +2513,13 @@ class QuoteBook:
 
     def _refuse_endorse(self, quote: AppQuote) -> None:
         """Refuse to endorse *quote* unless it is what its policy stands at, bound or an MTA
-        actioned, or a final option of a term with none bound."""
+        actioned: no price but theirs has been agreed."""
         if quote.archived:
             raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
         _refuse_closed(quote)
-        if quote.stage not in ENDORSED_STAGES:
+        if quote.stage == "final":
+            raise QuoteLockedError(f"{quote.label} is final: amend it back to draft to change it.")
+        if quote.stage not in LOCKED_STAGES:
             raise QuoteLockedError(f"{quote.label} still takes changes: save it instead.")
         self._refuse_not_current(quote, f"amend it rather than {quote.label}")
         if quote.kind == "cancellation":
@@ -2610,7 +2610,7 @@ class QuoteBook:
                 f"{label} before undoing {quote.label}."
             )
         later = connection.execute(
-            select(details.c.quote_option)
+            select(details.c.quote_option, details.c.stage)
             .where(
                 reference == quote.reference,
                 details.c.term == quote.term + 1,
@@ -2618,9 +2618,11 @@ class QuoteBook:
             )
             .order_by(details.c.quote_option)
             .limit(1)
-        ).scalar_one_or_none()
+        ).one_or_none()
         if later is not None:
-            raise _resting(quote, quote.reference, int(later))
+            # Whichever version of this term it was renewed from.
+            label = identity_label(quote.reference, int(later.quote_option))
+            raise _resting(quote, f"{label} is of the next term", label, later.stage)
         made: Sequence[str] = (
             connection.execute(
                 select(reference).where(
@@ -2635,14 +2637,21 @@ class QuoteBook:
         if not made:
             return
         rows = connection.execute(
-            select(reference, details.c.quote_option, details.c.archived, details.c.source_relation)
+            select(
+                reference,
+                details.c.quote_option,
+                details.c.stage,
+                details.c.archived,
+                details.c.source_relation,
+            )
             .where(reference.in_(made))
             .order_by(reference, details.c.quote_option)
         ).all()
         renewed = {row[0] for row in rows if row[1] == 1 and row.source_relation == "renewal"}
         resting = next((row for row in rows if row[0] in renewed and not row.archived), None)
         if resting is not None:
-            raise _resting(quote, resting[0], int(resting[1]))
+            label = identity_label(resting[0], int(resting[1]))
+            raise _resting(quote, f"{quote.label} was renewed to {label}", label, resting.stage)
 
     def finalise(
         self, reference: str, option: int, *, version: int, actor: str, release: str
@@ -2956,13 +2965,11 @@ def _versions(entries: Iterable[AppQuote]) -> dict[int, int]:
     return {entry.option: entry.version for entry in entries}
 
 
-def _resting(quote: AppQuote, reference: str, option: int) -> QuoteLockedError:
-    """Why *quote* is not undone while *option* of *reference*, which it was renewed to, is in
-    use."""
-    label = identity_label(reference, option)
-    return QuoteLockedError(
-        f"{quote.label} was renewed to {label}: archive {label} before undoing {quote.label}."
-    )
+def _resting(quote: AppQuote, why: str, label: str, stage: Stage) -> QuoteLockedError:
+    """Why *quote* is not undone while the quote *label*, at *stage*, is in use, and what is done
+    of that first: one bound or actioned is undone before it can be archived."""
+    way = "undo and archive" if stage in LOCKED_STAGES else "archive"
+    return QuoteLockedError(f"{why}: {way} {label} before undoing {quote.label}.")
 
 
 def _refuse_closed(quote: AppQuote) -> None:

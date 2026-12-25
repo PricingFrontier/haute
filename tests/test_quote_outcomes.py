@@ -235,7 +235,7 @@ def test_an_option_beside_a_bound_one_is_closed_and_the_policy_stays_bound(
     # A renewal that is not taken up leaves the policy bound, and rests on it until archived.
     renewal = close(book, final_quote(book, None, continued(2), **NEXT_YEAR), "not_taken_up")
     assert _listed(book)["A-1"] == ("bound", "Fleet", [])
-    with pytest.raises(QuoteLockedError, match="A-1/2 was renewed to A-1/3: archive A-1/3"):
+    with pytest.raises(QuoteLockedError, match="A-1/3 is of the next term: archive A-1/3"):
         undo(book, taken)
     book.archive("A-1", 3, version=renewal.version, actor=ANA)
     assert undo(book, taken).stage == "final"

@@ -318,7 +318,9 @@ describe("PolicyPage", () => {
       [changeQuote({ priced_release: release.id, out_of_date: "ABC-1/3 was actioned since" }, "mta"), "Action", "Out of date: ABC-1/3 was actioned since"],
       // Nothing prices a cancellation: it is actioned on what it was saved charging.
       [changeQuote({}, "cancellation"), "Action", null],
-      [changeQuote({ amounts_held: false }, "cancellation"), "Action", "Save it first"],
+      // One saved with a date its policy does not take fails its checks, and saved again would still.
+      [saved({ transaction_type: "cancellation", validation_passed: false }, { kind: "cancellation", stage: "quote", amounts_held: false, priced_release: null }), "Action", "The quote does not pass Validation"],
+      [changeQuote({ amounts_held: false }, "cancellation"), "Action", "The quote holds no amounts: save it again first"],
       [{ ...BOUND, current_option: 2 }, "Amend", "ABC-1/2 is actioned"],
     ] as const) {
       const view = await show(policyOf([entry]))

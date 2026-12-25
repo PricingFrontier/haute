@@ -1075,7 +1075,7 @@ def _an_undo_and_a_restored_renewal_at_once_leave_one_after_the_other(target: Ta
             lambda app, done=done: undo(app, done),
         )
         assert not back.archived
-        said = f"{done.label} was renewed to {put_by.label}"
+        said = f"archive {put_by.label} before undoing {done.label}"
         assert isinstance(refused, QuoteLockedError) and said in str(refused)
 
 

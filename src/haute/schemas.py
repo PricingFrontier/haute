@@ -1139,7 +1139,7 @@ class WorkbenchAppQuoteEndorseRequest(BaseModel):
     @model_validator(mode="after")
     def _confirmed_with_a_reason(self) -> Self:
         if (self.confirmed is None) != (not (self.reason or "").strip()):
-            raise ValueError("an endorsement that was warned of is confirmed with a reason")
+            raise ValueError("an amendment that was warned of is confirmed with a reason")
         return self
 
 

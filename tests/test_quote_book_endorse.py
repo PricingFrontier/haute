@@ -1,5 +1,5 @@
-"""The book's endorsements (specs/workbench, Endorse): the wording of a final, bound or actioned
-quote changed at the price it was agreed at. What one changes, writes and refuses; which row of a
+"""The book's endorsements (specs/workbench, Endorse): the wording of a bound or actioned quote
+changed at the price it was agreed at. What one changes, writes and refuses; which row of a
 table each row of the sheets is; what it leaves out of date; and that it holds back no later change.
 Each test runs on SQLite and on each SQL Server or PostgreSQL server the
 environment names, as tests/test_quote_book.py's do."""
@@ -218,6 +218,10 @@ def final(book: QuoteBook, reference: str = "A-1", values: dict[str, Any] | None
     return book.finalise(reference, quote.option, version=quote.version, actor=ANA, release=RELEASE)
 
 
+def bound(book: QuoteBook, reference: str = "A-1", values: dict[str, Any] | None = None) -> Any:
+    return bind(book, final(book, reference, values))
+
+
 def endorse(book: QuoteBook, quote: Any, values: Any, **kwargs: Any) -> Any:
     """*quote* endorsed as the app endorses it with no warning: worked out, then written."""
     over = {"version": quote.version, "values": values}
@@ -246,15 +250,14 @@ def of(changes: list[dict[str, Any]], table: str) -> list[tuple[Any, ...]]:
 
 
 def _mta(book: QuoteBook) -> Any:
-    bound = bind(book, final(book))
-    made = change(book, bound)
+    made = change(book, bound(book))
     typed = {**VALUES, **entry_rows(AS_AN_MTA)}
     return action(book, save(book, made, values=typed, document=DOCUMENT))
 
 
 @pytest.mark.parametrize(
     ("made", "stage"),
-    [(final, "final"), (lambda book: bind(book, final(book)), "bound"), (_mta, "actioned")],
+    [(bound, "bound"), (_mta, "actioned")],
 )
 def test_a_wording_changes_on_that_quote_alone_at_the_price_it_was_agreed_at(
     book: QuoteBook, store: Target, made: Any, stage: str
@@ -307,7 +310,7 @@ def test_rows_are_told_by_the_row_they_were_and_only_what_changed_is_written(
 ) -> None:
     """The first of a table's rows taken off is one row off, not every row changed; a numbered row
     moves up as it is and a typed index renamed keeps its row."""
-    quote = final(book)
+    quote = bound(book)
     store.run("ALTER TABLE interests ADD ledger VARCHAR(20)")
     store.run("UPDATE interests SET ledger = name")
     with opened_on(store, FORM) as book:
@@ -356,7 +359,7 @@ def test_the_row_of_a_value_allowed_since_is_added_once_something_is_typed_in_it
     since the quote was saved among them, and one taken off the sheets is only emptied."""
     store.make(FORM)
     with opened_on(store, FORM) as book:
-        quote = final(book)
+        quote = bound(book)
     with opened_on(store, form_of((*COVERS, "Storm", "Ice"))) as book:
         values = sheets(book, quote)
         fire, flood, theft = values["covers"]
@@ -377,7 +380,7 @@ def test_the_row_of_a_value_allowed_since_is_added_once_something_is_typed_in_it
 
 
 def test_a_value_typed_again_as_it_is_stored_changes_nothing(book: QuoteBook) -> None:
-    quote = final(book)
+    quote = bound(book)
     values = sheets(book, quote)
     values["policy"][0]["cover_limit"] = " 1000.00 "
     values["interests"][0]["name"] = "Bank "
@@ -391,7 +394,7 @@ def test_what_the_sheets_hide_is_left_as_it_is_stored_and_what_an_endorsement_sh
     book: QuoteBook, store: Target
 ) -> None:
     covered = {"address": "1 High St", "breakdown": True, "breakdown_wording": "Hoists"}
-    shown = final(book, values={**VALUES, "policy": [covered]})
+    shown = bound(book, values={**VALUES, "policy": [covered]})
     values = sheets(book, shown)
     values["policy"][0].update(address="2 Low Rd", breakdown=False, breakdown_wording="Typed")
 
@@ -415,7 +418,7 @@ def test_what_the_sheets_hide_is_left_as_it_is_stored_and_what_an_endorsement_sh
     endorse(book, hidden, values)
     assert sql(store, wording) == [(0, "Hoists", 0)]
 
-    never = final(book, "B-1")
+    never = bound(book, "B-1")
     values = sheets(book, never)
     values["policy"][0]["breakdown"] = True
     endorse(book, never, values)
@@ -496,7 +499,7 @@ def test_only_what_an_endorsement_changes_is_held_to_its_columns_rules(store: Ta
 def test_a_priced_tables_rows_stay_and_only_their_cells_change(
     book: QuoteBook, store: Target, edit: Any
 ) -> None:
-    quote = final(book)
+    quote = bound(book)
     values = sheets(book, quote)
     edit(values["items"])
     _refused(book, quote, values, "The rows of items are priced")
@@ -521,7 +524,7 @@ def test_a_priced_tables_rows_stay_and_only_their_cells_change(
 def test_the_quotes_name_and_dates_and_what_the_app_sets_stand(
     book: QuoteBook, typed: dict[str, str], why: str
 ) -> None:
-    quote = final(book)
+    quote = bound(book)
     values = sheets(book, quote)
     for name, value in typed.items():
         values[details_home(name)][0][name] = value
@@ -531,11 +534,11 @@ def test_the_quotes_name_and_dates_and_what_the_app_sets_stand(
     values = sheets(book, quote)
     values["quote_details"][0].update(insured="Acme Ltd", assignee=JO, stage="draft")
     after = endorse(book, quote, values).quote
-    assert (after.details["insured"], after.assignee, after.stage) == ("Acme Ltd", ANA, "final")
+    assert (after.details["insured"], after.assignee, after.stage) == ("Acme Ltd", ANA, "bound")
 
 
 def test_what_a_quote_charges_is_no_endorsements_to_change(book: QuoteBook, store: Target) -> None:
-    made = change(book, bind(book, final(book)))
+    made = change(book, bound(book))
     typed = {
         **VALUES,
         "quote_details": [AS_AN_MTA],
@@ -560,7 +563,7 @@ def test_what_a_quote_charges_is_no_endorsements_to_change(book: QuoteBook, stor
 
 
 def test_rows_that_are_not_those_opened_are_refused(book: QuoteBook) -> None:
-    quote = final(book)
+    quote = bound(book)
     for rows in (["A", "A", "C"], ["A", "B", "Z"], [True, "B", "C"]):
         values = sheets(book, quote)
         for row, key in zip(values["clauses"], rows, strict=True):
@@ -576,24 +579,25 @@ def test_rows_that_are_not_those_opened_are_refused(book: QuoteBook) -> None:
 
 def test_an_endorsement_holds_back_no_later_change(book: QuoteBook) -> None:
     """It corrects what the entry has said all along, so it has no date of its own."""
-    bound = bind(book, final(book))
-    values = sheets(book, bound)
+    quote = bound(book)
+    values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
 
-    first = endorse(book, bound, values).quote
+    first = endorse(book, quote, values).quote
 
-    assert first.earliest == bound.earliest == POLICY_YEAR["inception_date"]
+    assert first.earliest == quote.earliest == POLICY_YEAR["inception_date"]
     made = change(book, first, effective_date=POLICY_YEAR["inception_date"])
     assert (made.earliest, made.out_of_date) == (first.earliest, None)
 
 
-def test_a_final_quote_saved_again_keeps_its_count_of_endorsements(book: QuoteBook) -> None:
-    quote = final(book)
+def test_a_quote_undone_and_saved_again_keeps_its_count_of_endorsements(book: QuoteBook) -> None:
+    quote = bound(book)
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
     endorsed = endorse(book, quote, values).quote
 
-    draft = book.amend("A-1", 1, version=endorsed.version, actor=ANA, reason="Dates")
+    back = undo(book, endorsed)
+    draft = book.amend("A-1", 1, version=back.version, actor=ANA, reason="Dates")
     saved = save(book, draft, values=VALUES, document=DOCUMENT)
 
     assert (quote.endorsements, endorsed.endorsements, saved.endorsements) == (0, 1, 1)
@@ -610,9 +614,7 @@ def _alternative(book: QuoteBook) -> Any:
     return first, second
 
 
-def test_the_policys_current_version_and_a_final_option_before_a_bind_take_one(
-    book: QuoteBook,
-) -> None:
+def test_the_policys_current_version_alone_takes_one(book: QuoteBook) -> None:
     def take(quote: Any, why: str) -> None:
         with pytest.raises(QuoteLockedError, match=why):
             book.endorsing(quote.reference, quote.option)
@@ -620,10 +622,12 @@ def test_the_policys_current_version_and_a_final_option_before_a_bind_take_one(
     draft = make(book, "D-1", values=VALUES)
     take(draft, "D-1/1 still takes changes: save it instead")
     first, second = _alternative(book)
-    assert book.endorsing("A-1", 2).opened.quote == second
-    bound = bind(book, first)
-    take(second, "amend it rather than A-1/2")
-    changed = change(book, bound)
+    # The price of one that is final is agreed by no one yet.
+    take(second, "A-1/2 is final: amend it back to draft to change it")
+    sold = bind(book, first)
+    assert book.endorsing("A-1", 1).opened.quote == sold
+    take(second, "A-1/2 is final: amend it back to draft to change it")
+    changed = change(book, sold)
     take(changed, "A-1/3 still takes changes")
     typed = {**VALUES, **entry_rows(AS_AN_MTA)}
     mta = action(book, save(book, changed, values=typed, document=DOCUMENT))
@@ -643,15 +647,15 @@ def test_the_policys_current_version_and_a_final_option_before_a_bind_take_one(
 def test_an_endorsement_leaves_a_change_at_quote_out_of_date_and_names_it_first(
     book: QuoteBook,
 ) -> None:
-    bound = bind(book, final(book))
-    changed = change(book, bound)
-    archived = change(book, bound)
+    quote = bound(book)
+    changed = change(book, quote)
+    archived = change(book, quote)
     book.archive("A-1", archived.option, version=archived.version, actor=ANA)
 
     assert book.endorsing("A-1", 1).leaves == ["A-1/2"]
-    values = sheets(book, bound)
+    values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
-    endorsed = endorse(book, bound, values).quote
+    endorsed = endorse(book, quote, values).quote
 
     with pytest.raises(QuoteOutOfDateError):
         save(book, changed, values=VALUES, document=DOCUMENT)
@@ -666,7 +670,7 @@ def test_an_endorsement_leaves_a_change_at_quote_out_of_date_and_names_it_first(
 def test_an_endorsement_sent_again_writes_once_and_one_overtaken_writes_nothing(
     book: QuoteBook, store: Target
 ) -> None:
-    quote = final(book)
+    quote = bound(book)
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
     key = op()
@@ -708,11 +712,11 @@ def _an_endorsement_and_an_action_at_once_never_lose_the_wording(target: Target)
     with opened_on(target, FORM) as setting:
         policies = []
         for reference in ("A-1", "B-1"):
-            bound = bind(setting, final(setting, reference))
-            made = save(setting, change(setting, bound), values=typed, document=DOCUMENT)
-            values = sheets(setting, bound)
+            quote = bound(setting, reference)
+            made = save(setting, change(setting, quote), values=typed, document=DOCUMENT)
+            values = sheets(setting, quote)
             values["policy"][0]["address"] = "2 Low Rd"
-            over = {"version": bound.version, "values": values}
+            over = {"version": quote.version, "values": values}
             work = setting.endorsement(reference, 1, **over)
             policies.append((reference, {**over, "changes": work.changes}, made))
 

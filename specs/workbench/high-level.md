@@ -3182,8 +3182,8 @@ Out of scope:
   quote read only, saying that changing it needs the app's edit role.
 - **Endorsing a quote in the app.** The app calls an endorsement amending: Amend is on the
   bar of a quote opened to edit that is bound or an actioned MTA, and off, saying why, while
-  a later version of the term stands. On a final quote Amend takes it back to draft, so the
-  app endorses none, though the store would. Pressed, it reads the quote again and its
+  a later version of the term stands. On a final quote Amend takes it back to draft. Pressed on
+  one of those, it reads the quote again and its
   sheets take typing. The bar then says Amending, with
   Apply in Save's place, which Ctrl+S presses, and Cancel in place of Amend, Bind and
   either Undo, and every other change of the quote is off. Nothing is priced as it is typed:
@@ -3895,7 +3895,7 @@ Out of scope:
   | Bind | No | Yes | No | No | No | No | No |
   | Action | No | No | No | No | No | Yes | No |
   | Undo | No | No | Current | No | No | No | Current |
-  | Endorse | No | Unless another is bound | Current | No | No | No | Current MTA |
+  | Endorse | No | No | Current | No | No | No | Current MTA |
   | MTA, Cancel policy | No | No | Current | No | No | No | Current MTA |
   | Create alternative | Yes | Yes | No | Yes | Yes | MTA only | No |
   | Duplicate | Yes | Yes | Yes | Yes | Yes | MTA only | MTA only |
@@ -3947,10 +3947,10 @@ Out of scope:
   running, as the price and wording bound are the ones offered. It needs the quote's
   inception and expiry dates, the first no later than the second, and amounts that count, which
   one marked final by a Haute without them has not, and is refused without them, saying to
-  amend the quote. A bound quote takes no save, amendment or archiving. It
+  amend the quote. A bound quote takes no save, is not taken back to draft and is not archived. It
   is still assigned, noted, exported, duplicated and renewed, and says who marked it final
   as well as who bound it, and when. A term has one bound quote: once an option is
-  bound, no other option of the term is bound, endorsed or renewed, and no alternative is made
+  bound, no other option of the term is bound or renewed, and no alternative is made
   of any of them, each refused naming the one bound. A draft beside it still saves and is
   marked final, and any option can be duplicated.
 
@@ -4045,7 +4045,8 @@ Out of scope:
   saved. It is refused, naming the entry, while one not archived rests on it: an MTA or a
   cancellation made from it, any entry of the next term, or any option of a reference whose
   option 1 is a renewal of it, so an alternative of a renewal counts though the renewal
-  itself is archived. Duplicates rest on nothing. Nothing not archived comes to rest on an
+  itself is archived. Of one that is bound or actioned it says to undo it and then archive it, as
+  it takes no archiving until it is undone. Duplicates rest on nothing. Nothing not archived comes to rest on an
   entry undone, either: an MTA or a
   cancellation is not restored while the version it was made from is neither bound nor
   actioned, and no option renewed from an entry at quote, itself or through the option it is
@@ -4057,9 +4058,9 @@ Out of scope:
 
   Endorse changes what an entry holds and not what it costs: an address, a name, a clause. It has
   no effective date (decided 2026-12-24): it corrects what the entry has said since its own, and a
-  change of the policy from a day is an MTA. A
-  final quote takes one while no other option of its term is bound, and so does the
-  term's current version, unless it is a cancellation. The entry keeps its stage, its
+  change of the policy from a day is an MTA. The
+  term's current version takes one, unless it is a cancellation, and nothing else does: nobody has
+  agreed the price of a final quote, which is taken back to draft and priced again. The entry keeps its stage, its
   outputs, what it charges, the release that priced it and who saved it and when. Its version
   and its `content_version` move on, and its amounts count if they did before, so an MTA or a cancellation at quote made of it is out of date,
   which the app says before the endorsement is made, naming them.

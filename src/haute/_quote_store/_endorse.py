@@ -120,7 +120,7 @@ def endorsed(
         writes[name] = written
     comparison.refuse_broken()
     if not comparison.changes:
-        raise QuoteStoreError(f"Nothing of {label} has changed, so there is nothing to endorse.")
+        raise QuoteStoreError(f"Nothing of {label} has changed, so there is nothing to amend.")
     return Endorsed(comparison.changes, after, writes)
 
 
@@ -131,7 +131,7 @@ def _details(form: FormSpec, label: str, opened: Values, values: Values) -> dict
     sent = next(iter(values.get(QUOTE_DETAILS_NAME) or []), {})
     fixed = VERSION_DETAILS
     if any(_entered(sent.get(name)) != _entered(held.get(name)) for name in fixed):
-        raise QuoteStoreError(f"An endorsement changes neither the name of {label} nor its dates.")
+        raise QuoteStoreError(f"An amendment changes neither the name of {label} nor its dates.")
     aside = {*managed_details(form.reference), *fixed}
     return {
         **{name: cell for name, cell in sent.items() if name not in aside},
@@ -150,9 +150,7 @@ def _transaction(form: FormSpec, label: str, opened: Values, values: Values) -> 
         for column in table.inputs
         if typed_on(table, column.name)
     ):
-        raise QuoteStoreError(
-            f"An endorsement changes neither what {label} is nor what it charges."
-        )
+        raise QuoteStoreError(f"An amendment changes neither what {label} is nor what it charges.")
     return {
         **{name: cell for name, cell in sent.items() if name not in HAUTE_NAMES},
         **{name: cell for name, cell in held.items() if name in HAUTE_NAMES},
@@ -290,7 +288,7 @@ class _Comparison:
                 written.removed.append(stored[index.name])
         if table.has_outputs and (written.added or written.removed or moved):
             raise QuoteNotReadyError(
-                f"The rows of {table.name} are priced, so an endorsement of {self.label} adds "
+                f"The rows of {table.name} are priced, so an amendment of {self.label} adds "
                 "none, takes none off and changes no row's "
                 f"{column_label(index)}: make an MTA instead."
             )
@@ -309,7 +307,7 @@ class _Comparison:
         if len(set(named)) != len(named) or not set(named) <= set(held):
             raise QuoteStoreError(
                 f"The rows of {table.name} are not those {self.label} was opened with: open it "
-                "again to endorse it."
+                "again to amend it."
             )
 
     def _alike(self, table: SchemaTable, was: Mapping[str, Any], sent: Mapping[str, Any]) -> bool:
@@ -394,7 +392,7 @@ class _Comparison:
         ]
         if failing:
             raise QuoteNotReadyError(
-                f"{self.label} cannot be endorsed so: " + "; ".join(failing) + ".", failing=failing
+                f"{self.label} cannot be amended so: " + "; ".join(failing) + ".", failing=failing
             )
 
 

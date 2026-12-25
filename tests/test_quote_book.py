@@ -1023,7 +1023,18 @@ def test_an_undo_is_refused_while_a_renewal_rests_on_the_quote(book: QuoteBook) 
     with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to R-1/2: archive R-1/2"):
         undo(book, bound)
 
-    book.archive("R-1", 2, version=beside.version, actor=ANA)
+    sold = book.finalise(
+        "R-1",
+        2,
+        version=save(book, beside, values=policy_values()).version,
+        actor=ANA,
+        release=RELEASE,
+    )
+    sold = bind(book, sold)
+    with pytest.raises(QuoteLockedError, match="renewed to R-1/2: undo and archive R-1/2 before"):
+        undo(book, bound)
+
+    book.archive("R-1", 2, version=undo(book, sold).version, actor=ANA)
     assert undo(book, bound).stage == "final"
 
 

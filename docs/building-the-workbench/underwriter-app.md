@@ -135,7 +135,7 @@ When the insured takes a final quote up, press **Bind**. The quote becomes **Bou
 - One option of a term is bound at a time. While one is, no other option of it can be bound or renewed, and no alternative of a quote can be made in it. Options already there can still be saved and marked final.
 - A bound quote can't be saved or archived. You can still assign it, write its note, run its Exports, [amend its wording](#amending-a-bound-quote), renew it and make an MTA or a cancellation of it.
 
-If a quote was bound by mistake, **Undo bind** takes it back to **Final** and asks for a reason. It is refused while the quote has a renewal, an MTA or a cancellation that isn't archived, naming it.
+If a quote was bound by mistake, **Undo bind** takes it back to **Final** and asks for a reason. It is refused while the quote has a renewal, an MTA or a cancellation that isn't archived, naming it. Undo one that is bound or actioned before you archive it.
 
 ### A quote that won't be bound
 
@@ -208,8 +208,8 @@ A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellatio
 An MTA's sheets show the full-term premium. What the change costs the customer is above them.
 
 - **Several at once.** A policy can have any number of changes at **Quote**, such as two versions of an MTA for the insured to choose from. Once one is actioned, or the bound quote is amended, the others are out of date: they open read only, and a notice says what was done. Make the change again from the policy as it now stands, or archive it.
-- **An actioned change** can't be saved or archived. You can still assign it, write its note and run its Exports, and renew the policy from it. You can also amend an actioned MTA's wording, or make the next change from it. A cancelled term takes no other change.
-- **Undo action**, in **Action**'s place, takes a change actioned by mistake back to **Quote** and asks for a reason. Changes are undone last first: it is refused while a later change, or a renewal, that isn't archived was made from this one, naming it.
+- **An actioned change** can't be saved or archived. You can still assign it, write its note and run its Exports, and renew the policy from it. You can also amend an actioned MTA's wording, or make the next change from it. A cancelled term takes no other change. A renewal of it that is already bound stays bound: cancel that on its own.
+- **Undo action**, in **Action**'s place, takes a change actioned by mistake back to **Quote** and asks for a reason. Changes are undone last first: it is refused while a later change, a renewal of it or anything in the next term isn't archived, naming it.
 
 #### What it charges
 
