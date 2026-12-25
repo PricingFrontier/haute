@@ -125,6 +125,7 @@ def test_a_test_quote_is_priced_saved_opened_and_exported_through_the_app(
     assert report.passed == [
         "the app opened its store",
         "Fleet: priced, saved and opened again",
+        "Fleet: marked final",
         'Fleet: exported by "Slip"',
     ]
 
@@ -159,6 +160,7 @@ def test_a_test_quote_that_changes_a_policy_is_priced_on_the_version_it_holds(
         "the app opened its store",
         "Mid-term: priced on the version it changes",
         "Fleet: priced, saved and opened again",
+        "Fleet: marked final",
     ]
 
 
@@ -281,13 +283,15 @@ def test_on_a_server_engine_the_run_makes_its_own_database_and_drops_it(
     assert made not in names
 
 
+@pytest.mark.parametrize("exports", [[], [_export([_cell("pricing", "premium", "B2")])]])
 def test_a_quote_not_ready_to_be_final_is_a_note_and_a_failed_finalising_fails_the_run(
-    project: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path, monkeypatch: pytest.MonkeyPatch, exports: list[Any]
 ) -> None:
+    """Whether or not the sheets have an Export, as every quote has to be marked final."""
     from haute._quote_store._book import QuoteBook
     from haute._quote_store._store import QuoteNotReadyError
 
-    spec = _sheets(project, _export([_cell("pricing", "premium", "B2")]))
+    spec = _sheets(project, *exports)
 
     def not_ready(*_args: Any, **_kwargs: Any) -> Any:
         raise QuoteNotReadyError("Fill in State first.", failing=["policy.state needs a value"])
@@ -302,9 +306,7 @@ def test_a_quote_not_ready_to_be_final_is_a_note_and_a_failed_finalising_fails_t
     failed = _run(project, spec, [("Fleet", _request(spec))])
 
     assert noted.failed == []
-    assert noted.notes == [
-        "Fleet: not exported, as it was not marked final: HTTP 409: Fill in State first."
-    ]
+    assert noted.notes == ["Fleet: not marked final: HTTP 409: Fill in State first."]
     assert len(failed.failed) == 1
     assert failed.failed[0].startswith("Fleet: marked final, HTTP 500")
     assert "the store broke" not in failed.failed[0]

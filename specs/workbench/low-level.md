@@ -2440,11 +2440,12 @@ no longer has; and `InputSource` in
     `REQUEST_SECONDS`): `opened_values` (any value not opened a failed step), `POST
     /api/app/quotes` under `APP-TEST-<n>`, `POST /api/app/price` on the values the creation
     answered, `.../save` with the tables as `shown`, `GET` the quote, its `values` the
-    save's, then, while the form holds an Export to an Excel workbook of cells
-    (`cells_exports`), `.../final` (refused 409 quote_not_ready: a note, as a test quote may
+    save's, then `.../final`, whatever the form holds, as every quote has to pass it (refused 409
+    quote_not_ready: a note, as a test quote may
     lack what a final one needs, nothing exported; any other refusal, or no answer, a failed
     step, `_error_code` reading the refusal) and `.../export` for
-    each, a 200 whose body opens with a zip's `PK`. Each step joins the `AppTestReport`'s
+    each Export to an Excel workbook of cells (`cells_exports`), a 200 whose body opens with a
+    zip's `PK`. Each step joins the `AppTestReport`'s
     `passed`, `notes` or `failed`, printed `✓`, `!` and `✗` in that order; a failure is a
     `ClickException` naming them. `src/haute/_scaffold.py::ci_server_engine` gives the
     generated CI its server engine (production's store's provider, else staging's, None for

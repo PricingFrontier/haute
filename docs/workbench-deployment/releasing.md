@@ -98,9 +98,9 @@ Before you start, check whether the release came with a type or key change in th
 - A bound quote keeps its price. If it was bound at a wrong one, **Undo bind** and **Amend** take it back to a draft.
 - An actioned MTA or cancellation keeps its price. If it was actioned at a wrong one, **Undo action** takes it back, and it is priced again when it is next opened to edit.
 
-**Keep the version of Haute once a quote is bound, declined or not taken up.** If the change you undo also upgraded Haute from a version without **Bind**, put back the pipeline and leave the upgrade in: a version without **Bind** can't open a quote that is bound, declined or not taken up, nor the history of one that ever was. The same goes for a version without **MTA** and **Cancel policy**, once either has been made.
+**Keep the version of Haute once a quote is bound, declined or not taken up.** If the change you undo also upgraded Haute from a version without **Bind**, put back the pipeline and leave the upgrade in: a version without **Bind** can't open a quote that is bound, declined or not taken up, nor the history of one that ever was. The same goes for a version without **MTA** and **Cancel policy**, once either has been made. In the pipeline you put back, keep the node that fills **transaction_details_output**: without it no quote can be marked final and no MTA can be actioned.
 
-The same goes for the rollout that first brings **Bind** in: if it fails, the version before it is put back. Ask underwriters not to bind, decline or mark a quote not taken up until that run has finished. If one did, nothing is lost: the quote opens again once a version with **Bind** runs.
+The same goes for the rollout that first brings **Bind** in: if it fails, the version before it is put back. Ask underwriters not to bind, decline or mark a quote not taken up until that run has finished. If one did, nothing is lost: the quote opens again once a version with **Bind** runs. Until then, a list that would show it fails, **Team**'s among them. Choose **Draft** or **Final** under **Stage** to list the others.
 
 A version without **Bind** doesn't keep what a quote charges. A quote it saved last can't be bound until someone presses **Amend**, saves it and marks it final again.
 
@@ -126,7 +126,7 @@ The stage builds that commit's release, its test quotes included, pushes its ima
 
 Before any app is rolled out, every pull request and every merge tests the packaged app (`haute app test`). It serves the release on a store made for that run alone: first a SQLite file, then a throwaway database of your production store's engine. What it does with a test quote depends on what the quote is:
 
-- **A new quote or a renewal** is made in the app, priced, saved and reopened. If your sheets have an Export to Excel whose layout is **Cells**, it is then marked final and exported with each of them.
+- **A new quote or a renewal** is made in the app, priced, saved, reopened and marked final. If your sheets have an Export to Excel whose layout is **Cells**, it is then exported with each of them.
 - **An MTA or a cancellation** is priced and charged. It isn't saved or exported, as there is no policy in the store for it to change.
 
-If a step fails, the check fails. The one exception is a test quote that isn't complete enough to be marked final: the report says so, and nothing is exported for it. You can run it yourself after `haute app build`; it changes no environment's database.
+If a step fails, the check fails. The one exception is a test quote that can't be marked final because it isn't complete, or fails one of your checks: the report says what it lacks, and nothing is exported for it. If a complete test quote gets that note, underwriters won't be able to mark theirs final either, so put it right before you release. You can run it yourself after `haute app build`; it changes no environment's database.

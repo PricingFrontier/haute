@@ -387,19 +387,17 @@ def _quote_run(
         report.failed.append(f"{name}: opened again, its values are not those saved")
         return
     report.passed.append(f"{name}: priced, saved and opened again")
-    exports = cells_exports(form)
-    if not exports:
-        return
     final = app.post(f"{address}/final", {"version": kept["quote"]["version"]})
     if final.status != 200:
         # A test quote may lack what a final one needs; any other answer is the app failing.
         if final.status == 409 and _error_code(final) == "quote_not_ready":
-            report.notes.append(f"{name}: not exported, as it was not marked final: {_why(final)}")
+            report.notes.append(f"{name}: not marked final: {_why(final)}")
         else:
             report.failed.append(f"{name}: marked final, {_why(final)}")
         return
+    report.passed.append(f"{name}: marked final")
     version = _body(final)["quote"]["version"]
-    for export in exports:
+    for export in cells_exports(form):
         exported = app.post(f"{address}/export", {"component": export.id, "version": version})
         label = export.label.strip() or export.name
         if exported.status != 200 or not exported.body.startswith(_WORKBOOK):
