@@ -54,6 +54,11 @@ extra:
 extra_css:
   - stylesheets/extra.css
 
+# A link to a heading a page does not have fails the strict build, as one to a missing page does.
+validation:
+  links:
+    anchors: warn
+
 # Internal engineering reference notes remain in the repository but are not
 # part of the public site. Component specs and engineering roadmaps live in
 # root-level specs/, outside the site source tree.

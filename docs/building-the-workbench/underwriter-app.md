@@ -232,7 +232,7 @@ A panel above the sheets of an MTA or a cancellation shows what it charges, line
 
 **To charge or refund a different premium,** type it under **Override** on the premium's line, and say why. On a cancellation, type what goes back to the customer. Clear it to go back to the amount worked out.
 
-If the premium's line says **Could not be worked out**, type it before you press **Action**. If the fees refunded couldn't be, untick **Refund fees** and type them under **Fee**, below 0. A warning in the panel tells you something to check, and doesn't stop you ([What the underwriter is warned of](mtas-and-cancellations.md#what-the-underwriter-is-warned-of)).
+If the premium's line says **Could not be worked out**, type it before you press **Action**. The exception is an MTA the pipeline gives no premium for: that has to be put right and priced again ([When an amount can't be worked out](mtas-and-cancellations.md#when-an-amount-cant-be-worked-out)). If the fees refunded couldn't be, untick **Refund fees** and type them under **Fee**, below 0. A warning in the panel tells you something to check, and doesn't stop you ([What the underwriter is warned of](mtas-and-cancellations.md#what-the-underwriter-is-warned-of)).
 
 **History** shows what each save charged, and a premium typed over with its reason.
 

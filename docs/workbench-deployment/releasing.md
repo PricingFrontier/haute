@@ -26,7 +26,7 @@ A change to the schema needs each environment's database changed too. When it ad
 Once staging is rolled out, the same run compares it with production on quotes your underwriters saved (`haute app impact`), for whoever approves production. It prices up to 100 of production's final and bound quotes and actioned MTAs and cancellations, newest first, on both apps, changing nothing, and keeps `impact_report.md` as the run's artifact: a file the run keeps, which you download from the run's page ([Releasing a change](#releasing-a-change) says where). The report lists:
 
 - the output fields only one release has, listed once;
-- for each output field both releases have, and each **_charged** amount ([The columns Haute adds](../building-the-workbench/schema.md#the-columns-haute-adds)), how many quotes it moved in, and its largest rise and fall;
+- for each output field both releases have, and each **_charged** amount ([What it charges](../building-the-workbench/schema.md#what-it-charges)), how many quotes it moved in, and its largest rise and fall;
 - each quote whose prices moved, with production's value, staging's and the change. A many-row table's rows are matched by the table's index in each release, even when the index has been renamed. If the index is of another kind (**Numbered**, **Typed** or **A row for each value**) or another type in the new release, the rows can't be matched, and the report lists the quote among those that no longer compare;
 - the quotes that no longer compare, those the new release refuses, and those production couldn't price.
 
@@ -122,10 +122,9 @@ The stage builds that commit's release, its test quotes included, pushes its ima
 
 ## The packaged app test
 
-Before any app is rolled out, every pull request and every merge tests the packaged app (`haute app test`). It serves the release on a store made for that run alone: first a SQLite file, then a throwaway database of your production store's engine. It takes each of your test quotes through the app:
+Before any app is rolled out, every pull request and every merge tests the packaged app (`haute app test`). It serves the release on a store made for that run alone: first a SQLite file, then a throwaway database of your production store's engine. What it does with a test quote depends on what the quote is:
 
-1. making a quote;
-2. pricing, saving and reopening it;
-3. marking it final and exporting it with every Export to Excel whose layout is **Cells**.
+- **A new quote or a renewal** is made in the app, priced, saved and reopened. If your sheets have an Export to Excel whose layout is **Cells**, it is then marked final and exported with each of them.
+- **An MTA or a cancellation** is priced and charged. It isn't saved or exported, as there is no policy in the store for it to change.
 
-If a step fails, the check fails. You can run it yourself after `haute app build`; it changes no environment's database.
+If a step fails, the check fails. The one exception is a test quote that isn't complete enough to be marked final: the report says so, and nothing is exported for it. You can run it yourself after `haute app build`; it changes no environment's database.

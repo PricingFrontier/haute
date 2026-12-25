@@ -2217,7 +2217,8 @@ Out of scope:
   typing, no row is added or deleted and no Import runs. The version it changes is part of the form:
   saved with the sample, undone as any edit, following a rename of a table or a column and
   losing one removed, as the sample does; a column moved between its table's inputs and
-  outputs takes its values there with it, as the quote store keeps the two together. Another change of the schema, as a column given
+  outputs leaves the version as it leaves the sample's typing, an output being nothing typed: the
+  version is held only as what an MTA is priced against, which its inputs are. Another change of the schema, as a column given
   another type or a table made many rows, does not rewrite it: it is what was priced, so one
   that no longer fits is refused naming the spot until Reset. So is one holding a row whose
   value its table's index no longer allows, naming the row, which the change would read as
@@ -2979,15 +2980,19 @@ Out of scope:
   Renew, Create alternative, Undo bind and Undo action; Copy link and Read alone for one who
   may only read quotes. An action, Archive among them, the entry does not take as it stands
   (the store, below) is off, saying why: its stage or its type, as that a draft is marked
-  final before it is bound; that an option of its term is bound, or that something on the page
-  rests on an entry to undo, naming it. Mark final, Bind, Mark not taken up, Mark declined, Action, Amend of a final or closed
+  final before it is bound; that an option of its term is bound; that something on the page
+  rests on an entry to undo, naming it; or that what an archived entry rests on was undone since,
+  which Restore names. The keyboard reaches an action that is off, its reason shown under it. Mark final, Bind, Mark not taken up, Mark declined, Action, Amend of a final or closed
   quote and both Undos ask on this page what the quote's own bar asks, and are made of the
   entry as it was last saved, the page staying where it is: Mark final, Mark declined and
   Action say so while this browser keeps values typed on it and never saved. Amend of a bound
   quote or an actioned MTA opens it to edit, as its new wording is typed on its sheets. What
   is made from an entry is the policy's page's alone: a quote open is for working on it. The
   page is read again, once answered, after a change made or refused here, if it still shows
-  that policy; one that had no answer is sent again as it was, and so made once. Back to
+  that policy; one that had no answer is sent again as it was, and so made once. A question still
+  open as the page moves to another policy or is left is dropped, changing nothing. The Undo
+  offered as an entry, or on the Quotes page a reference, is archived outlives the page, and says
+  what came of it wherever it is pressed. Back to
   Quotes returns to the list as it was last shown. Loading shows placeholder rows, a failure
   says why with Retry, a refusal of the quote store asked again as the list's is, and a
   reference the app keeps nothing under says so.
@@ -3033,7 +3038,7 @@ Out of scope:
   the quote's inception, or while the quote's inception and expiry dates are
   missing or the wrong way round. Action asks first, and is off for what Mark final is off
   for. Undo bind and Undo action are off, naming it, while a later version of the term
-  stands. The server's answer is the one that counts. Validation
+  stands or anything else in the policy rests on it, as on the policy's page. The server's answer is the one that counts. Validation
   is outlined green while the quote on the sheets passes every check marking it final, or
   actioning it, makes (the store, below), red while it fails any, and says how many fail; pressed, it
   opens a box under it listing the checks failing, and none of those passing: a
@@ -3242,8 +3247,9 @@ Out of scope:
     table's), one testing `quote_details`' `validation_passed` or testing against it (the
     checks work it out from the rules of what shows, so it never decides what shows: were
     it to, the answer a save wrote would change what marking final reads of the same
-    values), one testing or testing against one of the eight columns of `transaction_details` that hold
-    what an entry charges (What each entry charges, below), a condition on rows naming a table that is not a many-row table, a test of a
+    values), one testing or testing against one of the seven inputs of `transaction_details` that hold
+    what an entry charges, its `full_term_premium` an output as any other (What each entry charges,
+    below), a condition on rows naming a table that is not a many-row table, a test of a
     row naming a column that is not its table's or is a numbered index, a condition on rows whose
     tests and total name both inputs and outputs, a condition on an output
     tested against another field, a total of a column that is not a number column of its table other than its
@@ -3795,11 +3801,11 @@ Out of scope:
   Beside them the app keeps `haute_activity`; a database holds no record of its tables'
   shape, so Haute keeps nothing there of what made them. `haute_activity` grows by a row for
   each thing done to a quote (made, saved, assigned, archived, restored, marked final,
-  amended, bound, actioned, undone, endorsed, noted, exported), holding who did it and when, the quote's
+  amended, bound, actioned, undone, declined, not taken up, endorsed, noted, exported), holding who did it and when, the quote's
   version after it (for an export the version exported, and for a note none), its operation
   key, and the reason, note, assignee or pricing release it carried, and for an endorsement
   its `changes` (Endorse, below), a column a row before it holds nothing in; nothing changes or removes a row. Haute writes no other table. `quote_details` also holds the store's own
-  columns, which the schema editor shows locked beside the form's and no request or frame
+  columns, which the schema editor does not list and no request or frame
   holds: `quote_version`, which every write but a note moves on; `saved_at` and `saved_by`,
   when the newest save was made, in UTC, and by whom; `priced_release`, the release whose
   pricing the outputs hold, null while the quote is unpriced; `source_reference`,
@@ -3919,7 +3925,7 @@ Out of scope:
   input the sheets hide for the quote's values (`visibility`) is one nobody can reach on
   them, so its checks are not made: a required field hidden stops nothing. An
   output's are always made, whatever the sheets place or show, as the pipeline fills it
-  either way. An MTA and a cancellation have checks of their own, made whatever the sheets
+  either way, but on a cancellation, which no pipeline fills. An MTA and a cancellation have checks of their own, made whatever the sheets
   hide: that `effective_date` holds a value, and a cancellation's `cancellation_reason` one
   too; and the period, that the `effective_date` held is no earlier than the earliest day a
   change of its source can take effect on and no later than `expiry_date`. The rules of an
@@ -4487,7 +4493,7 @@ Eight columns hold what it charges, the same eight in every project (decided wit
   and `cancellation_default` for a cancellation, as the two are seldom the same. They hold only on
   the entries it is typed on, and Required and the range are one for both. No other column of any
   table holds the second default. A fee below 0 gives money back, unless its range stops it.
-- **How the money shows** is set on `full_term_premium` for all seven amounts: the number format, the
+- **How the money shows** is set on `full_term_premium` for all six amounts: the number format, the
   thousands separator and the decimal places, 2 until changed, 0 included, and never none. Every
   amount is rounded to those places once, half away from zero, as it enters the table: one the pipeline
   fills by the Workbench Output as it fills it, a typed one as it is read, a charge as it is worked
@@ -4538,7 +4544,8 @@ reads or writes the table goes by it:
 | Amend | Leaves it | Leaves it | Leaves it |
 | On the sheets, in an export and in a quote opened again | As an input | As an output, none while the quote holds no price | As an input, so a cancellation shows them with no price |
 
-Haute's columns are kept whole whatever the sheets hide, as `quote_details`' are. The project's own are
+Haute's columns are kept whole whatever the sheets hide, as `quote_details`' are: the panel above the
+sheets shows them whatever the sheets do. The project's own are
 left out of a request while the sheets hide them, as any other table's are.
 
 *An amount left empty:*

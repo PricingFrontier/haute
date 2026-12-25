@@ -366,8 +366,9 @@ override, requires a non-empty `tests/quotes/*.json` set, then dispatches on
     `score_http_endpoint_batched(url, [input], batch_size=1)`. An explicit suffix is rejected
     because an HTTP deployment must supply its complete `[ci.staging].endpoint_url`.
   Both hand `_smoke_files` a `price` callable for one quote. `price_test_quotes_live`
-  (`deploy/_validators.py`) reads the file's cases as an endpoint is sent them (`endpoint_cases`: no
-  MTA or cancellation, and a workbench's quote without what is typed of its charges), prices each, and checks a case's
+  (`deploy/_validators.py`) reads the file's cases as an endpoint is sent them (`endpoint_cases`: where the project's
+  pipeline asks a Workbench Input, `asks_a_workbench`, no MTA or cancellation, and a quote without
+  what is typed of its charges; else as they are written), prices each, and checks a case's
   `expected` output against its own answer with `_response_errors`, the per-case check
   `score_test_quotes` uses, so a mismatch reads the same as the deploy check's. Every file
   and every quote runs even after a failure, and the run reports a combined pass/fail at

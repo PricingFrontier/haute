@@ -173,12 +173,13 @@ To show or report one of these on its own, add an output for it to `transaction_
 
 ## When an amount can't be worked out
 
-Its line in the app says **Could not be worked out**, with the reason. The change can't be actioned until the underwriter types the premium under **Override** and gives a reason.
+Its line in the app says **Could not be worked out**, with the reason, and the change can't be actioned as it stands.
 
-| What it says | Why |
-|---|---|
-| An error from your pipeline | The policy as it was before the MTA can't be priced any more: the pipeline has dropped its rates, or refuses a value it used to take |
-| "ABC-1/1 holds no amounts" | Haute has no charges for that quote or MTA, so it can't work out a refund of them. To refund its fees as well, untick **Refund fees** and type them under **Fee**, below 0 |
+| What it says | Why | What to do |
+|---|---|---|
+| An error from your pipeline | The policy as it was before the MTA can't be priced any more: the pipeline has dropped its rates, or refuses a value it used to take | Type the premium under **Override**, with a reason |
+| "ABC-1/1 holds no amounts" | Haute has no charges for that quote or MTA, so it can't work out a refund of them | Type the premium under **Override**, with a reason. To refund its fees as well, untick **Refund fees** and type them under **Fee**, below 0 |
+| "The pipeline gave it no value" | The pipeline left **full_term_premium** empty for the MTA itself | Correct the details, or the pipeline, and price it again. An override doesn't stand in for it |
 
 ## What the underwriter is warned of
 
