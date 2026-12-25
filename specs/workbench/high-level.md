@@ -2841,7 +2841,9 @@ Out of scope:
   read-only one `quote_store_read_only` (409, the change not saved, the quote's values kept,
   the quotes left open), a file that is not a database `quote_store_damaged`, and a connection
   lost part-way through a write `quote_store_connection_lost` (503: nothing was saved, send it
-  again; the retry lands once). Any other failure of the app's own is answered with words and
+  again, or, lost at the last step, as the database was told to keep the change, that it may
+  have been saved; the retry lands once either way). A connection never made was not lost: that
+  is a database the app cannot reach, as above. Any other failure of the app's own is answered with words and
   an incident, never a bare "Internal Server Error". `GET /health` answers throughout.
   A quote is named by its reference and option, the reference URL-encoded. The Quotes page
   reads a page of policies (`GET /api/app/policies`: the filters on, search, assignee,

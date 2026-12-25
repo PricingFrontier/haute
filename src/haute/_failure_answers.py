@@ -892,13 +892,16 @@ def _database_answer(exc: BaseException) -> FailureAnswer | None:
             "it from a backup.",
         )
     if bool(getattr(refused, "connection_invalidated", False)):
-        # Lost after a statement ran: the transaction was never committed.
-        return _plain(
-            503,
-            "quote_store_connection_lost",
-            "The connection to the quote store's database was lost part-way through, so "
-            "nothing was saved. Send it again.",
+        lost = "The connection to the quote store's database was lost"
+        # With no statement to name, it was lost as its work was committed, which the database
+        # may have done before its answer was lost; after a statement, never committed.
+        ended = (
+            f"{lost} at the last step, so a change may have been saved. Send it again: it is "
+            "saved once."
+            if refused.statement is None
+            else f"{lost} part-way through, so nothing was saved. Send it again."
         )
+        return _plain(503, "quote_store_connection_lost", ended)
     from haute._quote_store._store import unreached
 
     if unreached(refused):

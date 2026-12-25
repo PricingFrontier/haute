@@ -27,7 +27,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any, Protocol
 
 from sqlalchemy import Connection, Engine, create_engine, event, text
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import URL, ExceptionContext, make_url
 
 if TYPE_CHECKING:
     from haute._quote_store._schema import StoreSchema
@@ -300,6 +300,22 @@ def _statement_deadline(dbapi_connection: Any, _record: Any) -> None:
     dbapi_connection.timeout = STATEMENT_TIMEOUT_SECONDS
 
 
+#: What SQL Server's driver says of a connection the server ended as a statement ran, which
+#: SQLAlchemy does not know for one lost.
+_ENDED_BY_THE_SERVER = "Connection may have been terminated by the server"
+
+
+def _connection_lost(context: ExceptionContext) -> None:
+    """Whether a driver's error is of a connection lost, put right where SQLAlchemy has it
+    wrong for SQL Server: one never made was not lost, as nothing was sent on it, and one the
+    server ended as a statement ran was. One found dead as it is checked before use is left as
+    it is, since another is then made in its place."""
+    if context.connection is None and not context.is_pre_ping:
+        context.is_disconnect = False
+    elif _ENDED_BY_THE_SERVER in str(context.original_exception):
+        context.is_disconnect = True
+
+
 def make_server_engine(
     url: str, sign_in: SignIn | None, *, credential: TokenCredential | None = None
 ) -> Engine:
@@ -319,6 +335,7 @@ def make_server_engine(
         isolation_level="READ COMMITTED",
         insertmanyvalues_page_size=INSERT_ROWS,
     )
+    event.listen(engine, "handle_error", _connection_lost)
     event.listen(engine, "do_connect", deadline_hook(provider))
     if provider.name == "sqlserver":
         event.listen(engine, "connect", _statement_deadline)

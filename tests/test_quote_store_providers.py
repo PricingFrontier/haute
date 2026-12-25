@@ -445,6 +445,27 @@ def test_a_database_that_never_answers_closes_the_quotes_within_the_deadline(
     }
 
 
+@pytest.mark.parametrize(("provider", "address"), [("postgresql", "{}"), ("sqlserver", "tcp:{}")])
+def test_a_connection_never_made_is_a_store_not_reached_and_no_connection_lost(
+    silent: int, provider: str, address: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A quote read or saved while the database is away was sent nowhere: the quotes close, and
+    each page asks again by itself."""
+    monkeypatch.setattr(providers_module, "CONNECT_TIMEOUT_SECONDS", 1)
+    separator = ":" if provider == "postgresql" else ","
+    url = server_url(PROVIDERS[provider], address.format(f"127.0.0.1{separator}{silent}"), "q")
+    engine = make_engine(url, sign_in=SignIn("password", username="app", secret="unused"))
+    try:
+        with pytest.raises(DBAPIError) as refused:
+            engine.connect()
+    finally:
+        engine.dispose()
+
+    assert unreached(refused.value)
+    answer = classify_failure(refused.value)
+    assert answer is not None and answer.code == "quote_store_unreachable"
+
+
 # ── The store's types on each engine ──────────────────────────────────────
 
 
@@ -966,6 +987,83 @@ def test_a_statement_past_its_deadline_is_cancelled_as_the_store_not_answering(
     assert unreached(waited.value)
     answer = classify_failure(waited.value)
     assert answer is not None and answer.code == "quote_store_unreachable"
+
+
+def _session(connection: Any) -> int:
+    """The number the server knows *connection* by."""
+    of_server = connection.dialect.name == "mssql"
+    number = "SELECT @@SPID" if of_server else "SELECT pg_backend_pid()"
+    return int(connection.execute(text(number)).scalar_one())
+
+
+def _end(engine: Any, session: int) -> None:
+    """*session* ended by the server, asked from another of *engine*'s connections."""
+    of_server = engine.dialect.name == "mssql"
+    stop = f"KILL {session}" if of_server else f"SELECT pg_terminate_backend({session})"
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as other:
+        other.execute(text(stop))
+
+
+@pytest.mark.parametrize(
+    ("ended", "said"),
+    [
+        ("as a statement runs", "so nothing was saved. Send it again."),
+        ("between two statements", "so nothing was saved. Send it again."),
+        ("before the commit", "a change may have been saved. Send it again: it is saved once."),
+    ],
+)
+def test_a_session_the_server_ends_is_a_connection_lost(
+    server: Target, ended: str, said: str
+) -> None:
+    """As a database that restarts, or fails over to another, ends each it holds."""
+    server.script(server.sql(form(POLICY)))
+    of_server = server.backend == "sqlserver"
+    slow = text("WAITFOR DELAY '00:00:20'" if of_server else "SELECT pg_sleep(20)")
+    engine = make_engine(server.url, sign_in=server.sign_in)
+
+    def work(connection: Any) -> None:
+        connection.execute(text("DELETE FROM policy"))
+        if ended == "before the commit":
+            _end(engine, session)
+            connection.commit()
+        elif ended == "between two statements":
+            _end(engine, session)
+            connection.execute(text("DELETE FROM policy"))
+        else:
+            stopping = threading.Timer(0.5, _end, [engine, session])
+            stopping.start()
+            try:
+                connection.execute(slow)
+            finally:
+                stopping.join()
+
+    try:
+        with engine.connect() as connection:
+            session = _session(connection)
+            with pytest.raises(DBAPIError) as lost:
+                work(connection)
+    finally:
+        engine.dispose()
+
+    answer = classify_failure(lost.value)
+    assert answer is not None and answer.code == "quote_store_connection_lost"
+    assert answer.message.endswith(said)
+
+
+def test_a_connection_the_server_ended_while_it_was_idle_is_replaced_unseen(
+    server: Target,
+) -> None:
+    engine = make_engine(server.url, sign_in=server.sign_in)
+    try:
+        with engine.connect() as first, engine.connect():
+            idle = _session(first)
+        # Handed out in the order they came back, the second ends the first.
+        _end(engine, idle)
+        with engine.connect() as first, engine.connect() as second:
+            for connection in (first, second):
+                assert connection.execute(text("SELECT 1")).scalar_one() == 1
+    finally:
+        engine.dispose()
 
 
 def test_a_request_waiting_on_every_connection_taken_is_the_store_not_answering(

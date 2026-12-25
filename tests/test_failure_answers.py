@@ -276,7 +276,21 @@ class TestQuoteStore:
 
         assert answer is not None
         assert (answer.status, answer.code) == (503, "quote_store_connection_lost")
-        assert answer.message.endswith("Send it again.")
+        assert answer.message.endswith("nothing was saved. Send it again.")
+
+    def test_a_connection_lost_at_the_commit_never_says_nothing_was_saved(self) -> None:
+        lost = OperationalError(
+            None,
+            None,
+            Exception("server closed the connection unexpectedly"),
+            connection_invalidated=True,
+        )
+
+        answer = classify_failure(lost)
+
+        assert answer is not None
+        assert (answer.status, answer.code) == (503, "quote_store_connection_lost")
+        assert "a change may have been saved" in answer.message
 
     def test_a_statement_the_database_refuses_is_said_with_an_incident(self) -> None:
         refused = OperationalError("UPDATE quote_details ...", {}, Exception("trigger said no"))
