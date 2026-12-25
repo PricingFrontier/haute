@@ -1001,8 +1001,17 @@ class QuoteBook:
     ) -> EntryCharge | None:
         """What the quote's last save worked out that it charges, which an amendment leaves as it
         is; None when it was saved unpriced."""
+        kept = self._charge_of_last_save(connection, reference, option)
+        return _charge_kept(kept, identity_label(reference, option))
+
+    def _charge_of_last_save(
+        self, connection: Connection, reference: str, option: int
+    ) -> str | None:
+        """The ``charge`` the quote's last save kept, as it is stored: None when it was saved
+        unpriced, or by an earlier Haute, which keeps none and leaves the amounts of the save
+        before as they are."""
         activity = self._activity
-        kept = connection.execute(
+        return connection.execute(
             select(activity.c.charge)
             .where(
                 activity.c[self._reference] == reference,
@@ -1012,7 +1021,6 @@ class QuoteBook:
             .order_by(activity.c.activity_id.desc())
             .limit(1)
         ).scalar_one_or_none()
-        return _charge_kept(kept, identity_label(reference, option))
 
     def _check_tables(self, connection: Connection) -> None:
         """Refuse (:class:`QuoteStoreChangedError`) when a table whose rows carry kept values
@@ -2528,8 +2536,9 @@ class QuoteBook:
         from, when another option of its term is bound or none of the term before is, when what it
         was renewed from was undone since, when it has not both policy dates, the first no later
         than the second and no earlier than the day the term before ends, or when it holds no
-        amounts: every refund of the policy is worked out from them. A save that passes its checks
-        always holds them, so only one that no save of this Haute wrote does not."""
+        amounts from its last save: every refund of the policy is worked out from them. A save
+        that passes its checks always leaves them, so only a quote an earlier Haute saved last,
+        or SQL brought in, is without."""
         if quote.bound_option is not None:
             bound = identity_label(quote.reference, quote.bound_option)
             raise QuoteLockedError(f"{bound} is bound already: a term has one bound quote.")
@@ -2570,9 +2579,11 @@ class QuoteBook:
                 amounts.c.quote_option == quote.option,
             )
         ).scalar()
-        if charged is None:
+        of_last_save = self._charge_of_last_save(connection, quote.reference, quote.option)
+        if charged is None or of_last_save is None:
             raise QuoteNotReadyError(
-                f"{quote.label} holds no amounts: amend it, then save it and mark it final again."
+                f"{quote.label} holds no amounts from its last save: amend it, then save it and "
+                "mark it final again."
             )
 
     def _refuse_undo(self, connection: Connection, quote: AppQuote) -> None:

@@ -102,6 +102,8 @@ Before you start, check whether the release came with a type or key change in th
 
 The same goes for the rollout that first brings **Bind** in: if it fails, the version before it is put back. Ask underwriters not to bind, decline or mark a quote not taken up until that run has finished. If one did, nothing is lost: the quote opens again once a version with **Bind** runs.
 
+A version without **Bind** doesn't keep what a quote charges. A quote it saved last can't be bound until someone presses **Amend**, saves it and marks it final again.
+
 ## Trying a branch on the dev app
 
 With a dev app ([The apps](targets/azure-container-apps.md#the-apps)), you can try a branch on a hosted app before you merge it. The dev stage runs only when someone starts it, on the branch or pull request to try:

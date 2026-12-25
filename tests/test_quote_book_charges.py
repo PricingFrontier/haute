@@ -5,7 +5,7 @@ it needs; and the columns a project adds beside Haute's, kept as any other table
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +83,12 @@ def _without_amounts(store: Target, option: int = 1) -> None:
     """The entry at *option* as one brought into the store with no amounts."""
     names = ", ".join(f"{name}_charged = NULL" for name in CHARGED)
     store.script(f"UPDATE transaction_details SET {names} WHERE quote_option = {option};")
+
+
+def _saved_by_an_earlier_haute(store: Target) -> None:
+    """The one quote's last save as a Haute that keeps no charges leaves it: its rows hold what
+    the save before charged, and its history says nothing of any."""
+    store.script("UPDATE haute_activity SET charge = NULL WHERE action = 'saved';")
 
 
 def test_a_new_quote_charges_its_premium_and_its_fee_and_nothing_a_project_adds(
@@ -268,14 +274,16 @@ def test_an_amendment_changes_what_a_project_adds_and_no_amount_haute_keeps(
     assert (change["table"], change["column"]) == ("transaction_details", "laid_up_days")
 
 
-def test_a_final_quote_with_no_amounts_is_not_bound_until_it_is_saved_again(
-    book: QuoteBook, store: Target
+@pytest.mark.parametrize("lost", [_without_amounts, _saved_by_an_earlier_haute])
+def test_a_final_quote_is_not_bound_without_the_amounts_of_its_last_save(
+    book: QuoteBook, store: Target, lost: Callable[[Target], None]
 ) -> None:
     """Every refund of the policy is worked out from what its bound quote charged."""
     final = _final(book, _saved(book, make(book, values=TYPED)))
-    _without_amounts(store)
+    lost(store)
 
-    with pytest.raises(QuoteNotReadyError, match="A-1/1 holds no amounts: amend it, then save"):
+    refused = "A-1/1 holds no amounts from its last save: amend it, then save it and mark it final"
+    with pytest.raises(QuoteNotReadyError, match=refused):
         bind(book, final)
 
     draft = book.amend("A-1", 1, version=final.version, actor=ANA, reason="Amounts")

@@ -4163,6 +4163,8 @@ Out of scope:
   its checks puts the whole release before it back, Haute included, so while the first
   release with Bind is rolling out, the few minutes until its run ends, nothing is to be
   bound or closed; one that is then is lost to nobody, and shows again once a release with Bind runs.
+  Such a Haute saves a quote without its charge and leaves the amounts of the save before as
+  they are, so Bind asks for the charge the last save kept, never for amounts alone.
 
   Each creation, save, endorsement, bind, action and undo carries an operation key, bound to who sent it, the quote
   and what
@@ -4839,7 +4841,7 @@ to. The view's copy makes the same.
 | Step | Rule |
 |---|---|
 | Mark final | The outputs held, beside what it needs of any quote |
-| Bind | Refused while the quote holds no amounts, as one marked final before Haute kept them: "ABC-1/1 holds no amounts: amend it, then save it and mark it final again." The server's refusal alone says it: the page does not grey Bind for what no save leaves |
+| Bind | Refused while the quote holds no amounts from its last save: one marked final before Haute kept them, or saved since by a Haute that keeps none, which leaves the amounts of the save before. "ABC-1/1 holds no amounts from its last save: amend it, then save it and mark it final again." The server's refusal alone says it: the page does not grey Bind for what no save leaves |
 | Action | In date and passing its checks; an MTA priced on the running release; a cancellation needs no release's price |
 | Amend a bound quote or an MTA | Prices what is stored and what is typed on the entry's own rating date, with no `haute_previous`. None of the amounts or choices changes |
 | Undo | The amounts are kept |
