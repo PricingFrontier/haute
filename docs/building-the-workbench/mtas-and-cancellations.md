@@ -19,8 +19,10 @@ A new quote can't be marked final while either is empty, so a fee your pipeline 
 
 The underwriter types the fee of an MTA or a cancellation. Your pipeline can go on giving `fee` on an MTA: Haute doesn't read it there.
 
-- **Never cut the premium down for part of a term.** Haute does that. If the pipeline does it too, the charge is cut twice.
+- **Price the policy's own dates**, from its inception to its expiry. If your rates are for a year, allow for a term that is shorter or longer.
+- **Never cut the premium down for the days an MTA has left.** Haute does that. If the pipeline does it too, the charge is cut twice.
 - **Never put a fee in the premium.** Part of it would be refunded with the premium. A fee for making an MTA would also be missed, as Haute charges only what the MTA changes.
+- **Take a premium agreed with the client as a percentage** on or off the one you work out, so that cover an MTA adds is charged for. If it is typed as an amount instead, the underwriter has to type the new amount for the full term on each MTA, or the MTA charges nothing.
 
 ## What Haute works out
 
@@ -168,6 +170,7 @@ Haute charges one premium and one fee. Put any other amount inside one of them:
 | A levy, terrorism cover, or anything else that is a share of the premium | Inside `full_term_premium`. It is then charged and refunded pro rata with the rest |
 | The broker's commission | Inside `full_term_premium`, where the customer pays it |
 | A second fee, such as a survey fee | Added to `fee` |
+| An extra premium for one voyage or a few days, kept whatever happens later | The MTA's **Fee**, typed by the underwriter. Typed over the premium, part of it goes back if the policy is cancelled |
 
 To show or report one of these on its own, add an output for it to `transaction_details` ([Columns of your own](schema.md#columns-of-your-own)) and fill it from your pipeline too. Haute stores it and never charges it.
 
@@ -187,7 +190,7 @@ None of these stops the change:
 
 | Warning | Why |
 |---|---|
-| "What is taken off is refunded at 8 August 2026's rates, not at what was paid." | The MTA takes cover off on the effective date's rates. Choose **Inception** to refund it at the rates it was sold on |
+| "What is taken off is refunded at 8 August 2026's rates, not at what was paid." | The MTA takes cover off on the effective date's rates. **Inception** refunds it at the rates the policy was sold on, so at what was paid for cover held since inception. For cover that an earlier MTA added on other rates, type what goes back under **Override** |
 | "This refunds more premium than was charged." | A premium typed over, or cover taken off at dearer rates, gives back more than the policy has paid |
 | "This refunds more in fees than was charged." | A fee typed below 0 gives back more than the policy has paid in fees |
 | "This cancellation charges the customer." | Its fee is more than its refund |

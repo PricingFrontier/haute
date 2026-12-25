@@ -35,6 +35,7 @@ from haute._quote_store import (
 )
 from haute._quote_store._policy_list import policy_standings, read_cursor
 from tests._store_servers import Target
+from tests._workbench_helpers import documented_sql
 from tests.test_quote_book import (
     ANA,
     FORM,
@@ -56,7 +57,6 @@ from tests.test_quote_book import (
 )
 from tests.test_quote_book_changes import (
     MIDYEAR,
-    _documented_sql,
     action,
     actioned,
     bound,
@@ -662,7 +662,7 @@ def test_a_policy_is_every_entry_under_its_reference_numbered_by_type_in_its_ter
 def test_the_docs_sql_reads_the_version_in_force_on_every_day_of_two_terms(
     book: QuoteBook, bound: Any, store: Target
 ) -> None:
-    in_force, cost = _documented_sql()
+    in_force, cost = documented_sql("Policies and their changes")
     adjusted = actioned(book, bound)
     # The next term from the day the first ends, its first option made before the first's last MTA.
     renewed = bind(book, final_quote(book, None, continued(2), **SAME_DAY))
@@ -713,6 +713,35 @@ def test_a_policy_is_led_by_the_term_the_day_is_in_at_the_version_it_stands_at(
     assert standing("2028-01-01") == (2, "bound", None, begins)
     assert standing("2028-02-01") == (4, "bound", cancels, None)
     assert standing("2028-10-01") == (4, "cancelled", cancels, None)
+
+
+def test_the_docs_sql_finds_what_each_policy_was_renewed_as_whichever_option_was_bound(
+    book: QuoteBook, bound: Any, store: Target
+) -> None:
+    [renewals] = documented_sql("Which policies were renewed")
+
+    def renewed() -> list[tuple[Any, ...]]:
+        """Each term of a policy with what it was renewed as, by its label."""
+        rows = sql(store, renewals)
+        return [(row[0], row[1], row[3] and f"{row[3]}/{row[4]}") for row in rows]
+
+    # Offered and not bound, a renewal is none yet.
+    final_quote(book, None, continued(1), **NEXT_YEAR)
+    assert renewed() == [("A-1", 1, None)]
+
+    # Under a reference of its own, what was bound is an alternative of what was renewed.
+    bind(book, final_quote(book, "B-1"))
+    make(book, "R-1", source=Source("B-1", 1, "renewal"))
+    bind(book, final_quote(book, None, Source("R-1", 1, "alternative"), **NEXT_YEAR))
+    # Under the policy's own, it is the option bound in the next term.
+    bind(book, final_quote(book, None, continued(1), **NEXT_YEAR))
+
+    assert renewed() == [
+        ("A-1", 1, "A-1/3"),
+        ("A-1", 2, None),
+        ("B-1", 1, "R-1/2"),
+        ("R-1", 1, None),
+    ]
 
 
 def test_a_policy_cancelled_and_renewed_since_is_listed_by_the_term_it_is_in(

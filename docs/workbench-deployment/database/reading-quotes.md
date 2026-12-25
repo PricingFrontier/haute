@@ -16,6 +16,8 @@ Each table in your schema is a database table of the same name, `quote_details` 
 | True/false | A boolean |
 | Date | A date |
 
+Decimals are double-precision numbers, so a sum of them can end in `.0000000001`: round it in the report. Every time is in UTC.
+
 ## The key columns
 
 Every row holds the quote's reference (**quote_reference**, or the name your schema gives it) and **quote_option**. A row of a many-row table holds its index too, in a column with the name you gave the index. What that column holds depends on the [kind of index](../../building-the-workbench/schema.md#the-index):
@@ -28,19 +30,28 @@ Every row holds the quote's reference (**quote_reference**, or the name your sch
 
 ## Example queries
 
-Read an item and its price from one table, and join tables on the reference and **quote_option**:
+Say which quotes you mean in every query. The tables hold drafts, offers and policies alike, and an MTA holds the whole policy again, so a sum over every row counts the same cover more than once.
+
+The premium written with each broker, refunds taken off. Join tables on the reference and **quote_option**:
 
 ```sql
-SELECT equipment_type, SUM(final_premium) AS premium
-FROM ce_equipment
-GROUP BY equipment_type;
-
-SELECT d.broker, SUM(p.total_premium) AS premium
+SELECT d.broker, SUM(t.premium_charged) AS written_premium
 FROM quote_details AS d
-JOIN premium AS p ON p.quote_reference = d.quote_reference
-                 AND p.quote_option = d.quote_option
-WHERE d.stage IN ('final', 'bound')
+JOIN transaction_details AS t ON t.quote_reference = d.quote_reference
+                             AND t.quote_option = d.quote_option
+WHERE d.stage IN ('bound', 'actioned')
 GROUP BY d.broker;
+```
+
+The vessels on the quotes now on offer, with the price of each type. An item and its price are in one row:
+
+```sql
+SELECT v.vessel_type, COUNT(*) AS vessels, SUM(v.vessel_premium) AS premium
+FROM quote_details AS d
+JOIN vessels AS v ON v.quote_reference = d.quote_reference
+                 AND v.quote_option = d.quote_option
+WHERE d.stage = 'final'
+GROUP BY v.vessel_type;
 ```
 
 ## Policies and their changes
@@ -49,10 +60,10 @@ A bound quote is a policy. Each [MTA and cancellation](../../building-the-workbe
 
 | Column | Table | Holds |
 |---|---|---|
-| **transaction_type** | `transaction_details` | `new`, `mta` or `cancellation` |
+| **transaction_type** | `transaction_details` | `new` on a quote, a renewal among them, or `mta` or `cancellation` |
 | **effective_date** | `transaction_details` | The day the change takes effect. Empty on a quote |
 | **stage** | `quote_details` | `draft`, `final`, `bound`, `declined` or `not_taken_up` for a quote, and `quote` or `actioned` for an MTA or a cancellation |
-| **term** | `quote_details` | Which of the reference's terms it is in, from 1. A [renewal](../../building-the-workbench/underwriter-app.md#renewing-a-policy) that keeps the policy's reference is in the next. It can be empty on a quote saved before Haute had the column, which is in term 1 |
+| **term** | `quote_details` | Which of the reference's terms it is in, from 1. A [renewal](../../building-the-workbench/underwriter-app.md#renewing-a-policy) that keeps the policy's reference is in the next. A term keeps its number whatever happens to the one before, so it isn't a count of years. It can be empty on a quote saved before Haute had the column, which is in term 1 |
 
 The option of each policy in force on a day, here 8 August 2026:
 
@@ -113,6 +124,89 @@ WHERE d.stage IN ('bound', 'actioned')
 ORDER BY from_day, d.quote_reference, d.quote_option;
 ```
 
+When each was bound or actioned, and by whom:
+
+```sql
+SELECT a.occurred_at, a.actor, d.quote_reference, d.quote_option,
+       t.transaction_type, t.premium_charged, t.total_charged
+FROM quote_details AS d
+JOIN transaction_details AS t ON t.quote_reference = d.quote_reference
+                             AND t.quote_option = d.quote_option
+JOIN haute_activity AS a ON a.quote_reference = d.quote_reference
+                        AND a.quote_option = d.quote_option
+                        AND a.action = d.stage
+WHERE d.stage IN ('bound', 'actioned')
+  AND NOT EXISTS (
+    SELECT 1
+    FROM haute_activity AS later
+    WHERE later.quote_reference = a.quote_reference
+      AND later.quote_option = a.quote_option
+      AND later.action = a.action
+      AND later.activity_id > a.activity_id
+  )
+ORDER BY a.activity_id;
+```
+
+It reads the newest row of each, as a quote can be undone and bound again. Don't use **modified_date** for this: assigning or amending a quote moves it.
+
+An **Undo** takes what it undoes out of every sum above, whatever month it was in. To report a month that never changes once it is closed, list each charge on the day it was made, and again on the day it was undone with its sign turned round:
+
+```sql
+SELECT a.occurred_at, a.actor, a.quote_reference, a.quote_option, a.action,
+       CASE WHEN a.action = 'undone' THEN -1 ELSE 1 END
+       * CAST(JSON_VALUE(s.charge, '$.total') AS FLOAT) AS total
+FROM haute_activity AS a
+JOIN haute_activity AS s ON s.quote_reference = a.quote_reference
+                        AND s.quote_option = a.quote_option
+WHERE a.action IN ('bound', 'actioned', 'undone')
+  AND s.activity_id = (
+    SELECT MAX(x.activity_id)
+    FROM haute_activity AS x
+    WHERE x.quote_reference = a.quote_reference
+      AND x.quote_option = a.quote_option
+      AND x.activity_id < a.activity_id
+      AND x.charge IS NOT NULL
+  )
+ORDER BY a.activity_id;
+```
+
+That is for SQL Server. The premium alone is `$.premium.charged`. Each database reads JSON its own way:
+
+| Database | In place of the `CAST` |
+|---|---|
+| **PostgreSQL** | `CAST(s.charge::json ->> 'total' AS DOUBLE PRECISION)` |
+| **SQLite** | `json_extract(s.charge, '$.total')` |
+
+## Which policies were renewed
+
+Each bound quote and the bound quote that renewed it, empty where none did:
+
+```sql
+SELECT p.quote_reference, COALESCE(p.term, 1) AS term, p.expiry_date,
+       r.quote_reference AS renewed_to, r.quote_option AS renewed_to_option
+FROM quote_details AS p
+LEFT JOIN quote_details AS r
+  ON r.stage = 'bound'
+ AND (
+    (r.quote_reference = p.quote_reference AND r.term = COALESCE(p.term, 1) + 1)
+    OR (COALESCE(r.term, 1) = 1 AND EXISTS (
+      SELECT 1
+      FROM quote_details AS f
+      JOIN quote_details AS s ON s.quote_reference = f.source_reference
+                             AND s.quote_option = f.source_option
+      WHERE f.quote_reference = r.quote_reference
+        AND f.quote_option = 1
+        AND f.source_relation = 'renewal'
+        AND s.quote_reference = p.quote_reference
+        AND COALESCE(s.term, 1) = COALESCE(p.term, 1)
+    ))
+ )
+WHERE p.stage = 'bound'
+ORDER BY p.quote_reference, p.term;
+```
+
+A renewal that keeps the reference is its next term. One under a new reference is linked from that reference's first option, whichever option was bound.
+
 ## How quotes ended
 
 How many quotes each broker's clients took up, and how many were declined or [not taken up](../../building-the-workbench/underwriter-app.md#a-quote-that-wont-be-bound), counting each option:
@@ -164,6 +258,7 @@ A table holds each quote as it was last saved:
 | **source_reference**, **source_option**, **source_relation** | The quote it was made from, and how |
 | **content_version**, **source_version** | **quote_version** when its values last changed, and the same for the quote it was made from, as it was then |
 | **handover_note**, **note_by**, **note_at** | The handover note, who wrote it and when |
+| **change_date**, **change_from_inception** | Copies of an MTA's or a cancellation's **effective_date** and **cancelled_from_inception**, for the Quotes page. Read those in `transaction_details` instead |
 
 Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 

@@ -5,6 +5,7 @@ writes them."""
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,21 @@ from haute._workbench_tables import WorkbenchTables, output_tables, parse_workbe
 PIPELINE = "rating/main.py"
 FORM = "rating/workbench"
 PIPELINE_SOURCE = 'import haute\n\npipeline = haute.Pipeline("x")\n'
+
+
+def documented_sql(heading: str, backend: str = "sqlserver") -> list[str]:
+    """Each query under *heading* of the docs' page on reading quotes, as printed, with *backend*'s
+    own way to read JSON put where the page says it goes."""
+    page = (
+        Path(__file__).parents[1] / "docs/workbench-deployment/database/reading-quotes.md"
+    ).read_text(encoding="utf-8")
+    [section] = re.findall(rf"^## {re.escape(heading)}\n(.*?)^## ", page, re.M | re.S)
+    queries = re.findall(r"```sql\n(.*?);\n```", section, re.S)
+    named = {"postgresql": "PostgreSQL", "sqlite": "SQLite"}.get(backend)
+    if named is not None:
+        for read in re.findall(rf"^\| \*\*{named}\*\* \| `(.*)` \|$", section, re.M):
+            queries = [re.sub(r"CAST\(JSON_VALUE\(.*\) AS FLOAT\)", read, each) for each in queries]
+    return queries
 
 
 def write_pipeline(project: Path) -> None:

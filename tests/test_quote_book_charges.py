@@ -5,7 +5,6 @@ it needs; and the columns a project adds beside Haute's, kept as any other table
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,7 @@ from haute._quote_store import QuoteBook, QuoteNotReadyError, QuoteStoreError, S
 from haute._workbench_charge import OldPremium
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
-from tests._workbench_helpers import entry_rows
+from tests._workbench_helpers import documented_sql, entry_rows
 from tests.test_quote_book import ANA, RELEASE, bind, make, op, save, sql, store, undo
 from tests.test_quote_book_changes import action
 from tests.test_quote_book_endorse import (
@@ -581,11 +580,7 @@ def test_an_amendment_that_would_change_what_an_entry_charges_is_refused(
 
 
 def test_the_docs_sql_reads_what_each_entry_charged(book: QuoteBook, store: Target) -> None:
-    page = (
-        Path(__file__).parents[1] / "docs/workbench-deployment/database/reading-quotes.md"
-    ).read_text(encoding="utf-8")
-    [section] = re.findall(r"^## What each entry charged\n(.*?)^## ", page, re.M | re.S)
-    [charged] = re.findall(r"```sql\n(.*?);\n```", section, re.S)
+    charged, _, _ = documented_sql("What each entry charged")
     bind(book, _final(book, _saved(book, make(book, values=TYPED))))
     # A draft is no charge.
     _saved(book, make(book, "B-1", values=TYPED))
@@ -596,6 +591,32 @@ def test_the_docs_sql_reads_what_each_entry_charged(book: QuoteBook, store: Targ
 
     [(day, _, premium, total)] = sql(store, charged)
     assert (str(day)[:10], premium, total) == (str(inception)[:10], 1000.1, 1075.6)
+
+
+def test_the_docs_sql_reads_what_was_booked_by_whom_and_what_was_taken_back(
+    book: QuoteBook, store: Target
+) -> None:
+    [by_broker, _] = documented_sql("Example queries")
+    _, made, ledger = documented_sql("What each entry charged", store.backend)
+    quote = _bound(book)
+    # Taken back, and bound again at another price by someone else.
+    quote = book.amend("A-1", 1, version=undo(book, quote).version, actor=ANA, reason="Price")
+    quote = _final(book, _saved(book, quote, full_term_premium=900.1))
+    quote = bind(book, quote, by="jo@example.com")
+    mta = action(book, _price(book, _change(book, quote), old=900.1, full_term_premium=1000.1))
+    added = round(100 * BY_THE_DAY, 2)
+    # An offer is no charge.
+    _saved(book, make(book, "B-1", values=TYPED))
+
+    entries = [(row[1], row[3], row[4], row[5]) for row in sql(store, made)]
+    assert entries == [("jo@example.com", 1, "new", 900.1), (ANA, 2, "mta", added)]
+    assert [(row[4], row[5]) for row in sql(store, ledger)] == [
+        ("bound", 1075.6),
+        ("undone", -1075.6),
+        ("bound", 975.6),
+        ("actioned", pytest.approx(_of(store, mta.option)["total"])),
+    ]
+    assert [row[1] for row in sql(store, by_broker)] == [pytest.approx(900.1 + added)]
 
 
 def test_what_a_change_is_worked_out_from_ends_at_the_version_it_changes(

@@ -3775,19 +3775,16 @@ Out of scope:
   quote, null where nothing was typed. A table with inputs holds a row for each row the
   quote holds of it, its outputs those of its answer's row of the same index value, empty
   while the quote is unpriced or the answer gave that row none. A report reads an item and its price
-  from one table, and joins the tables on the identity, here in a form that renames
-  nothing:
+  from one table, and joins the tables on the identity, saying which quotes it means, as each
+  MTA holds the whole policy again; here the premium written with each broker, in a form that
+  renames nothing:
 
   ```sql
-  SELECT equipment_type, SUM(final_premium) AS premium
-  FROM ce_equipment
-  GROUP BY equipment_type;
-
-  SELECT d.broker, SUM(p.total_premium) AS premium
+  SELECT d.broker, SUM(t.premium_charged) AS written_premium
   FROM quote_details AS d
-  JOIN premium AS p ON p.quote_reference = d.quote_reference
-                   AND p.quote_option = d.quote_option
-  WHERE d.stage IN ('final', 'bound')
+  JOIN transaction_details AS t ON t.quote_reference = d.quote_reference
+                               AND t.quote_option = d.quote_option
+  WHERE d.stage IN ('bound', 'actioned')
   GROUP BY d.broker;
   ```
 

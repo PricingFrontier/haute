@@ -30,6 +30,7 @@ from haute._quote_store import (
 from haute._workbench_form import FormSpec, PreviousVersion, with_own_tables
 from haute._workbench_tables import quote_request
 from tests._store_servers import Target
+from tests._workbench_helpers import documented_sql
 from tests.test_quote_book import (
     ANA,
     FORM,
@@ -1170,21 +1171,10 @@ def test_what_was_written_for_a_change_is_what_a_save_of_it_keeps(
 # ── Read with SQL ───────────────────────────────────────────────────────────
 
 
-def _documented_sql() -> tuple[str, str]:
-    """The page's two queries of policies and their changes, as printed: the options in force
-    on 8 August 2026, and what each term of a policy has cost."""
-    page = (
-        Path(__file__).parents[1] / "docs/workbench-deployment/database/reading-quotes.md"
-    ).read_text(encoding="utf-8")
-    [section] = re.findall(r"^## Policies and their changes\n(.*?)^## ", page, re.M | re.S)
-    [in_force, cost] = re.findall(r"```sql\n(.*?);\n```", section, re.S)
-    return in_force, cost
-
-
 def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_cost(
     book: QuoteBook, bound: Any, store: Target
 ) -> None:
-    in_force, cost = _documented_sql()
+    in_force, cost = documented_sql("Policies and their changes")
 
     def on(day: str) -> list[tuple[Any, ...]]:
         assert in_force.count("2026-08-08") == 3

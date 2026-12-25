@@ -22,6 +22,7 @@ from haute._quote_store import (
     StaleQuoteError,
 )
 from tests._store_servers import Target
+from tests._workbench_helpers import documented_sql
 from tests.test_quote_book import (
     ANA,
     JO,
@@ -242,11 +243,7 @@ def test_an_option_beside_a_bound_one_is_closed_and_the_policy_stays_bound(
 
 
 def test_the_docs_sql_counts_how_quotes_ended_and_reads_why(book: QuoteBook, store: Target) -> None:
-    page = (
-        Path(__file__).parents[1] / "docs/workbench-deployment/database/reading-quotes.md"
-    ).read_text(encoding="utf-8")
-    [section] = re.findall(r"^## How quotes ended\n(.*?)^## ", page, re.M | re.S)
-    [counted, reasons] = re.findall(r"```sql\n(.*?);\n```", section, re.S)
+    counted, reasons = documented_sql("How quotes ended")
     bind(book, final_quote(book, broker="Marsh"))
     # Declined, taken up again, and not taken up: the newest reason is the one it ended for.
     first = close(book, final_quote(book, "B-1", broker="Aon"), "not_taken_up", reason="No reply")
