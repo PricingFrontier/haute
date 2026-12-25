@@ -1,6 +1,6 @@
 /**
  * The Quotes page's list (specs/workbench): a page of the list the address names, the next
- * pages as they are asked for, and each list's and status's count; a list the quote store
+ * pages as they are asked for, and the count at each status and of the reader's own work; a list the quote store
  * refused says why, naming each table and column that does not fit, until a load is answered
  * (`appErrorMessage`). The newest load wins: an
  * answer to a list since left is dropped, and a further page belongs to the list loaded, so

@@ -67,7 +67,7 @@ export interface SheetValues {
   /**
    * What runs an Import on these values: in Preview on the sample, in the app on the quote
    * while it may change; null while building, while the values may not change, while the
-   * quote is endorsed and on a cancellation, whose own three cells alone take typing.
+   * quote is endorsed and on a cancellation, where its own cells alone take typing.
    */
   importRows: RowsImporter | null
 }

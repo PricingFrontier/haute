@@ -709,7 +709,7 @@ function QuoteNotices({ unkept, dirty }: { unkept: boolean; dirty: boolean }) {
           }
         >
           You have changes to this quote from {relativeTime(new Date(recovered.keptAt))} {recovered.pending === null ? "that were not saved to the server." : "whose save had no answer, so it may have been made."}
-          {quote !== null && recovered.version !== null && recovered.version !== quote.version && " The quote has changed since then."}
+          {quote !== null && recovered.version !== quote.version && " The quote has changed since then."}
         </Notice>
       )}
       {endorsing !== null && unanswered !== null && !working && (

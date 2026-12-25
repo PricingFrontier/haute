@@ -627,8 +627,7 @@ def output_misfit(
     None when every answer row holds one, none comes twice and each is a row's of the
     request, or for a table of outputs alone one of its index's values, or a typed Text
     index's no longer than a key is held. A numbered index of outputs alone always fits, as
-    the Workbench Output numbers it (``outputMisfit`` in the view, which answers the same
-    cases with the same text)."""
+    the Workbench Output numbers it."""
     if table.key is None or table.index_kind == "numbered":
         return None
     parts: list[str] = []

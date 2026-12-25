@@ -182,7 +182,6 @@ interface OpenQuoteState {
    * standing, with `kept`, one kept in this browser, typed back on them.
    */
   startEndorsing: (kept?: EndorsementDraft) => Promise<void>
-  /** The day the endorsement takes effect on, as entered; "" for none. */
   /**
    * Apply the endorsement on the sheets, one sent before and not answered in its place, or one
    * warned of and `confirmed`: the quote as it now stands, or what it is warned of, with
@@ -464,7 +463,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     if (readOnlyReason(get()) === "endorsing") return keepEndorsement()
     const key = openDraftKey(get())
     // Only a quote open, and as it may change, has values of its own to keep.
-    if (key === null || get().status !== "ready" || readOnlyReason(get()) !== null) return true
+    const { base } = get()
+    if (key === null || base === null || get().status !== "ready" || readOnlyReason(get()) !== null) return true
     const values = useWorkbenchPreviewStore.getState().quote
     // Values as they opened keep nothing, unless a write of them is held: a quote saved as
     // it opened, its answer lost, is written once.
@@ -478,7 +478,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     const sheets = useWorkbenchFormStore.getState().form
     return writeDraft(key, {
       values,
-      version: get().base,
+      version: base,
       // Named on the sheets installed, the ones typed into.
       places: sheets === null ? {} : cellPlaces(sheets, values),
       keptAt: new Date().toISOString(),

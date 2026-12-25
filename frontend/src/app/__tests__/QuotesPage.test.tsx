@@ -1,5 +1,5 @@
 /**
- * The Quotes page (specs/workbench): the lists and the statuses with their counts, each
+ * The Quotes page (specs/workbench): the statuses and My work with their counts, each
  * reference once under its columns' names with where it stands and what is in progress under it,
  * Open leading to its policy's page, the search and filters in the address, a page at a time, New
  * quote opening the New quote window over the list, and what an empty, loading or failed list
@@ -70,7 +70,7 @@ describe("QuotesPage", () => {
     window.sessionStorage.clear()
   })
 
-  it("lists each reference under its details' columns, with the lists' and statuses' counts", async () => {
+  it("lists each reference under its details' columns, with each status's count and My work's", async () => {
     const work = [
       { option: 2, term: 1, kind: "new", number: 2, stage: "final", assignee: "ana@example.com" },
       { option: 3, term: 1, kind: "mta", number: 1, stage: "quote", assignee: "jo@example.com" },

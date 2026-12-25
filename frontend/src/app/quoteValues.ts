@@ -458,8 +458,8 @@ export interface PendingWrite {
 /** Values typed and not yet saved, kept in this browser as they were left. */
 export interface Draft {
   values: Values
-  /** The quote's version they were typed over; null for a new quote. */
-  version: number | null
+  /** The quote's version they were typed over. */
+  version: number
   /**
    * Where each value sat on the sheets it was typed into, by `table:column`, named
    * `table.column`, so a restore onto other sheets names what has no place on them.
@@ -481,7 +481,7 @@ const isPendingWrite = (value: unknown): value is PendingWrite => {
 
 const DRAFT_PREFIX = "haute-app-draft"
 
-/** Where a quote's draft is kept: one per app, person and quote (its label, `ABC-1/2`), or per new quote. */
+/** Where a quote's draft is kept: one per app, person and quote (its label, `ABC-1/2`). */
 export const draftKey = (app: string, principal: string, quote: string): string => `${DRAFT_PREFIX}:${app}:${principal}:${quote}`
 
 /** The values kept in this browser under `key`, a draft's or an endorsement's, or null: none, or the browser keeps none. */

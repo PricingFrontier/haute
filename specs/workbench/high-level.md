@@ -3022,7 +3022,7 @@ Out of scope:
   with who closed it, when and why; the notice
   naming who is editing it offers Try again, which takes the quote once it is free, and says
   what was typed is kept only when something was. The bar leads back to the policy's page, and
-  Back to Quotes from there to the list as it was last shown, its list, status, search and
+  Back to Quotes from there to the list as it was last shown, its statuses, search, assignee and
   order. The bar names the environment the app
   keeps its quotes in beside the release. Once the release is read, an app whose environment
   is not `prod` (dev, staging, any other name, or none named) is framed in a thin red border
@@ -4236,8 +4236,8 @@ Out of scope:
   `quote_details` alone, each row's leading entry, status and entries in progress worked out
   in the database as it is read and kept in no column, since nothing writes a row on the day
   a renewal or a cancellation takes effect; it is grouped by reference there, and answered a
-  page of references at a time with each list's count and each status's (The Quotes page,
-  above).
+  page of references at a time with the count at each status and of the reader's own work (The
+  Quotes page, above).
 
   A project's quotes live in the environments its `haute.toml` declares (`dev`, `staging`,
   `prod`), each a `[workbench.store.<name>]` table naming its database's

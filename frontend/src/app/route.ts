@@ -87,7 +87,7 @@ function decoded(text: string): string | null {
   }
 }
 
-/** The Quotes page's address as it was last shown, its list, status, search and order. */
+/** The Quotes page's address as it was last shown, its statuses, search, assignee and order. */
 let lastList = "/"
 
 /** The Quotes page as the underwriter left it: where Back to Quotes goes. */

@@ -99,7 +99,7 @@ The bar holds the quote's reference and option (`ABC-1/2`), its name (its `quote
 |---|---|
 | **Save** | Saves the quote with its price ([Saving a quote](#saving-a-quote)) |
 | **Mark final** | Makes the quote the final quotation, once it is saved with a price of the running release and passes every check the analyst set: required columns, ranges, allowed values and validations ([Validation](preview.md#validation)). Until then it is greyed out, and **Validation** lists what fails |
-| **Bind** | On a final quote: makes it the bound quote of its reference ([Binding a quote](#binding-a-quote)) |
+| **Bind** | On a final quote: makes it the policy as sold ([Binding a quote](#binding-a-quote)) |
 | **Amend** | On a final, declined or not taken up quote: takes it back to draft, giving a reason, so it can be changed and priced again. On a bound quote or an actioned MTA: changes its wording at the agreed price ([Amending a bound quote](#amending-a-bound-quote)) |
 | **Action** | On an MTA or a cancellation, in **Mark final**'s place: makes the change to the policy ([MTAs and cancellations](#mtas-and-cancellations)). It is greyed out for the same reasons as **Mark final** |
 | **Validation** | Outlined green while the quote on the sheets passes every check, and red, with the number failing, while it fails any. Press it to list what fails. It reads what is on the sheets now, saved or not |

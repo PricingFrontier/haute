@@ -1,8 +1,8 @@
 /**
  * A bound quote amended on its page, which endorses it (specs/workbench, Endorse): Amend on the bar of a quote that
- * takes one, off saying why; Apply, Cancel and the effective date in place of what else changes
- * it; the question asked of what is warned of; the notices of changes it leaves out of date, of
- * one with no answer and of one this browser kept; leaving with one not applied; and History.
+ * takes one, off saying why; Apply and Cancel in place of what else changes it; the question asked of what is
+ * warned of; the notices of changes it leaves out of date, of one with no answer and of one this browser kept;
+ * leaving with one not applied; and History.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"

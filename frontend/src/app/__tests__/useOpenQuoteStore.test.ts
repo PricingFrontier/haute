@@ -523,8 +523,8 @@ describe("useOpenQuoteStore", () => {
   })
 
   it("keeps nothing and saves nothing while a quote is being opened, the quote before off the sheets", async () => {
-    const fresh = draftKey("motor", "ana@example.com", "new")
-    writeDraft(fresh, { values: typed("UNSAVED-NEW"), version: null, places: {}, keptAt: "2026-10-12T10:00:00Z", pending: null })
+    const kept = draftKey("motor", "ana@example.com", "Q-000002/1")
+    writeDraft(kept, { values: typed("CA"), version: 1, places: {}, keptAt: "2026-10-12T10:00:00Z", pending: null })
     let reading: (value: WorkbenchAppQuoteResponse) => void = () => {}
     vi.mocked(openAppQuote).mockResolvedValueOnce(answer()).mockReturnValueOnce(new Promise((resolve) => (reading = resolve)))
     await store().openQuote("Q-000001", 1, "edit")
@@ -536,7 +536,7 @@ describe("useOpenQuoteStore", () => {
     reading(answer({ reference: "Q-000002" }))
     await opening
 
-    expect(readDraft(fresh)?.values).toEqual(typed("UNSAVED-NEW"))
+    expect(readDraft(kept)?.values).toEqual(typed("CA"))
     expect(createAppQuote).not.toHaveBeenCalled()
   })
 

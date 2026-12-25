@@ -721,7 +721,7 @@ def _charging(quote: Mapping[str, Any], charge: ChargedAmounts) -> dict[str, Any
 def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: ChargedAmounts) -> bool:
     """Whether *spec*'s sample and *tables*, the rows its price gave, pass every check
     marking a quote final makes (:func:`haute._workbench_checks.quote_checks`): what
-    Preview's sheets show in ``validation_passed`` (``withValidationPassed`` in the view).
+    Preview's sheets show in ``validation_passed``.
 
     The checks read the rows a save of the sample would write: each table's inputs as a
     request holds them whatever is typed, a new quote's defaults among them, as the sheets
