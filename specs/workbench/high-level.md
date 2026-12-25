@@ -3130,7 +3130,9 @@ Out of scope:
   for an alternative, or a renewal that continues it, whose reference is the source's and
   takes no typing (an MTA's, which
   is another MTA, has an MTA's window, its date filled in), a renewal with `is_renewal` ticked, which the
-  underwriter can untick, as one not made by Renew can be ticked by hand; Save as new's from
+  underwriter can untick, as one not made by Renew can be ticked by hand, and its inception and expiry
+  dates empty, since the old term's are never its own and one bound for them would insure the same days
+  twice; Save as new's from
   the values on the sheets. A reference is trimmed and kept as keyed, in Unicode's composed
   form, 1 to 40 characters, no `/`, which the app puts before the option, no control
   character, and not `.` or `..`; two are one reference only when they are the same, case
@@ -4792,7 +4794,7 @@ sheet, stands what it charges. An analyst places nothing for it.
 
 | When | Said |
 |---|---|
-| On the effective date's rates, a row is taken off or the premium's charge is below 0 | "What is taken off is refunded at 8 August 2026's rates, not at what was paid." |
+| On the effective date's rates and no premium typed over, a row is taken off or the premium's charge is below 0 | "What is taken off is refunded at 8 August 2026's rates, not at what was paid." |
 | The charge would take what the term was charged of the premium, or of its fees, below 0 | "This refunds more premium than was charged.", or "This refunds more in fees than was charged." |
 | A cancellation's total is above 0 | "This cancellation charges the customer." |
 
@@ -4872,7 +4874,7 @@ change goes through it, so all of them charge alike:
 | A test quote | Its `input` holds `haute_previous`, and its `expected` a `haute_charge` of any of `premium_charged`, `fee_charged` and `total_charged`, each compared as any number is, within its tolerance. A cancellation's `expected` holds that alone |
 | `haute app test`, and the test-quote run of a workbench project's CI | Price a change as above |
 | `haute deploy`, `haute smoke` and `haute impact`, which send test quotes to an endpoint | Leave out an MTA or a cancellation, saying how many: "2 test quotes are MTAs or cancellations, which the endpoint does not price: left out". A new quote's expected outputs are compared without `haute_charge`. A folder holding nothing else is refused as an empty one is |
-| The impact report on saved quotes | Compares the charges too. A change on an app from a Haute that kept no charges is not compared, saying so |
+| The impact report on saved quotes | Compares the charges too, but those of a production app of a release that answers none |
 
 *In the editor*, a Workbench Input on a sample that is a change gives the sample's own details, with
 what the change is and its `rating_date`, and nothing of the version before. A cancellation's sample previews at the full term, as a

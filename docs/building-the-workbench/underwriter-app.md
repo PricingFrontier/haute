@@ -162,7 +162,7 @@ Each asks for a reason, which the quote and its **History** show. The quote leav
     | **Continue ABC-1** | The renewal keeps the policy's reference. It is the next option under it (`ABC-1/4`), in a new term |
     | **New reference** | The renewal is a policy of its own. Key its reference |
 
-3. Change the inception and expiry dates to the new term's, and anything else that differs, and press **Create**.
+3. Key the new term's inception and expiry dates, change anything else that differs, and press **Create**.
 
 The renewal is a quote like any other: price it, save it, mark it final and bind it. Each term has its own bound quote, MTAs and cancellations, and you can still make an MTA of a term once the next is bound.
 

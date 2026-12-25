@@ -622,10 +622,14 @@ export function forgetCreation(key: string): void {
   }
 }
 
-/** A renewal's values: those of its source, with `is_renewal` ticked in its details. */
+/** The dates of the policy a renewal is made from, which are never its own. */
+const OLD_TERM: ReadonlySet<string> = new Set([QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date])
+
+/** A renewal's values: those of its source, with `is_renewal` ticked in its details and its policy dates left to key. */
 export function asRenewal(values: Values): Values {
   const [details = {}] = values[QUOTE_DETAILS_NAME] ?? []
-  return { ...values, [QUOTE_DETAILS_NAME]: [{ ...details, [QUOTE_DETAILS.is_renewal]: true }] }
+  const kept = Object.fromEntries(Object.entries(details).filter(([name]) => !OLD_TERM.has(name)))
+  return { ...values, [QUOTE_DETAILS_NAME]: [{ ...kept, [QUOTE_DETAILS.is_renewal]: true }] }
 }
 
 // ── Activity ─────────────────────────────────────────────────────────────

@@ -442,7 +442,7 @@ def _tables(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
 
 def _charge(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
     """What a pricing says the quote charges, by the ``transaction_details`` column each amount
-    is kept in; nothing from an app of an earlier Haute, which charges nothing."""
+    is kept in; nothing from an app of a release that prices without saying it."""
     charge = _body(answer).get("charge")
     if charge is None:
         return {}
@@ -521,13 +521,6 @@ def _quote(
                 reference, option, "baseline_failed", reason=_quote_reason(version, baseline)
             )
         previous = _body(version)
-        if not isinstance(previous.get("charges"), list):
-            return QuoteImpact(
-                reference,
-                option,
-                "not_compared",
-                reason="prod's app is of an earlier Haute, which charges no MTA or cancellation",
-            )
     before = _priced(baseline, values, previous, send, budget)
     if before.status != 200:
         return QuoteImpact(

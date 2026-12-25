@@ -577,6 +577,7 @@ def _notices(entry: Entry, worked: Charges, changed: list[ChangedInput]) -> list
     if (
         entry.compared is not None
         and entry.rates == EFFECTIVE_RATES
+        and entry.override is None
         and (premium < 0 or any(each.change == "removed" for each in changed))
         and not isinstance(entry.dates, str)
     ):

@@ -616,6 +616,9 @@ class TestNotices:
         swapped = mta(FERRY, {**TUG, "vessel": "New tug"}, basis="Effective date")
         assert worked(swapped).answer.notices == [off]
         assert worked(mta(FERRY)).answer.notices == []
+        # Typed over, what goes back is what the underwriter said, at no day's rates.
+        agreed = mta(FERRY, basis="Effective date", amounts={"premium_override": -1600})
+        assert worked(agreed).answer.notices == []
 
     def test_a_refund_of_more_than_was_charged_and_a_cancellation_that_charges_are_said(
         self,

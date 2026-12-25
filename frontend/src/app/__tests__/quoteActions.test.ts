@@ -80,7 +80,7 @@ it("undoes the current version alone, and archives none that a policy stands by"
   expect([policy(), changeQuote(), bound, changeQuote({ stage: "actioned" })].map(archiveBlock)).toEqual([null, null, "ABC-1/1 is bound", "ABC-1/2 is actioned"])
 })
 
-it("reads what a quote is, one from before changes a quote of its own, and which are made under their source's reference", () => {
+it("reads what a quote is, and which are made under their source's reference", () => {
   expect([quoteKind(appQuote()), quoteKind(changeQuote()), quoteKind(changeQuote({}, "cancellation"))]).toEqual(["new", "mta", "cancellation"])
   expect(RELATIONS.filter((relation) => underSource({ relation }))).toEqual(["alternative", "mta", "cancellation"])
   expect(underSource({ relation: "renewal", continues: true })).toBe(true)
