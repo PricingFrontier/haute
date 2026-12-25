@@ -746,10 +746,17 @@ def test_no_import_fills_what_a_quote_charges_or_what_says_what_a_change_is() ->
     spec = FormSpec.model_validate(data)
     given = b"fee,insured,effective_date,cancellation_reason\n25,Acme,2027-03-01,Sold\n"
 
-    with pytest.raises(ImportRefusedError, match="fills transaction_details, which no Import"):
+    with pytest.raises(ImportRefusedError, match="which has only Haute's own inputs"):
         run_import(spec, "w_in", {}, source=_no_source, upload=given)
     filled = run_import(spec, "w_details", {}, source=_no_source, upload=given)
     assert filled.rows == [{"insured": "Acme"}]
+
+    # A column the project adds there is filled as any other table's, and Haute's are not read.
+    own = {"name": "laid_up_days", "type": "int"}
+    data["schema"]["tables"].append({"name": "transaction_details", "inputs": [own]})
+    given = b"fee,laid_up_days,premium_charged,quote_option\n25,30,9,4\n"
+    filled = run_import(FormSpec.model_validate(data), "w_in", {}, source=_no_source, upload=given)
+    assert filled.rows == [{"laid_up_days": "30"}]
 
 
 def test_a_source_holding_none_of_the_columns_read_is_refused() -> None:

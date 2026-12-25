@@ -29,7 +29,6 @@ const column = (name: string, type: SchemaColumn["type"]): SchemaColumn => ({
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
-  charge: null,
   required: false,
   min: null,
   max: null,

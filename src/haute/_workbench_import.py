@@ -18,7 +18,7 @@ import json
 import re
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -26,7 +26,7 @@ from typing import Any
 from urllib.parse import quote as url_quoted
 from urllib.parse import urlsplit
 
-from haute._workbench_amounts import TRANSACTION_NAME
+from haute._workbench_amounts import HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
@@ -40,7 +40,6 @@ from haute._workbench_form import (
     SchemaTable,
     SqlImport,
     managed_details,
-    typed_on,
     with_own_tables,
 )
 from haute._workbench_tables import quote_request, sheet_cell
@@ -467,10 +466,10 @@ def _table(spec: FormSpec, widget: ImportWidget, label: str) -> SchemaTable:
         raise ImportRefusedError(
             f'Import "{label}" fills {widget.table}, which is no longer in the schema.'
         )
-    if table.name == TRANSACTION_NAME:
+    if table.name == TRANSACTION_NAME and not read_columns(table, widget):
         raise ImportRefusedError(
-            f'Import "{label}" fills {table.name}, which no Import does: what a quote charges is '
-            "typed, or worked out from its price."
+            f'Import "{label}" fills {table.name}, which has only Haute\'s own inputs: no Import '
+            "fills those."
         )
     if not table.has_inputs:
         raise ImportRefusedError(f'Import "{label}" fills {table.name}, which has no inputs.')
@@ -835,17 +834,18 @@ def _http_rows(
 
 
 def read_columns(table: SchemaTable, widget: ImportWidget) -> list[SchemaColumn]:
-    """The columns of *table* an Import reads: each input an underwriter types (the details
-    the app sets aside, and those saying what a change is, keyed as it is made), and the
-    index, which an update by key matches rows by."""
-    aside = (
-        managed_details(table.columns[0].name) if table.name == QUOTE_DETAILS_NAME else frozenset()
-    )
+    """The columns of *table* an Import reads: each input an underwriter types (the details the
+    app sets aside, and every column of Haute's in ``transaction_details``, which says what an
+    entry is and charges), and the index, which an update by key matches rows by."""
+    aside: Collection[str] = ()
+    if table.name == QUOTE_DETAILS_NAME:
+        aside = managed_details(table.columns[0].name)
+    elif table.name == TRANSACTION_NAME:
+        aside = HAUTE_NAMES
     return [
         column
-        for column in table.inputs
+        for column in table.own_inputs
         if column.name not in aside
-        and typed_on(table, column.name) is None
         and (column.index in (None, "typed") or (widget.mode == "update" and column.index))
     ]
 

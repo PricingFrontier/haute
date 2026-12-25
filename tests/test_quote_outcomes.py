@@ -209,9 +209,9 @@ def test_a_closed_quote_never_hides_one_still_open(book: QuoteBook) -> None:
     # With both closed the one saved last does, and nothing is in progress.
     close(book, first, "declined")
     assert _listed(book) == {"A-1": ("not_taken_up", "Second", [])}
-    assert _listed(book, view="mine") == {}
-    assert _listed(book, status="not_taken_up") == _listed(book)
-    assert _listed(book, status="bound") == {}
+    assert _listed(book, assignee=ANA) == {}
+    assert _listed(book, statuses=["not_taken_up"]) == _listed(book)
+    assert _listed(book, statuses=["bound"]) == {}
     counts = book.policies(actor=ANA).counts
     assert (counts["not_taken_up"], counts["declined"], counts["bound"]) == (1, 0, 0)
 

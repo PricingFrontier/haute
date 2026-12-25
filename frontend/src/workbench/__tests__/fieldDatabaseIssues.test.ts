@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest"
 import type { SchemaTable, WorkbenchCatalogueTable, WorkbenchStoreCompareResponse, WorkbenchStoreDifference } from "../../api/types"
 import { fieldDatabaseIssues } from "../fieldDatabaseIssues"
-import { amountsTable, column, detailsTable, indexColumn, table } from "./fixtures"
+import { transactionTable, column, detailsTable, indexColumn, table } from "./fixtures"
 
 type WorkbenchCatalogueColumn = WorkbenchCatalogueTable["columns"][number]
 
@@ -89,7 +89,7 @@ describe("fieldDatabaseIssues on the quote's reference", () => {
       const mistyped = stored(form.name, held(name, "string", "TEXT", true))
       return fieldDatabaseIssues(form, form.inputs.find((each) => each.name === name)!, [{ table: form.name, column: name, kind: "type", message: "the database holds it as TEXT" }], answered({}), mistyped, "policy_number")[0].action
     }
-    expect(actionOn(amountsTable(), "fee")).toBe("Convert this database column to Decimal manually after checking its values; Haute has a fixed type.")
+    expect(actionOn(transactionTable(), "fee")).toBe("Convert this database column to Decimal manually after checking its values; Haute has a fixed type.")
     expect(actionOn(table("policy", { inputs: [...identity(), column("limit", { type: "float" })] }), "limit")).toBe("Change the type in Haute to match, or convert the data manually. Export SQL leaves its type unchanged.")
   })
 

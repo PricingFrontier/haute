@@ -17,40 +17,46 @@ there is said beside them. A cancellation is not priced. The sums are ``haute._w
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import date
-from fractions import Fraction
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from haute._execution_admission import ExecutionAdmissionError
 from haute._workbench_amounts import (
+    CHARGE_NAMES,
     EFFECTIVE_RATES,
     ENTRY_NAMES,
+    FEE,
+    FEE_CHARGED,
+    FULL_TERM_PREMIUM,
+    HAUTE_NAMES,
     INCEPTION_RATES,
     OVERRIDE_REASON,
-    PREMIUM,
+    PREMIUM_CHARGED,
+    PREMIUM_OVERRIDE,
     REFUND_FEES,
     TOTAL_CHARGED,
     TRANSACTION_NAME,
     RatesBasis,
     TransactionType,
-    charged_of,
-    override_of,
-    stem_of,
     unread_on,
 )
 from haute._workbench_charge import (
     Amounts,
-    Change,
     Charges,
     Dates,
+    Line,
+    OldPremium,
     Period,
     TermCharge,
-    amount_fields,
-    charges,
+    amount_places,
+    cancellation_charges,
+    mta_charges,
+    quote_charges,
     rounded_amount,
+    summed,
 )
 from haute._workbench_checks import day_text, in_period, period_text
 from haute._workbench_differences import ChangedInput, changed_inputs
@@ -106,10 +112,10 @@ class Entry:
     #: The request as the pipeline reads it: without what is typed of its charges and without
     #: the version it changes, its ``transaction_details`` holding the day whose rates price it.
     request: Mapping[str, Any]
-    #: What is typed on the entry: the fields charged on it, over what Haute works out, whether
-    #: the fees are refunded, and why anything is typed over.
-    typed: Amounts = field(default_factory=dict)
-    overrides: Amounts = field(default_factory=dict)
+    #: What is typed on the entry: its fee, the premium over what Haute works out, whether the
+    #: term's fees are refunded, and why the premium is typed over.
+    fee: float | None = None
+    override: float | None = None
     refund_fees: bool = False
     reason: str | None = None
     #: The version of the policy it changes; None for a new quote or a renewal.
@@ -152,20 +158,22 @@ class Entry:
 
     def request_of_old(self) -> Mapping[str, Any]:
         """The request that prices the details an MTA changes: its own, with every input the
-        version holds in place of the MTA's, but what says what the change is, which is the
-        MTA's."""
+        version holds in place of the MTA's, the project's own of ``transaction_details`` among
+        them, but what says what the change is, which is the MTA's."""
         assert self.version is not None
-        own = managed_details(self.form.reference)
-        held = self.version.inputs.get(QUOTE_DETAILS_NAME) or {}
-        details = self.request.get(QUOTE_DETAILS_NAME) or {}
-        return {
-            **self.version.inputs,
-            QUOTE_DETAILS_NAME: {
-                **{name: value for name, value in held.items() if name not in own},
-                **{name: value for name, value in details.items() if name in own},
-            },
-            TRANSACTION_NAME: self.request.get(TRANSACTION_NAME) or {},
+        changes = {
+            QUOTE_DETAILS_NAME: managed_details(self.form.reference),
+            TRANSACTION_NAME: frozenset(HAUTE_NAMES),
         }
+        old = dict(self.version.inputs)
+        for table, own in changes.items():
+            held = self.version.inputs.get(table) or {}
+            said = self.request.get(table) or {}
+            old[table] = {
+                **{name: value for name, value in held.items() if name not in own},
+                **{name: value for name, value in said.items() if name in own},
+            }
+        return old
 
 
 def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
@@ -192,24 +200,22 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     if QUOTE_DETAILS_NAME in request and all(isinstance(part, Mapping) for part in parts):
         said = {**details, "rating_date": day}
         sent[QUOTE_DETAILS_NAME] = {n: v for n, v in said.items() if n not in ENTRY_NAMES}
-        sent[TRANSACTION_NAME] = {n: said[n] for n in ENTRY_NAMES if n in said}
-    own = _typed_amounts(form, kind, request)
-    fields, places = amount_fields(form)
-    named = {each.name for each in fields}
-
-    def amounts(column_of: Callable[[str], str]) -> dict[str, float | None]:
-        return {
-            name: rounded_amount(value, places)
-            for name in named
-            if (value := own.get(column_of(name))) is not None
+        sent[TRANSACTION_NAME] = {
+            **{n: v for n, v in sent.get(TRANSACTION_NAME, {}).items() if n not in ENTRY_NAMES},
+            **{n: said[n] for n in ENTRY_NAMES if n in said},
         }
+    own = _typed_charge(form, kind, request)
+    places = amount_places(form)
+
+    def amount(name: str) -> float | None:
+        return None if (value := own.get(name)) is None else rounded_amount(value, places)
 
     return Entry(
         form=form,
         kind=kind,
         request=sent,
-        typed=amounts(lambda name: name),
-        overrides=amounts(override_of),
+        fee=amount(FEE),
+        override=amount(PREMIUM_OVERRIDE),
         refund_fees=own.get(REFUND_FEES) is True,
         reason=own.get(OVERRIDE_REASON),
         version=version,
@@ -253,15 +259,13 @@ def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> PreviousVe
     return version
 
 
-def _typed_amounts(
+def _typed_charge(
     form: FormSpec, kind: TransactionType, request: Mapping[str, Any]
 ) -> dict[str, Any]:
     """What *request* holds under ``transaction_details``, each value typed as its column, of the
     columns typed on an entry of *kind*: what it holds under any other is not read."""
-    table = next((each for each in form.data_schema.tables if each.name == TRANSACTION_NAME), None)
-    side = next((each for each in input_tables(form) if each.name == TRANSACTION_NAME), None)
-    if table is None or side is None:
-        return {}
+    table = next(each for each in form.data_schema.tables if each.name == TRANSACTION_NAME)
+    side = next(each for each in input_tables(form) if each.name == TRANSACTION_NAME)
     return {
         name: value
         for name, value in read_values(side, request.get(TRANSACTION_NAME)).items()
@@ -313,20 +317,11 @@ def details_alone(request: Mapping[str, Any]) -> dict[str, Any]:
     sent = {name: part for name, part in request.items() if name != PREVIOUS_KEY}
     held = sent.get(TRANSACTION_NAME)
     if isinstance(held, Mapping):
-        sent[TRANSACTION_NAME] = {n: value for n, value in held.items() if n in ENTRY_NAMES}
+        sent[TRANSACTION_NAME] = {n: value for n, value in held.items() if n not in CHARGE_NAMES}
     return sent
 
 
 # ── Pricing ───────────────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True, slots=True)
-class Old:
-    """What the details an MTA changes price at for the full term, on the MTA's rates, or why
-    they could not be priced."""
-
-    amounts: Amounts = field(default_factory=dict)
-    failed: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,14 +330,14 @@ class Priced:
     the details it changes price at."""
 
     document: Mapping[str, Any]
-    old: Old | None = None
+    old: OldPremium | None = None
 
 
 def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
     """*entry* priced on the rates it is at: a cancellation not at all, and an MTA twice. One
     that cannot be priced itself fails as *price* does; the old details that cannot be leave
-    what they were for to be typed, saying why, as *said* words it, unless the machine was too
-    busy, when the whole can be asked for again."""
+    the premium to be typed, saying why, as *said* words it, unless the machine was too busy, when
+    the whole can be asked for again."""
     if entry.kind == "cancellation":
         return Priced({})
     document = filled_on(entry.kind, price(entry.request))
@@ -353,8 +348,8 @@ def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
     except ExecutionAdmissionError:
         raise
     except Exception as exc:
-        return Priced(document, Old(failed=said(exc)))
-    return Priced(document, Old(_outputs(answered)))
+        return Priced(document, OldPremium(failed=said(exc)))
+    return Priced(document, OldPremium(_priced(answered).premium))
 
 
 def filled_on(kind: TransactionType, document: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -391,44 +386,41 @@ def compare_rates(entry: Entry, price: Price, said: Said) -> OtherRates | None:
 
 
 def _why(worked: Charges) -> str | None:
-    """Why *worked* come to no total: the first field in it that has no charge says."""
-    if worked.total is not None:
-        return None
-    return next((line.why for line in worked.lines if line.in_total and line.charged is None), None)
+    """Why *worked* come to no total: what cannot be worked out of them says."""
+    return next((line.why for line in (worked.premium, worked.fee) if line.charged is None), None)
 
 
-def _outputs(document: Mapping[str, Any]) -> Amounts:
-    """What a priced quote's *document* holds of ``transaction_details``: a number that is not
-    finite is none, as the quote store keeps it."""
-    held = document.get(TRANSACTION_NAME)
-    if not isinstance(held, Mapping):
-        return {}
-    return {name: value if holds_output(value) else None for name, value in held.items()}
+def _priced(document: Mapping[str, Any]) -> Amounts:
+    """The premium and the fee a priced quote's *document* holds: a number that is not finite is
+    none, as the quote store keeps it."""
+    part = document.get(TRANSACTION_NAME)
+    held = part if isinstance(part, Mapping) else {}
+    premium, fee = (
+        value if holds_output(value := held.get(name)) else None
+        for name in (FULL_TERM_PREMIUM, FEE)
+    )
+    return Amounts(premium, fee)
 
 
 # ── What it charges ───────────────────────────────────────────────────────
 
 
 class ChargeLine(BaseModel):
-    """What an entry charges for one field of ``transaction_details``."""
+    """What an entry charges of the premium, or of its fee."""
 
     model_config = ConfigDict(extra="forbid")
 
-    field: str
-    #: An MTA's old amount for the full term, and what a cancellation's term has been charged so
-    #: far; None for a field charged once on an MTA, and where it is not known.
+    #: The premium an MTA's old details price at for the full term, and what a cancellation's term
+    #: has been charged so far; None for an MTA's fee, and where it is not known.
     before: float | None
-    #: What the entry itself was priced at or had typed; None where it has no amount of its own.
+    #: What the entry itself was priced at or had typed; None for a cancellation's premium.
     after: float | None
     #: What Haute works out, or why it cannot: on a cancellation, what it refunds.
     worked_out: float | None
     why: str | None
-    #: What is typed over what was worked out.
-    override: float | None
-    #: What the entry charges: what was worked out, or typed over it, and on a cancellation
-    #: ``after``, its own amount, beside that.
+    #: What the entry charges: what was worked out, or typed over it, and a cancellation's own
+    #: fee, ``after``, beside what it refunds.
     charged: float | None
-    in_total: bool
 
 
 class EntryCharge(BaseModel):
@@ -444,9 +436,12 @@ class EntryCharge(BaseModel):
     #: The policy's days and those left when the change takes effect; None where there are none.
     days: int | None
     days_left: int | None
-    lines: list[ChargeLine]
-    total: float | None
+    premium: ChargeLine
+    #: What is typed over the premium worked out, and why.
+    premium_override: float | None
     reason: str | None
+    fee: ChargeLine
+    total: float | None
     #: What each bound and actioned entry of the term charged, to the version being changed.
     term: list[TermEntry]
     #: What an MTA would charge on the other rates; None where they were not priced.
@@ -468,105 +463,104 @@ def work_out(entry: Entry, priced: Priced, other: OtherRates | None = None) -> W
     """What *entry*, *priced*, charges, beside what it would on the *other* rates."""
     worked = _charges(entry, priced)
     own = _own_amounts(entry, priced)
-    old = {} if priced.old is None else priced.old.amounts
-    term = (entry.version.charges if entry.version is not None else None) or []
-    fields, _ = amount_fields(entry.form)
-    lines = []
-    for each, line in zip(fields, worked.lines, strict=True):
-        if entry.kind == "cancellation":
-            before = _so_far(term, each.name)
-        else:
-            before = old.get(each.name) if each.charge.charged == "term" else None
-        lines.append(
-            ChargeLine(
-                field=line.name,
-                before=before,
-                after=own.get(line.name) if each.charge.on_entry(entry.kind) else None,
-                worked_out=line.worked_out,
-                why=line.why,
-                override=line.override,
-                charged=line.charged,
-                in_total=line.in_total,
-            )
-        )
-    changed = _changed(entry)
+    before = Amounts(None if priced.old is None else priced.old.amount)
+    if entry.kind == "cancellation":
+        before = _so_far(entry)
     dates = None if isinstance(entry.dates, str) else entry.dates
+    changed = _changed(entry)
     answer = EntryCharge(
         kind=entry.kind,
         rates_basis=entry.rates if entry.kind == "mta" else None,
         rating_date=rating_date(entry.details),
         days=None if dates is None else dates.period.days,
         days_left=None if dates is None else dates.left,
-        lines=lines,
-        total=worked.total,
+        premium=_line(before.premium, own.premium, worked.premium),
+        premium_override=entry.override,
         reason=entry.reason,
-        term=list(term),
+        fee=_line(before.fee, own.fee, worked.fee),
+        total=worked.total,
+        term=list(_term(entry)),
         other=other,
         changed=changed,
-        notices=_notices(entry, worked, old, changed),
+        notices=_notices(entry, worked, changed),
     )
     return Worked(worked, answer)
+
+
+def _line(before: float | None, after: float | None, line: Line) -> ChargeLine:
+    return ChargeLine(
+        before=before,
+        after=after,
+        worked_out=line.worked_out,
+        why=line.why,
+        charged=line.charged,
+    )
 
 
 def charged_amounts(answer: EntryCharge) -> dict[str, float | None]:
     """What *answer* says the entry charges, by the names of the columns that hold it."""
     return {
-        **{charged_of(line.field): line.charged for line in answer.lines},
+        PREMIUM_CHARGED: answer.premium.charged,
+        FEE_CHARGED: answer.fee.charged,
         TOTAL_CHARGED: answer.total,
     }
 
 
-def _own_amounts(entry: Entry, priced: Priced) -> dict[str, float | None]:
-    """The amount of its own each field of *entry* has: what the pipeline gave one it fills on
-    such an entry, and what the underwriter typed of any other."""
-    answered = _outputs(priced.document)
-    return {
-        each.name: (answered if entry.kind in each.priced else entry.typed).get(each.name)
-        for each in amount_fields(entry.form)[0]
-    }
+def _own_amounts(entry: Entry, priced: Priced) -> Amounts:
+    """The premium and the fee *entry* has of its own: what the pipeline gave each it fills on
+    such an entry, and what the underwriter typed as the fee of any other."""
+    answered = _priced(priced.document)
+    return answered if entry.kind == "new" else Amounts(answered.premium, entry.fee)
 
 
 def _charges(entry: Entry, priced: Priced) -> Charges:
-    fields, places = amount_fields(entry.form)
-    amounts = _own_amounts(entry, priced)
-    if entry.version is None:
-        return charges(fields, places, amounts)
-    change = Change(
-        kind=entry.kind,
-        dates=entry.dates,
-        term=[_term_charge(entry, held, places) for held in entry.version.charges or []],
-        old={} if priced.old is None else priced.old.amounts,
-        old_failed=None if priced.old is None else priced.old.failed,
+    places = amount_places(entry.form)
+    own = _own_amounts(entry, priced)
+    if entry.kind == "new":
+        return quote_charges(own, places)
+    if entry.kind == "mta":
+        old = priced.old or OldPremium()
+        return mta_charges(
+            own.premium, old, entry.dates, places, fee=own.fee, override=entry.override
+        )
+    return cancellation_charges(
+        [_term_charge(entry, held, places) for held in _term(entry)],
+        entry.dates,
+        places,
+        fee=own.fee,
         refund_fees=entry.refund_fees,
+        override=entry.override,
     )
-    return charges(fields, places, amounts, change=change, overrides=entry.overrides)
+
+
+def _term(entry: Entry) -> list[TermEntry]:
+    """What each bound and actioned entry of the term *entry* changes charged; none for a new
+    quote or a renewal."""
+    return [] if entry.version is None else entry.version.charges or []
 
 
 def _term_charge(entry: Entry, held: TermEntry, places: int) -> TermCharge:
-    reference = entry.details.get(entry.form.reference)
+    # As they were charged, rounded; one written by hand is rounded as it is read.
+    premium, fee = (
+        None if amount is None else rounded_amount(amount, places)
+        for amount in (held.premium_charged, held.fee_charged)
+    )
     return TermCharge(
-        label=f"{reference}/{held.option}",
+        label=f"{entry.details.get(entry.form.reference)}/{held.option}",
         effective=held.effective,
-        counted=None if held.counted is None else tuple(held.counted),
-        # As they were charged, rounded; one written by hand is rounded as it is read.
-        amounts={
-            name: None if amount is None else rounded_amount(amount, places)
-            for name, amount in (held.amounts or {}).items()
-        },
+        charged=None if premium is None else Amounts(premium, fee),
     )
 
 
-def _so_far(term: list[TermEntry], name: str) -> float | None:
-    """What *term*'s entries have charged for the field *name* in all; None while the amounts of
-    any of them do not count."""
-    if any(held.amounts is None for held in term):
-        return None
-    return float(_sum(term, name))
-
-
-def _sum(term: list[TermEntry], name: str) -> Fraction:
-    amounts = (amount for held in term if (amount := (held.amounts or {}).get(name)))
-    return sum((Fraction(repr(amount)) for amount in amounts), Fraction())
+def _so_far(entry: Entry) -> Amounts:
+    """What the term *entry* changes has been charged of the premium and in fees; neither known
+    while the amounts of any entry of it do not count."""
+    term = _term(entry)
+    if any(held.premium_charged is None for held in term):
+        return Amounts()
+    return Amounts(
+        summed(held.premium_charged for held in term), summed(held.fee_charged for held in term)
+    )
 
 
 def _changed(entry: Entry) -> list[ChangedInput]:
@@ -581,58 +575,27 @@ def _changed(entry: Entry) -> list[ChangedInput]:
     )
 
 
-def _notices(entry: Entry, worked: Charges, old: Amounts, changed: list[ChangedInput]) -> list[str]:
+def _notices(entry: Entry, worked: Charges, changed: list[ChangedInput]) -> list[str]:
     """What an underwriter is told of a change's charge, none of which stops anything."""
     if entry.version is None:
         return []
-    fields, places = amount_fields(entry.form)
     notices: list[str] = []
-
-    def said(amount: float) -> str:
-        return f"{amount:,.0f}" if float(amount).is_integer() else f"{amount:,.{places}f}"
-
-    held = entry_details(entry.version.inputs)
-    same_day = (held.get("rating_date") or rating_date(held)) == rating_date(entry.details)
-    for each in fields:
-        was, now = (entry.version.priced or {}).get(each.name), old.get(each.name)
-        if each.charge.charged != "term" or not same_day or was is None or now is None:
-            continue
-        if now != was:
-            what = (
-                "The old details now price"
-                if each.name == PREMIUM
-                else f"The old details' {_words(each.name)} now prices"
-            )
-            were = "were" if each.name == PREMIUM else "was"
-            notices.append(
-                f"{what} at {said(now)}, and {were} priced at {said(was)}. The charge may not "
-                "be what was paid."
-            )
-    by_name = {line.name: line for line in worked.lines}
-    premium = by_name[PREMIUM].charged
+    premium, fee = worked.premium.charged or 0.0, worked.fee.charged or 0.0
     if (
         entry.compared is not None
         and entry.rates == EFFECTIVE_RATES
-        and ((premium or 0) < 0 or any(each.change == "removed" for each in changed))
+        and (premium < 0 or any(each.change == "removed" for each in changed))
         and not isinstance(entry.dates, str)
     ):
         day = day_text(entry.dates.effective.isoformat())
         notices.append(f"What is taken off is refunded at {day}'s rates, not at what was paid.")
-    term = entry.version.charges or []
-    if all(charge.amounts is not None for charge in term):
-        notices.extend(
-            f"This refunds more {_words(line.name)} than was charged."
-            for line in worked.lines
-            if line.settled is not None
-            and line.settled < 0
-            and _sum(term, line.name) + Fraction(repr(line.settled)) < 0
-        )
+    so_far = _so_far(entry)
+    for charge, paid, what in (
+        (premium, so_far.premium, "premium"),
+        (fee, so_far.fee, "in fees"),
+    ):
+        if charge < 0 and paid is not None and summed((paid, charge)) < 0:
+            notices.append(f"This refunds more {what} than was charged.")
     if entry.kind == "cancellation" and (worked.total or 0) > 0:
         notices.append("This cancellation charges the customer.")
     return notices
-
-
-def _words(name: str) -> str:
-    """What the field *name* charges, as a sentence says it: ``survey_fee`` as "survey fee", and
-    the full-term premium's as "premium", as the columns made for it are named."""
-    return " ".join(stem_of(name).split("_")).strip()

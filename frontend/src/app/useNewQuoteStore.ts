@@ -24,12 +24,13 @@ import { apiErrorCode, apiErrorRawDetail } from "../api/errors"
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import useToastStore from "../stores/useToastStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
-import { cellKey, cellProblem, newQuoteValues, startingValue } from "../utils/sheetValues"
+import { cellKey, cellProblem, newQuoteValues } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
+import { startingFee } from "../utils/policyChange"
 import { CHANGE_CHECKS, changePeriod, inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { isLockedInput, typedOn } from "../utils/entryTyping"
 import { ENTRY_DETAILS, TRANSACTION_NAME, fromInception, isEntryDetail, RATES_BASES, type TransactionType } from "../utils/quoteIdentity"
-import { isAmounts, REFUND_FEES } from "../utils/transactionAmounts"
+import { FEE, isTransaction, REFUND_FEES } from "../utils/transactionAmounts"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, withTyped, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
 import { nextBound, quoteKind, underSource, type Relation } from "./quoteActions"
@@ -142,11 +143,10 @@ const askedFor = (name: string, kind: TransactionType): boolean => name === NAME
 /**
  * The window's fields for a `kind`: a quote's reference, the quote_details column the release's
  * form names it (`referenceName`), keyed in the window alone, then the columns the underwriter
- * types on one: those of `transaction_details` saying what a change is, **Cancelled from
- * inception** first, what a cancellation is charged and whether it refunds the fees, then those
- * of quote_details, each in the table's order. The reference and what the window asks for are
- * required. A change is its policy's, which its title names, so its window asks for neither the
- * reference nor whether it is a renewal.
+ * types on one: on a change those of `transaction_details` saying what it is, **Cancelled from
+ * inception** first, and a cancellation's fee and whether it refunds those charged; on any other
+ * those of quote_details, each in the table's order. The reference and what the window asks for are
+ * required. What quote_details holds of a change is its policy's, so its window asks for none of it.
  */
 export function windowFields(form: FormSpec, kind: TransactionType): ShownField[] {
   const table = form.schema.tables.find((candidate) => candidate.name === QUOTE_DETAILS_NAME)
@@ -154,30 +154,18 @@ export function windowFields(form: FormSpec, kind: TransactionType): ShownField[
   const named = referenceName(form)
   const managed = managedDetails(named)
   const reference = table.inputs.find((column) => column.name === named)
-  const typed = table.inputs
-    .filter((column) => !managed.has(column.name) && !isLockedInput(table, column, kind) && (kind === "new" || column.name !== QUOTE_DETAILS.is_renewal))
+  const typed = kind === "new" ? table.inputs.filter((column) => !managed.has(column.name) && !isLockedInput(table, column, kind)) : []
   const fields = (of: SchemaTable, columns: SchemaColumn[]): ShownField[] =>
     columns.map((column) => ({ key: columnKey(of.name, column.name), found: { table: of, column: askedFor(column.name, kind) ? { ...column, required: true } : column } }))
-  const transaction = form.schema.tables.find(isAmounts)
+  const transaction = form.schema.tables.find(isTransaction)
   const says = transaction?.inputs.filter((column) => isEntryDetail(column.name) && typedOn(transaction, column.name)?.includes(kind)) ?? []
   const inception = ({ name }: SchemaColumn) => name === ENTRY_DETAILS.cancelled_from_inception
-  const charged = kind === "cancellation" ? (transaction?.inputs.filter((column) => column.charge?.on.includes(kind) || column.name === REFUND_FEES) ?? []) : []
+  const charged = kind === "cancellation" ? (transaction?.inputs.filter((column) => column.name === FEE || column.name === REFUND_FEES) ?? []) : []
   return [
     ...fields(table, reference === undefined || kind !== "new" ? [] : [{ ...reference, required: true }]),
     ...(transaction === undefined ? [] : fields(transaction, [...says.filter(inception), ...says.filter((column) => !inception(column)), ...charged])),
     ...fields(table, typed),
   ]
-}
-
-/** What a cancellation starts being charged, and its other amounts typed on one: their defaults. */
-function startingAmounts(kind: TransactionType): SampleRow {
-  const { form } = useAppStore.getState()
-  const table = form?.schema.tables.find(isAmounts)
-  if (table === undefined || kind !== "cancellation") return {}
-  return Object.fromEntries(table.inputs.flatMap((column) => {
-    const start = startingValue(table, column, kind)
-    return start === null ? [] : [[column.name, start]]
-  }))
 }
 
 /** The window is a renewal's that has not said which reference it goes under. */
@@ -234,16 +222,16 @@ function typedDetails(values: Values): SampleRow {
 
 /** The `transaction_details` cells of `values` the window for a `kind` types in: those saying what one is, and all of a cancellation's. */
 function typedTransaction(values: Values, kind: TransactionType): SampleRow {
-  const table = useAppStore.getState().form?.schema.tables.find(isAmounts)
+  const table = useAppStore.getState().form?.schema.tables.find(isTransaction)
   if (table === undefined) return {}
   return Object.fromEntries(Object.entries(values[TRANSACTION_NAME]?.[0] ?? {}).filter(([id]) => (kind === "cancellation" || isEntryDetail(id)) && typedOn(table, id)?.includes(kind)))
 }
 
-/** The values the window `shown` makes: its own cells over its base's, whose charges are none of a cancellation's. */
+/** The values the window `shown` makes: its own cells over its base's. A cancellation gives those of `transaction_details` alone, the rest there being the version's it cancels. */
 function windowValues({ base, details, transaction, kind }: Pick<NewQuoteWindow, "base" | "details" | "transaction" | "kind">): Values {
   const { [TRANSACTION_NAME]: held = [], ...others } = base
-  const charged = kind === "cancellation" ? [] : Object.entries(held[0] ?? {}).filter(([id]) => !isEntryDetail(id))
-  const row = { ...transaction, ...Object.fromEntries(charged) }
+  const kept = kind === "cancellation" ? [] : Object.entries(held[0] ?? {}).filter(([id]) => !isEntryDetail(id))
+  const row = { ...transaction, ...Object.fromEntries(kept) }
   return { ...others, [QUOTE_DETAILS_NAME]: [details], ...(Object.keys(row).length === 0 ? {} : { [TRANSACTION_NAME]: [row] }) }
 }
 
@@ -431,7 +419,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             continueBlock: nextBound(quote),
             base,
             details: typedDetails(base),
-            transaction: change === null ? typedTransaction(base, kind) : change === "mta" ? { [ENTRY_DETAILS.rates_basis]: RATES_BASES[0] } : startingAmounts(kind),
+            transaction: change === null ? typedTransaction(base, kind) : change === "mta" ? { [ENTRY_DETAILS.rates_basis]: RATES_BASES[0] } : startingFee(useAppStore.getState().form, change),
             dropped,
           })
         },

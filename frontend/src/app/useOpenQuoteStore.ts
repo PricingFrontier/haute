@@ -47,7 +47,7 @@ import {
   type EndorsementWrite,
   type Endorsing,
 } from "./endorsing"
-import { endorseBlock, ownEarliest, savedBlock, takesEndorsement } from "./quoteActions"
+import { endorseBlock, savedBlock, takesEndorsement } from "./quoteActions"
 import { sendChange } from "./quoteChanges"
 import {
   appDetails,
@@ -183,7 +183,6 @@ interface OpenQuoteState {
    */
   startEndorsing: (kept?: EndorsementDraft) => Promise<void>
   /** The day the endorsement takes effect on, as entered; "" for none. */
-  setEffective: (effective: string) => void
   /**
    * Apply the endorsement on the sheets, one sent before and not answered in its place, or one
    * warned of and `confirmed`: the quote as it now stands, or what it is warned of, with
@@ -509,7 +508,6 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     const kept: EndorsementDraft = {
       ...keptSheets(form, savedValues, values),
       contents: quote.content_version,
-      effective: endorsing.effective,
       keptAt: new Date().toISOString(),
       pending: unanswered,
     }
@@ -586,7 +584,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
           quote: opened.quote,
           base: opened.quote.version,
           ...holding(opened),
-          endorsing: { effective: kept?.effective ?? "", leaves: opened.leaves },
+          endorsing: { leaves: opened.leaves },
           offered: kept === undefined ? state.offered : null,
           dropped: [...opened.dropped, ...back.dropped],
         }))
@@ -602,9 +600,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     const { quote, base, endorsing, baseline } = get()
     if (form === null || release === null || quote === null || base === null || endorsing === null) return null
     const values = useWorkbenchPreviewStore.getState().quote
-    const { effective } = endorsing
-    if (applyBlock(form, quote, values, baseline, effective) !== null) return null
-    const body = { operation: operationKey(), form_revision: revision, release: release.id, version: base, values, effective_date: effective }
+    if (applyBlock(form, values, baseline) !== null) return null
+    const body = { operation: operationKey(), form_revision: revision, release: release.id, version: base, values }
     return { reference: quote.reference, option: quote.option, body }
   }
 
@@ -1019,13 +1016,6 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       }
     },
 
-    setEffective: (effective) => {
-      const { endorsing } = get()
-      if (endorsing === null) return
-      set({ endorsing: { ...endorsing, effective } })
-      keepDraft()
-    },
-
     applyEndorsement: async (confirmed) => {
       const { quote, status } = get()
       const key = openEndorsementKey(get())
@@ -1146,7 +1136,7 @@ function tellSheets(): void {
   told = { quote, edited, endorsing }
   // The sheets of a quote being endorsed show wording the store does not hold yet.
   sheets.setExporter(endorsing ? null : quoteExporter(quote, edited))
-  sheets.setEarliest(quote === null ? null : ownEarliest(quote))
+  sheets.setEarliest(quote === null ? null : quote.earliest)
 }
 
 // Whatever opened, changed or saved the quote, or typed into it.

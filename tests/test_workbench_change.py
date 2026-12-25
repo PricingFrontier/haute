@@ -1,6 +1,7 @@
 """How an entry is priced and what it charges, with a pricer of the test's own
-(``haute._workbench_change``): the requests it makes, the examples of the specification from
-one form with a levy added, and what is said where something cannot be worked out."""
+(``haute._workbench_change``): the requests it makes, the examples of the specification, how a
+column a project adds to ``transaction_details`` is priced, and what is said where something
+cannot be worked out."""
 
 from __future__ import annotations
 
@@ -13,8 +14,8 @@ import pytest
 from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import ExecutionProfile
 from haute._workbench_change import (
+    ChargeLine,
     EarlierVersionError,
-    EntryCharge,
     Worked,
     charged_amounts,
     compare_rates,
@@ -28,18 +29,20 @@ from haute._workbench_tables import quote_request
 from tests._workbench_helpers import tables_form
 
 
-def _with_levy(tables: list[dict[str, Any]]) -> FormSpec:
-    """A form of *tables* whose quotes also charge a levy over the term."""
+def _with_own(tables: list[dict[str, Any]]) -> FormSpec:
+    """A form of *tables* whose ``transaction_details`` holds columns of the project's own: the
+    crew's surcharge, an input, and the levy inside the premium, an output."""
     spec = tables_form(tables).model_dump(mode="json", by_alias=True)
-    amounts = next(
+    own = next(
         table for table in spec["schema"]["tables"] if table["name"] == "transaction_details"
     )
-    amounts["outputs"].append({"name": "levy", "type": "float", "charge": {"charged": "term"}})
+    own["inputs"].append({"name": "surcharge", "type": "float"})
+    own["outputs"].append({"name": "levy_charged", "type": "float"})
     return with_own_tables(FormSpec.model_validate(spec))
 
 
 #: Marine: vessels by name, each priced on what it is worth, and the owner's covers by row.
-FORM = _with_levy(
+FORM = _with_own(
     [
         {
             "name": "vessels",
@@ -82,16 +85,18 @@ CHANGED = "2026-08-08"
 
 
 def rated(request: Mapping[str, Any]) -> dict[str, Any]:
-    """The premium by what each vessel is worth, dearer by a tenth from July, a levy of 5% of
-    it, and a fee of 100 whatever is priced: only a new quote's is read."""
-    later = request["transaction_details"]["rating_date"] >= "2026-07-01"
+    """The premium by what each vessel is worth, dearer by a tenth from July, with the surcharge
+    on it and a levy of a twentieth inside it, and a fee of 100 whatever is priced: only a new
+    quote's is read."""
+    said = request["transaction_details"]
+    later = said["rating_date"] >= "2026-07-01"
     worth = sum(vessel["worth"] for vessel in request.get("vessels", []))
-    premium = round(worth * (1.1 if later else 1.0), 2)
+    premium = round(worth * (1.1 if later else 1.0), 2) + (said.get("surcharge") or 0)
     return {
         "transaction_details": {
             "full_term_premium": premium,
             "fee": 100.0,
-            "levy": round(premium * 0.05, 2),
+            "levy_charged": round(premium * 0.05, 2),
         }
     }
 
@@ -111,7 +116,7 @@ def busy() -> ExecutionAdmissionError:
 
 
 def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = None) -> Any:
-    """The policy bound on 1 January for 12,000 with its fee and levy, unless given *charges*."""
+    """The policy bound on 1 January for 12,000 with its fee, unless given *charges*."""
     return {
         "inputs": {
             "quote_details": {**YEAR},
@@ -119,17 +124,12 @@ def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = 
             "vessels": [dict(vessel) for vessel in vessels],
         },
         "earliest": "2026-01-01",
-        "priced": {"full_term_premium": 12000, "levy": 600},
+        "full_term_premium": 12000,
         "charges": [BOUND] if charges is None else charges,
     }
 
 
-BOUND = {
-    "option": 1,
-    "from": "2026-01-01",
-    "counted": ["fee", "levy", "full_term_premium"],
-    "amounts": {"full_term_premium": 12000, "fee": 100, "levy": 600},
-}
+BOUND = {"option": 1, "from": "2026-01-01", "premium_charged": 12000, "fee_charged": 100}
 
 
 def mta(
@@ -159,7 +159,7 @@ def cancellation(
     charges: list[dict[str, Any]], *, on: str = CHANGED, amounts: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     given = version(FERRY, TUG, charges=charges)
-    del given["priced"]
+    del given["full_term_premium"]
     return {
         "quote_details": {"quote_reference": "ABC-1", "quote_option": 3},
         "transaction_details": {
@@ -183,20 +183,16 @@ def worked(
     return work_out(entry, priced, compare_rates(entry, price, said) if compared else None)
 
 
-def fee_of(answer: EntryCharge) -> dict[str, float | None]:
-    """The line of *answer* for the fee: what each of its columns shows."""
-    [line] = [line for line in answer.lines if line.field == "fee"]
-    return {name: getattr(line, name) for name in ("before", "after", "worked_out", "charged")}
+def shown(line: ChargeLine) -> tuple[float | None, ...]:
+    """What *line* shows: before, after, what was worked out and what is charged."""
+    return line.before, line.after, line.worked_out, line.charged
 
 
 def saved(option: int, on: str, result: Worked) -> dict[str, Any]:
     """*result*, saved and actioned, as one of its term's charges."""
-    return {
-        "option": option,
-        "from": on,
-        "counted": list(result.charges.counted),
-        "amounts": {line.name: line.charged for line in result.charges.lines},
-    }
+    charged = charged_amounts(result.answer)
+    del charged["total_charged"]
+    return {"option": option, "from": on, **charged}
 
 
 class TestWhatIsAsked:
@@ -249,6 +245,26 @@ class TestWhatIsAsked:
         assert old["voyages"] == previous["inputs"]["voyages"]
         assert "perils" not in old
 
+    def test_a_column_the_project_adds_is_priced_on_each_version_as_that_version_holds_it(
+        self,
+    ) -> None:
+        """So a change of it is charged as any other input's is, and is listed."""
+        previous = version(FERRY, TUG)
+        previous["inputs"]["transaction_details"]["surcharge"] = 365
+        request = mta(FERRY, TUG, amounts={"surcharge": 730}, previous=previous)
+        entry = entry_of(FORM, request)
+        assert entry.request["transaction_details"]["surcharge"] == 730
+        assert entry.request_of_old()["transaction_details"]["surcharge"] == 365
+        answer = worked(request).answer
+        assert shown(answer.premium) == (12365, 12730, 146, 146)
+        assert answer.total == 171
+        [changed] = answer.changed
+        assert (changed.table, changed.column) == ("transaction_details", "surcharge")
+        assert (changed.before, changed.after) == (365, 730)
+        # One it adds as an output is what the pipeline answered and is no charge, whatever its
+        # name.
+        assert "levy_charged" not in charged_amounts(answer)
+
     @pytest.mark.parametrize("on", ["2026-01-01", None])
     def test_nothing_is_compared_where_there_are_no_other_rates(self, on: str | None) -> None:
         entry = entry_of(FORM, mta(FERRY, on=on))
@@ -287,23 +303,19 @@ class TestTheExamples:
         self, vessels: Any, basis: str, old: float, new: float, charge: float, other: float
     ) -> None:
         answer = worked(mta(*vessels, basis=basis, amounts={"fee": 0})).answer
-        premium = answer.lines[0]
-        assert (premium.field, premium.before, premium.after) == ("full_term_premium", old, new)
-        assert premium.charged == premium.worked_out == charge
+        assert shown(answer.premium) == (old, new, charge, charge)
         assert (answer.days, answer.days_left) == (365, 146)
         assert answer.other is not None
-        # Each total is the premium's charge and the levy's twentieth of it.
-        assert (answer.total, answer.other.total) == (charge * 1.05, other * 1.05)
+        assert (answer.total, answer.other.total) == (charge, other)
         assert answer.other.rates_basis != basis
 
-    def test_the_term_with_its_fees_and_levy_costs_what_the_specification_says(self) -> None:
+    def test_the_term_with_its_fees_costs_what_the_specification_says(self) -> None:
         quote = {"quote_details": {"quote_reference": "ABC-1", "quote_option": 1, **YEAR}}
         new = worked({**quote, "vessels": [FERRY, TUG]})
         assert charged_amounts(new.answer) == {
             "premium_charged": 12000,
             "fee_charged": 100,
-            "levy_charged": 600,
-            "total_charged": 12700,
+            "total_charged": 12100,
         }
         bound = saved(1, "2026-01-01", new)
         change = worked(mta(FERRY, TUG, SECOND_TUG, previous=version(FERRY, TUG, charges=[bound])))
@@ -311,20 +323,17 @@ class TestTheExamples:
         assert charged_amounts(change.answer) == {
             "premium_charged": 1200,
             "fee_charged": 25,
-            "levy_charged": 60,
-            "total_charged": 1285,
+            "total_charged": 1225,
         }
         term = [bound, saved(2, CHANGED, change)]
         kept = worked(cancellation(term)).answer
-        assert (kept.lines[0].before, kept.lines[0].charged, kept.total) == (13200, -6000, -6250)
-        assert fee_of(kept) == {"before": 125, "after": 50, "worked_out": 0, "charged": 50}
+        assert shown(kept.premium) == (13200, None, -6000, -6000)
+        assert (shown(kept.fee), kept.total) == ((125, 50, 0, 50), -5950)
         refunded = worked(cancellation(term, amounts={"refund_fees": True})).answer
-        assert fee_of(refunded) == {"before": 125, "after": 50, "worked_out": -125, "charged": -75}
-        assert refunded.total == -6375
+        assert (shown(refunded.fee), refunded.total) == ((125, 50, -125, -75), -6075)
         whole = {"refund_fees": True, "fee": None}
         never = worked(cancellation(term, on="2026-01-01", amounts=whole)).answer
-        assert fee_of(never) == {"before": 125, "after": None, "worked_out": -125, "charged": -125}
-        assert never.total == -13985
+        assert (shown(never.fee), never.total) == ((125, None, -125, -125), -13325)
 
     @pytest.mark.parametrize("answered", [{"fee": 100.0}, {"fee": None}, {}])
     def test_the_pipelines_fee_is_read_on_a_new_quote_alone(self, answered: Any) -> None:
@@ -342,17 +351,15 @@ class TestTheExamples:
         entry = entry_of(FORM, request)
         priced = price_entry(entry, price, said)
         # Its answer is without it, so nothing it is kept or shown in holds it for the MTA's.
-        assert priced.document["transaction_details"].keys() == {"full_term_premium", "levy"}
-        assert fee_of(work_out(entry, priced).answer) == {
-            "before": None,
-            "after": 25,
-            "worked_out": 25,
-            "charged": 25,
+        assert priced.document["transaction_details"].keys() == {
+            "full_term_premium",
+            "levy_charged",
         }
+        assert shown(work_out(entry, priced).answer.fee) == (None, 25, 25, 25)
         quote = {"quote_details": {"quote_reference": "ABC-1", "quote_option": 1, **YEAR}}
         new = worked({**quote, "vessels": [FERRY, TUG]}, price).answer
-        assert (fee_of(new)["charged"], new.total) == (
-            (100, 12700) if answered.get("fee") else (None, None)
+        assert (new.fee.charged, new.total) == (
+            (100, 12100) if answered.get("fee") else (None, None)
         )
 
     def test_what_is_typed_over_is_charged_with_its_reason_and_an_mta_types_its_own_fee(
@@ -360,18 +367,13 @@ class TestTheExamples:
     ) -> None:
         typed = {
             "premium_override": 160.004,
-            # Typed in its own box on an MTA, so nothing is typed over it.
-            "fee_override": 999,
+            # A cancellation's to tick, so nothing is refunded on an MTA.
             "refund_fees": True,
             "override_reason": "Agreed with the broker",
         }
         answer = worked(mta(FERRY, TUG, basis="Effective date", amounts=typed)).answer
-        lines = {line.field: line for line in answer.lines}
-        assert (lines["full_term_premium"].worked_out, lines["full_term_premium"].charged) == (
-            0,
-            160,
-        )
-        assert (lines["fee"].override, lines["fee"].charged) == (None, 25)
+        assert (answer.premium.worked_out, answer.premium.charged) == (0, 160)
+        assert (answer.premium_override, answer.fee.charged) == (160, 25)
         assert (answer.total, answer.reason) == (185, "Agreed with the broker")
         assert answer.other is not None and answer.other.total == 185
 
@@ -383,7 +385,7 @@ class TestTheExamples:
         made["transaction_details"].update(
             cancelled_from_inception=True, effective_date="2026-11-01"
         )
-        charged = 12700 + (change.charges.total or 0)
+        charged = 12100 + (change.charges.total or 0)
 
         def refunded() -> float | None:
             return worked(made).charges.total
@@ -399,8 +401,7 @@ class TestTheExamples:
             cancelled_from_inception=False, effective_date="2026-01-01"
         )
         assert refunded() is None
-        [premium, *_] = worked(made).answer.lines
-        assert "must be from 8 August 2026" in (premium.why or "")
+        assert "must be from 8 August 2026" in (worked(made).answer.premium.why or "")
 
 
 class TestWhatCannotBeWorkedOut:
@@ -411,9 +412,8 @@ class TestWhatCannotBeWorkedOut:
             return rated(request)
 
         answer = worked(mta(FERRY), price).answer
-        assert [(line.after, line.charged, line.why) for line in answer.lines[:1]] == [
-            (8000, None, "no rate for a tug")
-        ]
+        assert shown(answer.premium) == (None, 8000, None, None)
+        assert answer.premium.why == "no rate for a tug"
         assert answer.total is None
         assert answer.other is not None and answer.other.why == "no rate for a tug"
 
@@ -428,7 +428,7 @@ class TestWhatCannotBeWorkedOut:
                 return rated(request)
 
             answer = worked(mta(FERRY, TUG, SECOND_TUG), price).answer
-            assert answer.total == 1285
+            assert answer.total == 1225
             assert answer.other is not None
             assert (answer.other.total, answer.other.why) == (None, str(failure))
 
@@ -446,17 +446,23 @@ class TestWhatCannotBeWorkedOut:
         with pytest.raises(ValueError, match="the pipeline failed"):
             worked(mta(FERRY), failing)
 
-    def test_an_output_left_empty_works_out_nothing_for_its_field(self) -> None:
+    @pytest.mark.parametrize(
+        ("vessels", "why"),
+        [
+            (3, "the pipeline gave it no value"),
+            (2, "the pipeline gave the old details no value for it"),
+        ],
+    )
+    def test_a_premium_left_empty_works_out_nothing(self, vessels: int, why: str) -> None:
         def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
             answered = rated(request)
-            if len(request["vessels"]) == 3:
-                del answered["transaction_details"]["levy"]
+            if len(request["vessels"]) == vessels:
+                answered["transaction_details"]["full_term_premium"] = float("nan")
             return answered
 
         answer = worked(mta(FERRY, TUG, SECOND_TUG), price).answer
-        levy = next(line for line in answer.lines if line.field == "levy")
-        assert (levy.charged, levy.why) == (None, "the pipeline gave it no value")
-        assert (answer.lines[0].charged, answer.total) == (1200, None)
+        assert (answer.premium.charged, answer.premium.why) == (None, why)
+        assert (answer.fee.charged, answer.total) == (25, None)
 
     @pytest.mark.parametrize(
         ("on", "why"),
@@ -473,14 +479,16 @@ class TestWhatCannotBeWorkedOut:
         # Amended from 1 March, the version takes no change from before then.
         previous = {**version(FERRY, TUG), "earliest": "2026-03-01"}
         answer = worked(mta(FERRY, on=on, previous=previous)).answer
-        premium = answer.lines[0]
+        premium = answer.premium
         assert (premium.after is not None, premium.charged, premium.why) == (True, None, why)
         assert (answer.days, answer.other) == (None, None)
 
     def test_an_entry_whose_amounts_do_not_count_leaves_each_refund_to_be_typed(self) -> None:
         answer = worked(cancellation([{"option": 1, "from": "2026-01-01"}])).answer
-        assert answer.lines[0].why == "ABC-1/1 holds no amounts, so type each refund"
-        assert answer.lines[0].before is None
+        assert answer.premium.why == "ABC-1/1 holds no amounts"
+        assert (answer.premium.before, answer.fee.before) == (None, None)
+        # The fees are kept until the box is ticked, so the cancellation's own is all there is.
+        assert answer.fee.charged == 50
 
 
 class TestWhatIsRefused:
@@ -494,6 +502,15 @@ class TestWhatIsRefused:
             (
                 {"haute_previous": {"inputs": {}, "charges": [{"option": 1, "from": 5}]}},
                 r"haute_previous.charges\[0\].from: ",
+            ),
+            (
+                {
+                    "haute_previous": {
+                        "inputs": {},
+                        "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 5}],
+                    }
+                },
+                r"haute_previous.charges\[0\]: .*premium_charged and fee_charged together",
             ),
             (
                 {"transaction_details": {"transaction_type": "mta", "fee": "x"}},
@@ -580,26 +597,6 @@ class TestWhatChanged:
 
 
 class TestNotices:
-    def test_old_details_that_now_price_otherwise_on_the_same_day_are_said(self) -> None:
-        def dearer(request: Mapping[str, Any]) -> Mapping[str, Any]:
-            answered = rated(request)["transaction_details"]
-            return {
-                "transaction_details": {
-                    **answered,
-                    "full_term_premium": answered["full_term_premium"] + 150.5,
-                }
-            }
-
-        said_of_old = (
-            "The old details now price at 12,150.50, and were priced at 12,000. The charge may "
-            "not be what was paid."
-        )
-        assert worked(mta(FERRY, TUG, SECOND_TUG), dearer).answer.notices == [said_of_old]
-        # On another day's rates another price is what is expected.
-        later = mta(FERRY, TUG, SECOND_TUG, basis="Effective date")
-        assert worked(later, dearer).answer.notices == []
-        assert worked(mta(FERRY, TUG, SECOND_TUG)).answer.notices == []
-
     def test_what_is_taken_off_at_the_effective_dates_rates_is_said(self) -> None:
         off = "What is taken off is refunded at 8 August 2026's rates, not at what was paid."
         assert worked(mta(FERRY, basis="Effective date")).answer.notices == [off]
@@ -614,10 +611,10 @@ class TestNotices:
         assert worked(mta(FERRY, TUG, amounts=typed)).answer.notices == [
             "This refunds more premium than was charged."
         ]
-        # What a cancellation gives back of the fees, whatever it charges of its own.
-        more = {"fee_override": -100.01, "fee": 50}
+        # What goes back of the fees below nothing in the cancellation's own is told too.
+        more = {"refund_fees": True, "fee": -0.01}
         assert worked(cancellation([BOUND], amounts=more)).answer.notices == [
-            "This refunds more fee than was charged."
+            "This refunds more in fees than was charged."
         ]
         costly = cancellation([BOUND], amounts={"fee": 9000})
         assert worked(costly).answer.notices == ["This cancellation charges the customer."]

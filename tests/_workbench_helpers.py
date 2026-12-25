@@ -151,29 +151,23 @@ def entry_parts(details: Mapping[str, Any], **charged: Any) -> dict[str, dict[st
     return {name: row for name, [row] in entry_rows(details, **charged).items()}
 
 
-def charge_of(charged: Mapping[str, float | None]) -> EntryCharge:
-    """What a pricing answers of an entry that *charged* that, by the columns that hold it."""
+def charge_of(premium: float | None, fee: float | None = 0.0) -> EntryCharge:
+    """What a pricing answers of a new quote charged *premium* and *fee*."""
+
+    def line(amount: float | None) -> ChargeLine:
+        return ChargeLine(before=None, after=amount, worked_out=amount, why=None, charged=amount)
+
     return EntryCharge(
         kind="new",
         rates_basis=None,
         rating_date=None,
         days=None,
         days_left=None,
-        lines=[
-            ChargeLine(
-                field=name.removesuffix("_charged"),
-                before=None,
-                after=None,
-                worked_out=amount,
-                why=None,
-                override=None,
-                charged=amount,
-                in_total=True,
-            )
-            for name, amount in charged.items()
-        ],
-        total=None,
+        premium=line(premium),
+        premium_override=None,
         reason=None,
+        fee=line(fee),
+        total=None if premium is None or fee is None else premium + fee,
         term=[],
         other=None,
         changed=[],

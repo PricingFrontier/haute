@@ -102,9 +102,10 @@ export async function priceAppQuote(
 }
 
 /** A list of the Quotes page as the address holds it. */
+export type PolicyFilter = WorkbenchAppPolicyRow["status"] | "archived"
 export interface PoliciesQuery {
-  view: "all" | "mine" | "archived"
-  status: WorkbenchAppPolicyRow["status"] | null
+  /** What the list is filtered by: the references at any of them. */
+  statuses: readonly PolicyFilter[]
   search: string
   assignee: string | null
   sort: "saved" | "reference" | "insured"
@@ -151,8 +152,8 @@ const quoteRoute = (reference: string, option: number): string => `/api/app/quot
 
 /** A page of `query`'s list, after `cursor` when given. */
 export async function fetchAppPolicies(query: PoliciesQuery, cursor: string | null = null): Promise<WorkbenchAppPoliciesResponse> {
-  const params = new URLSearchParams({ view: query.view, sort: query.sort })
-  if (query.status !== null) params.set("status", query.status)
+  const params = new URLSearchParams({ sort: query.sort })
+  for (const status of query.statuses) params.append("status", status)
   if (query.search.trim() !== "") params.set("search", query.search.trim())
   if (query.assignee !== null) params.set("assignee", query.assignee)
   if (cursor !== null) params.set("cursor", cursor)

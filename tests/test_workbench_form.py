@@ -73,7 +73,6 @@ def column(name: str, type_: str = "str", **rest: Any) -> dict[str, Any]:
         "number_format": "general",
         "decimal_places": None,
         "use_grouping": True,
-        "charge": None,
         **rest,
     }
 

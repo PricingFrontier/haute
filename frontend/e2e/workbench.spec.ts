@@ -264,8 +264,8 @@ test.describe("workbench", () => {
     await asked.getByRole("button", { name: "Apply" }).click()
     await expect(total).toHaveText("0.00", { timeout: 60_000 })
     // Typed over on the panel, in a column no sheet holds.
-    await panel.getByLabel("Full-term premium override").fill("40")
-    await panel.getByLabel("Full-term premium override").press("Enter")
+    await panel.getByLabel("Premium override").fill("40")
+    await panel.getByLabel("Premium override").press("Enter")
     await expect(total).toHaveText("40.00", { timeout: 60_000 })
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible()

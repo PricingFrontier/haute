@@ -18,7 +18,7 @@ import { answerQuestion, asked } from "../../test-utils/question"
 import PropertiesPanel from "../PropertiesPanel"
 import type { ExcelCellsExport, ExportBlock, ExportWidget, FieldRef, FormSpec, HttpImport, ImportWidget, Section, TextBoxWidget } from "../../api/types"
 import { COMPONENT_COLOR } from "../widgetKinds"
-import { amountsTable, addTo, chartWidget, chooseColour, column, coverForm, currentForm, fieldsWidget, headingWidget, loadForm, openColour, openFold, sectionedForm, sheetForm, table, widgetsOf } from "./fixtures"
+import { transactionTable, addTo, chartWidget, chooseColour, column, coverForm, currentForm, fieldsWidget, headingWidget, loadForm, openColour, openFold, sectionedForm, sheetForm, table, widgetsOf } from "./fixtures"
 
 const grid = () => fieldsWidget(currentForm(), "w_grid")
 const select = (id: string | null) => useWorkbenchViewStore.setState({ selectedId: id })
@@ -1397,7 +1397,7 @@ describe("PropertiesPanel", () => {
 
   it("offers an Import every input table but what an entry charges", () => {
     const form = sheetForm()
-    form.schema.tables.push(amountsTable())
+    form.schema.tables.push(transactionTable())
     addTo(form, { ...createWidget("import", { x: 16, y: 380, w: 160, h: 40 }, form), id: "w_in" })
     loadForm(form)
     select("w_in")

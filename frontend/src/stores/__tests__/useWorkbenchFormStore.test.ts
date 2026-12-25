@@ -429,7 +429,7 @@ describe("useWorkbenchFormStore", () => {
       expect(noteSample).toHaveBeenCalledTimes(calls)
 
       // The version it changes is part of it.
-      const previous = { inputs: {}, earliest: "2026-01-01", priced: null, charges: [] }
+      const previous = { inputs: {}, earliest: "2026-01-01", full_term_premium: null, charges: [] }
       store().change((form) => ({ ...form, previous }))
       expect(noteSample).toHaveBeenLastCalledWith({ values: { t1: [{}, { c1: "100" }] }, previous })
     } finally {

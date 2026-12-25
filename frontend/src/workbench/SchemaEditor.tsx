@@ -21,7 +21,7 @@ import useRefocusAfterMove from "../hooks/useRefocusAfterMove"
 import useDocumentStatusStore from "../stores/useDocumentStatusStore"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
-import { keptWhole } from "../utils/entryTyping"
+import { isHautes } from "../utils/entryTyping"
 import { addSchemaTable, createSchemaTable, moveSchemaTable, schemaProblems } from "../utils/workbenchForm"
 import { columnMatches, schemaColumns } from "./schema/schemaText"
 import { TableBlock } from "./schema/TableBlock"
@@ -101,7 +101,7 @@ export default function SchemaEditor({ readOnly = false }: { readOnly?: boolean 
               table={table}
               index={index}
               refocus={refocus}
-              drag={readOnly || filtering || keptWhole(table.name) ? undefined : dragTable(index)}
+              drag={readOnly || filtering || isHautes(table.name) ? undefined : dragTable(index)}
               readOnly={readOnly}
               matched={shown}
               added={added}

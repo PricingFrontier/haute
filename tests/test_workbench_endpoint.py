@@ -1,7 +1,7 @@
 """A workbench's pipeline deployed as a pricing endpoint (specs/workbench): it prices new
 quotes, answering the outputs of ``transaction_details`` and working nothing out from them, and
 refuses an MTA, a cancellation and what is typed of a charge; and the commands that send it test
-quotes leave the MTAs and cancellations out, saying so, and send the rest without what they
+quotes leave the MTAs and cancellations out, saying so, and compare the rest without what they
 charge (``endpoint_cases``)."""
 
 from __future__ import annotations
@@ -36,18 +36,21 @@ from tests.test_cli_smoke import _ready_endpoint_mock, _setup_smoke_project
 from tests.test_workbench_output import _write
 from tests.test_workbench_price import AMOUNTS, BOUND, TABLES, YEAR, pipeline
 
-#: The quote a caller sends, and the same as a test quote holds it, with what is typed of its
-#: charges and what it charges.
+#: The quote a caller sends, and the same as a test quote holds it, with what it charges.
 QUOTE: dict[str, Any] = {
     "quote_details": {"quote_reference": "Q-1", "quote_option": 1, **YEAR},
     "fleet": {"port": "Leith", "worth": 1000},
     "voyages": [{"row_number": 1, "days": 10}],
 }
 NEW = {
-    "input": {**QUOTE, "transaction_details": {"placing_fee": 40.0}},
+    "input": QUOTE,
     "expected": {
         "transaction_details": {"full_term_premium": 1200.01, "fee": 25.0},
-        "haute_charge": {"premium_charged": 1200.01, "total_charged": 1265.01},
+        "haute_charge": {
+            "premium_charged": 1200.01,
+            "fee_charged": 25.0,
+            "total_charged": 1225.01,
+        },
     },
 }
 MTA = {

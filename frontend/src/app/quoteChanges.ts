@@ -3,14 +3,14 @@
  * policy's: what each that is asked about first asks, and says once it is made, and any change
  * sent, a Bind, an Action or an Undo once.
  */
-import { changeAppQuote, changeAppQuoteOnce, type KeyedQuoteChange, type PlainQuoteChange, type QuoteChange, type QuoteChangeFields } from "../api/app"
+import { changeAppQuote, changeAppQuoteOnce, fetchAppPolicy, type KeyedQuoteChange, type PlainQuoteChange, type QuoteChange, type QuoteChangeFields } from "../api/app"
 import { contentWithout, memoryHold, sendHeld } from "../api/keyedWrites"
 import type { WorkbenchAppQuote, WorkbenchAppQuoteChangeResponse } from "../api/types"
 import useQuestionStore, { type QuestionAsked } from "../stores/useQuestionStore"
 import { dayText } from "../utils/isoDate"
 import { ENTRY_DETAILS } from "../utils/quoteIdentity"
 import { isClosed, quoteKind, type QuoteOutcome } from "./quoteActions"
-import { operationKey } from "./quoteValues"
+import { operationKey, STAGE_LABEL } from "./quoteValues"
 
 /** A change asked about before it is made. */
 export type AskedChange = "final" | "amend" | QuoteOutcome | "bind" | "action" | "undo"
@@ -140,4 +140,22 @@ export function sendChange<C extends QuoteChange>(change: C, { reference, option
   return isKeyed(change)
     ? changeOnce({ change, reference, option, version, fields: fields as QuoteChangeFields<KeyedQuoteChange> })
     : changeAppQuote(reference, option, change as PlainQuoteChange, version, fields as QuoteChangeFields<PlainQuoteChange>)
+}
+
+/**
+ * Archive every entry under `reference` that is not, answering each as it then is: none while one
+ * still open is past Draft, as the entries stand now. One refused leaves those before it archived.
+ */
+export async function archiveAll(reference: string): Promise<WorkbenchAppQuote[]> {
+  const entries = (await fetchAppPolicy(reference)).entries.filter((entry) => !entry.archived)
+  const past = entries.find((entry) => entry.stage !== "draft" && !isClosed(entry.stage))
+  if (past !== undefined) throw new Error(`${past.label} is ${STAGE_LABEL[past.stage].toLowerCase()}`)
+  const archived: WorkbenchAppQuote[] = []
+  for (const entry of entries) archived.push((await changeAppQuote(reference, entry.option, "archive", entry.version, {})).quote)
+  return archived
+}
+
+/** Restore `quotes`, as `archiveAll` answered them. */
+export async function restoreAll(quotes: readonly WorkbenchAppQuote[]): Promise<void> {
+  for (const quote of quotes) await changeAppQuote(quote.reference, quote.option, "restore", quote.version, {})
 }

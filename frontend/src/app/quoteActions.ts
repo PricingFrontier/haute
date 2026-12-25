@@ -4,11 +4,11 @@
  * the words its control says it in. The server's answer is the one that counts.
  */
 import type { QuoteSource } from "../api/app"
-import type { FormSpec, WorkbenchAppPolicyEntry, WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../api/types"
-import { earliestChange, ENTRY_DETAILS, entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
+import type { FormSpec, WorkbenchAppPolicyEntry, WorkbenchAppPolicyResponse, WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
+import { ENTRY_DETAILS, entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
 import { dayText } from "../utils/isoDate"
 import type { PolicyChange } from "../utils/policyChange"
-import { detailLabel, STAGE_LABEL } from "./quoteValues"
+import { detailLabel, STAGE_LABEL, STATUS_LABEL } from "./quoteValues"
 
 /** How a quote that is never bound ends, by the stage it is then at. */
 export type QuoteOutcome = Extract<WorkbenchAppQuote["stage"], "declined" | "not_taken_up">
@@ -64,8 +64,13 @@ export const outOfDate = (quote: Pick<WorkbenchAppQuote, "out_of_date">): string
 /** Why `quote` is not archived: a version of a policy stands. */
 export const archiveBlock = (quote: WorkbenchAppQuote): string | null => (quote.stage === "bound" || quote.stage === "actioned" ? `${quote.label} is ${quote.stage}` : null)
 
-/** The earliest day the MTA or cancellation `quote` could itself be dated: actioned, its `earliest` is the next change's, which an endorsement since moves past its own date. */
-export const ownEarliest = (quote: Pick<WorkbenchAppQuote, "stage" | "earliest" | "details">): string | null => (quote.stage === "actioned" ? earliestChange(quote.details) : quote.earliest)
+/** Why a reference is not archived whole from its row of the Quotes page: something under it, not closed, is past Draft, or all of it is archived. */
+export function archiveAllBlock({ reference, status, archived, in_progress }: Pick<WorkbenchAppPolicyRow, "reference" | "status" | "archived" | "in_progress">): string | null {
+  if (archived) return "Archived already: open it to restore it"
+  if (status !== "draft") return `Only a draft can be archived: ${reference} is ${STATUS_LABEL[status].toLowerCase()}`
+  const past = in_progress.find((entry) => entry.stage !== "draft")
+  return past === undefined ? null : `Only a draft can be archived: ${reference}/${past.option} is ${STAGE_LABEL[past.stage].toLowerCase()}`
+}
 
 /** Whether `stage` is that of a quote that will not be bound: declined, or not taken up. */
 export const isClosed = (stage: WorkbenchAppQuote["stage"]): stage is QuoteOutcome => stage === "declined" || stage === "not_taken_up"

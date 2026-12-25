@@ -2140,47 +2140,9 @@
       "title": "ChangedInput",
       "type": "object"
     },
-    "Charge": {
-      "additionalProperties": false,
-      "description": "How a field of ``transaction_details`` is charged.",
-      "properties": {
-        "charged": {
-          "enum": [
-            "term",
-            "once"
-          ],
-          "title": "Charged",
-          "type": "string"
-        },
-        "in_total": {
-          "default": true,
-          "title": "In Total",
-          "type": "boolean"
-        },
-        "on": {
-          "items": {
-            "enum": [
-              "new",
-              "mta",
-              "cancellation"
-            ],
-            "type": "string"
-          },
-          "title": "On",
-          "type": "array"
-        }
-      },
-      "required": [
-        "charged",
-        "on",
-        "in_total"
-      ],
-      "title": "Charge",
-      "type": "object"
-    },
     "ChargeLine": {
       "additionalProperties": false,
-      "description": "What an entry charges for one field of ``transaction_details``.",
+      "description": "What an entry charges of the premium, or of its fee.",
       "properties": {
         "after": {
           "anyOf": [
@@ -2215,25 +2177,6 @@
           ],
           "title": "Charged"
         },
-        "field": {
-          "title": "Field",
-          "type": "string"
-        },
-        "in_total": {
-          "title": "In Total",
-          "type": "boolean"
-        },
-        "override": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Override"
-        },
         "why": {
           "anyOf": [
             {
@@ -2258,14 +2201,11 @@
         }
       },
       "required": [
-        "field",
         "before",
         "after",
         "worked_out",
         "why",
-        "override",
-        "charged",
-        "in_total"
+        "charged"
       ],
       "title": "ChargeLine",
       "type": "object"
@@ -5272,6 +5212,9 @@
           ],
           "title": "Days Left"
         },
+        "fee": {
+          "$ref": "#/$defs/ChargeLine"
+        },
         "kind": {
           "enum": [
             "new",
@@ -5280,13 +5223,6 @@
           ],
           "title": "Kind",
           "type": "string"
-        },
-        "lines": {
-          "items": {
-            "$ref": "#/$defs/ChargeLine"
-          },
-          "title": "Lines",
-          "type": "array"
         },
         "notices": {
           "items": {
@@ -5304,6 +5240,20 @@
               "type": "null"
             }
           ]
+        },
+        "premium": {
+          "$ref": "#/$defs/ChargeLine"
+        },
+        "premium_override": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Premium Override"
         },
         "rates_basis": {
           "anyOf": [
@@ -5367,9 +5317,11 @@
         "rating_date",
         "days",
         "days_left",
-        "lines",
-        "total",
+        "premium",
+        "premium_override",
         "reason",
+        "fee",
+        "total",
         "term",
         "other",
         "changed",
@@ -23326,7 +23278,7 @@
     },
     "PreviousVersion": {
       "additionalProperties": false,
-      "description": "The version of the policy an MTA or a cancellation changes, as a request's\n:data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its\ninputs, each table's under its name, an object for a one-row table and a list for a many-row\none; the first day a change of it can take effect on; what the pipeline priced it at, of the\noutputs of ``transaction_details``; and what each bound and actioned entry of its term\ncharged, in the order they were made. The editor carries it, so a whole number past 2^53,\nwhich a browser would round, is its text, and\n:func:`haute._workbench_tables.version_in_request` reads it back.\n\nOne an earlier Haute kept, with the version's outputs and no charges, is read as holding\nneither (``charges`` None), so that the project opens: nothing prices a change of it.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request's\n:data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its\ninputs, each table's under its name, an object for a one-row table and a list for a many-row\none; the first day a change of it can take effect on; the premium for the full term the\npipeline priced it at; and what each bound and actioned entry of its term charged, in the order\nthey were made. The editor carries it, so a whole number past 2^53,\nwhich a browser would round, is its text, and\n:func:`haute._workbench_tables.version_in_request` reads it back.\n\nOne an earlier Haute kept, with the version's outputs and no charges, is read as holding\nneither (``charges`` None), so that the project opens: nothing prices a change of it.",
       "properties": {
         "charges": {
           "anyOf": [
@@ -23354,38 +23306,28 @@
           "default": null,
           "title": "Earliest"
         },
-        "inputs": {
-          "additionalProperties": true,
-          "title": "Inputs",
-          "type": "object"
-        },
-        "priced": {
+        "full_term_premium": {
           "anyOf": [
             {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
+              "type": "number"
             },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "title": "Priced"
+          "title": "Full Term Premium"
+        },
+        "inputs": {
+          "additionalProperties": true,
+          "title": "Inputs",
+          "type": "object"
         }
       },
       "required": [
         "inputs",
         "earliest",
-        "priced",
+        "full_term_premium",
         "charges"
       ],
       "title": "PreviousVersion",
@@ -25124,17 +25066,6 @@
           "default": "",
           "title": "Cancellation Default"
         },
-        "charge": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Charge"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "decimal_places": {
           "anyOf": [
             {
@@ -25309,8 +25240,7 @@
         "cancellation_default",
         "number_format",
         "decimal_places",
-        "use_grouping",
-        "charge"
+        "use_grouping"
       ],
       "title": "SchemaColumn",
       "type": "object"
@@ -26689,42 +26619,17 @@
       "additionalProperties": false,
       "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it.",
       "properties": {
-        "amounts": {
+        "fee_charged": {
           "anyOf": [
             {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
+              "type": "number"
             },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "title": "Amounts"
-        },
-        "counted": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Counted"
+          "title": "Fee Charged"
         },
         "from": {
           "title": "From",
@@ -26733,6 +26638,18 @@
         "option": {
           "title": "Option",
           "type": "integer"
+        },
+        "premium_charged": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Premium Charged"
         }
       },
       "required": [
@@ -26746,42 +26663,17 @@
       "additionalProperties": false,
       "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it.",
       "properties": {
-        "amounts": {
+        "fee_charged": {
           "anyOf": [
             {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
+              "type": "number"
             },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "title": "Amounts"
-        },
-        "counted": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Counted"
+          "title": "Fee Charged"
         },
         "from": {
           "title": "From",
@@ -26790,13 +26682,25 @@
         "option": {
           "title": "Option",
           "type": "integer"
+        },
+        "premium_charged": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Premium Charged"
         }
       },
       "required": [
         "option",
         "from",
-        "counted",
-        "amounts"
+        "premium_charged",
+        "fee_charged"
       ],
       "title": "TermEntryOutput",
       "type": "object"
@@ -29843,7 +29747,7 @@
       "type": "object"
     },
     "WorkbenchAppPoliciesResponse": {
-      "description": "A page of a list of references, the cursor of the next, and each list's and status's count\nof them.",
+      "description": "A page of the list of references, the cursor of the next, and how many are at each status,\n``archived`` whole, and ``mine``, with an entry in progress the signed-in underwriter has.",
       "properties": {
         "counts": {
           "additionalProperties": {
@@ -30072,21 +29976,20 @@
           "default": null,
           "title": "Earliest"
         },
-        "endorsed_from": {
+        "endorsements": {
+          "title": "Endorsements",
+          "type": "integer"
+        },
+        "failing": {
           "anyOf": [
             {
-              "type": "string"
+              "type": "integer"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Endorsed From"
-        },
-        "endorsements": {
-          "title": "Endorsements",
-          "type": "integer"
+          "title": "Failing"
         },
         "final_at": {
           "anyOf": [
@@ -30355,7 +30258,6 @@
         "next_bound",
         "earliest",
         "endorsements",
-        "endorsed_from",
         "out_of_date",
         "final_by",
         "final_at",
@@ -30374,7 +30276,8 @@
         "source_label",
         "relation",
         "kind",
-        "number"
+        "number",
+        "failing"
       ],
       "title": "WorkbenchAppPolicyQuote",
       "type": "object"
@@ -30692,7 +30595,7 @@
       "type": "object"
     },
     "WorkbenchAppPreviousVersion": {
-      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's\nunder its name, the first day a change of it can take effect on, what it was priced at, on an\nMTA alone, and what each entry of its term charged, which one an earlier Haute kept lacks. Its\nwhole numbers are as they are, so it is read by no browser.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's\nunder its name, the first day a change of it can take effect on, the premium it was priced at,\non an MTA alone, and what each entry of its term charged, which one an earlier Haute kept\nlacks. Its whole numbers are as they are, so it is read by no browser.",
       "properties": {
         "charges": {
           "anyOf": [
@@ -30723,6 +30626,18 @@
           "default": null,
           "title": "Earliest"
         },
+        "full_term_premium": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Full Term Premium"
+        },
         "inputs": {
           "additionalProperties": true,
           "maxProperties": 10000,
@@ -30731,32 +30646,6 @@
           },
           "title": "Inputs",
           "type": "object"
-        },
-        "priced": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "maxProperties": 10000,
-              "propertyNames": {
-                "maxLength": 512
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Priced"
         }
       },
       "required": [
@@ -31008,18 +30897,6 @@
           ],
           "default": null,
           "title": "Earliest"
-        },
-        "endorsed_from": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Endorsed From"
         },
         "endorsements": {
           "title": "Endorsements",
@@ -31279,7 +31156,6 @@
         "next_bound",
         "earliest",
         "endorsements",
-        "endorsed_from",
         "out_of_date",
         "final_by",
         "final_at",
@@ -31363,18 +31239,6 @@
           ],
           "default": null
         },
-        "effective_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Effective Date"
-        },
         "note": {
           "anyOf": [
             {
@@ -31441,7 +31305,6 @@
         "reason",
         "priced_release",
         "charge",
-        "effective_date",
         "changes",
         "warnings"
       ],
@@ -31781,7 +31644,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteEndorseRequest": {
-      "description": "An endorsement of ``version`` of a quote from ``effective_date``: ``values`` as they stand\non the sheets it was opened to endorse on. ``operation`` makes a repeated one write once.\n``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it\nis applied all the same.",
+      "description": "An endorsement of ``version`` of a quote: ``values`` as they stand on the sheets it was\nopened to endorse on. ``operation`` makes a repeated one write once.\n``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it\nis applied all the same.",
       "properties": {
         "confirmed": {
           "anyOf": [
@@ -31795,11 +31658,6 @@
           ],
           "default": null,
           "title": "Confirmed"
-        },
-        "effective_date": {
-          "maxLength": 10,
-          "title": "Effective Date",
-          "type": "string"
         },
         "form_revision": {
           "maxLength": 512,
@@ -31871,8 +31729,7 @@
         "form_revision",
         "release",
         "version",
-        "values",
-        "effective_date"
+        "values"
       ],
       "title": "WorkbenchAppQuoteEndorseRequest",
       "type": "object"
@@ -32520,14 +32377,19 @@
       "type": "object"
     },
     "WorkbenchAppSavedCharge": {
-      "description": "What a save worked out that the quote charges in all, null where that is not known, with\neach amount typed over and why.",
+      "description": "What a save worked out that the quote charges in all, null where that is not known, with\nwhat was typed over its premium and why.",
       "properties": {
-        "overrides": {
-          "items": {
-            "$ref": "#/$defs/WorkbenchAppTypedCharge"
-          },
-          "title": "Overrides",
-          "type": "array"
+        "premium_override": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Premium Override"
         },
         "reason": {
           "anyOf": [
@@ -32556,29 +32418,10 @@
       },
       "required": [
         "total",
-        "overrides",
+        "premium_override",
         "reason"
       ],
       "title": "WorkbenchAppSavedCharge",
-      "type": "object"
-    },
-    "WorkbenchAppTypedCharge": {
-      "description": "What was typed over what a save worked out that the quote charges for one field.",
-      "properties": {
-        "charged": {
-          "title": "Charged",
-          "type": "number"
-        },
-        "field": {
-          "title": "Field",
-          "type": "string"
-        }
-      },
-      "required": [
-        "field",
-        "charged"
-      ],
-      "title": "WorkbenchAppTypedCharge",
       "type": "object"
     },
     "WorkbenchAppWarnedRow": {

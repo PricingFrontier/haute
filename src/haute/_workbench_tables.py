@@ -33,7 +33,7 @@ from haute._graph_utils import is_frame_label
 from haute._json_safe import carried_whole, non_finite_float_token, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
-from haute._workbench_amounts import ENTRY_NAMES, TRANSACTION_NAME
+from haute._workbench_amounts import CHARGE_NAMES, FEE, MONEY, TRANSACTION_NAME
 from haute._workbench_charge import rounded_amount
 from haute._workbench_form import (
     PREVIOUS_KEY,
@@ -48,6 +48,7 @@ from haute._workbench_form import (
     entry_type,
     identity_columns,
     index_text_limit,
+    is_hautes,
     kept_whole,
     led_by,
     rating_date,
@@ -382,7 +383,7 @@ class WorkbenchTables:
 def workbench_tables(spec: FormSpec) -> WorkbenchTables:
     sample = sample_quote(spec)
     # What is typed of its charges is Haute's to read, as the version it changes is.
-    said = {n: v for n, v in sample.pop(TRANSACTION_NAME, {}).items() if n in ENTRY_NAMES}
+    said = {n: v for n, v in sample.pop(TRANSACTION_NAME, {}).items() if n not in CHARGE_NAMES}
     if said:
         sample[TRANSACTION_NAME] = said
     return WorkbenchTables(pipeline_tables(spec), sample, output_tables(spec))
@@ -390,18 +391,13 @@ def workbench_tables(spec: FormSpec) -> WorkbenchTables:
 
 def pipeline_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
     """The Workbench Input's tables: :func:`input_tables`, with ``transaction_details`` holding
-    the quote's identity and the columns that say what an entry is, and none typed of a charge,
-    which Haute reads and no pipeline does."""
+    none of what is typed of a charge, which Haute reads and no pipeline does."""
     return tuple(
         table
         if table.name != TRANSACTION_NAME
         else table.model_copy(
             update={
-                "columns": [
-                    column
-                    for column in table.columns
-                    if column.name in (table.reference, QUOTE_OPTION, *ENTRY_NAMES)
-                ]
+                "columns": [column for column in table.columns if column.name not in CHARGE_NAMES]
             }
         )
         for table in input_tables(spec)
@@ -433,9 +429,8 @@ def _column(table: SchemaTable, column: SchemaColumn) -> WorkbenchColumn:
 def _amount_places(table: SchemaTable, column: SchemaColumn) -> int | None:
     """The decimal places *column* of *table* is rounded to as it enters it: those of an amount
     of ``transaction_details``, None for any other column."""
-    return (
-        column.decimal_places if table.name == TRANSACTION_NAME and column.type == "float" else None
-    )
+    amount = table.name == TRANSACTION_NAME and column.name in MONEY
+    return column.decimal_places if amount else None
 
 
 def _input_side(table: SchemaTable) -> WorkbenchTable:
@@ -850,21 +845,18 @@ def _quoted(
         rows = numbered_rows(table, spec.sample.get(table.name, []), cancelled=held)
         if table.rows == "one":
             rows = rows[:1]
-        if kept_whole(table.name):
-            # Whole but for what is typed on other entries alone, which is empty on this one: a
-            # box among them is not one left unticked.
-            columns = [
-                column
-                for column in request_inputs(table)
-                if kind is None or (on := typed_on(table, column.name)) is None or kind in on
-            ]
-        else:
-            # The index says which row is which, so it is sent whatever the sheets hide.
-            columns = [
-                column
-                for column in table.inputs
-                if (table.name, column.name) not in hidden or column.index is not None
-            ]
+        # Haute's own are whole but for what is typed on other entries alone, which is empty on
+        # this one: a box among them is not one left unticked. The index says which row is which,
+        # so it is sent whatever the sheets hide.
+        columns = [
+            column
+            for column in request_inputs(table)
+            if (
+                kind is None or (on := typed_on(table, column.name)) is None or kind in on
+                if kept_whole(table.name, column.name)
+                else (table.name, column.name) not in hidden or column.index is not None
+            )
+        ]
         typed = typed or any(
             _filled(row.get(column.name)) and not _starting(table, column, row.get(column.name))
             for _, row in rows
@@ -938,7 +930,7 @@ def stored_quote(spec: FormSpec, values: Mapping[str, Any]) -> dict[str, Any]:
     quote = quote_request(spec, values)
     for table in spec.data_schema.tables:
         rows = values.get(table.name) or []
-        if not kept_whole(table.name) or not rows:
+        if not is_hautes(table.name) or not rows:
             continue
         sent = {column.name for column in request_inputs(table)}
         kept = _record(
@@ -1204,15 +1196,13 @@ def starting_value(
     table: SchemaTable, column: SchemaColumn, kind: TransactionType = "new"
 ) -> str | bool | None:
     """What a new entry of *kind* starts *column* with: its default, in a one-row input table,
-    as if typed, a cancellation's own for one typed on MTAs too. None for none, for any other
+    as if typed, a cancellation's own for the fee. None for none, for any other
     table's column, which takes none, and for one typed on other entries alone
     (:func:`haute._workbench_form.typed_on`), as the fee is on a new quote (``startingValue`` in
     the view)."""
     entries = typed_on(table, column.name)
-    on_each = column.charge is not None and column.charge.default_on_each
-    start = (
-        column.cancellation_default if on_each and kind == "cancellation" else column.default_value
-    )
+    fee = table.name == TRANSACTION_NAME and column.name == FEE
+    start = column.cancellation_default if fee and kind == "cancellation" else column.default_value
     if (
         not table.is_output(column.name)
         and (entries is None or kind in entries)

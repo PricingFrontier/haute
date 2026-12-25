@@ -38,7 +38,7 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 from haute._typed_numbers import trim_typed
-from haute._workbench_amounts import ENTRY_NAMES, TRANSACTION_NAME
+from haute._workbench_amounts import CHARGE_NAMES, TRANSACTION_NAME
 from haute._workbench_form import (
     TRANSACTION_TYPE,
     CollectionWidget,
@@ -456,13 +456,10 @@ def _untested(table: SchemaTable, column: SchemaColumn) -> bool:
     """Whether no condition tests *column* of *table* or tests against it: quote_details'
     ``validation_passed``, which the checks work out from the rules of what shows, so were it to
     decide what shows, the quote's saved answer would change what the next check of the same
-    values reads; the fee, which the pipeline fills on a new quote, and the price decides nothing
-    that shows before it; and what Haute makes in ``transaction_details`` beside its fields and
-    the columns saying what an entry is."""
-    own = column.charge is not None or column.name in ENTRY_NAMES
-    made = table.name == TRANSACTION_NAME and not own
-    priced = any(each.name == column.name for each in table.priced_inputs())
-    return made or priced or worked_out(table, column.name)
+    values reads; and what ``transaction_details`` holds of what an entry charges, which the
+    pipeline fills in part, and the price decides nothing that shows before it."""
+    charged = table.name == TRANSACTION_NAME and column.name in CHARGE_NAMES
+    return charged or worked_out(table, column.name)
 
 
 def _one_row_column(

@@ -51,7 +51,6 @@ from tests.test_quote_book import (
 from tests.test_quote_book_changes import MIDYEAR, action, change
 
 #: The day the endorsements below take effect on, inside the policy's year.
-AUTUMN = date(2027, 9, 1)
 COVERS = ("Fire", "Flood", "Theft")
 
 
@@ -220,9 +219,9 @@ def final(book: QuoteBook, reference: str = "A-1", values: dict[str, Any] | None
     return book.finalise(reference, quote.option, version=quote.version, actor=ANA, release=RELEASE)
 
 
-def endorse(book: QuoteBook, quote: Any, values: Any, day: date = AUTUMN, **kwargs: Any) -> Any:
+def endorse(book: QuoteBook, quote: Any, values: Any, **kwargs: Any) -> Any:
     """*quote* endorsed as the app endorses it with no warning: worked out, then written."""
-    over = {"version": quote.version, "values": values, "effective_date": day}
+    over = {"version": quote.version, "values": values}
     work = book.endorsement(quote.reference, quote.option, **over)
     given = {"operation": op(), "actor": JO, "changes": work.changes, **kwargs}
     return book.endorse(quote.reference, quote.option, **{**over, **given})
@@ -291,7 +290,7 @@ def test_a_wording_changes_on_that_quote_alone_at_the_price_it_was_agreed_at(
     assert after.version == after.content_version == quote.version + 1
     assert (after.details["modified_by"], after.details["haute_version"]) == (JO, HAUTE)
     entry = book.activity(quote.reference, quote.option).entries[-1]
-    assert (entry.action, entry.actor, entry.effective_date) == ("endorsed", JO, AUTUMN)
+    assert (entry.action, entry.actor) == ("endorsed", JO)
     assert (entry.version, entry.warnings, entry.reason) == (after.version, [], None)
     assert entry.changes == [
         {
@@ -322,9 +321,7 @@ def test_rows_are_told_by_the_row_they_were_and_only_what_changed_is_written(
             {**second, "clause": "A"},
         ]
 
-        work = book.endorsement(
-            "A-1", 1, version=quote.version, values=values, effective_date=AUTUMN
-        )
+        work = book.endorsement("A-1", 1, version=quote.version, values=values)
         done = endorse(book, quote, values)
 
         assert of(work.changes, "interests") == [
@@ -449,7 +446,7 @@ def test_a_row_the_form_no_longer_allows_is_left_as_it_is(store: Target) -> None
 # ── What refuses one ────────────────────────────────────────────────────────
 
 
-def _refused(book: QuoteBook, quote: Any, values: Any, why: str, day: date = AUTUMN) -> None:
+def _refused(book: QuoteBook, quote: Any, values: Any, why: str) -> None:
     """Refused as it is worked out, before anything is priced, with nothing written."""
     with pytest.raises(QuoteStoreError, match=why):
         book.endorsement(
@@ -457,7 +454,6 @@ def _refused(book: QuoteBook, quote: Any, values: Any, why: str, day: date = AUT
             quote.option,
             version=quote.version,
             values=values,
-            effective_date=day,
         )
     assert book.get(quote.reference, quote.option).version == quote.version
 
@@ -579,39 +575,28 @@ def test_rows_that_are_not_those_opened_are_refused(book: QuoteBook) -> None:
             endorse(book, quote, values)
 
 
-def test_an_effective_date_is_in_the_period_and_not_before_the_last_change(
-    book: QuoteBook,
-) -> None:
-    quote = bind(book, final(book))
-    values = sheets(book, quote)
+def test_an_endorsement_holds_back_no_later_change(book: QuoteBook) -> None:
+    """It corrects what the entry has said all along, so it has no date of its own."""
+    bound = bind(book, final(book))
+    values = sheets(book, bound)
     values["policy"][0]["address"] = "2 Low Rd"
-    for day in (date(2026, 12, 31), date(2028, 1, 1)):
-        _refused(book, quote, values, "must be from 1 January 2027 to 31 December 2027", day)
 
-    first = endorse(book, quote, values).quote
-    assert (first.earliest, first.endorsed_from) == ("2027-09-01", "2027-09-01")
-    values = sheets(book, first)
-    values["policy"][0]["address"] = "3 Mid Ln"
-    _refused(book, first, values, "A-1/1 was amended from 1 September 2027", date(2027, 8, 31))
-    # An MTA would carry the wording early, and says why it is refused.
-    with pytest.raises(QuoteStoreError, match="A-1/1 was amended from 1 September 2027"):
-        change(book, first, effective_date="2027-08-15")
-    assert change(book, first, effective_date="2027-09-01").earliest == "2027-09-01"
-    assert endorse(book, first, values).quote.endorsed_from == "2027-09-01"
+    first = endorse(book, bound, values).quote
+
+    assert first.earliest == bound.earliest == POLICY_YEAR["inception_date"]
+    made = change(book, first, effective_date=POLICY_YEAR["inception_date"])
+    assert (made.earliest, made.out_of_date) == (first.earliest, None)
 
 
-def test_a_final_quote_saved_again_is_held_to_its_own_dates_alone(book: QuoteBook) -> None:
+def test_a_final_quote_saved_again_keeps_its_count_of_endorsements(book: QuoteBook) -> None:
     quote = final(book)
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
     endorsed = endorse(book, quote, values).quote
-    assert endorsed.endorsed_from == "2027-09-01"
 
     draft = book.amend("A-1", 1, version=endorsed.version, actor=ANA, reason="Dates")
-    assert draft.endorsed_from == "2027-09-01"
     saved = save(book, draft, values=VALUES, document=DOCUMENT)
 
-    assert (saved.endorsed_from, saved.earliest) == (None, POLICY_YEAR["inception_date"])
     assert (quote.endorsements, endorsed.endorsements, saved.endorsements) == (0, 1, 1)
 
 
@@ -697,7 +682,6 @@ def test_an_endorsement_sent_again_writes_once_and_one_overtaken_writes_nothing(
         version=quote.version,
         actor=JO,
         values=values,
-        effective_date=AUTUMN,
         changes=[],
     )
     assert replayed is not None
@@ -729,7 +713,7 @@ def _an_endorsement_and_an_action_at_once_never_lose_the_wording(target: Target)
             made = save(setting, change(setting, bound), values=typed, document=DOCUMENT)
             values = sheets(setting, bound)
             values["policy"][0]["address"] = "2 Low Rd"
-            over = {"version": bound.version, "values": values, "effective_date": AUTUMN}
+            over = {"version": bound.version, "values": values}
             work = setting.endorsement(reference, 1, **over)
             policies.append((reference, {**over, "changes": work.changes}, made))
 
@@ -744,7 +728,7 @@ def _an_endorsement_and_an_action_at_once_never_lose_the_wording(target: Target)
         lambda app: action(app, policies[0][2]),
         FORM,
     )
-    assert done.endorsed_from == AUTUMN.isoformat()
+    assert done.endorsements == 1
     assert isinstance(refused, QuoteOutOfDateError), refused
     # The MTA first: the version endorsed is then the policy no longer.
     done, refused = _sent_as_the_first_was_checked(

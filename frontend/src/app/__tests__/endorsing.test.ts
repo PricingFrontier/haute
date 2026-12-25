@@ -6,22 +6,20 @@
  */
 import { afterEach, describe, expect, it } from "vitest"
 import type { FormSpec, WorkbenchAppEndorsementWarning, WorkbenchAppQuoteChanged } from "../../api/types"
-import { dayText } from "../../utils/isoDate"
 import { inputRowLayout } from "../../utils/sheetRowAlignment"
 import { withPresetRows } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
-import { amountColumn, amountsTable, column, detailsTable, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
+import { transactionTable, column, detailsTable, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
 import { withGridCells } from "../../workbench/sheet/gridCells"
 import { applyBlock, changeText, endorsementKey, endorsingSheets, keptSheets, readEndorsement, restored, warningTexts, withoutRowKeys, type EndorsementDraft } from "../endorsing"
 import { draftKey, readDraft, valuesKey, writeDraft, writeKept, type Values } from "../quoteValues"
-import { appQuote } from "./fixtures"
 
 const named = (form: FormSpec, name: string) => form.schema.tables.find((each) => each.name === name)!
 
 /** Sheets with Haute's own tables, the policy, the equipment, whose rows hold no output, items priced by an index typed, and perils priced a row to each value. */
 function endorsedForm(): FormSpec {
   const form = sheetForm()
-  form.schema.tables.unshift(detailsTable(), amountsTable())
+  form.schema.tables.unshift(detailsTable(), transactionTable())
   form.schema.tables.push(
     table("items", { rows: "many", inputs: [indexColumn("item_id", "typed"), column("note")], outputs: [column("premium", { type: "float", label: "Premium", number_format: "currency_gbp", decimal_places: 0 })] }),
     table("perils", { rows: "many", inputs: [column("peril", { index: "values", options: ["AOP", "FLOOD", "EQ"], options_source: { file: "perils.csv", column: "peril" } }), column("clause")], outputs: [column("rate", { type: "float" })] }),
@@ -36,7 +34,6 @@ const OPENED: Values = {
   items: [{ $row: "7", item_id: "7", note: "a" }, { $row: "9", item_id: "9", note: "b" }],
   perils: [{ $row: "EQ", peril: "EQ", clause: "x" }, { $row: "AOP", peril: "AOP" }],
 }
-const QUOTE = appQuote({ stage: "bound", earliest: "2026-03-01", details: { expiry_date: "2026-12-31" } })
 
 afterEach(() => window.localStorage.clear())
 
@@ -54,9 +51,11 @@ describe("endorsingSheets", () => {
 
   it("locks what the entry charges, a fee typed on it among them, which only pricing it again changes", () => {
     const form = endorsedForm()
-    form.schema.tables.splice(1, 1, amountsTable({ inputs: [amountColumn("survey_fee", { on: ["new"] })] }))
+    form.schema.tables.splice(1, 1, transactionTable({ inputs: [column("laid_up_days", { type: "int" })] }))
     const { locked } = endorsingSheets(form, OPENED)
-    for (const name of ["fee", "survey_fee", "premium_override", "premium_charged", "refund_fees", "total_charged"]) expect(locked.has(columnKey("transaction_details", name)), name).toBe(true)
+    for (const name of ["fee", "premium_override", "premium_charged", "refund_fees", "total_charged"]) expect(locked.has(columnKey("transaction_details", name)), name).toBe(true)
+    // The project's own column charges nothing, so it is changed as any other table's is.
+    expect(locked.has(columnKey("transaction_details", "laid_up_days"))).toBe(false)
   })
 
   it("takes any rows of a table without outputs, and a priced one's own rows alone", () => {
@@ -107,20 +106,15 @@ describe("endorsingSheets", () => {
 describe("applyBlock", () => {
   const form = endorsedForm()
   const changed: Values = { ...OPENED, policy: [{ state: "CA", year: "2020" }] }
-  const block = (values: Values, effective: string) => applyBlock(form, QUOTE, values, valuesKey(OPENED), effective)
+  const block = (values: Values) => applyBlock(form, values, valuesKey(OPENED))
 
-  it("asks for a change, then a date the endorsement can take, and then nothing", () => {
-    expect(block(OPENED, "2026-04-01")).toBe("Nothing is changed yet")
-    expect(block(changed, "")).toBe("Give the effective date")
-    const period = `Effective date: ${dayText("2026-03-01")} to ${dayText("2026-12-31")}`
-    expect(block(changed, "2026-02-28")).toBe(period)
-    expect(block(changed, "2027-01-01")).toBe(period)
-    expect(block(changed, "2026-03-01")).toBeNull()
-    expect(block(changed, "2026-12-31")).toBeNull()
+  it("asks for a change, and then nothing", () => {
+    expect(block(OPENED)).toBe("Nothing is changed yet")
+    expect(block(changed)).toBeNull()
   })
 
   it("names a typed index with a problem first", () => {
-    expect(block({ ...OPENED, items: [{ $row: "7", item_id: "9" }, { $row: "9", item_id: "9" }] }, "2026-04-01")).toMatch(/item/i)
+    expect(block({ ...OPENED, items: [{ $row: "7", item_id: "9" }, { $row: "9", item_id: "9" }] })).toMatch(/item/i)
   })
 })
 
@@ -128,7 +122,7 @@ describe("an endorsement kept in this browser", () => {
   const form = endorsedForm()
   /** `values` as this browser keeps them, typed on the sheets of `on`, opened with `opened`. */
   const kept = (values: Values, { on = form, opened = OPENED, ...extra }: Partial<EndorsementDraft> & { on?: FormSpec } = {}): EndorsementDraft => ({
-    ...keptSheets(on, opened, values), contents: 1, effective: "2026-04-01", keptAt: "2026-10-12T09:00:00Z", pending: null, ...extra,
+    ...keptSheets(on, opened, values), contents: 1, keptAt: "2026-10-12T09:00:00Z", pending: null, ...extra,
   })
 
   it("is kept apart from a draft of the same quote, and only read whole", () => {

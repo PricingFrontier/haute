@@ -29,7 +29,7 @@ import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore from "../../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
-import { amountsTable, detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
+import { transactionTable, detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
 import NewQuoteWindow from "../NewQuoteWindow"
 import { draftKey, EDIT_RENEW_MS, writeDraft } from "../quoteValues"
 import QuoteView from "../QuoteView"
@@ -83,7 +83,6 @@ const entry = (action: WorkbenchAppQuoteActivityEntry["action"], actor: string, 
   reason: null,
   priced_release: null,
   charge: null,
-  effective_date: null,
   changes: [],
   warnings: [],
   ...carried,
@@ -94,7 +93,7 @@ describe("QuoteView", () => {
     stubLayout()
     const sheets = sheetForm()
     // Haute's own tables first, as every release's form holds them.
-    const form = { ...sheets, schema: { tables: [detailsTable(), amountsTable(), ...sheets.schema.tables] } }
+    const form = { ...sheets, schema: { tables: [detailsTable(), transactionTable(), ...sheets.schema.tables] } }
     useAppStore.setState({ release, form, revision: "rev-9", people: [], releaseChanged: false })
     useQuestionStore.setState({ question: null })
     useWorkbenchFormStore.setState({ form, status: "ready" })
@@ -260,10 +259,7 @@ describe("QuoteView", () => {
   describe("on an MTA or a cancellation", () => {
     const MTA: QuoteRoute = { page: "quote", reference: "ABC-1", option: 2, mode: "edit" }
     /** What the change charges, each of the form's amounts worked out. */
-    const worked = (kind: "mta" | "cancellation") => {
-      const [premium] = charging(50, kind).lines
-      return charging(50, kind, { lines: ["full_term_premium", "fee"].map((field) => ({ ...premium, field, before: 0, charged: field === "full_term_premium" ? 50 : 0 })) })
-    }
+    const worked = (kind: "mta" | "cancellation") => charging(50, kind)
     const held = (quote: WorkbenchAppQuote) => {
       const { inception_date, expiry_date, transaction_type, effective_date } = quote.details as Record<string, string>
       const asked: Record<string, string> = transaction_type === "cancellation" ? { cancellation_reason: "Sold" } : { rates_basis: "Inception" }
@@ -903,14 +899,14 @@ describe("QuoteView", () => {
   })
 
   it.each([
-    ["a quote", appQuote(), { total: 125.5, overrides: [], reason: null }, ["Charges 125.50"]],
-    ["an MTA with amounts typed over", changeQuote(), { total: -20, overrides: [{ field: "full_term_premium", charged: -40 }], reason: "Agreed with the broker" }, ["Charges -20.00", "Full-term premium typed over: -40.00", "Agreed with the broker"]],
-    ["a cancellation, by what goes back", changeQuote({}, "cancellation"), { total: -454.11, overrides: [{ field: "full_term_premium", charged: -480 }], reason: "Goodwill" }, ["Refunds 454.11", "Full-term premium typed over: 480.00", "Goodwill"]],
-    ["a cancellation with something to pay", changeQuote({}, "cancellation"), { total: 12, overrides: [], reason: null }, ["Charges 12.00"]],
-    ["a save that worked nothing out", appQuote(), { total: null, overrides: [], reason: null }, []],
+    ["a quote", appQuote(), { total: 125.5, premium_override: null, reason: null }, ["Charges 125.50"]],
+    ["an MTA with its premium typed over", changeQuote(), { total: -20, premium_override: -40, reason: "Agreed with the broker" }, ["Charges -20.00", "Premium override: -40.00", "Agreed with the broker"]],
+    ["a cancellation, by what goes back", changeQuote({}, "cancellation"), { total: -454.11, premium_override: -480, reason: "Goodwill" }, ["Refunds 454.11", "Premium override: 480.00", "Goodwill"]],
+    ["a cancellation with something to pay", changeQuote({}, "cancellation"), { total: 12, premium_override: null, reason: null }, ["Charges 12.00"]],
+    ["a save that worked nothing out", appQuote(), { total: null, premium_override: null, reason: null }, []],
   ] as const)("says in the history what each save of %s charged", async (_what, quote, charge, said) => {
     vi.mocked(openAppQuote).mockResolvedValue(answer(quote))
-    const saved = entry("saved", "jo@example.com", { charge: { ...charge, overrides: [...charge.overrides] } })
+    const saved = entry("saved", "jo@example.com", { charge: { ...charge } })
     vi.mocked(fetchAppQuoteActivity).mockResolvedValue({ entries: [saved], source: null, derived: [] })
     await opened()
 

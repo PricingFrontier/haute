@@ -58,11 +58,10 @@ async function started(): Promise<void> {
   await store().openQuote("Q-000001", 1, "edit")
   await store().startEndorsing()
 }
-/** As `started`, its state changed from 1 April. */
+/** As `started`, its state changed. */
 async function typed(): Promise<void> {
   await started()
   preview().setCell("policy", 0, "state", "CA")
-  store().setEffective("2026-04-01")
 }
 const sent = (call = 0) => vi.mocked(endorseAppQuote).mock.calls[call][2]
 
@@ -121,7 +120,7 @@ describe("endorsing the open quote", () => {
 
     const made = await store().applyEndorsement()
 
-    expect(sent()).toMatchObject({ version: 3, release: "rel-1", form_revision: "rev-9", effective_date: "2026-04-01", values: { ...KEYED, policy: [{ state: "CA" }] } })
+    expect(sent()).toMatchObject({ version: 3, release: "rel-1", form_revision: "rev-9", values: { ...KEYED, policy: [{ state: "CA" }] } })
     expect(sent().confirmed).toBeUndefined()
     expect(made).toMatchObject({ endorsed: { version: 4 } })
     expect(readOnlyReason(store())).toBe("bound")
@@ -131,12 +130,8 @@ describe("endorsing the open quote", () => {
     expect(kept()).toBeNull()
   })
 
-  it("sends nothing while nothing is changed or its date is not one it can take", async () => {
+  it("sends nothing while nothing is changed", async () => {
     await started()
-    store().setEffective("2026-04-01")
-    expect(await store().applyEndorsement()).toBeNull()
-    preview().setCell("policy", 0, "state", "CA")
-    store().setEffective("2025-04-01")
     expect(await store().applyEndorsement()).toBeNull()
     expect(endorseAppQuote).not.toHaveBeenCalled()
   })
@@ -149,7 +144,7 @@ describe("endorsing the open quote", () => {
 
     expect(warned.check).toEqual(CHECK)
     expect(preview()).toMatchObject({ readOnly: false, quote: { policy: [{ state: "CA" }] } })
-    expect(kept()).toMatchObject({ pending: null, effective: "2026-04-01" })
+    expect(kept()).toMatchObject({ pending: null, contents: 2 })
 
     vi.mocked(endorseAppQuote).mockResolvedValueOnce({ opened: bound({ ...BOUND, version: 4 }), check: null })
     await store().applyEndorsement({ sent: warned.sent, confirm: warned.check.confirm, reason: "Broker asked" })
@@ -207,7 +202,7 @@ describe("endorsing the open quote", () => {
 
     expect(await store().applyEndorsement()).toMatchObject({ check: CHECK })
 
-    expect(store()).toMatchObject({ endorsing: { effective: "2026-04-01" }, offered: null, unanswered: null })
+    expect(store()).toMatchObject({ endorsing: { leaves: [] }, offered: null, unanswered: null })
     expect(preview()).toMatchObject({ readOnly: false, quote: { policy: [{ state: "CA" }] } })
   })
 
@@ -249,12 +244,12 @@ describe("endorsing the open quote", () => {
     expect(window.localStorage.getItem(draftKey("motor", "ana@example.com", "Q-000001/1"))).toBeNull()
     await store().openQuote("Q-000001", 1, "edit")
     expect(preview().quote).toEqual(STORED)
-    expect(store()).toMatchObject({ recovered: null, offered: { contents: 2, effective: "2026-04-01" } })
+    expect(store()).toMatchObject({ recovered: null, offered: { contents: 2 } })
 
     await store().startEndorsing(store().offered ?? undefined)
 
     expect(preview().quote).toEqual({ policy: [{ state: "CA" }], equipment: [{ item: "Hoist" }, { $row: "1", item: "Crane" }] })
-    expect(store()).toMatchObject({ endorsing: { effective: "2026-04-01" }, offered: null })
+    expect(store()).toMatchObject({ endorsing: { leaves: [] }, offered: null })
   })
 
   it("offers none to a quote opened to read, and one over contents since changed is not put back", async () => {

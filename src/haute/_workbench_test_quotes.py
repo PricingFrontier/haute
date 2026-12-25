@@ -26,7 +26,7 @@ from pydantic import ValidationError
 from haute._input_files import without_bom
 from haute._json_files import render_json_bytes
 from haute._output_assembler import render_output_document
-from haute._workbench_amounts import TOTAL_CHARGED, TRANSACTION_NAME, charged_of
+from haute._workbench_amounts import TRANSACTION_NAME, WORKED_OUT
 from haute._workbench_change import (
     charged_amounts,
     entry_of,
@@ -34,7 +34,6 @@ from haute._workbench_change import (
     price_entry,
     work_out,
 )
-from haute._workbench_charge import amount_fields
 from haute._workbench_compare import (
     Move,
     SharedFields,
@@ -432,12 +431,10 @@ def _removed(
     return tuple(removed)
 
 
-def _uncharged(form: FormSpec, charge: Mapping[str, Any]) -> tuple[str, ...]:
-    """The columns of *charge*, what a test quote expects to be charged, that *form*'s
-    ``transaction_details`` no longer has."""
-    fields, _ = amount_fields(form)
-    held = {TOTAL_CHARGED, *(charged_of(each.name) for each in fields)}
-    return tuple(f"{TRANSACTION_NAME}.{name}" for name in charge if name not in held)
+def _uncharged(charge: Mapping[str, Any]) -> tuple[str, ...]:
+    """The columns of *charge*, what a test quote expects to be charged, that no entry is
+    charged in."""
+    return tuple(f"{TRANSACTION_NAME}.{name}" for name in charge if name not in WORKED_OUT)
 
 
 def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:
@@ -464,7 +461,7 @@ def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:
     moves = (*compared.moves, *compare_charges(charge, answer[CHARGE_KEY], quote.tolerance))
     removed = (
         *_removed(fields, quote.expected, identity_names(release.form.reference)),
-        *_uncharged(release.form, charge),
+        *_uncharged(charge),
     )
     outcome: Outcome = "moved" if moves or removed else "unchanged"
     return Checked(quote.name, quote.file, outcome, moves=moves, removed=removed, answer=answer)

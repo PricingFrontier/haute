@@ -2,15 +2,14 @@
 import { Fragment, useId } from "react"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
 import { COMPACT_FIELD_CLASS, CommittedTextField, ConfigCheckbox, INPUT_STYLE, NumberField } from "../../components/form"
-import { takesRule } from "../../utils/entryTyping"
+import { takesRule, typedOn } from "../../utils/entryTyping"
 import { isOutputColumn, tableColumns } from "../../utils/quoteIdentity"
 import { PIVOT_DECIMAL_PLACES_MAX, PIVOT_NUMBER_FORMATS } from "../../panels/explore/pivotConfig"
 import { NUMBER_FORMAT_LABELS } from "../../panels/explore/pivotNumberFormat"
-import { isStandardField, PREMIUM } from "../../utils/transactionAmounts"
+import { FULL_TERM_PREMIUM, isMoney } from "../../utils/transactionAmounts"
 import { columnDefaults } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 import { AllowedField } from "./AllowedField"
-import { ChargeSettings } from "./ChargeSettings"
 import { DefaultField } from "./DefaultField"
 import { IndexKindSelect } from "./IndexControl"
 
@@ -24,9 +23,8 @@ const DECIMAL_PLACES = Array.from({ length: PIVOT_DECIMAL_PLACES_MAX + 1 }, (_, 
  * number, how the sheets show it. The index's kind is chosen here too. Always filled, it takes no Required, range or
  * default: a typed one among the inputs takes what an empty cell shows, an index of values
  * the allowed values that give its rows, and an Integer one other than numbered its format.
- * A quote_details column shows the rules it takes alone (`takesRule`), and so does an amount of
- * `transaction_details`, with how it is charged; the decimal places are the table's, chosen on
- * the premium.
+ * A column of Haute's shows the rules it takes alone (`takesRule`), and the format of every amount
+ * of `transaction_details` is chosen on the premium.
  * The boxes hold no hint text: the docs say what each is.
  */
 export function ColumnDetails({
@@ -51,8 +49,8 @@ export function ColumnDetails({
   // Required, which marking a quote final checks, an output takes too.
   const requirable = column.index === null && takesRule(table, column, "required") && !(validatable && column.validation)
   const takesText = column.type !== "bool" && column.type !== "date"
-  // What an empty cell shows: an input's, a typed index's among them.
-  const placeholder = takesText && (input || (column.index === "typed" && !isOutputColumn(table, column)))
+  // What an empty cell shows: an input's an underwriter types, a typed index's among them.
+  const placeholder = takesText && ((input && typedOn(table, column.name)?.length !== 0) || (column.index === "typed" && !isOutputColumn(table, column)))
   // Allowed values: an input's, and an index of values', which give its rows.
   const allowed = takesText && ((input && takesRule(table, column, "options")) || column.index === "values")
   // The groups the table's columns are in, offered as one is typed.
@@ -60,7 +58,9 @@ export function ColumnDetails({
   const groups = [...new Set(tableColumns(table).map((other) => other.group).filter((group) => group !== ""))]
   // General with automatic decimal places shows a number as it is, separators and all.
   const grouped = column.number_format !== "general" || column.decimal_places !== null
-  const amount = column.charge !== null
+  // Every amount shows its numbers as the premium does, always to some decimal places.
+  const premium = isMoney(table, column.name) && column.name === FULL_TERM_PREMIUM
+  const formatted = isNumeric(column.type) && column.index !== "numbered" && (premium || !isMoney(table, column.name))
   return (
     <fieldset
       disabled={readOnly}
@@ -103,10 +103,7 @@ export function ColumnDetails({
         className={`${COMPACT_FIELD_CLASS} w-full`}
         style={INPUT_STYLE}
       />
-      {column.charge !== null && (
-        <ChargeSettings column={column} charge={column.charge} block={isOutputColumn(table, column) ? "outputs" : "inputs"} fixed={isStandardField(table, column.name)} set={set} />
-      )}
-      {isNumeric(column.type) && column.index !== "numbered" && (
+      {formatted && (
         <>
           <span style={{ color: "var(--text-muted)" }}>Format</span>
           <div className="flex items-center gap-1.5">
@@ -123,23 +120,21 @@ export function ColumnDetails({
                 </option>
               ))}
             </select>
-            {(!amount || column.name === PREMIUM) && (
-              <select
-                aria-label={`Decimal places of ${column.name}`}
-                value={column.decimal_places ?? "automatic"}
-                onChange={(e) => set({ decimal_places: e.target.value === "automatic" ? null : Number(e.target.value) })}
-                title="Decimal places"
-                className={COMPACT_FIELD_CLASS}
-                style={INPUT_STYLE}
-              >
-                {!amount && <option value="automatic">Auto decimals</option>}
-                {DECIMAL_PLACES.map((places) => (
-                  <option key={places} value={places}>
-                    {places} {places === 1 ? "decimal" : "decimals"}
-                  </option>
-                ))}
-              </select>
-            )}
+            <select
+              aria-label={`Decimal places of ${column.name}`}
+              value={column.decimal_places ?? "automatic"}
+              onChange={(e) => set({ decimal_places: e.target.value === "automatic" ? null : Number(e.target.value) })}
+              title="Decimal places"
+              className={COMPACT_FIELD_CLASS}
+              style={INPUT_STYLE}
+            >
+              {!premium && <option value="automatic">Auto decimals</option>}
+              {DECIMAL_PLACES.map((places) => (
+                <option key={places} value={places}>
+                  {places} {places === 1 ? "decimal" : "decimals"}
+                </option>
+              ))}
+            </select>
             <ConfigCheckbox
               label="Separators (1,000)"
               checked={grouped && column.use_grouping}
@@ -152,7 +147,7 @@ export function ColumnDetails({
       {input &&
         table.rows === "one" &&
         takesRule(table, column, "default_value") &&
-        columnDefaults(column).map(([setting, name]) => (
+        columnDefaults(table, column).map(([setting, name]) => (
           <Fragment key={setting}>
             <span style={{ color: "var(--text-muted)" }}>{name}</span>
             <DefaultField column={column} setting={setting} name={name} set={set} />

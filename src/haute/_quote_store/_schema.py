@@ -197,10 +197,8 @@ STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
     ("note_by", lambda: _exact(PRINCIPAL_LENGTH), True),
     ("note_at", UtcDateTime, True),
     # The content_version its amounts were worked out for: they count only while the two are
-    # equal, so those of a quote a Haute without them saved since do not. And the names of the
-    # fields its total was made of, separated by commas.
+    # equal, so those of a quote a Haute without them saved since do not.
     ("charge_version", BigInteger, True),
-    ("charge_fields", _text, True),
     # An MTA's or a cancellation's effective_date and cancelled_from_inception as its
     # transaction_details holds them, null on any other entry: written with them by every write
     # that does, so that what lists quotes reads quote_details alone.
@@ -441,9 +439,7 @@ def _activity_table(metadata: MetaData, reference: str) -> Table:
         Column("note", _text(), nullable=True),
         Column("reason", _text(), nullable=True),
         Column("priced_release", _exact(RELEASE_LENGTH), nullable=True),
-        # An endorsement's: the day it takes effect on, and what it changed and was warned of,
-        # as JSON text (``_endorse``).
-        Column("effective_date", _date(), nullable=True),
+        # An endorsement's: what it changed and was warned of, as JSON text (``_endorse``).
         Column("changes", _text(), nullable=True),
         # A save's, and a cancellation's as it was made: what the quote charges and what that
         # was worked out from, as JSON text (``haute._workbench_change.EntryCharge``).

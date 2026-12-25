@@ -10,21 +10,20 @@ are Required's to ask for. A range is a number column's rule; where a form writt
 gives one to a column of another type, text is read as the number it is, as the view reads
 a typed cell, and a value that is no number is within no range. The rules of an input the
 sheets hide for the quote's values are not checked: nobody could put it right. An output's
-are always checked, as the pipeline fills it whatever the sheets show. An output of
-``transaction_details`` is Required on the entries it is charged on and no other, and so is the
-fee on a new quote, which the pipeline fills there though it is an input
-(``haute._workbench_amounts.PRICED_INPUTS``), so an amount the pipeline failed to work out is
+are always checked, as the pipeline fills it whatever the sheets show. The premium of
+``transaction_details`` is Required on every entry the pipeline prices, and so is the fee on a new
+quote, which the pipeline fills there though it is an input
+(``haute._workbench_amounts.priced_on``), so an amount the pipeline failed to work out is
 never taken for none. The fee's own rules are those of what is typed, on an MTA or a cancellation.
 
 An MTA and a cancellation have checks of their own, made whatever the sheets hide: Required on
 the effective date, an MTA's rates and a cancellation's reason; the period, that the effective
 date is no earlier than the earliest day a change can take effect on and no later than the
-policy's expiry; charged, that Haute worked out what each field of ``transaction_details`` the
-entry can charge or refund comes to, or the underwriter typed it; and Required on the reason once
-anything is typed over. The
-rules of an input such an entry takes from the version it changes (``locked_inputs``) are not
-checked, as nobody can put it right there either, and none of a cancellation's outputs is, as no
-pipeline runs on one.
+policy's expiry; charged, that Haute worked out the premium the entry charges, or the underwriter
+typed it, and, on a cancellation, the fee; and Required on the reason once the premium is typed
+over. The rules of an input such an entry takes from the version it changes (``locked_inputs``)
+are not checked, as nobody can put it right there either, and none of a cancellation's outputs is,
+as no pipeline runs on one.
 
 The checks read the quote as the store holds it: each table's rows, its inputs and outputs
 together, typed as their columns. The view makes the same checks on what the sheets hold in
@@ -41,11 +40,12 @@ from typing import Any, Literal
 
 from haute._typed_numbers import read_typed_number, read_typed_whole
 from haute._workbench_amounts import (
-    CHARGED,
+    FEE_CHARGED,
     OVERRIDE_REASON,
+    PREMIUM_CHARGED,
+    PREMIUM_OVERRIDE,
+    REFUND_FEES,
     TRANSACTION_NAME,
-    charged_of,
-    override_of,
     priced_on,
 )
 from haute._workbench_form import (
@@ -53,8 +53,8 @@ from haute._workbench_form import (
     TRANSACTION_TYPE,
     FormSpec,
     SchemaColumn,
-    SchemaTable,
     TransactionType,
+    column_label,
     entry_details,
     entry_type,
     from_inception,
@@ -69,10 +69,16 @@ CheckKind = Literal["required", "range", "allowed", "validation", "period", "cha
 #: checks, which come before those of the column's rules.
 CHANGE_CHECKS: Mapping[TransactionType, Mapping[str, tuple[CheckKind, ...]]] = {
     "new": {},
-    "mta": {"effective_date": ("required", "period"), "rates_basis": ("required",)},
+    "mta": {
+        "effective_date": ("required", "period"),
+        "rates_basis": ("required",),
+        PREMIUM_CHARGED: ("charged",),
+    },
     "cancellation": {
         "effective_date": ("required", "period"),
         "cancellation_reason": ("required",),
+        PREMIUM_CHARGED: ("charged",),
+        FEE_CHARGED: ("charged",),
     },
 }
 
@@ -186,7 +192,9 @@ def quote_checks(
         index = table.index
         own: Mapping[str, tuple[CheckKind, ...]] = {}
         if table.name == TRANSACTION_NAME and entry != "new":
-            own = {**CHANGE_CHECKS[entry], **_amount_checks(table, tested[0], entry)}
+            own = CHANGE_CHECKS[entry]
+            if tested[0].get(PREMIUM_OVERRIDE) is not None:
+                own = {**own, OVERRIDE_REASON: ("required",)}
         for column in table.columns:
             is_input = not table.is_output(column.name)
             if entry == "cancellation" and not is_input:
@@ -200,9 +208,7 @@ def quote_checks(
                 checks.append(Check(kind, table.name, column.name, passed, period=within))
             named = (table.name, column.name)
             off = is_input and (named in hidden or named in locked)
-            priced = column.charge is not None and entry in priced_on(
-                column.name, column.charge, output=not is_input
-            )
+            priced = table.name == TRANSACTION_NAME and column.name in priced_on(entry)
             for kind in _kinds(column, hidden=off, priced=priced):
                 failing = [row for row in tested if not _passes(kind, column, row.get(column.name))]
                 checks.append(
@@ -217,23 +223,6 @@ def quote_checks(
                     )
                 )
     return checks
-
-
-def _amount_checks(
-    table: SchemaTable, row: Mapping[str, Any], entry: TransactionType
-) -> dict[str, tuple[CheckKind, ...]]:
-    """The checks a change, an *entry*, has of *table*, its ``transaction_details``, by column:
-    that each field it can charge has what it charges, and, once its *row* has anything typed
-    over, the reason. A cancellation can refund any field, and an MTA charges those over the
-    term and those charged on one."""
-    own: dict[str, tuple[CheckKind, ...]] = {
-        charged_of(name): ("charged",)
-        for name, column in table.amounts.items()
-        if column.charge is not None and (entry == "cancellation" or column.charge.on_entry(entry))
-    }
-    if any(row.get(override_of(name)) is not None for name in table.amounts):
-        own[OVERRIDE_REASON] = ("required",)
-    return own
 
 
 def in_period(day: str | None, period: tuple[str | None, str | None]) -> bool:
@@ -279,9 +268,11 @@ def check_text(form: FormSpec, check: Check) -> str:
         where += " row " if len(check.rows) == 1 else " rows "
         where += ", ".join(check.rows)
     named = f"{where}.{column.label or column.name}"
+    if check.kind == "charged" and check.column == FEE_CHARGED:
+        refund = next(column for column in table.columns if column.name == REFUND_FEES)
+        return f"its fees could not be worked out: untick {column_label(refund)}"
     if check.kind == "charged":
-        field = " ".join(check.column.removesuffix(CHARGED).split("_"))
-        return f"its {field} could not be worked out: type what it charges"
+        return "its premium could not be worked out: type what it charges"
     if check.kind == "required":
         return f"{named} needs a value"
     if check.kind == "allowed":

@@ -38,7 +38,7 @@ from haute._quote_store import (
 )
 from haute._quote_store._store import writing
 from haute._workbench_amounts import TRANSACTION_NAME
-from haute._workbench_change import Old
+from haute._workbench_charge import OldPremium
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
 from tests._store_servers import Target, backends, configured, database
@@ -192,14 +192,14 @@ def save(
     *,
     priced: bool = True,
     by: str = ANA,
-    old: Old | None = None,
+    old: OldPremium | None = None,
     **kwargs: Any,
 ) -> Any:
-    """*quote* saved as the app saves it; the details an MTA changes price at :data:`AMOUNTS`
-    unless *old* says otherwise."""
+    """*quote* saved as the app saves it; the details an MTA changes price at the premium of
+    :data:`AMOUNTS` unless *old* says otherwise."""
     kwargs.setdefault("values", values())
     if quote.kind == "mta" and old is None:
-        old = Old(AMOUNTS)
+        old = OldPremium(AMOUNTS["full_term_premium"])
     return book.save(
         quote.reference,
         quote.option,
@@ -757,19 +757,28 @@ def test_validation_passed_says_whether_the_quote_as_saved_can_be_marked_final(
         typed["quote_details"][0]["validation_passed"] = policy["age"] != "40"
         return typed
 
+    def failing() -> dict[int, int]:
+        """What the policy's page counts, of an entry that fails alone."""
+        return dict(ruled.policy("A-1").failing)
+
     # As made, unpriced: the validation the pipeline fills is unfilled.
     made = make(ruled, values=said(region="north", age="40"))
     assert passed() is False
+    # The premium and fee of the entry, the blank trade and the validation.
+    assert failing() == {1: 4}
 
     # Priced, the north's required trade still blank, so marking it final is refused.
     north = save(ruled, made, values=said(region="north", age="40"), document=ruled_document(True))
     assert passed() is False
-    with pytest.raises(QuoteNotReadyError):
+    with pytest.raises(QuoteNotReadyError) as refused:
         ruled.finalise("A-1", 1, version=north.version, actor=ANA, release=RELEASE)
+    # As many as marking it final names.
+    assert failing() == {1: len(refused.value.failing)} == {1: 1}
 
     # Every check passing, it says so, and the quote is marked final.
     south = save(ruled, north, values=said(region="south", age="40"), document=ruled_document(True))
     assert passed() is True
+    assert failing() == {}
     assert sql(store, "SELECT validation_passed FROM quote_details") in ([(True,)], [(1,)])
     final = ruled.finalise("A-1", 1, version=south.version, actor=ANA, release=RELEASE)
     assert final.details["validation_passed"] is True

@@ -1,12 +1,13 @@
 /**
  * The policy's page (specs/workbench): everything under one reference. Its head says who it is
- * for, its term's dates, where it stands and which version is in force today; beneath, a table
- * for each term, newest first, of its entries, each with Copy link and Read and, for one who may
+ * for and where it stands; beneath, a table for each term, newest first, under its dates, of its
+ * entries, each with Copy link and Read and, for one who may
  * change quotes, Archive, Edit and Actions, a menu of what is done to the entry, each off saying
- * why while the entry does not take it (`quoteActions`).
+ * why while the entry does not take it (`quoteActions`). What is archived is on a screen of its
+ * own, opened from the head.
  */
-import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, Check, CheckCheck, ChevronDown, CircleX, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, UserX, X, type LucideIcon } from "lucide-react"
-import { useEffect } from "react"
+import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, CheckCheck, ChevronDown, CircleX, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, UserX } from "lucide-react"
+import { useEffect, useState } from "react"
 import type { QuoteChange, QuoteChangeFields } from "../api/app"
 import { apiErrorStatus } from "../api/errors"
 import type { WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../api/types"
@@ -16,9 +17,9 @@ import { answer, under } from "../utils/answers"
 import { dayText } from "../utils/isoDate"
 import { fromInception } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
-import { ENTRY_DETAILS, QUOTE_DETAILS } from "../utils/quoteIdentity"
+import { ENTRY_DETAILS, QUOTE_DETAILS, type QuoteDetailName } from "../utils/quoteIdentity"
 import AppHeader from "./AppHeader"
-import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
+import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
@@ -33,6 +34,8 @@ const MUTED = { color: "var(--text-secondary)" }
 /** The day an entry takes effect on: a change's own, an option's inception. */
 const startOf = (entry: WorkbenchAppPolicyQuote): unknown => entry.details[quoteKind(entry) === "new" ? QUOTE_DETAILS.inception_date : ENTRY_DETAILS.effective_date]
 
+/** The border round the version its term stands at. */
+const CURRENT = { outline: "2px solid var(--accent)", outlineOffset: -2 }
 const day = (value: unknown): string => (typeof value === "string" && value !== "" ? dayText(value) : "—")
 
 /** How far `entry` is from standing for its term while none is bound: one not archived before any that is, and of those one still open before any closed. */
@@ -42,6 +45,9 @@ const putBy = (entry: WorkbenchAppPolicyQuote): number => (entry.archived ? 2 : 
 const standing = (entries: readonly WorkbenchAppPolicyQuote[]): WorkbenchAppPolicyQuote =>
   entries.find((entry) => entry.option === entry.current_option) ??
   entries.reduce((last, entry) => ((putBy(entry) === putBy(last) ? entry.saved_at >= last.saved_at : putBy(entry) < putBy(last)) ? entry : last))
+
+/** How many checks an entry saved as failing them fails; none where the form running has changed so that it would pass, saved again. */
+const failsText = (failing: number | null): string => (failing ? `${failing} ${failing === 1 ? "Fail" : "Fails"}` : "Fail")
 
 /** The policy dates `entry` holds. */
 function datesOf(entry: WorkbenchAppPolicyQuote): string {
@@ -78,7 +84,7 @@ export default function PolicyPage({ reference }: { reference: string }) {
       </AppHeader>
       <main className="min-h-0 flex-1 overflow-auto px-4 py-3 text-xs" aria-label={`Policy ${reference}`} data-testid="policy-page">
         {ready ? (
-          <PolicyShown policy={policy} />
+          <PolicyShown key={policy.reference} policy={policy} />
         ) : shown === reference && status === "missing" ? (
           <p role="alert" className="py-10 text-center" style={MUTED} data-testid="policy-missing">
             {error}
@@ -108,32 +114,58 @@ function PolicyShown({ policy }: { policy: WorkbenchAppPolicyResponse }) {
   const form = useAppStore((s) => s.form)
   const { entries } = policy
   const leading = entries.find((entry) => entry.option === policy.leads) ?? entries[0]
-  const inForce = entries.find((entry) => entry.option === policy.in_force)
   const terms = [...new Set(entries.map((entry) => entry.term))].sort((a, b) => b - a)
-  const held = (name: string) => leading.details[name]
+  const held = (...names: QuoteDetailName[]): [string, string][] =>
+    names.flatMap((name): [string, string][] => (leading.details[name] ? [[detailLabel(form, name), String(leading.details[name])]] : []))
+  const [parties, named] = [held(QUOTE_DETAILS.insured, QUOTE_DETAILS.broker), held(QUOTE_DETAILS.quote_name)]
+  const put = entries.filter((entry) => entry.archived)
+  // Null until it is chosen: the archive where there is nothing else to show.
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  if (chosen !== null && put.length === 0) setChosen(null)
+  const archive = put.length > 0 && (chosen ?? put.length === entries.length)
+  const shown = entries.filter((entry) => entry.archived === archive)
   return (
     <>
       <header className="flex flex-wrap items-start gap-x-6 gap-y-2 pb-3" data-testid="policy-head">
-        <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-col gap-1">
           <div className="flex items-center gap-2">
-            <h2 className="font-mono text-[14px] font-semibold" style={{ color: "var(--text-accent)" }}>
-              {policy.reference}
+            <h2 className="flex flex-wrap items-baseline gap-x-2 font-semibold wrap-anywhere">
+              <span className="text-[15px]" style={{ color: "var(--text-primary)" }}>
+                {referenceLabel(form)}
+              </span>{" "}
+              <span className="font-mono text-[20px]" style={{ color: "var(--text-accent)" }}>
+                {policy.reference}
+              </span>
             </h2>
             <PolicyStatusChip policy={policy} />
           </div>
-          <span className="font-medium" style={{ color: "var(--text-primary)" }}>
-            {[held(QUOTE_DETAILS.insured), held(QUOTE_DETAILS.broker)].filter(Boolean).join(" · ") || leading.title}
-          </span>
-          <span style={MUTED}>{datesOf(leading)}</span>
-          {leading.current_option !== null && (
-            <span style={MUTED} data-testid="policy-in-force">
-              {inForce === undefined ? "Nothing in force today" : `In force today: ${entryName(inForce)} (${inForce.label})`}
-            </span>
-          )}
+          <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+            {/* Who the policy is for, else what its quote is called. */}
+            {(parties.length > 0 ? parties : named).map(([label, value]) => (
+              <span key={label} className="wrap-anywhere">
+                <span className="text-[13px]" style={MUTED}>
+                  {label}
+                </span>{" "}
+                <span className="text-[16px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                  {value}
+                </span>
+              </span>
+            ))}
+          </div>
         </div>
+        <button type="button" className={`${ROW_BUTTON} ml-auto gap-1.5`} onClick={() => setChosen(!archive)} disabled={put.length === 0} title={put.length === 0 ? "Nothing here is archived" : undefined} data-testid="policy-archive">
+          {archive ? <ArrowLeft size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
+          {archive ? "Back" : `Archive (${put.length})`}
+        </button>
       </header>
+      {archive && (
+        <h3 className="pb-2 text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
+          Archive
+        </h3>
+      )}
+      {shown.length === 0 && <p style={MUTED}>Everything here is archived.</p>}
       {terms.map((term) => (
-        <Term key={term} term={term} policy={policy} entries={entries.filter((entry) => entry.term === term)} referenceHeading={referenceLabel(form)} />
+        <Term key={term} term={term} policy={policy} entries={entries.filter((entry) => entry.term === term)} shown={shown.filter((entry) => entry.term === term)} />
       ))}
     </>
   )
@@ -151,14 +183,15 @@ function useDerive(quote: WorkbenchAppPolicyQuote) {
   }
 }
 
-/** A column's title, wrapped in its fixed width: the form names the reference and the dates, at any length. */
+/** A column's title, wrapped in its fixed width: the form names the option and the dates, at any length. */
 const HEAD = "h-7 px-2 py-1 font-semibold wrap-anywhere"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [165, 130, 70, 100, null, 92, 86, 90, 72, 285] as const
+const WIDTHS = [80, 190, null, 92, 86, 90, 72, 285] as const
 
-/** A term of the policy: its dates, the policies it was renewed from and to, and its entries in the order they were made. */
-function Term({ term, policy, entries, referenceHeading }: { term: number; policy: WorkbenchAppPolicyResponse; entries: WorkbenchAppPolicyQuote[]; referenceHeading: string }) {
+/** A term of the policy: its dates, the policies it was renewed from and to, and those `shown` of its `entries`, in the order they were made; nothing while none is. */
+function Term({ term, policy, entries, shown }: { term: number; policy: WorkbenchAppPolicyResponse; entries: WorkbenchAppPolicyQuote[]; shown: WorkbenchAppPolicyQuote[] }) {
   const form = useAppStore((s) => s.form)
+  if (shown.length === 0) return null
   const from = entries.find((entry) => entry.relation === "renewal" && entry.source_reference !== null && entry.source_reference !== policy.reference)?.source_reference ?? null
   const to = policy.renewed_to.filter((renewal) => entries.some((entry) => entry.option === renewal.source_option))
   const stands = standing(entries)
@@ -179,7 +212,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
         {from !== null && <span style={MUTED}>Renewed from {link(from)}</span>}
         {to.length > 0 && <span className="flex flex-wrap gap-x-1.5" style={MUTED}>Renewed to {to.map(({ reference }) => link(reference))}</span>}
       </div>
-      <table className="w-full min-w-[1240px] table-fixed border-collapse text-[13px]" aria-label={`Term ${term}`}>
+      <table className="w-full min-w-[1045px] table-fixed border-collapse text-[13px]" aria-label={`Term ${term}`}>
         <colgroup>
           {WIDTHS.map((width, column) => (
             <col key={column} style={width === null ? undefined : { width }} />
@@ -187,8 +220,6 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
         </colgroup>
         <thead style={{ background: "var(--bg-elevated)" }}>
           <tr className="text-left text-[11px] tracking-wider uppercase" style={{ color: "var(--text-primary)" }}>
-            <th className={HEAD}>Type</th>
-            <th className={HEAD}>{referenceHeading}</th>
             <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.quote_option)}</th>
             <th className={HEAD}>{detailLabel(form, ENTRY_DETAILS.transaction_type)}</th>
             <th className={HEAD}>Stage</th>
@@ -200,7 +231,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
           </tr>
         </thead>
         <tbody>
-          {entries.map((entry) => (
+          {shown.map((entry) => (
             <Entry key={entry.option} entry={entry} policy={policy} />
           ))}
         </tbody>
@@ -287,26 +318,20 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
     { label: "Undo bind", icon: Undo2, ...step("undo bind", () => void ask("undo"), undoWhy, "Take it back to final, giving a reason") },
     { label: "Undo action", icon: Undo2, ...step("undo action", () => void ask("undo"), undoWhy, "Take it back to quote, giving a reason") },
   ]
-  const mark = (Icon: LucideIcon, said: string, color: string) => <Icon size={14} role="img" aria-label={said} style={{ color }} />
+  const current = entry.option === entry.current_option
   return (
-    <tr data-testid={`entry-${label}`} className={ROW} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+    <tr data-testid={`entry-${label}`} className={ROW} aria-current={current ? "true" : undefined} style={{ borderBottom: "1px solid var(--border-subtle)", ...(current ? CURRENT : {}) }}>
+      <td className="px-2 font-mono" style={{ color: "var(--text-accent)" }} title={label}>
+        {entry.option}
+      </td>
       <td className="px-2 font-medium whitespace-nowrap" style={{ color: "var(--text-primary)" }}>
-        {entryName(entry)}
+        {entry.kind === "new" ? "Quote" : CHANGE_LABEL[entry.kind]}
         {entry.endorsements > 0 && (
           <span className="font-normal" style={MUTED}>
             {" · "}
             {entry.endorsements === 1 ? "1 amendment" : `${entry.endorsements} amendments`}
           </span>
         )}
-      </td>
-      <td className="truncate px-2 font-mono" style={{ color: "var(--text-accent)" }} title={label}>
-        {entry.reference}
-      </td>
-      <td className="px-2 font-mono" style={{ color: "var(--text-accent)" }}>
-        {entry.option}
-      </td>
-      <td className="px-2 whitespace-nowrap" style={MUTED}>
-        {entry.kind === "new" ? "Quote" : CHANGE_LABEL[entry.kind]}
       </td>
       <td className="px-2">
         <span className="inline-flex items-center gap-1.5">
@@ -324,8 +349,8 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
       </td>
       <td className="px-2">
         {/* A quote saved before the store held the column says neither. */}
-        {passed === true && mark(Check, "Validation passed", "var(--success)")}
-        {passed === false && mark(X, "Validation failed", "var(--danger)")}
+        {passed === true && <span style={{ color: "var(--success)" }}>Pass</span>}
+        {passed === false && <span style={{ color: "var(--danger-text)" }}>{failsText(entry.failing)}</span>}
       </td>
       <td className="truncate px-2" style={MUTED} title={entry.assignee}>
         {entry.assignee === principal ? "You" : entry.assignee}

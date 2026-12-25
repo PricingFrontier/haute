@@ -9,7 +9,7 @@ import type { CollectionWidget, FormSchema, FormSpec, SchemaColumn, SchemaTable,
 import { valuesBasis } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
 import { BLANK_THEME, COLLECTION_OPTIONS, setIndexKind, type SampleRow } from "../../utils/workbenchForm"
-import { amountsTable, detailsTable, hiddenPerilsForm, section, sheet, sheetForm } from "../../workbench/__tests__/fixtures"
+import { transactionTable, detailsTable, hiddenPerilsForm, section, sheet, sheetForm } from "../../workbench/__tests__/fixtures"
 import useWorkbenchFormStore from "../useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../useWorkbenchPreviewStore"
 import type { PricedQuote } from "../../api/workbench"
@@ -35,7 +35,6 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
-  charge: null,
   ...overrides,
 })
 const policy: SchemaTable = {
@@ -229,7 +228,7 @@ describe("useWorkbenchPreviewStore", () => {
   })
 
   it("lets an MTA's own columns be typed and not its policy's, and of a cancellation what says it is one alone", () => {
-    useWorkbenchFormStore.setState({ form: { ...form, schema: { tables: [detailsTable(), amountsTable(), ...covered.tables] } } })
+    useWorkbenchFormStore.setState({ form: { ...form, schema: { tables: [detailsTable(), transactionTable(), ...covered.tables] } } })
     const typing = (kind: string) => {
       const entry = { transaction_type: kind, effective_date: "2026-08-08" }
       store().open({ quote_details: [{ inception_date: "2026-01-01" }], transaction_details: [entry], policy_details: [{ exposure: "5" }] }, null, false)

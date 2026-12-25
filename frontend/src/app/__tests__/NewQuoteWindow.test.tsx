@@ -22,7 +22,7 @@ import { ApiError } from "../../api/client"
 import type { FormSpec, SchemaColumn, WorkbenchAppQuoteResponse } from "../../api/types"
 import ToastContainer from "../../components/Toast"
 import useToastStore from "../../stores/useToastStore"
-import { amountsTable, detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
+import { transactionTable, detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
 import { dayText } from "../../utils/isoDate"
 import NewQuoteWindow from "../NewQuoteWindow"
 import { keptCreationKey, readKeptCreation } from "../quoteValues"
@@ -39,7 +39,7 @@ const made = (overrides: Parameters<typeof answer>[0] = {}) => answer({ referenc
 /** The release's form: Haute's own tables first, as every form holds them, their columns as `set` sets them, by name. */
 function formWith(set: Record<string, Partial<SchemaColumn>> = {}): FormSpec {
   const sheets = sheetForm()
-  const own = [detailsTable(), amountsTable()].map((table) => ({ ...table, inputs: table.inputs.map((column) => ({ ...column, ...set[column.name] })) }))
+  const own = [detailsTable(), transactionTable()].map((table) => ({ ...table, inputs: table.inputs.map((column) => ({ ...column, ...set[column.name] })) }))
   return { ...sheets, schema: { tables: [...own, ...sheets.schema.tables] } }
 }
 
@@ -185,9 +185,9 @@ describe("NewQuoteWindow", () => {
       await open("mta")
 
       expect(screen.getByRole("dialog", { name: "MTA of ABC-1/1" })).toBeInTheDocument()
-      // Its reference, name, dates and whether it is a renewal are the policy's, so the window
-      // does not ask for them.
-      expect(labels()).toEqual(["effective_date", "rates_basis", "insured", "broker"])
+      // Its reference, name, insured, broker and dates are the policy's, so the window does not
+      // ask for them.
+      expect(labels()).toEqual(["effective_date", "rates_basis"])
       expect(field("Effective date")).toHaveFocus()
       // Its policy's rates until the effective date's are picked, as most MTAs are priced.
       expect(field("Rates basis")).toHaveValue("Inception")
@@ -202,7 +202,6 @@ describe("NewQuoteWindow", () => {
       fireEvent.change(field("Rates basis"), { target: { value: "" } })
       expect(create()).toHaveAttribute("title", "Rates basis: Required")
       fireEvent.change(field("Rates basis"), { target: { value: "Effective date" } })
-      key("Insured", "Acme Ltd")
       fireEvent.click(create())
 
       await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/2/edit"))
@@ -210,7 +209,7 @@ describe("NewQuoteWindow", () => {
       expect([source, reference]).toEqual([{ reference: "ABC-1", option: 1, relation: "mta", content_version: 3 }, null])
       expect(body.values).toEqual({
         policy: [{ state: "NY" }],
-        quote_details: [{ quote_name: "Fleet", insured: "Acme Ltd", ...DATES, is_renewal: true }],
+        quote_details: [{ quote_name: "Fleet", insured: "Acme", ...DATES, is_renewal: true }],
         transaction_details: [{ effective_date: "2026-08-08", rates_basis: "Effective date" }],
       })
     })
@@ -283,7 +282,7 @@ describe("NewQuoteWindow", () => {
       vi.mocked(createAppQuote).mockResolvedValue(made({ option: 3, stage: "quote" }))
       await open("alternative", 2)
       expect(screen.getByRole("dialog", { name: "Alternative of ABC-1/2" })).toBeInTheDocument()
-      expect(labels()).toEqual(["effective_date", "rates_basis", "insured", "broker"])
+      expect(labels()).toEqual(["effective_date", "rates_basis"])
       expect(field("Effective date")).toHaveValue("2026-08-08")
       expect(field("Rates basis")).toHaveValue("Effective date")
       fireEvent.click(create())
@@ -334,7 +333,7 @@ describe("NewQuoteWindow", () => {
       act(() => store().offerKept())
 
       expect(screen.getByRole("dialog", { name: "MTA of ABC-1/1" })).toBeInTheDocument()
-      expect(labels()).toEqual(["effective_date", "rates_basis", "insured", "broker"])
+      expect(labels()).toEqual(["effective_date", "rates_basis"])
       expect(field("Effective date")).toHaveValue("2026-08-08")
     })
   })
@@ -456,12 +455,12 @@ describe("NewQuoteWindow", () => {
     await vi.waitFor(() => expect(create()).toHaveTextContent("Creating…"))
 
     await act(async () => {
-      await navigate("/?view=mine", { force: true })
+      await navigate("/?status=bound", { force: true })
     })
     await act(async () => answering(made()))
 
     await vi.waitFor(() => expect(screen.queryByTestId("new-quote-window")).toBeNull())
-    expect(`${window.location.pathname}${window.location.search}`).toBe("/?view=mine")
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/?status=bound")
     expect(readKeptCreation(KEPT)).toBeNull()
   })
 
@@ -706,7 +705,7 @@ describe("NewQuoteWindow", () => {
     act(() => store().openNew())
 
     await act(async () => {
-      await navigate("/?view=mine", { force: true })
+      await navigate("/?status=bound", { force: true })
     })
 
     expect(screen.queryByTestId("new-quote-window")).toBeNull()

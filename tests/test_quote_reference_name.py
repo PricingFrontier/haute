@@ -167,6 +167,7 @@ def test_the_old_name_is_a_column_of_a_tables_own_once_the_reference_is_renamed(
         "Effective_Date",
         "fee",
         "Fee_Charged",
+        "full_term_premium",
         "total_charged",
     ],
 )

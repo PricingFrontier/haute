@@ -60,11 +60,11 @@ from sqlalchemy.exc import IntegrityError
 
 from haute._quote_store._endorse import Change, TableWrites, endorsed, write
 from haute._quote_store._policy_list import (
-    PolicyList,
+    POLICY_STATUSES,
+    PolicyFilter,
     PolicyPage,
     PolicyRow,
     PolicySort,
-    PolicyStatus,
     cursor_of,
     entry_title,
     policy_page,
@@ -114,21 +114,23 @@ from haute._quote_store._store import (
     writing,
 )
 from haute._workbench_amounts import (
+    CHARGE_NAMES,
     ENTRY_NAMES,
+    FEE,
+    FEE_CHARGED,
+    FULL_TERM_PREMIUM,
     INCEPTION_RATES,
     OVERRIDE_REASON,
+    PREMIUM_CHARGED,
+    PREMIUM_OVERRIDE,
     TRANSACTION_NAME,
-    charged_of,
-    override_of,
 )
-from haute._workbench_change import EntryCharge, Old, Priced, Worked, entry_of, work_out
-from haute._workbench_charge import amount_fields
+from haute._workbench_change import EntryCharge, Priced, Worked, entry_of, work_out
+from haute._workbench_charge import OldPremium
 from haute._workbench_checks import (
     Check,
     check_text,
     day_text,
-    in_period,
-    period_text,
     quote_checks,
 )
 from haute._workbench_form import (
@@ -137,6 +139,7 @@ from haute._workbench_form import (
     POLICY_DATES,
     PREVIOUS_KEY,
     QUOTE_DETAILS_AFTER_REFERENCE,
+    QUOTE_DETAILS_CHECKED,
     QUOTE_DETAILS_FIXED_NAMES,
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
@@ -268,7 +271,7 @@ class PricedOutputs:
 
     release: str
     document: Mapping[str, Any]
-    old: Old | None = None
+    old: OldPremium | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,9 +319,6 @@ class AppQuote:
     earliest: str | None
     #: How many endorsements it has had, whatever was saved since.
     endorsements: int
-    #: The effective date of its newest endorsement, as ISO text; None when it has none, or was
-    #: saved since.
-    endorsed_from: str | None
     #: What was done since an MTA or a cancellation at quote was made that it would undo; None
     #: while it can still be actioned, and for any other quote.
     out_of_date: str | None
@@ -372,12 +372,11 @@ class _Version:
 class _Policies:
     """What a quote's own row does not say of it: by reference and term, the versions of the
     policy in that term, in the order they came to be, which is their options', each made of the one
-    before it, so the newest is the one no other was made of; and by reference and option its
-    endorsements in the order they were made, each the version it left the quote at and its
-    effective date."""
+    before it, so the newest is the one no other was made of; and by reference and option how
+    many endorsements it has had."""
 
     versions: Mapping[tuple[str, int], Sequence[_Version]]
-    endorsed: Mapping[tuple[str, int], Sequence[tuple[int, str]]]
+    endorsed: Mapping[tuple[str, int], int]
 
     def agree(self, quotes: Iterable[AppQuote]) -> bool:
         """Whether each of *quotes*, its row read by another statement, is at a stage of a version
@@ -390,12 +389,6 @@ class _Policies:
             )
             for quote in quotes
         )
-
-    def endorsed_from(self, reference: str, option: int, content_version: int) -> str | None:
-        """The effective date of a quote's newest endorsement, as ISO text, while what it holds
-        is as that left it: a save since writes it whole, on dates of its own."""
-        left_at, day = self.endorsed.get((reference, option), [(None, None)])[-1]
-        return day if left_at == content_version else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -455,12 +448,14 @@ class RenewedTo:
 @dataclass(frozen=True, slots=True)
 class Policy:
     """A reference with everything under it: its *row* on the Quotes page, its *entries* in the
-    order they were made, each's *number* among those of its type in its term, by its option, the
-    option that *leads* it, the one *in_force* today, and what it was renewed to."""
+    order they were made, each's *number* among those of its type in its term, by its option, how
+    many checks each saved as failing them is *failing*, by its option, the option that *leads* it,
+    the one *in_force* today, and what it was renewed to."""
 
     row: PolicyRow
     entries: list[AppQuote]
     numbers: Mapping[int, int]
+    failing: Mapping[int, int]
     leads: int
     in_force: int | None
     renewed_to: list[RenewedTo]
@@ -481,8 +476,7 @@ class ActivityEntry:
     #: What a save worked out that the quote charges; None where that was nothing, and for one a
     #: Haute that keeps none or another's made.
     charge: EntryCharge | None = None
-    #: An endorsement's: the day it takes effect on, what it changed and what it was warned of.
-    effective_date: date | None = None
+    #: An endorsement's: what it changed and what it was warned of.
     changes: list[Change] = field(default_factory=list)
     warnings: list[dict[str, Any]] = field(default_factory=list)
 
@@ -558,24 +552,24 @@ def details_of(values: Values, reference: str) -> dict[str, Any]:
 
 def with_details(values: Values, details: Mapping[str, Any], reference: str) -> Values:
     """*values* saying *details* (by column name) of the entry, each in the table that holds it,
-    the blanks left out and a row with them when none is left; what the entry charges and every
-    other table as they were."""
+    the blanks left out and a row with them when none is left; what else
+    ``transaction_details`` holds and every other table as they were."""
     names = _detail_names(reference)
     said = {
         name: _detail_cell(value)
         for name, value in details.items()
         if name in names and value is not None and value != ""
     }
-    charged = next(iter(values.get(TRANSACTION_NAME) or ()), {})
+    held = next(iter(values.get(TRANSACTION_NAME) or ()), {})
     rows = {
         QUOTE_DETAILS_NAME: {n: cell for n, cell in said.items() if n not in ENTRY_NAMES},
         TRANSACTION_NAME: {
             **{n: said[n] for n in ENTRY_NAMES if n in said},
-            **{n: cell for n, cell in charged.items() if n not in ENTRY_NAMES},
+            **{n: cell for n, cell in held.items() if n not in ENTRY_NAMES},
         },
     }
     return {
-        **{table: held for table, held in values.items() if table not in rows},
+        **{table: each for table, each in values.items() if table not in rows},
         **{table: [row] for table, row in rows.items() if row},
     }
 
@@ -586,9 +580,10 @@ def without_app_details(values: Values, reference: str) -> Values:
     never read from what a page sends."""
     managed = managed_details(reference)
     return {
-        table: [{name: cell for name, cell in row.items() if name not in managed} for row in rows]
-        if kept_whole(table)
-        else rows
+        table: [
+            {n: cell for n, cell in row.items() if n not in managed or not kept_whole(table, n)}
+            for row in rows
+        ]
         for table, rows in values.items()
     }
 
@@ -601,16 +596,17 @@ def as_written(values: Values, managed: Mapping[str, Any], form: FormSpec) -> Va
     typed = without_app_details(values, form.reference)
     details = as_dated({**details_of(typed, form.reference), **managed})
     written = with_details(typed, details, form.reference)
-    return _with_own_amounts(written, managed[TRANSACTION_TYPE], form)
+    return _with_own_charges(written, managed[TRANSACTION_TYPE], form)
 
 
-def _with_own_amounts(values: Values, kind: TransactionType, form: FormSpec) -> Values:
+def _with_own_charges(values: Values, kind: TransactionType, form: FormSpec) -> Values:
     """*values* with the ``transaction_details`` cells an underwriter types on an entry of *kind*
-    (:func:`haute._workbench_form.typed_on`), and no other of *form*'s: an amount another entry
-    is charged, and one Haute works out, are never read from what a page sends."""
-    table = next((each for each in form.data_schema.tables if each.name == TRANSACTION_NAME), None)
+    (:func:`haute._workbench_form.typed_on`), and no other of Haute's: an amount another entry
+    is charged, and one Haute works out, are never read from what a page sends. The project's own
+    are as they were."""
+    table = _transaction_table(form)
     rows = values.get(TRANSACTION_NAME)
-    if table is None or rows is None:
+    if rows is None:
         return values
     own = [
         {
@@ -625,37 +621,42 @@ def _with_own_amounts(values: Values, kind: TransactionType, form: FormSpec) -> 
 
 def as_cancelled(values: Values, held: Values, reference: str) -> Values:
     """What a cancellation holds of *values*: everything as *held*, the version it cancels, holds
-    it, but its ``transaction_details``: what the change is, and what it charges."""
+    it, the project's own columns of ``transaction_details`` among it, but what says what the
+    change is and what it charges."""
     typed = details_of(values, reference)
     own = {name: typed.get(name) for name in CHANGE_DETAILS}
-    cancelled = {**held, TRANSACTION_NAME: values.get(TRANSACTION_NAME) or []}
-    return with_details(cancelled, {**details_of(held, reference), **own}, reference)
+    version, sent = (next(iter(each.get(TRANSACTION_NAME) or ()), {}) for each in (held, values))
+    row = {
+        **{name: cell for name, cell in version.items() if name not in CHARGE_NAMES},
+        **{name: cell for name, cell in sent.items() if name in CHARGE_NAMES},
+    }
+    return with_details(
+        {**held, TRANSACTION_NAME: [row]}, {**details_of(held, reference), **own}, reference
+    )
 
 
 def _starting(values: Values, made: _Made, relation: Relation | None, form: FormSpec) -> Values:
     """*values* a new entry is made with, holding what is typed of its charges as it starts:
     nothing the store's columns outside the form held of the one it was made from, and nothing
-    that was typed over what that one charges, with the reason. An MTA starts with its own typed
-    fields at their defaults and at inception's rates, unless its rates are given; and a
-    cancellation with each of its own that its window does not give."""
+    that was typed over its premium, with the reason. An MTA starts with nothing else of what the
+    version it changes was charged, with its own fee at the default, and at inception's rates,
+    unless its rates are given; and a cancellation with its fee at the default, unless its window
+    gives one."""
     if made.kind == "mta" and not details_of(values, form.reference).get("rates_basis"):
         details = {**details_of(values, form.reference), "rates_basis": INCEPTION_RATES}
         values = with_details(values, details, form.reference)
-    table = _amounts_table(form)
     sent = next(iter(values.get(TRANSACTION_NAME) or ()), {})
-    said = {name: cell for name, cell in sent.items() if name in ENTRY_NAMES}
-    over = {KEPT_KEY, OVERRIDE_REASON, *(override_of(name) for name in table.amounts)}
-    own = {name: cell for name, cell in sent.items() if name not in over and name not in said}
+    left = {KEPT_KEY, PREMIUM_OVERRIDE, OVERRIDE_REASON}
+    if relation == "mta":
+        left.update(CHARGE_NAMES)
+    row = {name: cell for name, cell in sent.items() if name not in left}
     if relation in ("mta", "cancellation"):
-        own = {
-            **{
-                column.name: start
-                for column in table.inputs
-                if (start := starting_value(table, column, made.kind)) is not None
-            },
-            **(own if made.kind == "cancellation" else {}),
-        }
-    return {**values, TRANSACTION_NAME: [{**said, **own}]}
+        table = _transaction_table(form)
+        fee = next(column for column in table.inputs if column.name == FEE)
+        start = starting_value(table, fee, made.kind)
+        if start is not None:
+            row.setdefault(FEE, start)
+    return {**values, TRANSACTION_NAME: [row]}
 
 
 def _change_columns(rows: Mapping[str, Rows]) -> dict[str, Any]:
@@ -668,7 +669,7 @@ def _change_columns(rows: Mapping[str, Rows]) -> dict[str, Any]:
     }
 
 
-def _amounts_table(form: FormSpec) -> SchemaTable:
+def _transaction_table(form: FormSpec) -> SchemaTable:
     return next(table for table in form.data_schema.tables if table.name == TRANSACTION_NAME)
 
 
@@ -683,12 +684,6 @@ def _out_of_date(source: Source, versions: Sequence[_Version]) -> str | None:
     if version.content_version != source.content_version:
         return f"{source.label} has changed since"
     return None
-
-
-def _earliest(details: Mapping[str, Any], endorsed_from: str | None) -> str | None:
-    """The earliest day a change of a quote holding *details* can take effect on: no change is
-    dated before the one before it, an endorsement among them."""
-    return max((day for day in (earliest_change(details), endorsed_from) if day), default=None)
 
 
 def _in_force(entries: Iterable[AppQuote], today: date) -> int | None:
@@ -934,8 +929,8 @@ class QuoteBook:
         """The version of the policy that *source* names, its *term*'s last, as the request of a
         change of it, *kind*, holds it under ``haute_previous``
         (:class:`haute._workbench_form.PreviousVersion`): its inputs, the *earliest* day a change
-        of it can take effect on, for an MTA what it was priced at while that counts, and what
-        each entry of the term charged."""
+        of it can take effect on, for an MTA the premium it was priced at while its amounts count,
+        and what each entry of the term charged."""
         rows = self._rows(connection, source.reference, source.option)
         entries = self._term_charges(connection, source.reference, term)
         held = {
@@ -943,11 +938,12 @@ class QuoteBook:
             "earliest": earliest,
             "charges": entries,
         }
-        counts = any(each["option"] == source.option and "amounts" in each for each in entries)
+        counts = any(
+            each["option"] == source.option and PREMIUM_CHARGED in each for each in entries
+        )
         if kind == "mta" and counts:
-            amounts = next(iter(rows[TRANSACTION_NAME]), {})
-            priced = _amounts_table(self._form).priced_outputs
-            held["priced"] = {column.name: amounts.get(column.name) for column in priced}
+            transaction = next(iter(rows[TRANSACTION_NAME]), {})
+            held[FULL_TERM_PREMIUM] = transaction.get(FULL_TERM_PREMIUM)
         return held
 
     def _term_charges(
@@ -957,7 +953,7 @@ class QuoteBook:
         request holds them (:class:`haute._workbench_form.TermEntry`): one whose amounts do not
         count its option and day alone."""
         details, amounts = self._details, self._schema.by_name(TRANSACTION_NAME).table
-        columns = {each.name: charged_of(each.name) for each in amount_fields(self._form)[0]}
+        charges = (PREMIUM_CHARGED, FEE_CHARGED)
         entries = connection.execute(
             select(
                 details.c.quote_option,
@@ -966,7 +962,6 @@ class QuoteBook:
                 details.c.change_date,
                 details.c.content_version,
                 details.c.charge_version,
-                details.c.charge_fields,
             )
             .where(
                 details.c[self._reference] == reference,
@@ -979,9 +974,7 @@ class QuoteBook:
         charged = {
             int(row.quote_option): row._mapping
             for row in connection.execute(
-                select(
-                    amounts.c.quote_option, *(amounts.c[name] for name in columns.values())
-                ).where(
+                select(amounts.c.quote_option, *(amounts.c[name] for name in charges)).where(
                     amounts.c[self._reference] == reference,
                     amounts.c.quote_option.in_([int(entry.quote_option) for entry in entries]),
                 )
@@ -994,10 +987,7 @@ class QuoteBook:
             day = entry.change_date if changes else entry.inception_date
             said: dict[str, Any] = {"option": option, "from": day.isoformat()}
             if entry.content_version and entry.charge_version == entry.content_version:
-                row = charged[option]
-                fields = entry.charge_fields
-                said["counted"] = fields.split(",") if fields else []
-                said["amounts"] = {name: row[column] for name, column in columns.items()}
+                said.update({name: charged[option][name] for name in charges})
             held.append(said)
         return held
 
@@ -1118,29 +1108,18 @@ class QuoteBook:
         return _replaced(quote, extras)
 
     def _policies(self, connection: Connection, references: Collection[str]) -> _Policies:
-        """The versions of each term of each of *references* that has one bound, and the
-        endorsements of each of their quotes. Each read by a statement of its own, never beside a
-        quote's row: a SQL Server whose reads lock would hold the row as it waited for its
-        sibling, and a write of the reference wait the other way round."""
+        """The versions of each term of each of *references* that has one bound, and how many
+        endorsements each of their quotes has had. Each read by a statement of its own, never
+        beside a quote's row: a SQL Server whose reads lock would hold the row as it waited for
+        its sibling, and a write of the reference wait the other way round."""
         activity = self._activity
-        endorsed: dict[tuple[str, int], list[tuple[int, str]]] = {}
-        for row in connection.execute(
-            select(
-                activity.c[self._reference],
-                activity.c.quote_option,
-                activity.c.quote_version,
-                activity.c.effective_date,
-            )
-            .where(
-                activity.c[self._reference].in_(sorted(references)),
-                activity.c.action == "endorsed",
-            )
-            .order_by(activity.c.activity_id)
-        ):
-            endorsed.setdefault((row[0], int(row.quote_option)), []).append(
-                (int(row.quote_version), row.effective_date.isoformat())
-            )
-        policies = _Policies({}, endorsed)
+        quote = (activity.c[self._reference], activity.c.quote_option)
+        counted = connection.execute(
+            select(*quote, func.count())
+            .where(quote[0].in_(sorted(references)), activity.c.action == "endorsed")
+            .group_by(*quote)
+        )
+        endorsed = {(row[0], int(row[1])): int(row[2]) for row in counted}
         details = self._details
         reference = details.c[self._reference]
         held = connection.execute(
@@ -1161,19 +1140,17 @@ class QuoteBook:
         )
         versions: dict[tuple[str, int], list[_Version]] = {}
         for row in held:
-            contents = int(row.content_version or 0)
-            since = policies.endorsed_from(row[0], int(row.quote_option), contents)
             ends = row.effective_date if row.source_relation == "cancellation" else row.expiry_date
             versions.setdefault((row[0], int(row.term or 1)), []).append(
                 _Version(
                     option=int(row.quote_option),
                     stage=row.stage,
-                    content_version=contents,
-                    earliest=_earliest(dict(row._mapping), since),
+                    content_version=int(row.content_version or 0),
+                    earliest=earliest_change(dict(row._mapping)),
                     ends=None if ends is None else ends.isoformat(),
                 )
             )
-        return replace(policies, versions=versions)
+        return _Policies(versions, endorsed)
 
     def _last(
         self, connection: Connection, reference: str, option: int, action: str
@@ -1199,7 +1176,6 @@ class QuoteBook:
             policies.versions.get((reference, at), ()) for at in (term - 1, term, term + 1)
         )
         contents = int(mapping["content_version"] or 0)
-        endorsed_from = policies.endorsed_from(reference, option, contents)
         relation = mapping["source_relation"]
         said = {
             **{name: mapping[name] for name, _ in details_columns(self._reference)},
@@ -1247,12 +1223,11 @@ class QuoteBook:
             previous_ends=before[-1].ends if before else None,
             next_bound=next((v.option for v in after if v.stage == "bound"), None),
             earliest=(
-                _earliest(details, endorsed_from)
+                earliest_change(details)
                 if changed is None
                 else next((v.earliest for v in held if v.option == changed.option), None)
             ),
-            endorsements=len(policies.endorsed.get((reference, option), ())),
-            endorsed_from=endorsed_from,
+            endorsements=policies.endorsed.get((reference, option), 0),
             out_of_date=None if changed is None else _out_of_date(changed, held),
         )
 
@@ -1311,18 +1286,18 @@ class QuoteBook:
         self,
         *,
         actor: str,
-        view: PolicyList = "all",
-        status: PolicyStatus | None = None,
+        statuses: Collection[PolicyFilter] = POLICY_STATUSES,
         search: str = "",
         assignee: str | None = None,
         sort: PolicySort = "saved",
         cursor: str | None = None,
         limit: int = PAGE_SIZE,
     ) -> PolicyPage:
-        """A page of *view*'s references for *actor*, each once, of *status* alone when given,
-        with one entry matching every word of *search* in its reference (``ABC-1/2`` that option
-        alone), name, insured or broker whatever their case, and with one in progress *assignee*
-        has when given, in *sort*'s order, from *cursor* (the page before's ``next_cursor``)."""
+        """A page of the references at *statuses* for *actor*, each once, every one but those
+        archived whole unless given, with one entry matching every word of *search* in its
+        reference (``ABC-1/2`` that option alone), name, insured or broker whatever their case,
+        and with one in progress *assignee* has when given, in *sort*'s order, from *cursor* (the
+        page before's ``next_cursor``)."""
         if not 1 <= limit <= MAX_PAGE_SIZE:
             raise QuoteStoreError(f"A page holds 1 to {MAX_PAGE_SIZE} policies.")
         with self._engine.connect() as connection:
@@ -1332,8 +1307,7 @@ class QuoteBook:
                 self._reference,
                 self._today(),
                 actor=actor,
-                view=view,
-                status=status,
+                statuses=statuses,
                 search=search,
                 assignee=assignee,
                 sort=sort,
@@ -1356,6 +1330,17 @@ class QuoteBook:
                     select(details).where(entries_of).order_by(details.c.quote_option)
                 ).all()
                 policies = self._policies(connection, [reference])
+                entries = [self._quote(held, policies) for held in rows]
+                # Counted for those alone, by the rules of the form running.
+                failing = {
+                    entry.option: len(
+                        self._failed(
+                            self._rows(connection, reference, entry.option), entry.earliest
+                        )
+                    )
+                    for entry in entries
+                    if entry.details.get(QUOTE_DETAILS_CHECKED) is False
+                }
                 renewed = connection.execute(
                     select(details.c[self._reference], details.c.source_option)
                     .where(
@@ -1386,11 +1371,11 @@ class QuoteBook:
                 raise QuoteNotFoundError(f"The app keeps nothing under the reference {reference}.")
             row, standings = found
             if versions == {option: stands.version for option, stands in standings.items()}:
-                entries = [self._quote(held, policies) for held in rows]
                 return Policy(
                     row=row,
                     entries=entries,
                     numbers={option: stands.number for option, stands in standings.items()},
+                    failing=failing,
                     leads=next(option for option, stands in standings.items() if stands.leads),
                     in_force=_in_force(entries, today),
                     renewed_to=[
@@ -1417,7 +1402,6 @@ class QuoteBook:
                     reason=row.reason,
                     priced_release=row.priced_release,
                     charge=_charge_kept(row.charge),
-                    effective_date=row.effective_date,
                     **({} if row.changes is None else json.loads(row.changes)),
                 )
                 for row in connection.execute(
@@ -2089,17 +2073,15 @@ class QuoteBook:
         """Refuse a change of *version*, its new *rows*, whose date, rates, reason or, on a
         cancellation, fee fails a check: what its window asks for, which nothing else would hold
         it to before it is actioned."""
-        amounts = _amounts_table(self._form)
+        table = _transaction_table(self._form)
         checks = [
             check
             for check in self._failed(rows, earliest)
             if check.table == TRANSACTION_NAME
             and (kind == "cancellation" or check.column in CHANGE_DETAILS)
-            and kind in (typed_on(amounts, check.column) or ())
+            and kind in (typed_on(table, check.column) or ())
         ]
         failing = [check_text(self._form, check) for check in checks]
-        if any(check.kind == "period" for check in checks):
-            failing.extend(_endorsed_since(version))
         if failing:
             said = CHANGE_NAMES[kind]
             raise QuoteNotReadyError(
@@ -2340,16 +2322,14 @@ class QuoteBook:
             return Endorsing(opened, [identity_label(reference, int(at)) for at in options])
 
     def endorsement(
-        self, reference: str, option: int, *, version: int, values: Values, effective_date: date
+        self, reference: str, option: int, *, version: int, values: Values
     ) -> Endorsement:
         """What the endorsement *values*, from the sheets the quote was opened to endorse on, makes
-        of it from *effective_date*, with nothing written. Refused as :meth:`endorse` refuses it,
+        of it, with nothing written. Refused as :meth:`endorse` refuses it,
         so nothing it would refuse is priced."""
         try:
             with self._engine.begin() as connection:
-                work = self._endorsement(
-                    connection, reference, option, version, values, effective_date
-                )
+                work = self._endorsement(connection, reference, option, version, values)
                 now = connection.execute(
                     select(self._details.c.quote_version).where(*self._is(reference, option))
                 ).scalar_one_or_none()
@@ -2368,12 +2348,11 @@ class QuoteBook:
         version: int,
         actor: str,
         values: Values,
-        effective_date: date,
         changes: Sequence[Change],
         warnings: Sequence[Mapping[str, Any]] = (),
         reason: str | None = None,
     ) -> OpenQuote:
-        """The quote endorsed over *version* from *effective_date*, with what it holds after:
+        """The quote endorsed over *version*, with what it holds after:
         *values*' *changes*, which :meth:`endorsement` answered and were priced, and no other cell
         of any table; its stage, its outputs, the release that priced it, who saved it and whether
         it passes its checks as they were, whatever *warnings* of its price were confirmed with
@@ -2389,9 +2368,7 @@ class QuoteBook:
                 done = self._replayed(connection, operation, actor, "endorsed", reference, option)
                 if done is not None:
                     return self._open(connection, reference, option)
-                work = self._endorsement(
-                    connection, reference, option, version, values, effective_date
-                )
+                work = self._endorsement(connection, reference, option, version, values)
                 if work.changes != list(changes):
                     raise _NotMovedError
                 own = work.writes[QUOTE_DETAILS_NAME].cells
@@ -2441,7 +2418,6 @@ class QuoteBook:
                     actor,
                     "endorsed",
                     reason=reason,
-                    effective_date=effective_date,
                     changes=json.dumps(
                         {"changes": work.changes, "warnings": list(warnings)}, ensure_ascii=False
                     ),
@@ -2457,23 +2433,15 @@ class QuoteBook:
         option: int,
         version: int,
         values: Values,
-        effective_date: date,
     ) -> Endorsement:
         """The endorsement *values* makes of the quote as *connection* reads it: refused when it
-        has moved past *version*, when it takes none, when *effective_date* is outside the days a
-        change of it can take effect on, and as :func:`haute._quote_store._endorse.endorsed`
-        refuses one."""
+        has moved past *version*, when it takes none, and as
+        :func:`haute._quote_store._endorse.endorsed` refuses one."""
         self._check_tables(connection)
         quote = self._get(connection, reference, option)
         if quote.version != version:
             raise _NotMovedError
         self._refuse_endorse(quote)
-        period = (quote.earliest, quote.details.get("expiry_date"))
-        if not in_period(effective_date.isoformat(), period):
-            why = "".join(f": {since}" for since in _endorsed_since(quote))
-            raise QuoteNotReadyError(
-                f"The effective date of an amendment of {quote.label} {period_text(period)}{why}."
-            )
         rows = self._rows(connection, reference, option)
         kept = self._schema.kept
         done = endorsed(self._form, quote.label, rows, values, kept)
@@ -2888,14 +2856,6 @@ class _Made:
     held: Values | None = None
 
 
-def _endorsed_since(quote: AppQuote) -> list[str]:
-    """Why no change of *quote* is dated before its earliest day, when an endorsement is why."""
-    day = quote.endorsed_from
-    if day is None or day != quote.earliest:
-        return []
-    return [f"{quote.label} was amended from {day_text(day)}"]
-
-
 def _resting(quote: AppQuote, reference: str, option: int) -> QuoteLockedError:
     """Why *quote* is not undone while *option* of *reference*, which it was renewed to, is in
     use."""
@@ -2932,14 +2892,10 @@ def _refuse_dropped(version: str, kind: TransactionType, dropped: Sequence[str])
 
 
 def _counting(worked: Worked | None, version: Any) -> dict[str, Any]:
-    """The store's columns saying that a quote's amounts are those of what it holds, written with
-    them at *version*, and which fields its total was made of: none while any field has no
-    charge."""
-    counts = worked is not None and worked.charges.complete
-    return {
-        "charge_version": version if counts else None,
-        "charge_fields": ",".join(worked.charges.counted) if worked and counts else None,
-    }
+    """The store's column saying that a quote's amounts are those of what it holds, written with
+    them at *version*: none while what it charges is not all known."""
+    counts = worked is not None and worked.charges.total is not None
+    return {"charge_version": version if counts else None}
 
 
 def _kept_charge(worked: Worked | None) -> str | None:

@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal, get_args
@@ -36,13 +36,13 @@ from haute._quote_store._schema import CLOSED_STAGES, LOCKED_STAGES, Stage
 from haute._quote_store._store import QuoteStoreError
 from haute._workbench_form import TransactionType
 
-#: The lists of the Quotes page: every reference with an entry not archived, those with an entry
-#: in progress that the signed-in underwriter has, and those with an archived one.
-PolicyList = Literal["all", "mine", "archived"]
-POLICY_LISTS: tuple[PolicyList, ...] = get_args(PolicyList)
 #: What a reference stands at, by its leading entry on the day asked about.
 PolicyStatus = Literal["draft", "final", "bound", "cancelled", "declined", "not_taken_up"]
 POLICY_STATUSES: tuple[PolicyStatus, ...] = get_args(PolicyStatus)
+#: What the list is filtered by: a reference's status, or that every entry of it is archived,
+#: whatever its status. Each reference is at one of them.
+PolicyFilter = Literal[PolicyStatus, "archived"]
+POLICY_FILTERS: tuple[PolicyFilter, ...] = get_args(PolicyFilter)
 #: The orders the list is read in, each by one value for the reference.
 PolicySort = Literal["saved", "reference", "insured"]
 
@@ -91,8 +91,8 @@ class PolicyRow:
 
 @dataclass(frozen=True, slots=True)
 class PolicyPage:
-    """A page of the list, the cursor of the next when there is one, and how many references each
-    list holds, and each status of the list asked for."""
+    """A page of the list, the cursor of the next when there is one, and how many references are at
+    each filter, of those searched for, and ``mine``, with an entry in progress the actor has."""
 
     policies: list[PolicyRow]
     next_cursor: str | None
@@ -229,8 +229,7 @@ def policy_page(
     today: date,
     *,
     actor: str,
-    view: PolicyList,
-    status: PolicyStatus | None,
+    statuses: Collection[PolicyFilter],
     search: str,
     assignee: str | None,
     sort: PolicySort,
@@ -251,10 +250,11 @@ def policy_page(
             func.max(case((leads, func.lower(func.coalesce(entries.insured, ""))))).label(
                 "insured"
             ),
-            func.max(case((leads, entries.status))).label("status"),
-            any_of(entries.archived == false()).label("all"),
+            case(
+                (any_of(entries.archived == false()) == 0, "archived"),
+                else_=func.max(case((leads, entries.status))),
+            ).label("status"),
             any_of(entries.open == 1, entries.assignee == actor).label("mine"),
-            any_of(entries.archived == true()).label("archived"),
             any_of(entries.open == 1, entries.assignee == (assignee or "")).label("theirs"),
             any_of(true(), *words).label("found"),
         )
@@ -262,12 +262,10 @@ def policy_page(
         .subquery("each_policy")
     )
     policies = grouped.c
-    narrowed = [policies[view] == 1, policies.found == 1]
+    narrowed = [policies.found == 1]
     if assignee is not None:
         narrowed.append(policies.theirs == 1)
-    listed = [*narrowed]
-    if status is not None:
-        listed.append(policies.status == status)
+    listed = [*narrowed, policies.status.in_(statuses)]
     if cursor is not None:
         listed.append(_after(policies, sort, cursor))
     key = policies[_SORTED[sort]]
@@ -286,8 +284,8 @@ def policy_page(
 
     counts = connection.execute(
         select(
-            *(counted(policies[name] == 1).label(name) for name in POLICY_LISTS),
-            *(counted(*narrowed, policies.status == name).label(name) for name in POLICY_STATUSES),
+            counted(policies.mine == 1).label("mine"),
+            *(counted(*narrowed, policies.status == name).label(name) for name in POLICY_FILTERS),
         )
     ).one()
     shown = [row.reference for row in rows[:limit]]

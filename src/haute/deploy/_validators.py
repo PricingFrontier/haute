@@ -19,7 +19,6 @@ from haute._logging import get_logger
 from haute._output_assembler import pruned_document
 from haute._temporal_text import exact_rows
 from haute._types import GLOBAL_CONSTANTS_FILE, PipelineGraph
-from haute._workbench_amounts import ENTRY_NAMES, TRANSACTION_NAME
 from haute._workbench_config import read_workbench_config
 from haute._workbench_folder import unresolved_references
 from haute._workbench_form import (
@@ -132,9 +131,8 @@ def endpoint_cases(path: Path) -> EndpointCases:
     """The test-quote JSON file at *path* as an endpoint is sent it, one case a row: what every
     command that prices test quotes on an endpoint, or as one would, reads them through.
 
-    An MTA or a cancellation is left out. A workbench's new quote is sent without what is typed
-    of its charges, which an endpoint works nothing out from, and its expected answer is
-    compared without what it charges."""
+    An MTA or a cancellation is left out. A workbench's new quote is compared without what its
+    expected answer says it charges, which an endpoint does not work out."""
     raw = json.loads(read_user_text(path))
     if not isinstance(raw, list):
         raise ValueError("Expected a JSON array of quote objects")
@@ -144,19 +142,10 @@ def endpoint_cases(path: Path) -> EndpointCases:
 
 
 def _as_endpoint_takes(case: _TestQuoteCase) -> _TestQuoteCase:
-    if QUOTE_DETAILS_NAME not in case.input:
+    if QUOTE_DETAILS_NAME not in case.input or case.expected is None:
         return case
-    expected = case.expected
-    if expected is not None:
-        expected = {name: part for name, part in expected.items() if name != CHARGE_KEY}
-    held = case.input.get(TRANSACTION_NAME)
-    sent = dict(case.input)
-    if isinstance(held, dict):
-        said = {name: value for name, value in held.items() if name in ENTRY_NAMES}
-        sent[TRANSACTION_NAME] = said
-        if not said:
-            del sent[TRANSACTION_NAME]
-    return replace(case, input=sent, expected=expected)
+    expected = {name: part for name, part in case.expected.items() if name != CHARGE_KEY}
+    return replace(case, expected=expected)
 
 
 def left_out_text(count: int) -> str:

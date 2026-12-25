@@ -118,7 +118,7 @@ export const withoutAppDetails = (values: Values, reference: string): Values => 
  * was typed on (`sentRows`); one on a row the answer does not hold stays on its own row in a
  * table whose rows are in their places, blank rows before it, and after the rows answered in
  * one keyed by an index typed or of values.
- * Haute's own tables are stored whole, so they are the answer's.
+ * Haute's own columns are stored whole, so they are the answer's.
  */
 export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Values {
   const { hidden } = sheetVisibility(form, withAppDetails(sent, saved, referenceName(form)))
@@ -126,8 +126,8 @@ export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Va
   const placed = withPresetRows(form.schema, sent)
   const merged: Values = { ...saved }
   for (const table of form.schema.tables) {
-    if (!hasInputs(table) || keptWhole(table.name)) continue
-    const kept = new Set(table.inputs.filter((column) => hidden.has(columnKey(table.name, column.name))).map((column) => column.name))
+    if (!hasInputs(table)) continue
+    const kept = new Set(table.inputs.filter((column) => !keptWhole(table, column) && hidden.has(columnKey(table.name, column.name))).map((column) => column.name))
     if (kept.size === 0) continue
     const hiddenOf = (row: SampleRow | undefined): SampleRow => Object.fromEntries(Object.entries(row ?? {}).filter(([id]) => kept.has(id)))
     const typed = (placed[table.name] ?? []).slice(0, table.rows === "one" ? 1 : undefined)
@@ -656,6 +656,7 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<
     case "finalised":
       return "marked it final"
     case "amended":
+    case "endorsed":
       return entry.reason ? `amended it: ${entry.reason}` : "amended it"
     case "bound":
       return "bound it"
@@ -664,10 +665,6 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<
     case "undone": {
       const undid = `undid the ${change ? "action" : "bind"}`
       return entry.reason ? `${undid}: ${entry.reason}` : undid
-    }
-    case "endorsed": {
-      const from = entry.effective_date === null ? "amended it" : `amended it from ${dayText(entry.effective_date)}`
-      return entry.reason ? `${from}: ${entry.reason}` : from
     }
     case "declined":
       return entry.reason ? `declined it: ${entry.reason}` : "declined it"

@@ -25,7 +25,7 @@ import {
   type Widget,
 } from "../../utils/workbenchForm"
 import { TRANSACTION_NAME, identityColumns, ENTRY_COLUMNS, ENTRY_DETAILS, RATES_BASES } from "../../utils/quoteIdentity"
-import { type Charge, withMadeColumns } from "../../utils/transactionAmounts"
+import { withAmountsShown } from "../../utils/transactionAmounts"
 
 const ALWAYS: ShowWhen = { match: "all", conditions: [] }
 
@@ -88,7 +88,6 @@ export const column = (name: string, overrides: Partial<SchemaColumn> = {}): Sch
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
-  charge: null,
   ...overrides,
 })
 
@@ -110,21 +109,28 @@ export const detailsTable = (labels: Record<string, string> = {}, reference: str
     inputs: detailsColumns(reference).map(([name, type]) => column(name, { type, label: labels[name] ?? "" })),
   })
 
-/** An amount of `transaction_details`, charged once on nothing in particular unless `charge` says otherwise. */
-export const amountColumn = (name: string, charge: Partial<Charge>, overrides: Partial<SchemaColumn> = {}): SchemaColumn =>
-  column(name, { type: "float", charge: { charged: "once", on: [], in_total: true, ...charge }, ...overrides })
+/** What an entry charges, among the inputs of `transaction_details` after what it is, and each one's type. */
+const CHARGE_INPUTS = [
+  ["fee", "float"],
+  ["premium_override", "float"],
+  ["override_reason", "str"],
+  ["refund_fees", "bool"],
+  ["premium_charged", "float"],
+  ["fee_charged", "float"],
+  ["total_charged", "float"],
+] as const
 
-/** Haute's transaction_details table, as every form holds it: what an entry is, then the amounts, the project's own after Haute's in each block. */
-export const amountsTable = ({ inputs = [], outputs = [] }: Partial<Pick<SchemaTable, "inputs" | "outputs">> = {}): SchemaTable =>
-  withMadeColumns(
+/** Haute's transaction_details table, as every form holds it: what an entry is and what it charges, the project's own after Haute's in each block. */
+export const transactionTable = ({ inputs = [], outputs = [] }: Partial<Pick<SchemaTable, "inputs" | "outputs">> = {}): SchemaTable =>
+  withAmountsShown(
     table(TRANSACTION_NAME, {
       inputs: [
         ...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => column(name, { type })),
         ...ENTRY_COLUMNS.map(([name, type]) => column(name, { type, options: name === ENTRY_DETAILS.rates_basis ? [...RATES_BASES] : [] })),
-        amountColumn("fee", { on: ["new", "mta", "cancellation"] }),
+        ...CHARGE_INPUTS.map(([name, type]) => column(name, { type })),
         ...inputs,
       ],
-      outputs: [amountColumn("full_term_premium", { charged: "term" }), ...outputs],
+      outputs: [column("full_term_premium", { type: "float", decimal_places: 2 }), ...outputs],
     }),
   )
 

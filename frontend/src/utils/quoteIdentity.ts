@@ -23,8 +23,8 @@ export const QUOTE_DETAILS_NAME = "quote_details"
 
 /**
  * The name of Haute's own table of what each entry of the quotes is and charges, second in every
- * form (`TRANSACTION_NAME` in `haute._workbench_amounts`): `ENTRY_COLUMNS` lead it, and its
- * amounts are `transactionAmounts`'.
+ * form (`TRANSACTION_NAME` in `haute._workbench_amounts`): `ENTRY_COLUMNS` lead it, and what it
+ * charges is `transactionAmounts`'.
  */
 export const TRANSACTION_NAME = "transaction_details"
 
@@ -260,7 +260,6 @@ export const blankColumn = (name: string, type: SchemaColumn["type"]): SchemaCol
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
-  charge: null,
 })
 
 /** Whether `column` is the column named `name` of `type` as Haute makes it: nothing else set. */

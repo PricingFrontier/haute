@@ -899,16 +899,17 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
     )
 
     def ask(**asked: Any) -> dict[str, Any]:
-        answered = page.client.get("/api/app/policies", params=asked, headers=ANA)
+        params = {"status": ["draft", "final", "bound"], **asked}
+        answered = page.client.get("/api/app/policies", params=params, headers=ANA)
         assert answered.status_code == 200, answered.text
         return dict(answered.json())
 
-    everyones, own = ask(), ask(view="mine")
+    everyones, own = ask(), ask(assignee="ana@example.com")
     first = ask(limit=1)
 
     assert [row["reference"] for row in everyones["policies"]] == ["Q-000002", "Q-000001"]
     assert everyones["counts"] == {
-        **{"all": 2, "mine": 1, "archived": 0},
+        **{"mine": 1, "archived": 0},
         **{"draft": 2, "final": 0, "bound": 0, "cancelled": 0},
         **{"declined": 0, "not_taken_up": 0},
     }
@@ -930,7 +931,10 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
     assert following["reference"] == "Q-000001"
     assert [row["title"] for row in ask(search="cal", status="draft")["policies"]] == ["Cal"]
     assert [row["title"] for row in ask(assignee="jo@example.com")["policies"]] == ["Cal"]
-    assert ask(status="bound")["policies"] == []
+    # One at a status not asked for is counted alone.
+    for others in ("bound", []):
+        unlisted = ask(status=others)
+        assert (unlisted["policies"], unlisted["counts"]) == ([], everyones["counts"])
 
 
 @pytest.mark.parametrize(
@@ -1047,14 +1051,14 @@ def test_an_alternative_is_the_next_option_of_its_sources_reference(page: Page) 
     assert (alternative["source_option"], alternative["source_label"]) == (1, "Q-000001/1")
     assert [quote["label"] for quote in page.listed()] == ["Q-000001/2", "Q-000001/1"]
     # The search box takes an option as it is shown, and lists its policy.
-    asked = {"search": "Q-000001/2"}
+    asked = {"search": "Q-000001/2", "status": "draft"}
     [row] = page.client.get("/api/app/policies", params=asked, headers=ANA).json()["policies"]
     assert [entry["option"] for entry in row["in_progress"]] == [1, 2]
     assert page.client.get("/api/app/policies?search=Q-000001/3", headers=ANA).json() == {
         **{"policies": [], "next_cursor": None},
         "counts": {
-            # A list's own is of the whole list, and a status's of what the search finds.
-            **{"all": 1, "mine": 1, "archived": 0},
+            # The actor's own is of every reference, and a status's of what the search finds.
+            **{"mine": 1, "archived": 0},
             **{"draft": 0, "final": 0, "bound": 0, "cancelled": 0},
             **{"declined": 0, "not_taken_up": 0},
         },
@@ -1172,7 +1176,7 @@ def test_a_policy_cancelled_from_inception_is_listed_so_and_its_refund_is_in_the
     quote = made.json()["quote"]
     saved = page.save(quote, values=typed, shown={}).json()
     actioned = page.change(saved["quote"], "action", operation=page.key())
-    [listed] = page.client.get("/api/app/policies", headers=ANA).json()["policies"]
+    [listed] = page.client.get("/api/app/policies?status=cancelled", headers=ANA).json()["policies"]
     charges = [entry["charge"] for entry in page.activity(quote)["entries"]]
 
     assert quote["details"]["effective_date"] == details["inception_date"]
@@ -1181,7 +1185,7 @@ def test_a_policy_cancelled_from_inception_is_listed_so_and_its_refund_is_in_the
     assert charges[-1] is None
     assert charges[-2] == {
         "total": -450.0,
-        "overrides": [{"field": "full_term_premium", "charged": -450.0}],
+        "premium_override": -450.0,
         "reason": "Agreed with the broker",
     }
 
@@ -1196,7 +1200,9 @@ def test_a_quote_is_closed_and_listed_by_its_outcome_through_the_routes(
     answered = page.change(final, outcome, headers=JO, reason="Went elsewhere")
     opened = page.client.get(address(final), headers=ANA).json()["quote"]
     listed = page.client.get(f"/api/app/policies?status={outcome}", headers=ANA).json()
-    mine = page.client.get("/api/app/policies?view=mine", headers=ANA).json()
+    mine = page.client.get(
+        f"/api/app/policies?status={outcome}&assignee=ana@example.com", headers=ANA
+    ).json()
     entry = page.activity(final)["entries"][-1]
 
     assert unreasoned.status_code == 422

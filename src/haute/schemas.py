@@ -10,7 +10,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Mapping
-from datetime import date, datetime
+from datetime import datetime
 from typing import Annotated, Any, Literal, Self, cast
 
 from pydantic import (
@@ -25,7 +25,6 @@ from pydantic import (
     StrictBool,
     StrictFloat,
     StrictInt,
-    WithJsonSchema,
     field_validator,
     model_validator,
 )
@@ -798,15 +797,13 @@ class WorkbenchAppImportRequest(BaseModel):
 class WorkbenchAppPreviousVersion(BaseModel):
     """The version of the policy an MTA or a cancellation changes, as a request holds it under
     ``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's
-    under its name, the first day a change of it can take effect on, what it was priced at, on an
-    MTA alone, and what each entry of its term charged, which one an earlier Haute kept lacks. Its
-    whole numbers are as they are, so it is read by no browser."""
+    under its name, the first day a change of it can take effect on, the premium it was priced at,
+    on an MTA alone, and what each entry of its term charged, which one an earlier Haute kept
+    lacks. Its whole numbers are as they are, so it is read by no browser."""
 
     inputs: RequestEntry
     earliest: BoundedName | None = None
-    priced: dict[BoundedName, float | None] | None = Field(
-        default=None, max_length=MAX_REQUEST_ITEMS
-    )
+    full_term_premium: float | None = None
     charges: list[TermEntry] | None = Field(default=None, max_length=MAX_REQUEST_ITEMS)
 
 
@@ -902,8 +899,6 @@ class WorkbenchAppQuote(BaseModel):
     earliest: str | None = None
     #: How many endorsements it has had, whatever was saved since.
     endorsements: int
-    #: The effective date of its newest endorsement; null when it has none, or was saved since.
-    endorsed_from: str | None = None
     #: What was done since an MTA or a cancellation at quote was made that it would undo, said
     #: as a clause; null while it can still be priced, saved and actioned, and for any other.
     out_of_date: str | None = None
@@ -974,8 +969,8 @@ class WorkbenchAppPolicyRow(BaseModel):
 
 
 class WorkbenchAppPoliciesResponse(BaseModel):
-    """A page of a list of references, the cursor of the next, and each list's and status's count
-    of them."""
+    """A page of the list of references, the cursor of the next, and how many are at each status,
+    ``archived`` whole, and ``mine``, with an entry in progress the signed-in underwriter has."""
 
     policies: list[WorkbenchAppPolicyRow]
     next_cursor: str | None = None
@@ -988,6 +983,8 @@ class WorkbenchAppPolicyQuote(WorkbenchAppQuote):
     kind: WorkbenchAppTransactionType
     #: Which of its term's entries of its kind it is, from 1.
     number: int
+    #: How many of the form's checks it fails, null for one not saved as failing any.
+    failing: int | None
 
 
 class WorkbenchAppPolicyRenewal(BaseModel):
@@ -1131,8 +1128,8 @@ class WorkbenchAppQuoteEndorsing(WorkbenchAppQuoteResponse):
 
 
 class WorkbenchAppQuoteEndorseRequest(BaseModel):
-    """An endorsement of ``version`` of a quote from ``effective_date``: ``values`` as they stand
-    on the sheets it was opened to endorse on. ``operation`` makes a repeated one write once.
+    """An endorsement of ``version`` of a quote: ``values`` as they stand on the sheets it was
+    opened to endorse on. ``operation`` makes a repeated one write once.
     ``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it
     is applied all the same."""
 
@@ -1141,8 +1138,6 @@ class WorkbenchAppQuoteEndorseRequest(BaseModel):
     release: BoundedName
     version: int = Field(ge=1)
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
-    #: A day as ISO text.
-    effective_date: Annotated[date, WithJsonSchema({"type": "string", "maxLength": 10})]
     confirmed: BoundedText | None = None
     reason: str | None = Field(default=None, max_length=1000)
 
@@ -1223,19 +1218,12 @@ class WorkbenchAppQuoteChangeResponse(BaseModel):
     quote: WorkbenchAppQuote
 
 
-class WorkbenchAppTypedCharge(BaseModel):
-    """What was typed over what a save worked out that the quote charges for one field."""
-
-    field: str
-    charged: float
-
-
 class WorkbenchAppSavedCharge(BaseModel):
     """What a save worked out that the quote charges in all, null where that is not known, with
-    each amount typed over and why."""
+    what was typed over its premium and why."""
 
     total: float | None = None
-    overrides: list[WorkbenchAppTypedCharge] = Field(default_factory=list)
+    premium_override: float | None = None
     reason: str | None = None
 
 
@@ -1269,8 +1257,7 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
     priced_release: str | None = None
     #: A save's: what it worked out that the quote charges; null when that was nothing.
     charge: WorkbenchAppSavedCharge | None = None
-    #: An endorsement's: the day it takes effect on, what it changed and what it was warned of.
-    effective_date: str | None = None
+    #: An endorsement's: what it changed and what it was warned of.
     changes: list[WorkbenchAppQuoteChanged] = Field(default_factory=list)
     warnings: list[WorkbenchAppEndorsementWarning] = Field(default_factory=list)
 

@@ -3,7 +3,7 @@
  * to its policy, its reference and option, name, the change it is and its stage, Save over
  * History, Validation over Mark final, Amend, Undo bind, Action or Undo action, a final quote's
  * Bind or a bound one's Amend, the zoom, and why it has no
- * price; while it is endorsed, Apply, Cancel and the effective date), a line of who saved it,
+ * price; while it is endorsed, Apply and Cancel), a line of who saved it,
  * where it came from and who it is with, and the notices of
  * anything that stands in the way. The quote is priced as it is typed. Values not saved are
  * kept in the browser and leaving with them asks first.
@@ -26,12 +26,12 @@ import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import ChargePanel from "../workbench/ChargePanel"
 import PageTabs from "../workbench/PageTabs"
 import SheetCanvas from "../workbench/SheetCanvas"
-import { checkedPrice, quoteChecks, type Period } from "../utils/quoteChecks"
+import { checkedPrice, quoteChecks } from "../utils/quoteChecks"
 import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
-import { applyBlock, endorsedPeriod, warningTexts, type ConfirmedEndorsement, type EndorsementDraft } from "./endorsing"
+import { applyBlock, warningTexts, type ConfirmedEndorsement, type EndorsementDraft } from "./endorsing"
 import HistoryPanel from "./HistoryPanel"
-import { bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, ownEarliest, savedBlock, savedOn, savedUnpriced, takesEndorsement, undoBlock } from "./quoteActions"
+import { bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBlock, savedBlock, savedOn, savedUnpriced, takesEndorsement, undoBlock } from "./quoteActions"
 import { askChange, changeAsked, type AskedChange } from "./quoteChanges"
 import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
 import { editPath, followLink, listPath, navigate, policyPath, quotePath, setLeaveGuard, type AppRoute } from "./route"
@@ -316,7 +316,7 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
   // Whether the quote passes its checks is the server's to say as it is marked final, or
   // actioned; Validation says what it would say, of what the sheets hold, and Mark final and
   // Action are off while it says the quote fails one.
-  const earliest = quote === null ? null : ownEarliest(quote)
+  const earliest = quote === null ? null : quote.earliest
   const failing = useMemo(() => form !== null && quoteChecks(form, values, checkedPrice(price), earliest).some((check) => !check.passed), [form, values, price, earliest])
   const finalBlock = !editor
     ? "Changing quotes needs the app's edit role"
@@ -359,7 +359,7 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [starting])
 
-  const applyTitle = endorsing === null || form === null || quote === null || unanswered !== null ? null : applyBlock(form, quote, values, baseline, endorsing.effective)
+  const applyTitle = endorsing === null || form === null || quote === null || unanswered !== null ? null : applyBlock(form, values, baseline)
 
   const stopEndorsing = async () => {
     if (dirty && !(await confirmed({ title: "Discard this amendment?", text: "What you typed is lost.", confirm: "Discard", danger: true }))) return
@@ -450,7 +450,6 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
           </ToolbarButton>
         )}
       </ToolbarColumn>
-      {endorsing !== null && quote !== null && <EffectiveDate effective={endorsing.effective} period={endorsedPeriod(quote)} disabled={working || unanswered !== null} />}
       {endorsing === null && quote?.stage === "final" && (
         <ToolbarColumn role="group" aria-label="Bind">
           <ToolbarButton icon={Lock} onClick={() => void make("bind")} disabled={working || bindTitle !== null} title={bindTitle ?? "Make this the bound quote of its term"}>
@@ -472,25 +471,6 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
         </span>
       )}
     </AppHeader>
-  )
-}
-
-/** The day an endorsement takes effect on, in the bar. */
-function EffectiveDate({ effective, period: [first, last], disabled }: { effective: string; period: Period; disabled: boolean }) {
-  return (
-    <label className="flex flex-col gap-1 text-[10px]" style={{ color: "var(--text-secondary)" }}>
-      Effective date
-      <input
-        type="date"
-        value={effective}
-        min={first ?? undefined}
-        max={last ?? undefined}
-        disabled={disabled}
-        onChange={(event) => useOpenQuoteStore.getState().setEffective(event.target.value)}
-        className="focus-ring rounded px-1 py-0.5 text-[12px]"
-        style={{ background: "var(--bg-input)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
-      />
-    </label>
   )
 }
 

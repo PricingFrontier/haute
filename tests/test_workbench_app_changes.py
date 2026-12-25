@@ -18,7 +18,6 @@ from openpyxl import load_workbook
 
 import haute._workbench_app as workbench_app
 from haute._project_context import current_project
-from haute._workbench_amounts import charged_of
 from tests._project import use_project
 from tests._workbench_impact_apps import (
     amounts_code,
@@ -56,19 +55,20 @@ def shown(premium: float, **fee: float) -> dict[str, Any]:
 
 
 def _charged(answer: dict[str, Any]) -> dict[str, float | None]:
-    """What a priced or saved *answer* says each field charges, and the total."""
-    lines = {line["field"]: line["charged"] for line in answer["charge"]["lines"]}
-    return {**lines, "total": answer["charge"]["total"]}
+    """What a priced or saved *answer* charges, and the total."""
+    charge = answer["charge"]
+    lines = {name: charge[name]["charged"] for name in ("premium", "fee")}
+    return {**lines, "total": charge["total"]}
 
 
 def as_shown(answer: dict[str, Any]) -> dict[str, float | None]:
     """The same as a page that shows it sends it back with a save."""
-    return {charged_of(name): amount for name, amount in _charged(answer).items()}
+    return {f"{name}_charged": amount for name, amount in _charged(answer).items()}
 
 
 def charging(**amounts: float) -> Any:
     """What an entry charging *amounts* and nothing else answers."""
-    held = {"full_term_premium": 0.0, "fee": 0.0, **amounts}
+    held = {"premium": 0.0, "fee": 0.0, **amounts}
     return {**held, "total": pytest.approx(sum(amounts.values()))}
 
 
@@ -145,7 +145,7 @@ def test_an_mta_is_made_priced_saved_and_actioned_on_the_version_it_changes(page
     priced = _ok(_price(page, changed(), entry=_entry(made)))
     premium = round(300 * LEFT, 2)
     assert priced["tables"]["pricing_output"][0]["premium"] == 800.0
-    assert _charged(priced) == charging(full_term_premium=premium)
+    assert _charged(priced) == charging(premium=premium)
     # On the rates of its own day both are a tenth dearer.
     assert priced["charge"]["other"] == {
         "rates_basis": "Effective date",
@@ -164,7 +164,7 @@ def test_an_mta_is_made_priced_saved_and_actioned_on_the_version_it_changes(page
 
     sent = {"shown": priced["tables"], "shown_charge": as_shown(priced)}
     saved = _ok(page.save(made, values=changed(), **sent))
-    assert (saved["moved"], _charged(saved)) == (False, charging(full_term_premium=premium))
+    assert (saved["moved"], _charged(saved)) == (False, charging(premium=premium))
     # A save prices the rates chosen alone.
     assert saved["charge"]["other"] is None
 
@@ -187,8 +187,8 @@ def test_an_mta_at_its_own_days_rates_with_a_fee_and_an_amount_typed_over(page: 
     saved = _ok(page.save(made, values=values, shown=priced["tables"]))
 
     # The pipeline's fee of 20 is a new quote's.
-    assert _charged(priced) == _charged(saved) == charging(full_term_premium=200.0, fee=25.0)
-    assert priced["charge"]["lines"][0]["worked_out"] == round(330 * LEFT, 2)
+    assert _charged(priced) == _charged(saved) == charging(premium=200.0, fee=25.0)
+    assert priced["charge"]["premium"]["worked_out"] == round(330 * LEFT, 2)
     # What prices it says whose rates.
     assert priced["request"]["transaction_details"]["rating_date"] == "2027-03-01"
     assert saved["values"]["transaction_details"][0]["fee"] == "25"
@@ -220,7 +220,7 @@ def test_a_cancellation_refunds_what_is_unused_with_no_pipeline_and_no_price(
     monkeypatch.setattr(workbench_app, "score_graph", fails)
     typed = changed(cancellation_reason="Sold")
     opened = _ok(_change(page, bound, typed, "cancellation"))
-    made, refund = opened["quote"], charging(full_term_premium=-round(500 * LEFT, 2))
+    made, refund = opened["quote"], charging(premium=-round(500 * LEFT, 2))
     assert _charged(opened) == refund
 
     # Whatever its sheets send, but for its date, its reason and what it charges.
@@ -233,7 +233,7 @@ def test_a_cancellation_refunds_what_is_unused_with_no_pipeline_and_no_price(
     assert priced["request"]["policy_details"]["exposure"] == 1000.0
     assert priced["request"]["transaction_details"]["transaction_type"] == "cancellation"
     # Its own fee of 25, and the policy's 20 back.
-    later = charging(full_term_premium=-round(500 * 214 / 365, 2), fee=25.0 - 20.0)
+    later = charging(premium=-round(500 * 214 / 365, 2), fee=25.0 - 20.0)
     assert _charged(priced) == _charged(saved) == later
     assert saved["values"]["policy_details"][0]["exposure"] == "1000"
     assert (saved["quote"]["priced_release"], saved["moved"]) == (None, False)
@@ -318,8 +318,8 @@ def test_old_details_that_cannot_be_priced_say_why_and_the_mta_is_saved(
     priced = _ok(_price(page, changed(), entry=_entry(made)))
 
     assert priced["tables"]["pricing_output"][0]["premium"] == 800.0
-    assert _charged(priced) == {**charging(), "full_term_premium": None, "total": None}
-    [premium] = [line for line in priced["charge"]["lines"] if line["field"] == "full_term_premium"]
+    assert _charged(priced) == {**charging(), "premium": None, "total": None}
+    premium = priced["charge"]["premium"]
     # As the page says of any pricing that failed: an incident, never the pipeline's words.
     assert "no rate" not in premium["why"] and "incident" in premium["why"].lower()
     assert priced["charge"]["other"]["total"] is None
@@ -357,7 +357,7 @@ def test_the_other_rates_failing_or_hanging_leave_what_the_mta_charges(
             let_go.set()
 
     for answer in (failed, hung):
-        assert _charged(answer) == charging(full_term_premium=round(300 * LEFT, 2))
+        assert _charged(answer) == charging(premium=round(300 * LEFT, 2))
         assert answer["charge"]["other"]["total"] is None
     assert hung["charge"]["other"]["why"] == "it took too long"
     assert "incident" in failed["charge"]["other"]["why"].lower()
@@ -400,17 +400,18 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
         "exposure": 1000.0,
         "mileage": MILEAGE,
     }
-    assert previous["priced"] == {"full_term_premium": 500.0}
+    assert previous["full_term_premium"] == 500.0
     [term] = previous["charges"]
-    assert (term["option"], term["from"], term["amounts"]["full_term_premium"]) == (
-        1,
-        YEAR["inception_date"],
-        500.0,
-    )
+    assert term == {
+        "option": 1,
+        "from": YEAR["inception_date"],
+        "premium_charged": 500.0,
+        "fee_charged": 20.0,
+    }
     # Sent beside the values, it charges what the app that keeps the quote says it does, the
     # rates it is not at left out, as nobody chooses there.
     given = _ok(_price(page, {**changed(), **_identified(made)}, previous=previous))
-    assert _charged(given) == charging(full_term_premium=round(300 * LEFT, 2))
+    assert _charged(given) == charging(premium=round(300 * LEFT, 2))
     assert given["charge"]["other"] is None
     # An app of an earlier Haute gives a version holding no charges, which none is worked out by.
     earlier = {"inputs": previous["inputs"], "outputs": {"pricing_output": {"premium": 500.0}}}
@@ -423,7 +424,7 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
     unreadable = {**previous, "inputs": {**previous["inputs"], "policy_details": {"mileage": "x"}}}
     # A version this release cannot read leaves the premium not worked out, saying why.
     misfit = _ok(_price(page, {**changed(), **_identified(made)}, previous=unreadable))
-    [premium] = [line for line in misfit["charge"]["lines"] if line["field"] == "full_term_premium"]
+    premium = misfit["charge"]["premium"]
     assert premium["charged"] is None and "policy_details.mileage is 'x'" in premium["why"]
     refused = page.client.get(f"{address(bound)}/previous", headers=ANA)
     assert refused.status_code == 422 and "changes no policy" in refused.text
@@ -458,7 +459,7 @@ def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_p
         bound = _ok(page.change(final, "bind", operation=page.key()))["quote"]
         mta = _ok(_change(page, bound, sheets, "mta"))["quote"]
         priced = _ok(_price(page, sheets, entry=_entry(mta)))
-        assert _charged(priced) == charging(full_term_premium=round(300 * LEFT, 2))
+        assert _charged(priced) == charging(premium=round(300 * LEFT, 2))
         previous = _ok(client.get(f"{address(mta)}/previous", headers=ANA))
 
     after = written_release(tmp_path / "after", _covering("fire"), CODE)

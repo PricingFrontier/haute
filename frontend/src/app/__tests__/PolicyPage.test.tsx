@@ -57,7 +57,9 @@ const Shown = ({ reference }: { reference: string }) => (
 )
 const row = (label: string) => screen.getByTestId(`entry-${label}`)
 /** What each cell of the entry labelled `label` says, but for its buttons. */
-const cells = (label: string) => [...row(label).querySelectorAll("td")].slice(0, 8).map((cell) => cell.textContent)
+const cells = (label: string) => [...row(label).querySelectorAll("td")].slice(0, 6).map((cell) => cell.textContent)
+/** Each term's table shown, by its name, with how many entries it holds. */
+const tables = () => screen.getAllByRole("table").map((table) => [table.getAttribute("aria-label"), within(table).getAllByTestId(/^entry-/).length])
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }))
 const answerQuestion = (name: string) => fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name }))
 /** Pick `item` from the menu of the row of the entry labelled `label`. */
@@ -96,7 +98,7 @@ describe("PolicyPage", () => {
     window.localStorage.clear()
   })
 
-  it("shows who a policy is for, where it stands, what is in force and every entry of each term", async () => {
+  it("shows who a policy is for, where it stands and every entry of each term", async () => {
     const other = option({ option: 2, bound_option: 1, current_option: 3, assignee: "jo@example.com" }, { validation_passed: false })
     const mta = changeQuote({ option: 3, stage: "actioned", current_option: 3, endorsements: 2 })
     const stale = changeQuote({ option: 4, current_option: 3, out_of_date: "ABC-1/3 was actioned since", endorsements: 1 })
@@ -106,33 +108,71 @@ describe("PolicyPage", () => {
 
     expect(fetchAppPolicy).toHaveBeenCalledWith("ABC-1")
     const header = screen.getByTestId("policy-head")
-    expect(within(header).getByRole("heading", { name: "ABC-1" })).toBeInTheDocument()
+    expect(within(header).getByRole("heading", { name: "Quote reference ABC-1" })).toBeInTheDocument()
     expect(within(header).getByTestId("status-bound")).toHaveTextContent("Bound")
-    expect(header).toHaveTextContent("Acme · Marsh")
-    expect(header).toHaveTextContent(`${dayText("2026-01-01")} to ${dayText("2026-12-31")}`)
-    expect(screen.getByTestId("policy-in-force")).toHaveTextContent("In force today: Option 1 (ABC-1/1)")
+    expect(header).toHaveTextContent("Insured Acme")
+    expect(header).toHaveTextContent("Broker Marsh")
 
-    // Each term's entries in the order they were made, the newest term first.
-    expect(screen.getAllByRole("table").map((table) => [table.getAttribute("aria-label"), within(table).getAllByTestId(/^entry-/).length])).toEqual([["Term 2", 1], ["Term 1", 4]])
+    // Each term's entries in the order they were made, the archived one on a screen of its own.
+    expect(tables()).toEqual([["Term 1", 4]])
+    expect(cells("ABC-1/1")).toEqual(["1", "Quote", "Bound", dayText("2026-01-01"), "", "You"])
+    expect(cells("ABC-1/2")).toEqual(["2", "Quote", "Draft", dayText("2026-01-01"), "1 Fail", "jo@example.com"])
+    expect(cells("ABC-1/3")).toEqual(["3", "MTA · 2 amendments", "Actioned", dayText("2026-08-08"), "Pass", "You"])
+    expect(cells("ABC-1/4")).toEqual(["4", "MTA · 1 amendment", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "Pass", "You"])
+    // The version the term stands at has a border: the MTA actioned, not the quote it changed, and none in a term with nothing bound.
+    expect(screen.getAllByTestId(/^entry-/).filter((each) => each.style.outline !== "").map((each) => each.getAttribute("data-testid"))).toEqual(["entry-ABC-1/3"])
+    expect(row("ABC-1/3")).toHaveAttribute("aria-current", "true")
+    // Option 1, saved before the store held whether it passes, says neither.
+    expect(within(row("ABC-1/2")).getByText("1 Fail")).toHaveStyle({ color: "var(--danger-text)" })
+    expect(within(row("ABC-1/3")).getByText("Pass")).toHaveStyle({ color: "var(--success)" })
+
+    press("Archive (1)")
+    expect(tables()).toEqual([["Term 2", 1]])
     expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dayText("2027-01-01")} to —`)
-    expect(cells("ABC-1/1")).toEqual(["Option 1", "ABC-1", "1", "Quote", "Bound", dayText("2026-01-01"), "", "You"])
-    expect(cells("ABC-1/2")).toEqual(["Option 2", "ABC-1", "2", "Quote", "Draft", dayText("2026-01-01"), "", "jo@example.com"])
-    expect(cells("ABC-1/3")).toEqual(["MTA 1 · 2 amendments", "ABC-1", "3", "MTA", "Actioned", dayText("2026-08-08"), "", "You"])
-    expect(cells("ABC-1/4")).toEqual(["MTA 2 · 1 amendment", "ABC-1", "4", "MTA", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "", "You"])
-    expect(cells("ABC-1/5")).toEqual(["Option 1", "ABC-1", "5", "Quote", "DraftArchived", dayText("2027-01-01"), "", "You"])
-    // A quote saved before the store held whether it passes says neither.
-    expect([1, 2, 3].map((each) => within(row(`ABC-1/${each}`)).queryByRole("img")?.getAttribute("aria-label"))).toEqual([undefined, "Validation failed", "Validation passed"])
+    expect(cells("ABC-1/5")).toEqual(["5", "Quote", "DraftArchived", dayText("2027-01-01"), "", "You"])
+    press("Back")
+    expect(tables()).toEqual([["Term 1", 4]])
   })
 
-  it.each([
-    ["nothing in force before it begins or after it ends", BOUND, {}, "Nothing in force today"],
-    ["nothing said of a policy not yet bound", option(), {}, null],
-  ])("says %s", async (_, quote, overrides, said) => {
-    await show(policyOf([quote], overrides))
-    expect(screen.queryByTestId("policy-in-force")?.textContent ?? null).toBe(said)
+  it("moves an entry to the archive's screen as it is archived and back as it is restored, opening on the archive where all are", async () => {
+    vi.mocked(changeAppQuote).mockResolvedValue(changed({ reference: "ABC-1", version: 2 }))
+    const [one, two] = [option(), option({ option: 2 })]
+    const put = { ...two, archived: true }
+    await show(policyOf([one, two]))
+    expect(screen.getByRole("button", { name: "Archive (0)" })).toBeDisabled()
+
+    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([one, put]))
+    press("Archive ABC-1/2")
+    await screen.findByRole("button", { name: "Archive (1)" })
+    expect(tables()).toEqual([["Term 1", 1]])
+    press("Archive (1)")
+    expect(row("ABC-1/2")).toBeInTheDocument()
+
+    // Its last one restored, the options are back.
+    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([one, two]))
+    press("Restore ABC-1/2")
+    await screen.findByRole("button", { name: "Archive (0)" })
+    expect(tables()).toEqual([["Term 1", 2]])
+
+    cleanup()
+    await show(policyOf([put]))
+    expect(row("ABC-1/2")).toBeInTheDocument()
+    press("Back")
+    expect(screen.getByText("Everything here is archived.")).toBeInTheDocument()
   })
 
-  it("dates a policy and each term by what it stands at, and by one archived only when all are", async () => {
+  it.each([[1, "1 Fail"], [3, "3 Fails"], [0, "Fail"]])("says how many checks an entry fails, %i as %s", async (failing, said) => {
+    const policy = policyOf([option({}, { validation_passed: false })])
+    await show({ ...policy, entries: policy.entries.map((entry) => ({ ...entry, failing })) })
+    expect(within(row("ABC-1/1")).getByText(said)).toBeInTheDocument()
+  })
+
+  it("is headed by its quote's name where it holds no insured or broker", async () => {
+    await show(policyOf([option({}, { insured: null, broker: null, quote_name: "Fleet" })]))
+    expect(screen.getByTestId("policy-head")).toHaveTextContent("Quote name Fleet")
+  })
+
+  it("dates each term by what it stands at, and by one archived only when all are", async () => {
     const dated = (option_: number, year: number, more: Partial<WorkbenchAppPolicyQuote> = {}) =>
       option({ option: option_, saved_at: `2026-0${option_}-01T09:00:00Z`, ...more }, { inception_date: `${year}-01-01`, expiry_date: `${year}-12-31` })
     const dates = (year: number) => `${dayText(`${year}-01-01`)} to ${dayText(`${year}-12-31`)}`
@@ -140,8 +180,8 @@ describe("PolicyPage", () => {
     const entries = [dated(1, 2027), dated(2, 2026), dated(3, 2028, { archived: true }), dated(4, 2030, { ...later, archived: true }), dated(5, 2029, { ...later, archived: true })]
     await show(policyOf(entries, { leads: 2 }))
 
-    expect(screen.getByTestId("policy-head")).toHaveTextContent(dates(2026))
     expect(screen.getByTestId("term-1")).toHaveTextContent(`Term 1${dates(2026)}`)
+    press("Archive (3)")
     expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dates(2029)}`)
   })
 
@@ -178,7 +218,7 @@ describe("PolicyPage", () => {
   it("reads an entry from its row's Read and edits it from Edit, the row itself opening nothing", async () => {
     await show(policyOf([BOUND]))
 
-    fireEvent.click(within(row("ABC-1/1")).getByText("ABC-1"))
+    fireEvent.click(within(row("ABC-1/1")).getByText("Quote"))
     expect(window.location.pathname).toBe("/policies/ABC-1")
     fireEvent.click(screen.getByRole("button", { name: "Read ABC-1/1" }))
     expect(window.location.pathname).toBe("/quotes/ABC-1/1")
@@ -224,7 +264,7 @@ describe("PolicyPage", () => {
     expect(await at(cancelled)).toEqual(["A cancellation is actioned, not marked final", "A cancellation is actioned, not bound", "ABC-1/2 is actioned already", "The policy is cancelled", "A cancellation is actioned, not bound", null])
     // What the entry says of where it stands is all in its row: the head does nothing.
     await show(policyOf([BOUND]))
-    expect(within(screen.getByTestId("policy-head")).queryAllByRole("button")).toEqual([])
+    expect(within(screen.getByTestId("policy-head")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Archive (0)"])
   })
 
   it("closes a quote of its own that is not bound, and gives a closed one no way on but Amend", async () => {
@@ -411,7 +451,8 @@ describe("PolicyPage", () => {
     useAppStore.setState({ form: { ...sheets, schema: { tables: [detailsTable({}, "policy_number"), ...sheets.schema.tables] } } })
     await show(policyOf([option()]))
 
-    expect(screen.getByRole("columnheader", { name: "Policy number" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Policy number ABC-1" })).toBeInTheDocument()
+    expect(screen.queryByRole("columnheader", { name: "Policy number" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))
     expect(screen.getByRole("menuitem", { name: "Create alternative" })).toHaveAttribute("title", "A new option under this policy number, from this quote's values")
   })
@@ -490,22 +531,24 @@ describe("PolicyPage", () => {
 
     vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([option({ reference: "XYZ-2" })]))
     view.rerender(<Shown reference="XYZ-2" />)
-    await screen.findByRole("heading", { name: "XYZ-2" })
+    await screen.findByRole("heading", { name: "Quote reference XYZ-2" })
     vi.mocked(fetchAppPolicy).mockClear()
     await act(async () => fireEvent.click(undo))
 
     expect(changeAppQuote).toHaveBeenCalledTimes(2)
     expect(fetchAppPolicy).not.toHaveBeenCalled()
-    expect(screen.getByRole("heading", { name: "XYZ-2" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Quote reference XYZ-2" })).toBeInTheDocument()
   })
 
   it("restores an archived entry, and says when one could not be archived", async () => {
     vi.mocked(changeAppQuote).mockResolvedValueOnce(changed({ reference: "ABC-1", version: 2 })).mockRejectedValueOnce(new ApiError("HTTP 409", 409, "moved", {}, { message: "ABC-1/2 has changed" }))
     await show(policyOf([option({ archived: true }), option({ option: 2 })]))
 
+    press("Archive (1)")
     press("Restore ABC-1/1")
     expect(await screen.findByText("Restored ABC-1/1")).toBeInTheDocument()
     expect(changeAppQuote).toHaveBeenCalledWith("ABC-1", 1, "restore", 1, {})
+    press("Back")
     press("Archive ABC-1/2")
     expect(await screen.findByText("Could not archive ABC-1/2: ABC-1/2 has changed")).toBeInTheDocument()
   })
@@ -519,9 +562,9 @@ describe("PolicyPage", () => {
   })
 
   it("leads back to the list as it was last shown", async () => {
-    routeOf({ pathname: "/", search: "?view=mine&q=acme" })
+    routeOf({ pathname: "/", search: "?status=bound&q=acme" })
     await show(policyOf([BOUND]))
-    expect(screen.getByRole("link", { name: "Quotes" })).toHaveAttribute("href", "/?view=mine&q=acme")
+    expect(screen.getByRole("link", { name: "Quotes" })).toHaveAttribute("href", "/?status=bound&q=acme")
   })
 
   it("says a reference the app keeps nothing under is none of its own", async () => {

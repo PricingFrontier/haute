@@ -1,6 +1,6 @@
 """``transaction_details``, Haute's own table of what each quote charges (specs/workbench): what
-the form holds of it, the names and charges it refuses, who types which column, and its file,
-held to the examples the view's copy of the rules is held to."""
+the form holds of it, what it refuses, who types which column, how a project's own columns there
+behave, and its file, held to the examples the view's copy of the rules is held to."""
 
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ import pytest
 from pydantic import ValidationError
 
 from haute._workbench_amounts import (
+    CHARGE_NAMES,
+    HAUTE_NAMES,
+    MONEY,
     TRANSACTION_NAME,
-    Charge,
+    WORKED_OUT,
     TransactionType,
-    amount_kind,
-    charge_problem,
-    field_name_problem,
-    made_columns,
+    priced_on,
     unread_on,
 )
 from haute._workbench_charge import rounded_amount
@@ -68,8 +68,8 @@ ENTRY = [
     "cancelled_from_inception",
     "cancellation_reason",
 ]
-LEVY = {"name": "levy", "charge": {"charged": "term"}}
-SURVEY = {"name": "survey_fee", "charge": {"charged": "once", "on": ["new"]}}
+LEVY = {"name": "levy", "type": "float"}
+DAYS = {"name": "laid_up_days", "type": "int"}
 
 
 def form_with(given: dict[str, Any] | None, *others: dict[str, Any]) -> FormSpec:
@@ -82,7 +82,7 @@ def form_with(given: dict[str, Any] | None, *others: dict[str, Any]) -> FormSpec
     return FormSpec.model_validate(data)
 
 
-def amounts_of(form: FormSpec) -> SchemaTable:
+def transaction_of(form: FormSpec) -> SchemaTable:
     second = form.data_schema.tables[1]
     assert second.name == TRANSACTION_NAME
     return second
@@ -94,22 +94,26 @@ EXAMPLE = form_with(TABLE["given"])
 # ── What a form holds ─────────────────────────────────────────────────────────
 
 
-def test_the_table_holds_its_fields_and_the_columns_haute_makes() -> None:
-    table = amounts_of(EXAMPLE)
+def test_the_table_leads_with_hautes_columns_and_holds_the_projects_own_after_them() -> None:
+    table = transaction_of(EXAMPLE)
     assert [column.name for column in table.inputs] == [*IDENTITY, *TABLE["inputs"]]
     assert [column.name for column in table.outputs] == TABLE["outputs"]
     assert table.rows == "one"
     held = {column.name: column for column in table.columns}
-    # An amount has the premium's decimal places, whatever its field was given, and shows as
-    # its field does.
-    decimals = {c.decimal_places for c in table.columns[2:] if c.type == "float"}
-    assert decimals == {TABLE["decimal_places"]}
-    assert {name: held[name].number_format for name in TABLE["shown_as"]} == TABLE["shown_as"]
+    assert {name for name in held if name not in (*IDENTITY, *HAUTE_NAMES)} == set(TABLE["own"])
+    # Every amount shows as the premium does, and a project's own column as its own settings say.
+    shown = {
+        name: {key: getattr(held[name], key) for key in settings}
+        for name, settings in TABLE["shown_as"].items()
+    }
+    assert shown == TABLE["shown_as"]
+    assert MONEY == TABLE["shown_as"].keys() - set(TABLE["own"])
     assert (held["full_term_premium"].label, held["levy"].label) == (
         "Full-term premium",
         "Fire levy",
     )
-    assert (held["refund_fees"].type, held["override_reason"].type) == ("bool", "str")
+    types = {name: held[name].type for name in ("refund_fees", "override_reason", "laid_up_days")}
+    assert types == {"refund_fees": "bool", "override_reason": "str", "laid_up_days": "int"}
 
 
 def test_a_form_from_before_the_table_takes_it_after_quote_details() -> None:
@@ -117,8 +121,9 @@ def test_a_form_from_before_the_table_takes_it_after_quote_details() -> None:
     form = form_with(None, own)
     names = [table.name for table in form.data_schema.tables]
     assert names == [QUOTE_DETAILS_NAME, TRANSACTION_NAME, "policy"]
-    assert amounts_of(form) == amounts_of(blank_form("Marine"))
-    assert {column.decimal_places for column in amounts_of(form).outputs} == {2}
+    assert transaction_of(form) == transaction_of(blank_form("Marine"))
+    made = transaction_of(form)
+    assert {column.decimal_places for column in made.columns if column.name in MONEY} == {2}
 
 
 def test_the_table_is_put_second_wherever_a_form_holds_it() -> None:
@@ -133,9 +138,9 @@ def test_a_form_reads_back_as_it_was_written(reference: str) -> None:
     for table in data["schema"]["tables"]:
         table["inputs"][0]["name"] = reference
     form = FormSpec.model_validate(data)
-    table = amounts_of(form)
+    table = transaction_of(form)
     assert [column.name for column in table.inputs[:2]] == [reference, "quote_option"]
-    assert table.inputs[2:] == amounts_of(EXAMPLE).inputs[2:]
+    assert table.inputs[2:] == transaction_of(EXAMPLE).inputs[2:]
     assert FormSpec.model_validate(form.model_dump(by_alias=True)) == form
     assert FormSpec.model_validate(json.loads(render_form(form))).data_schema == form.data_schema
 
@@ -166,97 +171,44 @@ def refusal(given: dict[str, Any], *others: dict[str, Any]) -> str:
     ("given", "said"),
     [
         (
-            {"inputs": [{"name": "sum_insured", "type": "float"}]},
-            "sum_insured is no field of it, as it does not say how it is charged: a table of "
-            "the project's own takes another name",
-        ),
-        (
             {"rows": "many", "inputs": [{"name": "line", "type": "int", "index": "numbered"}]},
             "one row for each: name yours otherwise",
         ),
+        ({"inputs": [{"name": "fee", "type": "int"}]}, "transaction_details.fee is Haute's"),
         (
-            {"outputs": [{"name": "total", "charge": {"charged": "term"}}]},
-            "transaction_details.total cannot be named so: Haute makes total_charged",
+            {"outputs": [{"name": "full_term_premium", "type": "str"}]},
+            "transaction_details.full_term_premium is Haute's, and what it holds is not changed",
         ),
         (
-            {"outputs": [LEVY, {"name": "levy_charged", "charge": {"charged": "term"}}]},
-            "transaction_details already has a column named levy_charged",
+            {"inputs": [{"name": "full_term_premium", "type": "float"}]},
+            "already has a column named full_term_premium, so it takes no other named",
         ),
-        ({"outputs": [LEVY | {"type": "int"}]}, "levy is an amount, so it is a Decimal"),
-        ({"inputs": [LEVY]}, "levy is typed, so it is charged once"),
+        ({"outputs": [LEVY, LEVY | {"name": "Levy"}]}, "already has a column named levy"),
+        ({"outputs": [LEVY | {"name": "Fee"}]}, "already has a column named fee"),
         (
-            {
-                "outputs": [
-                    {"name": "notice", "charge": {"charged": "once", "on": ["cancellation"]}}
-                ]
-            },
-            "notice is an output, and no pipeline runs on a cancellation",
+            {"outputs": [LEVY | {"name": "quote_option"}]},
+            "transaction_details already has a column named quote_option",
         ),
-        (
-            {"inputs": [{"name": "notice", "charge": {"charged": "once"}}]},
-            "notice is charged once, so it says on what",
-        ),
-        (
-            {"inputs": [{"name": "full_term_premium"}]},
-            "full_term_premium is Haute's, one of its outputs",
-        ),
-        (
-            {
-                "outputs": [
-                    {"name": "full_term_premium", "charge": {"charged": "once", "on": ["new"]}}
-                ]
-            },
-            "full_term_premium is Haute's, and how it is charged is not changed",
-        ),
-        ({"outputs": [LEVY | {"required": True, "min": 1}]}, "levy takes no required, min"),
         ({"inputs": [{"name": "fee", "options": ["25"]}]}, "fee takes no options"),
-        ({"outputs": [{"name": "fee"}]}, "fee is Haute's, one of its inputs"),
+        ({"inputs": [{"name": "premium_override", "min": 0}]}, "premium_override takes no min"),
         (
-            {"inputs": [SURVEY | {"cancellation_default": "50"}]},
-            "survey_fee holds a default for cancellations, which only a field of "
-            "transaction_details typed on MTAs too takes",
+            {"inputs": [{"name": "premium_charged", "default_value": "5"}]},
+            "premium_charged takes no default_value",
         ),
         (
-            {"outputs": [LEVY | {"cancellation_default": "50"}]},
-            "levy holds a default for cancellations",
+            {"inputs": [DAYS | {"cancellation_default": "50"}]},
+            "laid_up_days holds a default for cancellations, which only transaction_details.fee "
+            "takes",
         ),
     ],
 )
-def test_what_is_no_field_is_refused(given: dict[str, Any], said: str) -> None:
+def test_what_is_not_the_table_haute_gives_is_refused(given: dict[str, Any], said: str) -> None:
     assert said in refusal(given)
 
 
-def test_what_a_field_charges_is_found_by_the_columns_made_for_it() -> None:
-    """The full-term premium's are the premium's, as what an entry charges is no full-term one."""
-    made = [column.name for column in made_columns(["full_term_premium", "levy"])]
-    assert made[:4] == ["premium_override", "premium_charged", "levy_override", "levy_charged"]
-    fields = dict.fromkeys(("full_term_premium", "levy"), True)
-    kinds = [amount_kind(name, fields) for name in ("full_term_premium", *made[:4])]
-    assert kinds == ["priced", "typed", "worked_out", "typed", "worked_out"]
-    assert amount_kind("full_term_premium_charged", fields) is None
-
-
-def test_a_field_named_as_the_quotes_identity_is_refused_not_dropped() -> None:
-    levy = LEVY | {"name": "quote_option"}
-    assert "already has a column named quote_option" in refusal({"outputs": [levy]})
-
-
-def test_only_a_field_of_the_table_says_how_it_is_charged() -> None:
-    own = {"name": "policy", "rows": "one", "outputs": [LEVY | {"type": "float"}]}
-    assert "policy.levy says how it is charged, which only a field of" in refusal({}, own)
-
-
-@pytest.mark.parametrize("case", EXAMPLES["names"], ids=lambda case: case["name"][:30])
-def test_a_fields_name_leaves_every_column_its_own(case: dict[str, Any]) -> None:
-    standard = ["full_term_premium", "fee"]
-    problem = field_name_problem(case["name"], [*standard, *case["beside"]], IDENTITY, 63)
-    assert problem == case["taken"]
-
-
-@pytest.mark.parametrize("case", EXAMPLES["charges"])
-def test_how_a_field_can_be_charged(case: dict[str, Any]) -> None:
-    charge = Charge.model_validate(case["charge"])
-    assert charge_problem(charge, output=case["output"]) == case["problem"]
+def test_only_the_fee_holds_a_default_for_cancellations() -> None:
+    own = {"name": "policy", "rows": "one", "inputs": [DAYS | {"cancellation_default": "50"}]}
+    assert "policy.laid_up_days holds a default for cancellations" in refusal({}, own)
 
 
 def _saying(column: str, **settings: Any) -> dict[str, Any]:
@@ -273,19 +225,17 @@ def test_a_cancellations_reason_takes_a_label_and_allowed_values(tmp_path: Path)
         "options_source": {"file": "reasons.csv", "column": "reason"},
     }
     form = FormSpec.model_validate(_saying("cancellation_reason", label="Why", **allowed))
-    held = {column.name: column for column in amounts_of(form).inputs}
+    held = {column.name: column for column in transaction_of(form).inputs}
     reason = held["cancellation_reason"]
     assert (reason.label, reason.options) == ("Why", ["Sold", "Not taken up"])
     files = folder_files(form, tmp_path)
-    assert json.loads(files["schema/transaction_details.json"])["columns"] == [
-        {
-            "name": "cancellation_reason",
-            "label": "Why",
-            "options_source": {"file": "reasons.csv", "column": "reason"},
-        }
-    ]
+    assert json.loads(files["schema/transaction_details.json"])["columns"][0] == {
+        "name": "cancellation_reason",
+        "label": "Why",
+        "options_source": {"file": "reasons.csv", "column": "reason"},
+    }
     read, _ = form_from_files(config(tmp_path), files, lambda *_: ["Sold", "Not taken up"])
-    assert amounts_of(read) == amounts_of(form)
+    assert transaction_of(read) == transaction_of(form)
 
 
 @pytest.mark.parametrize(
@@ -324,23 +274,22 @@ def test_a_setting_a_column_saying_what_an_entry_is_does_not_take_is_refused(
 # ── Who fills each column ─────────────────────────────────────────────────────
 
 
-def test_each_column_is_typed_priced_or_worked_out() -> None:
-    table = amounts_of(EXAMPLE)
-    fields = {name: table.is_output(name) for name in table.amounts}
-    assert {name: amount_kind(name, fields) for name in TABLE["kinds"]} == TABLE["kinds"]
-    made = {name for name, kind in TABLE["kinds"].items() if kind == "worked_out"}
-    assert {name for name in TABLE["kinds"] if worked_out(table, name)} == made
+def test_which_columns_haute_works_out() -> None:
+    table = transaction_of(EXAMPLE)
+    asked = [name for name in TABLE["typed_on"] if worked_out(table, name)]
+    assert asked == TABLE["worked_out"]
+    assert WORKED_OUT == set(asked)
 
 
 def test_which_entries_each_column_is_typed_on() -> None:
-    details, amounts = EXAMPLE.data_schema.tables
+    details, transaction = EXAMPLE.data_schema.tables
 
     def answered(table: SchemaTable, names: dict[str, Any]) -> dict[str, Any]:
         held = {name: typed_on(table, name) for name in names}
         return {name: None if on is None else sorted(on) for name, on in held.items()}
 
     for table, typed in (
-        (amounts, TABLE["typed_on"]),
+        (transaction, TABLE["typed_on"]),
         (details, EXAMPLES["quote_details"]["typed_on"]),
     ):
         asked = {name: None if on is None else sorted(on) for name, on in typed.items()}
@@ -348,8 +297,10 @@ def test_which_entries_each_column_is_typed_on() -> None:
 
 
 def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
-    # The quote's identity, what it is and whose rates price it are typed on none.
-    set_by_haute = {name for name, on in TABLE["typed_on"].items() if on is None}
+    # The quote's identity, what it is and whose rates price it are typed on none, and a
+    # project's own is typed as any other table's is.
+    ordinary = {name for name, on in TABLE["typed_on"].items() if on is None}
+    outputs = set(TABLE["outputs"])
     for kind in ("new", "mta", "cancellation"):
         locked = {
             name
@@ -357,34 +308,39 @@ def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
             if table == TRANSACTION_NAME
         }
         asked = {n for n, on in TABLE["typed_on"].items() if on is not None and kind not in on}
-        assert locked & TABLE["typed_on"].keys() - set_by_haute == asked - set(TABLE["outputs"])
+        assert locked - ordinary == asked - outputs
+        # A cancellation holds the version's.
+        own = set(TABLE["own"]) - outputs
+        assert locked & own == (own if kind == "cancellation" else set())
         empty = {
             name
             for table, name in untyped_inputs(EXAMPLE.data_schema, kind)
             if table == TRANSACTION_NAME
         }
         # What Haute works out is of every entry, though nobody types it.
-        assert empty & {"premium_charged", "total_charged"} == set()
-        typed = {name for name in locked if not worked_out(amounts_of(EXAMPLE), name)}
-        assert empty == typed - set_by_haute
+        assert empty == asked - outputs - set(TABLE["worked_out"])
 
 
 # ── In the pipeline and in a request ──────────────────────────────────────────
 
 
-def test_the_pipeline_reads_what_the_entry_is_and_fills_the_outputs() -> None:
+def test_the_pipeline_reads_what_the_entry_is_and_the_projects_inputs_and_no_charge() -> None:
     [_, sent] = input_tables(EXAMPLE)
     assert [column.name for column in sent.columns] == [
         *IDENTITY,
-        *(name for name in TABLE["inputs"] if not name.endswith("_charged")),
+        *(name for name in TABLE["inputs"] if name not in TABLE["worked_out"]),
     ]
     [_, read] = port_tables(pipeline_tables(EXAMPLE))
     assert read.port == "transaction_details_input"
-    assert [column.name for column in read.columns] == [*IDENTITY, *ENTRY]
+    own = [name for name in TABLE["inputs"] if name in TABLE["own"]]
+    assert [column.name for column in read.columns] == [*IDENTITY, *ENTRY, *own]
     [outputs] = port_tables(output_tables(EXAMPLE))
     assert outputs.port == "transaction_details_output"
     # The pipeline fills the fee too, on a new quote.
     assert [column.name for column in outputs.columns] == [*IDENTITY, *TABLE["outputs"], "fee"]
+    # Only Haute's amounts are rounded as they enter the table.
+    rounded = {column.name for column in outputs.columns if column.decimal_places is not None}
+    assert rounded == {"full_term_premium", "fee"}
 
 
 def test_a_request_holds_what_is_typed_and_none_of_what_haute_works_out() -> None:
@@ -425,12 +381,15 @@ def test_a_typed_amount_is_rounded_as_it_is_read_and_no_other_number() -> None:
         "premium_override": -0.01,
         "override_reason": "0.005",
     }
+    # A project's own number is what was typed, whatever it is named.
+    own = {TRANSACTION_NAME: [{"survey_charged": "1.2345"}]}
+    assert quote_request(EXAMPLE, own)[TRANSACTION_NAME]["survey_charged"] == 1.2345
 
 
 def test_a_request_holds_nothing_typed_on_another_entry() -> None:
     """Its cells are empty there, a box among them: only on a cancellation is Refund fees one
     left unticked, which is not to refund them."""
-    typed = {name: "10" for name in TABLE["typed_on"] if name.endswith(("fee", "_override"))}
+    typed = {"fee": "10", "premium_override": "10", "laid_up_days": "10"}
     says = {
         "effective_date": "2027-03-01",
         "rates_basis": "Inception",
@@ -445,56 +404,43 @@ def test_a_request_holds_nothing_typed_on_another_entry() -> None:
         }
         request = quote_request(EXAMPLE, values)
         on = {n for n, entries in TABLE["typed_on"].items() if entries and kind in entries}
-        assert request[TRANSACTION_NAME].keys() == {"transaction_type", *on}
+        assert request[TRANSACTION_NAME].keys() == {"transaction_type", "laid_up_days", *on}
         assert request[QUOTE_DETAILS_NAME]["insured"] == "Acme"
 
 
 def test_each_entry_starts_with_the_defaults_of_what_is_typed_on_it() -> None:
     """The fee's an MTA's and a cancellation's own; a new quote's is the pipeline's."""
-    alone = {"charged": "once", "on": ["cancellation"]}
-    fields = [
-        {"name": "fee", "default_value": "25", "cancellation_default": "50"},
-        SURVEY | {"default_value": "40"},
-        {"name": "notice_fee", "default_value": "5", "charge": alone},
-    ]
-    table = amounts_of(form_with({"inputs": fields}))
+    table = transaction_of(EXAMPLE)
 
     def starts(kind: TransactionType) -> dict[str, Any]:
         held = {column.name: starting_value(table, column, kind) for column in table.columns}
         return {name: start for name, start in held.items() if start is not None}
 
-    assert starts("new") == {"survey_fee": "40"}
-    assert starts("mta") == {"fee": "25"}
-    assert starts("cancellation") == {"fee": "50", "notice_fee": "5"}
-
-
-def test_only_a_field_typed_on_mtas_and_cancellations_holds_a_default_for_each() -> None:
-    age = {"name": "age", "type": "int", "cancellation_default": "50"}
-    own = {"name": "policy", "rows": "one", "inputs": [age]}
-    assert "policy.age holds a default for cancellations" in refusal({}, own)
+    assert starts("new") == {"survey_charged": "40"}
+    assert starts("mta") == {"survey_charged": "40", "fee": "25"}
+    assert starts("cancellation") == {"survey_charged": "40", "fee": "50"}
 
 
 def test_the_pipeline_fills_the_fee_on_a_new_quote_and_no_other_input() -> None:
-    table = amounts_of(EXAMPLE)
+    table = transaction_of(EXAMPLE)
     assert [column.name for column in table.priced_inputs()] == ["fee"]
     assert [column.name for column in table.priced_inputs("new")] == ["fee"]
     assert table.priced_inputs("mta") == table.priced_inputs("cancellation") == []
     assert (unread_on("new"), unread_on("mta")) == (frozenset(), {"fee"})
+    assert (priced_on("mta"), priced_on("cancellation")) == ({"full_term_premium"}, frozenset())
 
 
-def test_no_condition_tests_the_fee_which_the_pipeline_fills_after_what_shows_is_decided() -> None:
+def test_a_condition_tests_what_an_entry_is_and_the_projects_columns_and_no_charge() -> None:
     def fits(column: str) -> bool:
         condition = Condition(table=TRANSACTION_NAME, column=column, op="above", values=["0"])
         return condition_fits(EXAMPLE, condition)
 
-    assert [
-        fits(name) for name in ("inspection_fee", "full_term_premium", "fee", "fee_charged")
-    ] == [
-        True,
-        True,
-        False,
-        False,
-    ]
+    assert [name for name in CHARGE_NAMES if fits(name)] == []
+    assert [name for name in TABLE["own"] if fits(name)] == TABLE["own"]
+    basis = Condition(
+        table=TRANSACTION_NAME, column="rates_basis", op="one_of", values=["Inception"]
+    )
+    assert condition_fits(EXAMPLE, basis)
 
 
 # ── The project's file ────────────────────────────────────────────────────────
@@ -504,24 +450,41 @@ def config(tmp_path: Path) -> WorkbenchConfig:
     return WorkbenchConfig(enabled=True, project_root=tmp_path, form="rating/workbench")
 
 
-def test_the_file_holds_what_the_project_sets_and_its_own_fields_alone(tmp_path: Path) -> None:
+def test_the_file_holds_what_the_project_sets_on_hautes_columns_and_its_own(
+    tmp_path: Path,
+) -> None:
     files = folder_files(EXAMPLE, tmp_path)
     assert json.loads(files["form.json"])["schema"] == [QUOTE_DETAILS_NAME, TRANSACTION_NAME]
-    assert json.loads(files["schema/transaction_details.json"]) == {
-        "inputs": [
-            {"name": "fee", "default_value": "25", "cancellation_default": "50"},
-            {"name": "inspection_fee", "charge": {"charged": "once", "on": ["new", "mta"]}},
-            {"name": "short_notice_fee", "charge": {"charged": "once", "on": ["cancellation"]}},
-        ],
-        "outputs": [
-            {"name": "full_term_premium", "number_format": "currency_gbp", "decimal_places": 0},
-            {"name": "levy", "label": "Fire levy", "charge": {"charged": "term"}},
-            {"name": "commission", "charge": {"charged": "term", "in_total": False}},
-            {"name": "option", "charge": {"charged": "once", "on": ["mta"]}},
-        ],
-    }
+    held = json.loads(files["schema/transaction_details.json"])
+    assert held.keys() == {"columns", "inputs", "outputs"}
+    assert held["columns"] == [
+        {"name": "full_term_premium", "number_format": "currency_gbp", "decimal_places": 0},
+        {"name": "fee", "default_value": "25", "cancellation_default": "50"},
+    ]
+    # The project's own are held as any other table's are.
+    assert [(each["name"], each["type"]) for each in held["inputs"]] == [
+        ("laid_up_days", "int"),
+        ("survey_charged", "float"),
+    ]
+    assert [(each["name"], each["label"]) for each in held["outputs"]] == [("levy", "Fire levy")]
+    assert "cancellation_default" not in {key for each in held["inputs"] for key in each}
     read, _ = form_from_files(config(tmp_path), files)
     assert read.data_schema == EXAMPLE.data_schema
+
+
+def test_every_one_of_hautes_columns_takes_a_label_and_a_group(tmp_path: Path) -> None:
+    given = {"label": "Named here", "group": "Money", "help": "What it is"}
+    data = blank_form("Marine").model_dump(mode="json", by_alias=True)
+    table = data["schema"]["tables"][1]
+    for column in (*table["inputs"], *table["outputs"]):
+        if column["name"] in HAUTE_NAMES:
+            column.update(given)
+    form = FormSpec.model_validate(data)
+    files = folder_files(form, tmp_path)
+    held = json.loads(files["schema/transaction_details.json"])["columns"]
+    assert held == [{"name": name, **given} for name in HAUTE_NAMES]
+    read, _ = form_from_files(config(tmp_path), files)
+    assert read.data_schema == form.data_schema
 
 
 def test_a_project_from_before_the_table_takes_it_and_is_written_with_it(tmp_path: Path) -> None:
@@ -544,25 +507,29 @@ def test_a_project_from_before_the_table_takes_it_and_is_written_with_it(tmp_pat
 @pytest.mark.parametrize(
     ("held", "said"),
     [
-        ({"outputs": [{"name": "levy"}]}, "levy does not say how it is charged"),
+        ({"outputs": [{"name": "levy"}]}, "outputs.0.type"),
+        ({"inputs": [LEVY | {"name": "fee"}]}, "fee is Haute's: what the project sets on it goes"),
+        ({"outputs": [LEVY | {"name": "total_charged"}]}, "total_charged is Haute's"),
+        ({"outputs": [LEVY | {"required": True, "min": 1}]}, "levy is an output and holds min"),
+        ({"outputs": [LEVY, LEVY | {"name": "Levy"}]}, "two columns are named levy and Levy"),
+        ({"columns": [{"name": "levy", "label": "Levy"}]}, "the columns are given once each"),
         (
-            {"outputs": [{"name": "full_term_premium", "charge": {"charged": "term"}}]},
-            "full_term_premium is Haute's",
+            {"columns": [{"name": "fee"}, {"name": "full_term_premium"}]},
+            "the columns are given once each, in Haute's order",
+        ),
+        ({"columns": [{"name": "fee", "type": "int"}]}, "columns.0.type"),
+        ({"columns": [{"name": "fee", "options": ["5"]}]}, "fee takes no options"),
+        (
+            {"columns": [{"name": "fee", "decimal_places": 3}]},
+            "fee holds decimal_places, which full_term_premium gives every amount",
         ),
         (
-            {"inputs": [{"name": "full_term_premium"}]},
-            "full_term_premium is Haute's, one of the outputs",
+            {"columns": [{"name": "premium_override", "cancellation_default": "5"}]},
+            "premium_override takes no cancellation_default, which fee does",
         ),
-        ({"outputs": [LEVY | {"required": True}]}, "levy is an output and holds required"),
-        (
-            {"outputs": [LEVY | {"decimal_places": 3}]},
-            "decimal_places, which full_term_premium gives",
-        ),
-        ({"outputs": [LEVY, LEVY]}, "a field is given twice"),
-        ({"outputs": [LEVY | {"type": "float"}]}, "outputs.0.type"),
     ],
 )
-def test_a_file_holding_what_a_field_does_not_take_is_refused(
+def test_a_file_holding_what_the_table_does_not_take_is_refused(
     tmp_path: Path, held: dict[str, Any], said: str
 ) -> None:
     files = folder_files(EXAMPLE, tmp_path)
@@ -583,13 +550,12 @@ def test_the_index_lists_the_table_straight_after_quote_details(tmp_path: Path) 
         form_from_files(config(tmp_path), files)
 
 
-def test_no_other_tables_file_says_how_a_column_is_charged(tmp_path: Path) -> None:
-    own = {"name": "policy", "rows": "one", "inputs": [{"name": "age", "type": "int"}]}
-    form = form_with(None, own)
+def test_no_other_tables_file_holds_a_default_for_cancellations(tmp_path: Path) -> None:
+    form = form_with(None, {"name": "policy", "rows": "one", "inputs": [DAYS]})
     assert identity_clashes(form) == []
     files = folder_files(form, tmp_path)
-    assert b"charge" not in files["schema/policy.json"]
-    policy = {"rows": "one", "outputs": [LEVY | {"type": "float"}]}
+    assert b"cancellation_default" not in files["schema/policy.json"]
+    policy = {"rows": "one", "inputs": [DAYS | {"cancellation_default": "5"}]}
     files["schema/policy.json"] = json.dumps(policy).encode()
-    with pytest.raises(WorkbenchFormError, match=r"schema/policy\.json: outputs\.0\.charge"):
+    with pytest.raises(WorkbenchFormError, match=r"schema/policy\.json: inputs\.0\.cancellation"):
         form_from_files(config(tmp_path), files)

@@ -13,12 +13,12 @@ import { quotesQueryOf } from "../route"
 import useQuoteListStore from "../useQuoteListStore"
 import { policyRow } from "./fixtures"
 
-const MINE = quotesQueryOf("?view=mine")
+const BOUND = quotesQueryOf("?status=bound")
 const ALL = quotesQueryOf("")
 const page = (references: string[], next: string | null = null): WorkbenchAppPoliciesResponse => ({
   policies: references.map((reference) => policyRow({ reference })),
   next_cursor: next,
-  counts: { mine: references.length },
+  counts: { bound: references.length },
 })
 const store = () => useQuoteListStore.getState()
 
@@ -31,11 +31,11 @@ describe("useQuoteListStore", () => {
 
   it("loads a list, and the same list again only when asked, keeping its rows meanwhile", async () => {
     vi.mocked(fetchAppPolicies).mockResolvedValueOnce(page(["a"])).mockResolvedValueOnce(page(["a", "b"]))
-    await store().load(MINE)
-    await store().load(MINE)
+    await store().load(BOUND)
+    await store().load(BOUND)
     expect(fetchAppPolicies).toHaveBeenCalledTimes(1)
 
-    const again = store().load(MINE, true)
+    const again = store().load(BOUND, true)
     expect(store()).toMatchObject({ status: "ready", policies: [expect.objectContaining({ reference: "a" })] })
     await again
     expect(store().policies.map((policy) => policy.reference)).toEqual(["a", "b"])
@@ -46,7 +46,7 @@ describe("useQuoteListStore", () => {
     await store().reload()
     expect(fetchAppPolicies).not.toHaveBeenCalled()
 
-    await store().load(MINE)
+    await store().load(BOUND)
     await store().load(ALL)
     await store().reload()
 
@@ -57,10 +57,10 @@ describe("useQuoteListStore", () => {
   it("drops an answer to a list since left", async () => {
     let first: (value: WorkbenchAppPoliciesResponse) => void = () => {}
     vi.mocked(fetchAppPolicies).mockReturnValueOnce(new Promise((resolve) => (first = resolve))).mockResolvedValueOnce(page(["all"]))
-    const mine = store().load(MINE)
+    const bound = store().load(BOUND)
     await store().load(ALL)
-    first(page(["mine"]))
-    await mine
+    first(page(["bound"]))
+    await bound
 
     expect(store().query).toEqual(ALL)
     expect(store().policies.map((policy) => policy.reference)).toEqual(["all"])
@@ -68,10 +68,10 @@ describe("useQuoteListStore", () => {
 
   it("loads the next page after the last, and says why one could not be read", async () => {
     vi.mocked(fetchAppPolicies).mockResolvedValueOnce(page(["a"], "c1")).mockResolvedValueOnce(page(["b"], "c2")).mockRejectedValueOnce(new ApiError("HTTP 500", 500, "down"))
-    await store().load(MINE)
+    await store().load(BOUND)
     await store().more()
     expect(store().policies.map((policy) => policy.reference)).toEqual(["a", "b"])
-    expect(fetchAppPolicies).toHaveBeenLastCalledWith(MINE, "c1")
+    expect(fetchAppPolicies).toHaveBeenLastCalledWith(BOUND, "c1")
 
     await store().more()
     expect(store()).toMatchObject({ error: "down", loadingMore: false, next: "c2" })
@@ -84,7 +84,7 @@ describe("useQuoteListStore", () => {
       .mockReturnValueOnce(new Promise((resolve) => (firstMore = resolve)))
       .mockResolvedValueOnce(page(["t"], "all-1"))
       .mockResolvedValueOnce(page(["t2"], null))
-    await store().load(MINE)
+    await store().load(BOUND)
     const awaited = store().more()
     expect(store().loadingMore).toBe(true)
 
@@ -108,7 +108,7 @@ describe("useQuoteListStore", () => {
       .mockReturnValueOnce(new Promise((resolve) => (firstMore = resolve)))
       .mockResolvedValueOnce(page(["t"], "all-1"))
       .mockReturnValueOnce(new Promise((resolve) => (allMore = resolve)))
-    await store().load(MINE)
+    await store().load(BOUND)
     const awaited = store().more()
     await store().load(ALL)
     const alls = store().more()
@@ -122,16 +122,16 @@ describe("useQuoteListStore", () => {
 
   it("loads nothing more past the last page", async () => {
     vi.mocked(fetchAppPolicies).mockResolvedValueOnce(page(["a"]))
-    await store().load(MINE)
+    await store().load(BOUND)
     await store().more()
     expect(fetchAppPolicies).toHaveBeenCalledTimes(1)
   })
 
   it("says why a list could not be read, and reads it again after", async () => {
     vi.mocked(fetchAppPolicies).mockRejectedValueOnce(new ApiError("HTTP 500", 500, "down")).mockResolvedValueOnce(page(["a"]))
-    await store().load(MINE)
+    await store().load(BOUND)
     expect(store()).toMatchObject({ status: "error", error: "down" })
-    await store().load(MINE)
+    await store().load(BOUND)
     expect(store().status).toBe("ready")
   })
 })

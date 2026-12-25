@@ -483,8 +483,8 @@ def test_a_change_dated_a_day_it_cannot_take_effect_on_fails_saying_so(project: 
             {
                 "option": 1,
                 "from": "2026-01-01",
-                "counted": ["full_term_premium"],
-                "amounts": {"full_term_premium": 500.0},
+                "premium_charged": 500.0,
+                "fee_charged": 0.0,
             }
         ],
     }

@@ -1,11 +1,11 @@
 """What an entry of the quotes charges: the sums (specs/workbench).
 
-A new quote or a renewal charges what it is priced at. An MTA charges the difference between
-the version it changes and itself, each priced for the full term, for the days left, and its
-own fees whole. A cancellation refunds of each of the term's charges the share of its own days
-that is still unused, and the fees where they are refunded, and charges its own fees beside
-them. What is typed over an amount worked out is charged in its place. A charge is signed: a refund
-is a negative one.
+A new quote or a renewal charges the premium and the fee it is priced at. An MTA charges the
+difference between the version it changes and itself, each priced for the full term, for the days
+left, and its own fee whole. A cancellation refunds of each premium the term was charged the
+share of its own days that is still unused, and the fees where they are refunded, and charges its
+own fee beside them. What is typed over the premium worked out is charged in its place. A charge
+is signed: a refund is a negative one.
 
 Every amount here is already rounded, as it entered ``transaction_details``
 (:func:`rounded_amount`); a sum is made on exact fractions of the numbers as they are written,
@@ -17,23 +17,13 @@ that adds them up.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import date
 from fractions import Fraction
 
-from haute._workbench_amounts import (
-    AMOUNT_DECIMALS,
-    PREMIUM,
-    TRANSACTION_NAME,
-    Charge,
-    TransactionType,
-    priced_on,
-)
+from haute._workbench_amounts import AMOUNT_DECIMALS, FULL_TERM_PREMIUM, TRANSACTION_NAME
 from haute._workbench_form import FormSpec
-
-#: An amount by its field's name; None, or no name, for one left empty.
-Amounts = Mapping[str, float | None]
 
 
 def rounded_amount(value: float, places: int) -> float:
@@ -54,30 +44,24 @@ def _rounded(value: Fraction, places: int) -> float:
     return float(Fraction(whole if value >= 0 else -whole, scale))
 
 
-@dataclass(frozen=True, slots=True)
-class AmountField:
-    """A field of ``transaction_details`` as a sum needs it."""
-
-    name: str
-    charge: Charge
-    #: The entries the pipeline prices it on, where it must have given it a value; on the rest
-    #: it is charged on the underwriter types it, and an empty box is 0.
-    priced: frozenset[TransactionType]
+def summed(amounts: Iterable[float | None]) -> float:
+    """What *amounts* come to, exactly; one that is None is none."""
+    return float(sum((_exact(amount) for amount in amounts if amount), Fraction()))
 
 
-def amount_fields(form: FormSpec) -> tuple[list[AmountField], int]:
-    """The fields of *form*'s ``transaction_details`` in its order, and the decimal places of
-    every amount in it."""
+def amount_places(form: FormSpec) -> int:
+    """The decimal places of every amount in *form*'s ``transaction_details``."""
     table = next(table for table in form.data_schema.tables if table.name == TRANSACTION_NAME)
-    fields = [
-        AmountField(
-            name, column.charge, priced_on(name, column.charge, output=table.is_output(name))
-        )
-        for name, column in table.amounts.items()
-        if column.charge is not None
-    ]
-    places = table.amounts[PREMIUM].decimal_places
-    return fields, AMOUNT_DECIMALS if places is None else places
+    premium = next(column for column in table.outputs if column.name == FULL_TERM_PREMIUM)
+    return AMOUNT_DECIMALS if premium.decimal_places is None else premium.decimal_places
+
+
+@dataclass(frozen=True, slots=True)
+class Amounts:
+    """A premium and a fee, each None where it is empty or not known."""
+
+    premium: float | None = None
+    fee: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +95,15 @@ class Dates:
 
 
 @dataclass(frozen=True, slots=True)
+class OldPremium:
+    """What the version an MTA changes prices at for the full term, on the MTA's rates, or why it
+    could not be priced, in words."""
+
+    amount: float | None = None
+    failed: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class TermCharge:
     """What one bound or actioned entry of the term charged."""
 
@@ -118,204 +111,133 @@ class TermCharge:
     label: str
     #: The day it took effect: the inception on a new quote or a renewal.
     effective: date
-    #: The names of the fields its total was made of, those that counted in the total and
-    #: charged other than 0; None where its amounts do not count.
-    counted: tuple[str, ...] | None
-    #: What it charged for each field, by the field's name.
-    amounts: Amounts = field(default_factory=dict)
-
-
-@dataclass(frozen=True, slots=True)
-class Change:
-    """An MTA or a cancellation, as its sums need it."""
-
-    kind: TransactionType
-    #: The days it is worked out by, or why there are none, in words: a date is missing, or is
-    #: one the change cannot take effect on.
-    dates: Dates | str
-    #: What each bound and actioned entry of the term charged, to the version being changed.
-    term: Sequence[TermCharge] = ()
-    #: What the version being changed prices at for the full term, on the change's rates: an
-    #: MTA's alone.
-    old: Amounts = field(default_factory=dict)
-    #: Why that version could not be priced, in words; None where it was.
-    old_failed: str | None = None
-    #: Whether a cancellation refunds the fees.
-    refund_fees: bool = False
+    #: What it charged; None where its amounts do not count.
+    charged: Amounts | None
 
 
 @dataclass(frozen=True, slots=True)
 class Line:
-    """What an entry charges for one field."""
+    """What an entry charges of the premium, or of its fee."""
 
-    name: str
-    #: What Haute works out, and why it cannot; exactly one of them is None. A cancellation's is
-    #: what it refunds of the term's charges.
+    #: What Haute works out, a cancellation's what it refunds of the term's; and why it cannot.
+    #: Exactly one of the two is None.
     worked_out: float | None
     why: str | None
-    #: What is typed over it, None for nothing.
-    override: float | None
-    in_total: bool
-    places: int
-    #: What a cancellation charges of its own for the field, beside what it refunds.
-    own: float = 0.0
-
-    @property
-    def settled(self) -> float | None:
-        """What was worked out, or typed over it; None while it is neither."""
-        return self.worked_out if self.override is None else self.override
-
-    @property
-    def charged(self) -> float | None:
-        """What the entry charges for the field; None while :attr:`settled` is."""
-        settled = self.settled
-        if settled is None or not self.own:
-            return settled
-        return _rounded(_exact(settled) + _exact(self.own), self.places)
+    #: What the entry charges: what was worked out, or typed over it, and a cancellation's own
+    #: fee beside what it refunds. None while that is not known.
+    charged: float | None
 
 
 @dataclass(frozen=True, slots=True)
 class Charges:
-    """What an entry charges: a line for each field, in the table's order."""
+    """What an entry charges."""
 
-    lines: tuple[Line, ...]
+    premium: Line
+    fee: Line
     places: int
 
     @property
     def total(self) -> float | None:
-        """The sum of what the fields in the total charge; None while any of them has none."""
-        charged = [line.charged for line in self.lines if line.in_total]
-        if any(amount is None for amount in charged):
+        """What it charges in all; None while either is not known, and then the entry's amounts
+        do not count."""
+        premium, fee = self.premium.charged, self.fee.charged
+        if premium is None or fee is None:
             return None
-        return _rounded(
-            sum((_exact(amount) for amount in charged if amount), Fraction()), self.places
-        )
-
-    @property
-    def complete(self) -> bool:
-        """Whether every field has what it charges, those outside the total among them. Only
-        then do the entry's amounts count, so a field one that counts holds nothing for was
-        added since."""
-        return all(line.charged is not None for line in self.lines)
-
-    @property
-    def counted(self) -> tuple[str, ...]:
-        """The names of the fields the total is made of: those in it that charge other than 0,
-        in the order of their names."""
-        return tuple(sorted(line.name for line in self.lines if line.in_total and line.charged))
+        return _rounded(_exact(premium) + _exact(fee), self.places)
 
 
-def charges(
-    fields: Sequence[AmountField],
+def quote_charges(priced: Amounts, places: int) -> Charges:
+    """What a new quote or a renewal *priced* so charges: the amounts themselves."""
+    return Charges(_filled(priced.premium), _filled(priced.fee), places)
+
+
+def mta_charges(
+    new: float | None,
+    old: OldPremium,
+    dates: Dates | str,
     places: int,
-    amounts: Amounts,
     *,
-    change: Change | None = None,
-    overrides: Amounts | None = None,
+    fee: float | None = None,
+    override: float | None = None,
 ) -> Charges:
-    """What an entry of *amounts*, those priced for it and those typed on it, charges for each
-    of *fields*: a new quote or a renewal, or *change*, with *overrides* typed over what is
-    worked out."""
-    over = overrides or {}
-    unusable = _unusable(fields, change)
-    lines = []
-    for each in fields:
-        worked: float | None
-        why: str | None
-        own = 0.0
-        if change is None:
-            worked, why = _own(each, amounts, "new")
-        elif change.kind == "mta":
-            worked, why = _changed(each, amounts, change, places)
-        else:
-            worked, why = _refunded(each, change, unusable, places)
-            own = _own(each, amounts, "cancellation")[0] or 0.0
-        typed = over.get(each.name)
-        lines.append(Line(each.name, worked, why, typed, each.charge.in_total, places, own))
-    return Charges(tuple(lines), places)
+    """What an MTA charges: the difference between the *new* premium for the full term and the
+    *old* one's, for the days left, or *override* typed over it, and the *fee* typed on it.
+    *dates* are the days it is worked out by, or why there are none, in words: a date is missing,
+    or is one the change cannot take effect on."""
+    worked, why = _difference(new, old, dates, places)
+    own = _finite(fee) or 0.0
+    return Charges(
+        Line(worked, why, worked if override is None else override), Line(own, None, own), places
+    )
 
 
-_Worked = tuple[float | None, str | None]
+def cancellation_charges(
+    term: Sequence[TermCharge],
+    dates: Dates | str,
+    places: int,
+    *,
+    fee: float | None = None,
+    refund_fees: bool = False,
+    override: float | None = None,
+) -> Charges:
+    """What a cancellation charges: the unused share of each premium the *term* was charged, given
+    back, or *override* typed over it; all of the term's fees given back where *refund_fees*
+    says; and the *fee* typed on it. *dates* are as an MTA's are (:func:`mta_charges`)."""
+    unknown = next((entry.label for entry in term if entry.charged is None), None)
+    why = None if unknown is None else f"{unknown} holds no amounts"
+    held = [(entry.effective, entry.charged) for entry in term if entry.charged is not None]
+    premium: float | None = None
+    if why is None and not isinstance(dates, str):
+        refund = sum(
+            (_exact(charged.premium or 0.0) * _unused(day, dates) for day, charged in held),
+            Fraction(),
+        )
+        premium = _rounded(-refund, places)
+    said = why or (dates if isinstance(dates, str) else None)
+    fees: float | None = 0.0
+    if refund_fees:
+        fees = None if why else _rounded(_exact(-summed(c.fee for _, c in held)), places)
+    own = _finite(fee) or 0.0
+    return Charges(
+        Line(premium, said, premium if override is None else override),
+        Line(
+            fees,
+            why if fees is None else None,
+            None if fees is None else _rounded(_exact(fees) + _exact(own), places),
+        ),
+        places,
+    )
 
 
-def _held(amounts: Amounts, name: str) -> float | None:
-    """The amount *amounts* hold for a field; None for one left empty or that is no number."""
-    amount = amounts.get(name)
+_UNPRICED = "the pipeline gave it no value"
+
+
+def _finite(amount: float | None) -> float | None:
     return amount if amount is not None and math.isfinite(amount) else None
 
 
-def _own(each: AmountField, amounts: Amounts, kind: TransactionType) -> _Worked:
-    """What an entry of *kind* charges for a field that is an amount of its own: the amount,
-    0 on an entry it is not charged on or where the underwriter typed nothing."""
-    amount = _held(amounts, each.name)
-    if not each.charge.on_entry(kind):
-        return 0.0, None
-    if amount is None:
-        return (None, "the pipeline gave it no value") if kind in each.priced else (0.0, None)
-    return amount, None
+def _filled(amount: float | None) -> Line:
+    """An *amount* the pipeline fills, which is what the entry charges."""
+    held = _finite(amount)
+    return Line(held, _UNPRICED if held is None else None, held)
 
 
-def _changed(each: AmountField, amounts: Amounts, change: Change, places: int) -> _Worked:
-    """What an MTA charges for a field: one over the term, the difference it makes for the days
-    left; one charged once, its own."""
-    if each.charge.charged == "once":
-        return _own(each, amounts, "mta")
-    new, old = _held(amounts, each.name), _held(change.old, each.name)
-    if new is None:
-        return None, "the pipeline gave it no value"
-    if isinstance(change.dates, str):
-        return None, change.dates
-    if old is None:
-        return None, change.old_failed or "the pipeline gave the old details no value for it"
-    left = Fraction(change.dates.left, change.dates.period.days)
-    return _rounded((_exact(new) - _exact(old)) * left, places), None
+def _difference(
+    new: float | None, old: OldPremium, dates: Dates | str, places: int
+) -> tuple[float | None, str | None]:
+    """The difference an MTA makes for the days left, or why it cannot be worked out."""
+    after, before = _finite(new), _finite(old.amount)
+    if after is None:
+        return None, _UNPRICED
+    if isinstance(dates, str):
+        return None, dates
+    if before is None:
+        return None, old.failed or "the pipeline gave the old details no value for it"
+    left = Fraction(dates.left, dates.period.days)
+    return _rounded((_exact(after) - _exact(before)) * left, places), None
 
 
-def _refunded(each: AmountField, change: Change, unusable: str | None, places: int) -> _Worked:
-    """What a cancellation gives back of what the term was charged for a field, as a charge: the
-    unused share of each for one over the term, and for one charged once all of them where the
-    fees are refunded and none where they are not."""
-    if not each.charge.refundable:
-        return 0.0, None
-    if unusable is not None:
-        return None, unusable
-    once = each.charge.charged == "once"
-    if once and not change.refund_fees:
-        return 0.0, None
-    if isinstance(change.dates, str):
-        return None, change.dates
-    dates = change.dates
-    refund = sum(
-        (
-            _exact(charged) * (Fraction(1) if once else _unused(entry, dates))
-            for entry in change.term
-            if (charged := entry.amounts.get(each.name))
-        ),
-        Fraction(),
-    )
-    return _rounded(-refund, places), None
-
-
-def _unused(entry: TermCharge, dates: Dates) -> Fraction:
-    """The share of an *entry*'s charge over the term that is unused when a change of *dates*
-    takes effect: the days left then over the days left when the entry took effect, never more
-    than 1."""
-    return min(Fraction(1), Fraction(dates.left, dates.period.left(entry.effective)))
-
-
-def _unusable(fields: Sequence[AmountField], change: Change | None) -> str | None:
-    """Why the term's charges cannot be refunded from, naming the first entry they are not to
-    be: its amounts do not count, or its total was made of other fields than the settings now
-    give, as one removed, renamed, or moved in or out of the total since leaves it; None when
-    every entry's can."""
-    if change is None or change.kind != "cancellation":
-        return None
-    counting = [each.name for each in fields if each.charge.in_total and each.charge.refundable]
-    for entry in change.term:
-        if entry.counted is None:
-            return f"{entry.label} holds no amounts, so type each refund"
-        if {name for name in counting if entry.amounts.get(name)} != set(entry.counted):
-            return (
-                f"{entry.label} was charged on fields that have changed since, so type each refund"
-            )
-    return None
+def _unused(effective: date, dates: Dates) -> Fraction:
+    """The share of a premium charged from *effective* that is unused when a change of *dates*
+    takes effect: the days left then over the days left on *effective*, never more than 1."""
+    return min(Fraction(1), Fraction(dates.left, dates.period.left(effective)))

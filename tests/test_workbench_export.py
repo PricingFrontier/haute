@@ -203,7 +203,7 @@ PRICED: dict[str, list[dict[str, Any]]] = {
     "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 1234.5, "rate": 0.055}]
 }
 #: What a pricing answers of a quote whose pipeline fills no transaction_details.
-CHARGED = charge_of({})
+CHARGED = charge_of(None, None)
 
 
 def spec_of(form: dict[str, Any]) -> FormSpec:
@@ -987,7 +987,7 @@ def test_a_priced_mta_is_exported_with_what_it_charges_and_refused_once_its_vers
     form["sample"]["transaction_details"] = [{**changes, "premium_override": "-12.5"}]
     form["previous"] = {"inputs": {"policy": {"state": "TX"}}, "charges": []}
     priced = to_json_safe(previewed_quote(with_own_tables(spec_of(form))))
-    charged = charge_of({"premium_charged": -12.5, "total_charged": None})
+    charged = charge_of(-12.5, None)
 
     _, data = preview_export(spec_of(form), EXPORT_ID, priced, PRICED, charged)
 

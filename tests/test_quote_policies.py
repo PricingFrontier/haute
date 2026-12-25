@@ -716,14 +716,11 @@ def test_the_list_is_what_the_rules_say_of_each_reference(
     on(book, monkeypatch, TODAY.isoformat())
     want = {name: _expected(name, entries) for name, entries in held.items()}
 
-    def lists(name: str) -> set[str]:
-        put_by = {entry["archived"] for entry in held[name]}
-        mine = any(entry.assignee == ANA for entry in want[name].in_progress)
-        on_it = {"all": False in put_by, "mine": mine, "archived": True in put_by}
-        return {view for view, holds in on_it.items() if holds}
+    def at(row: PolicyRow) -> str:
+        return "archived" if row.archived else row.status
 
-    views = ("all", "mine", "archived")
-    statuses = ("draft", "final", "bound", "cancelled", "declined", "not_taken_up")
+    filters = ("draft", "final", "bound", "cancelled", "declined", "not_taken_up", "archived")
+    assert set(filters) == {at(row) for row in want.values()}
     assert {"declined", "not_taken_up"} <= {row.status for row in want.values()}
     # Some before that inception and some after it.
     assert {
@@ -732,51 +729,45 @@ def test_the_list_is_what_the_rules_say_of_each_reference(
         True,
         False,
     }
-    counts = {view: sum(view in lists(name) for name in names) for view in views}
+    mine = sum(any(e.assignee == ANA for e in row.in_progress) for row in want.values())
     searches = ["", "acme", "r_ x", "R-00/1", "fleet MARSH_1", "nothing"]
-    for view in views:
-        for search in searches:
-            for assignee in (None, JO):
-                narrowed = [
-                    want[name]
-                    for name in names
-                    if view in lists(name)
-                    and any(all(_found(e, word) for word in search.split()) for e in held[name])
-                    and (
-                        assignee is None
-                        or any(e.assignee == assignee for e in want[name].in_progress)
-                    )
-                ]
-                sort = rng.choice(["saved", "reference", "insured"])
-                for status in (None, "bound", rng.choice([s for s in statuses if s != "bound"])):
-                    said = (view, search, assignee, sort, status)
-                    got: list[PolicyRow] = []
-                    cursor = None
-                    while True:
-                        page = book.policies(
-                            actor=ANA, view=view, status=status, search=search, assignee=assignee,
-                            sort=sort, cursor=cursor, limit=7,
-                        )  # fmt: skip
-                        assert len(page.policies) <= 7, said
-                        got += page.policies
-                        assert page.counts == {
-                            **counts,
-                            **{
-                                each: sum(row.status == each for row in narrowed)
-                                for each in statuses
-                            },
-                        }, said
-                        cursor = page.next_cursor
-                        if cursor is None:
-                            break
-                    listed = [row for row in narrowed if status in (None, row.status)]
-                    by_reference = {row.reference: row for row in got}
-                    assert len(by_reference) == len(got), said
-                    assert by_reference == {row.reference: row for row in listed}, said
-                    if sort == "saved":
-                        # The others are in the database's own order of letters.
-                        moments = [row.saved_at for row in got]
-                        assert moments == sorted(moments, reverse=True), said
+    for search in searches:
+        for assignee in (None, ANA, JO):
+            narrowed = [
+                want[name]
+                for name in names
+                if any(all(_found(e, word) for word in search.split()) for e in held[name])
+                and (
+                    assignee is None or any(e.assignee == assignee for e in want[name].in_progress)
+                )
+            ]
+            counts = {each: sum(at(row) == each for row in narrowed) for each in filters}
+            sort = rng.choice(["saved", "reference", "insured"])
+            some = rng.sample(filters, 3)
+            for statuses in (filters, ("draft", "final", "bound"), ("archived",), some, ()):
+                said = (search, assignee, sort, statuses)
+                got: list[PolicyRow] = []
+                cursor = None
+                while True:
+                    page = book.policies(
+                        actor=ANA, statuses=statuses, search=search, assignee=assignee,
+                        sort=sort, cursor=cursor, limit=7,
+                    )  # fmt: skip
+                    assert len(page.policies) <= 7, said
+                    got += page.policies
+                    assert page.counts == {"mine": mine, **counts}, said
+                    cursor = page.next_cursor
+                    if cursor is None:
+                        break
+                by_reference = {row.reference: row for row in got}
+                assert len(by_reference) == len(got), said
+                assert by_reference == {
+                    row.reference: row for row in narrowed if at(row) in statuses
+                }, said
+                if sort == "saved":
+                    # The others are in the database's own order of letters.
+                    moments = [row.saved_at for row in got]
+                    assert moments == sorted(moments, reverse=True), said
     for name in names[:12]:
         policy = book.policy(name)
         assert policy.row == want[name]
@@ -806,7 +797,7 @@ def test_the_list_is_in_order_and_one_page_after_another(book: QuoteBook) -> Non
     assert listed("reference") == ["JO-1", "Q-1", "Q-2", "Q-3"]
     # Whatever the case, ties in the references' order.
     assert listed("insured") == ["Q-1", "Q-3", "Q-2", "JO-1"]
-    assert listed("saved", view="mine") == ["Q-2", "Q-3", "Q-1"]
+    assert listed("saved", assignee=ANA) == ["Q-2", "Q-3", "Q-1"]
     assert listed("saved", assignee=JO) == ["JO-1"]
     given = book.policies(actor=ANA, sort="reference", limit=1).next_cursor
     for sort, cursor in (("saved", given), ("reference", "x"), ("reference", "W10=")):

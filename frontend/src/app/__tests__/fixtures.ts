@@ -58,14 +58,16 @@ export const release: WorkbenchAppReleaseResponse = {
 export const VALUES = { policy: [{ state: "NY" }] }
 export const TABLES = { premiums: [{ item: "Crane", premium: 120 }], transaction_details: [{ full_term_premium: 120, fee: 0 }] }
 
-/** What an entry of `kind` charges, `full_term_premium` alone, as the server answers it. */
+/** What an entry of `kind` charges, a premium alone, as the server answers it. */
 export const charging = (premium: number | null, kind: EntryCharge["kind"] = "new", overrides: Partial<EntryCharge> = {}): EntryCharge => ({
   kind,
   rates_basis: kind === "mta" ? "Inception" : null,
   rating_date: "2026-01-01",
   days: kind === "new" ? null : 365,
   days_left: kind === "new" ? null : 146,
-  lines: [{ field: "full_term_premium", before: null, after: premium, worked_out: premium, why: null, override: null, charged: premium, in_total: true }],
+  premium: { before: null, after: premium, worked_out: premium, why: null, charged: premium },
+  premium_override: null,
+  fee: { before: null, after: 0, worked_out: 0, why: null, charged: 0 },
   total: premium,
   reason: null,
   term: [],
@@ -104,7 +106,6 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     next_bound: null,
     earliest: null,
     endorsements: 0,
-    endorsed_from: null,
     out_of_date: null,
     final_by: null,
     final_at: null,
@@ -173,7 +174,7 @@ export function policyOf(quotes: WorkbenchAppQuote[], overrides: Partial<Workben
     const kind = quote.relation === "mta" || quote.relation === "cancellation" ? quote.relation : "new"
     const number = (seen.get(`${quote.term} ${kind}`) ?? 0) + 1
     seen.set(`${quote.term} ${kind}`, number)
-    return { ...quote, kind, number }
+    return { ...quote, kind, number, failing: quote.details.validation_passed === false ? 1 : null }
   })
   return { ...policyRow({ reference: quotes[0].reference, term: quotes[0].term }), entries, leads: quotes[0].option, in_force: null, renewed_to: [], ...overrides }
 }

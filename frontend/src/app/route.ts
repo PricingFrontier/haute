@@ -9,7 +9,7 @@
  * a quote has unsaved values, is asked before the page moves, Back included.
  */
 import { useSyncExternalStore, type MouseEvent } from "react"
-import type { PoliciesQuery, QuoteSource } from "../api/app"
+import type { PoliciesQuery, PolicyFilter, QuoteSource } from "../api/app"
 import { answer, newest, requestKind, type Part } from "../utils/answers"
 
 export type AppRoute =
@@ -19,20 +19,30 @@ export type AppRoute =
   | { page: "quote"; reference: string; option: number; mode: QuoteMode }
   | { page: "missing" }
 
-const VIEWS = ["all", "mine", "archived"] as const
-const STATUSES = ["draft", "final", "bound", "cancelled", "declined", "not_taken_up"] as const
+/** What the Quotes page's list is filtered by, in the order shown. */
+export const FILTERS: readonly PolicyFilter[] = ["draft", "final", "bound", "cancelled", "declined", "not_taken_up", "archived"]
+/** Those on as the page opens. */
+export const SHOWN: readonly PolicyFilter[] = ["draft", "final", "bound"]
+const NONE = "none"
 const SORTS = ["saved", "reference", "insured"] as const
 const RELATIONS = ["duplicate", "renewal", "alternative", "mta", "cancellation"] as const
 
 const oneOf = <T extends string>(values: readonly T[], value: string | null): T | null =>
   value !== null && (values as readonly string[]).includes(value) ? (value as T) : null
 
+/** The filters an address names, in their order; those the page opens on where it names none it knows. */
+function filtersOf(value: string | null): readonly PolicyFilter[] {
+  if (value === null || value === NONE) return value === null ? SHOWN : []
+  const named = value.split(",")
+  const known = FILTERS.filter((each) => named.includes(each))
+  return known.length === 0 ? SHOWN : known
+}
+
 /** The list the Quotes page shows for `search`, a location's query. */
 export function quotesQueryOf(search: string): PoliciesQuery {
   const params = new URLSearchParams(search)
   return {
-    view: oneOf(VIEWS, params.get("view")) ?? "all",
-    status: oneOf(STATUSES, params.get("status")),
+    statuses: filtersOf(params.get("status")),
     search: params.get("q") ?? "",
     assignee: params.get("assignee") || null,
     sort: oneOf(SORTS, params.get("sort")) ?? "saved",
@@ -42,12 +52,13 @@ export function quotesQueryOf(search: string): PoliciesQuery {
 /** The Quotes page's address for `query`, the defaults left out. */
 export function quotesPath(query: PoliciesQuery): string {
   const params = new URLSearchParams()
-  if (query.view !== "all") params.set("view", query.view)
-  if (query.status !== null) params.set("status", query.status)
+  const statuses = query.statuses.join(",")
+  if (statuses !== SHOWN.join(",")) params.set("status", statuses || NONE)
   if (query.search !== "") params.set("q", query.search)
   if (query.assignee !== null) params.set("assignee", query.assignee)
   if (query.sort !== "saved") params.set("sort", query.sort)
-  const text = params.toString()
+  // A comma is written as it is, as an address may hold one.
+  const text = params.toString().replaceAll("%2C", ",")
   return text === "" ? "/" : `/?${text}`
 }
 

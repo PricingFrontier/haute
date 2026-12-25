@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, TypeGuard
 
 from haute import _workbench_rollout as rollouts
-from haute._workbench_amounts import TOTAL_CHARGED, charged_of
+from haute._workbench_amounts import FEE_CHARGED, PREMIUM_CHARGED, TOTAL_CHARGED
 from haute._workbench_compare import (
     Move,
     SharedFields,
@@ -446,13 +446,14 @@ def _charge(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
     charge = _body(answer).get("charge")
     if charge is None:
         return {}
-    lines = charge.get("lines") if isinstance(charge, Mapping) else None
-    if not isinstance(lines, list) or not all(
-        isinstance(line, Mapping) and _named(line.get("field")) for line in lines
-    ):
+    premium, fee = (
+        charge.get(name) if isinstance(charge, Mapping) else None for name in ("premium", "fee")
+    )
+    if not isinstance(premium, Mapping) or not isinstance(fee, Mapping):
         raise _StoppedError(f"{side.environment}'s app answered a pricing without its charges.")
     return {
-        **{charged_of(line["field"]): line.get("charged") for line in lines},
+        PREMIUM_CHARGED: premium.get("charged"),
+        FEE_CHARGED: fee.get("charged"),
         TOTAL_CHARGED: charge.get("total"),
     }
 

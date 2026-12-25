@@ -43,10 +43,9 @@ from haute._quote_store import (
     AppQuote,
     Endorsement,
     OpenQuote,
-    PolicyList,
+    PolicyFilter,
     PolicyRow,
     PolicySort,
-    PolicyStatus,
     PricedOutputs,
     QuoteBook,
     QuoteLockedError,
@@ -140,7 +139,6 @@ from haute.schemas import (
     WorkbenchAppQuoteUndo,
     WorkbenchAppRelatedQuote,
     WorkbenchAppSavedCharge,
-    WorkbenchAppTypedCharge,
     WorkbenchPricedTables,
     WorkbenchValues,
 )
@@ -216,7 +214,6 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         next_bound=quote.next_bound,
         earliest=quote.earliest,
         endorsements=quote.endorsements,
-        endorsed_from=quote.endorsed_from,
         out_of_date=quote.out_of_date,
         final_by=quote.final_by,
         final_at=_iso(quote.final_at),
@@ -532,11 +529,7 @@ def _saved_charge(charge: EntryCharge) -> WorkbenchAppSavedCharge:
     """What a save worked out that the quote charges, as the history says it."""
     return WorkbenchAppSavedCharge(
         total=charge.total,
-        overrides=[
-            WorkbenchAppTypedCharge(field=line.field, charged=line.override)
-            for line in charge.lines
-            if line.override is not None
-        ],
+        premium_override=charge.premium_override,
         reason=charge.reason,
     )
 
@@ -603,8 +596,8 @@ def quote_router(app: QuoteApp) -> APIRouter:
     @router.get("/policies", response_model=WorkbenchAppPoliciesResponse)
     async def list_policies(
         http: Request,
-        view: PolicyList = "all",
-        status: PolicyStatus | None = None,
+        # The page's own filters: a reference at one not given is not listed, only counted.
+        status: Annotated[list[PolicyFilter], Query(default_factory=list)],
         search: str = Query(default="", max_length=200),
         assignee: str | None = Query(default=None, max_length=320),
         sort: PolicySort = "saved",
@@ -616,8 +609,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
             app,
             lambda book: book.policies(
                 actor=actor,
-                view=view,
-                status=status,
+                statuses=status,
                 search=search,
                 assignee=assignee,
                 sort=sort,
@@ -642,6 +634,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     **quote_model(entry).model_dump(),
                     kind=entry.kind,
                     number=policy.numbers[entry.option],
+                    failing=policy.failing.get(entry.option),
                 )
                 for entry in policy.entries
             ],
@@ -805,11 +798,10 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     option,
                     version=body.version,
                     values=body.values,
-                    effective_date=body.effective_date,
                 ),
                 identity,
             )
-            asked = [*identity, body.version, body.effective_date.isoformat(), work.changes]
+            asked = [*identity, body.version, work.changes]
             if body.confirmed is None:
                 warnings = await _endorsement_warnings(app, work)
                 if warnings:
@@ -840,7 +832,6 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     version=body.version,
                     actor=actor,
                     values=body.values,
-                    effective_date=body.effective_date,
                     changes=work.changes,
                     warnings=warnings,
                     reason=body.reason,
@@ -1018,7 +1009,6 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     reason=entry.reason,
                     priced_release=entry.priced_release,
                     charge=None if entry.charge is None else _saved_charge(entry.charge),
-                    effective_date=_iso(entry.effective_date),
                     changes=[_changed(app.form, change) for change in entry.changes],
                     warnings=[WorkbenchAppEndorsementWarning(**each) for each in entry.warnings],
                 )

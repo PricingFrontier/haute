@@ -122,7 +122,7 @@ export function fieldDatabaseIssues(
           ? `Export SQL ${narrow ? "widens" : "converts"} this column. Run the query on this database; a value that cannot convert stops it, changing nothing.`
           : retype !== undefined ? "SQLite cannot change a column's type in place: rebuild the column and copy its values manually."
             : narrow ? "Widen the database column as SQL details shows. Export SQL leaves its type unchanged."
-              : identity || keptWhole(table.name)
+              : identity || keptWhole(table, column)
                 ? `Convert this database column to ${expectedType} manually after checking its values; Haute has a fixed type.`
                 : "Change the type in Haute to match, or convert the data manually. Export SQL leaves its type unchanged."
         issues.push(narrow

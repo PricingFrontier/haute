@@ -3,9 +3,9 @@ import { type FocusEvent } from "react"
 import type { FormSpec, SchemaColumn, SchemaTable } from "../../api/types"
 import { INPUT_STYLE } from "../../components/form"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
-import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, tableColumns, type TransactionType } from "../../utils/quoteIdentity"
+import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, tableColumns } from "../../utils/quoteIdentity"
 import { formattedNumber } from "../../utils/sheetValues"
-import { amountKind, type Charge, isMadeColumn, PREMIUM } from "../../utils/transactionAmounts"
+import { FULL_TERM_PREMIUM, isChargeWorkedOut, isFee, isMoney } from "../../utils/transactionAmounts"
 import { columnDefaults } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 
@@ -49,9 +49,9 @@ export const DETAILS_TITLE =
   "Its columns are fixed; place them on the sheets, and give them labels, help and rules."
 
 /** What Haute's transaction_details table is, on its lock. */
-export const AMOUNTS_TITLE =
-  "Haute's table of what each quote, MTA and cancellation is, and what it charges: one amount a column. " +
-  "Its own columns stay; add other amounts, and place them on the sheets."
+export const TRANSACTION_TITLE =
+  "Haute's table of what each quote, MTA and cancellation is, and what it charges. " +
+  "Its own columns are fixed; add others, and place them on the sheets."
 
 /** The form as the store holds it now, for an edit that builds on it. */
 export function currentForm(): FormSpec {
@@ -90,7 +90,7 @@ function rulesParts(table: SchemaTable, column: SchemaColumn): string[] {
     parts.push(`${column.min === null ? "…" : shown(column, column.min)} to ${column.max === null ? "…" : shown(column, column.max)}`)
   }
   // A default fills a one-row table's new quote; the index takes none.
-  for (const [setting, , said] of table.rows === "one" && !column.index ? columnDefaults(column) : []) {
+  for (const [setting, , said] of table.rows === "one" && !column.index ? columnDefaults(table, column) : []) {
     const value = column[setting]
     if (value === true) parts.push(`${said} ticked`)
     else if (value !== false && value !== "") parts.push(`${said} ${isNumeric(column.type) ? shown(column, value) : value}`)
@@ -103,30 +103,25 @@ function rulesParts(table: SchemaTable, column: SchemaColumn): string[] {
   return parts
 }
 
-/** What a `once` field is charged on, in words. */
-export const chargedOn = (on: readonly TransactionType[]): string =>
-  ({ new: "New quotes and renewals", mta: "MTAs", "new,mta": "New quotes, renewals and MTAs", cancellation: "Cancellations", "new,mta,cancellation": "New quotes, renewals, MTAs and cancellations" })[on.join()] ?? on.join(", ")
-
-/** How a field of `transaction_details` is charged, in a few words. */
-const chargeParts = (name: string, charge: Charge): string[] => [
-  charge.charged === "term" ? `full-term ${name === PREMIUM ? "premium" : "amount"}, charged pro rata` : `once, on ${chargedOn(charge.on).replace(/^N/, "n").replace(/^C/, "c")}`,
-  ...(charge.in_total ? [] : ["outside the total"]),
-]
+/** How an amount of `transaction_details` is charged, in a few words; none for any other column. */
+function chargeParts(table: SchemaTable, { name }: SchemaColumn): string[] {
+  if (!isMoney(table, name)) return []
+  if (name === FULL_TERM_PREMIUM) return ["full-term premium, charged pro rata"]
+  return isFee(table, name) ? ["charged once"] : isChargeWorkedOut(table, name) ? ["charged on this transaction"] : []
+}
 
 /**
  * A column in a few words, shown under its name, "" when there is nothing to say: how an amount
- * is charged, then an input's
+ * of Haute's is charged, then an input's
  * rules, or whether an output is required or a validation, an index of values' values among a table of
- * outputs alone's outputs too, then, for any column, a number column's format. One Haute makes
- * says who fills it alone, as it shows as its field does.
+ * outputs alone's outputs too, then, for any column, a number column's format, which the premium
+ * says for every amount.
  */
 export function columnSummary(table: SchemaTable, column: SchemaColumn): string {
-  if (isMadeColumn(table, column)) return amountKind(table, column.name) === "worked_out" ? "charged on this transaction" : "typed by the underwriter"
   const parts = isOutputColumn(table, column) && column.index === null ? (column.validation ? ["validation"] : column.required ? ["required"] : []) : rulesParts(table, column)
-  // Every amount rounds as the premium does, which says it once.
-  const format = formatSummary(column.charge === null || column.name === PREMIUM ? column : { ...column, decimal_places: null })
+  const format = isMoney(table, column.name) && column.name !== FULL_TERM_PREMIUM ? "" : formatSummary(column)
   if (format !== "") parts.push(format)
-  return [...(column.charge === null ? [] : chargeParts(column.name, column.charge)), ...parts].join(" · ")
+  return [...chargeParts(table, column), ...parts].join(" · ")
 }
 
 export const components = (n: number) => `${n} ${n === 1 ? "component" : "components"}`

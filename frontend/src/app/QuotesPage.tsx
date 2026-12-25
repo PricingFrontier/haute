@@ -1,40 +1,33 @@
 /**
- * The Quotes page (specs/workbench): where the underwriter app opens. On the left, the
- * lists (All policies, My work, Archived) and the statuses of the one showing, each with its
- * count of references; above the list its name, the search, in All policies an assignee, the order
+ * The Quotes page (specs/workbench): where the underwriter app opens. On the left, what its one
+ * list is filtered by, each on or off with its count of references: the statuses and Archived,
+ * and My work; above the list the search, an assignee, the order
  * and New quote, which opens the New quote window over the list as it is; the list itself a table
  * at Haute's density, a page at a time, each reference once, by its leading entry, with where it
- * stands and what is in progress under it, and Open, which opens its policy's page. The
- * list showing is in the page's address.
+ * stands and what is in progress under it, Archive, for one at Draft, and Open, which opens its
+ * policy's page. What the list shows is in the page's address.
  */
-import { Archive, Ban, BadgeCheck, CircleDashed, CircleX, FileText, Lock, Plus, RotateCw, Search, UserRound, UserX, Users, type LucideIcon } from "lucide-react"
+import { Archive, Ban, BadgeCheck, CircleDashed, CircleX, FileText, Lock, Plus, RotateCw, Search, UserRound, UserX, type LucideIcon } from "lucide-react"
 import { useEffect, useRef, useState, type MouseEvent } from "react"
-import type { PoliciesQuery } from "../api/app"
-import type { FormSpec } from "../api/types"
+import type { PoliciesQuery, PolicyFilter } from "../api/app"
+import type { FormSpec, WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import { inModalDialog, isFormControl } from "../hooks/keyboardTargets"
+import { useRequestKind } from "../hooks/useRequestKind"
+import useToastStore from "../stores/useToastStore"
+import { answer, under, type RequestKind } from "../utils/answers"
 import { relativeTime } from "../utils/relativeTime"
-import { entryName } from "./quoteActions"
-import { detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords, STATUS_LABEL } from "./quoteValues"
-import { navigate, newQuotePath, policyPath, quotesPath, quotesQueryOf } from "./route"
-import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, PolicyStatusChip, ROW, ROW_FILL_BUTTON } from "./ui"
+import { archiveAllBlock, entryName } from "./quoteActions"
+import { archiveAll, restoreAll } from "./quoteChanges"
+import { appErrorMessage, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords, STATUS_LABEL } from "./quoteValues"
+import { FILTERS, navigate, newQuotePath, policyPath, quotesPath, quotesQueryOf, SHOWN } from "./route"
+import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, PolicyStatusChip, ROW, ROW_FILL_BUTTON, ROW_ICON_BUTTON } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import useQuoteListStore from "./useQuoteListStore"
 
-const VIEWS: ReadonlyArray<{ view: PoliciesQuery["view"]; label: string; icon: LucideIcon; empty: string }> = [
-  { view: "all", label: "All policies", icon: Users, empty: "No quotes yet." },
-  { view: "mine", label: "My work", icon: UserRound, empty: "Nothing in progress is with you." },
-  { view: "archived", label: "Archived", icon: Archive, empty: "Nothing is archived." },
-]
-const STATUSES: ReadonlyArray<{ status: NonNullable<PoliciesQuery["status"]>; icon: LucideIcon }> = [
-  { status: "draft", icon: CircleDashed },
-  { status: "final", icon: BadgeCheck },
-  { status: "bound", icon: Lock },
-  { status: "cancelled", icon: Ban },
-  { status: "declined", icon: CircleX },
-  { status: "not_taken_up", icon: UserX },
-]
+const FILTER_LABEL: Record<PolicyFilter, string> = { ...STATUS_LABEL, archived: "Archived" }
+const FILTER_ICON: Record<PolicyFilter, LucideIcon> = { draft: CircleDashed, final: BadgeCheck, bound: Lock, cancelled: Ban, declined: CircleX, not_taken_up: UserX, archived: Archive }
 /** The orders: by when saved, by the quote's reference, or by the insured. */
 const SORTS: ReadonlyArray<PoliciesQuery["sort"]> = ["saved", "reference", "insured"]
 /** An order's name: the quote_details column it is by, as the release's form names it, the reference among them, or when saved. */
@@ -50,18 +43,44 @@ function openNewQuote(event: MouseEvent): void {
   useNewQuoteStore.getState().openNew()
 }
 
-/** A list in the rail: its icon, name and count, picked or not. */
-function RailItem({ icon: Icon, label, count, picked, onPick, testId }: { icon: LucideIcon; label: string; count: number | undefined; picked: boolean; onPick: () => void; testId: string }) {
+/** Archive a reference from its row, everything under it, with Undo on what says it is done: under the `page`'s life, as the row leaves the list. */
+function ArchiveButton({ policy, page }: { policy: WorkbenchAppPolicyRow; page: RequestKind }) {
+  const { reference } = policy
+  const addToast = useToastStore((s) => s.addToast)
+  const [working, setWorking] = useState(false)
+  const send = (request: Promise<WorkbenchAppQuote[] | void>, done: (quotes: WorkbenchAppQuote[]) => void, failed: string) =>
+    answer([under(page)], request, {
+      ok: (quotes) => {
+        done(quotes ?? [])
+        void useQuoteListStore.getState().reload()
+      },
+      failed: (error) => {
+        addToast("error", `${failed}: ${appErrorMessage(error, { oneLine: true })}`)
+        void useQuoteListStore.getState().reload()
+      },
+    }, { pending: setWorking })
+  const restore = (quotes: WorkbenchAppQuote[]) => void send(restoreAll(quotes), () => addToast("success", `Restored ${reference}`), `Could not restore ${reference}`)
+  const archive = () => void send(archiveAll(reference), (quotes) => addToast("success", `Archived ${reference}`, { label: "Undo", run: () => restore(quotes) }), `Could not archive ${reference}`)
+  const why = archiveAllBlock(policy)
+  return (
+    <button type="button" className={ROW_ICON_BUTTON} onClick={archive} disabled={why !== null || working} title={why ?? "Archive"} aria-label={`Archive ${reference}`}>
+      <Archive size={14} aria-hidden="true" />
+    </button>
+  )
+}
+
+/** A filter in the rail, highlighted while it is on: its icon, name and how many references it holds. */
+function Filter({ icon: Icon, label, count, on, onToggle, testId }: { icon: LucideIcon; label: string; count: number | undefined; on: boolean; onToggle: () => void; testId: string }) {
   return (
     <button
       type="button"
       data-testid={testId}
-      aria-current={picked ? "page" : undefined}
-      onClick={onPick}
+      aria-pressed={on}
+      onClick={onToggle}
       className="focus-ring flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors hover:bg-[var(--bg-hover)]"
-      style={{ color: picked ? "var(--text-accent)" : "var(--text-primary)", background: picked ? "var(--accent-soft)" : undefined }}
+      style={{ color: on ? "var(--text-accent)" : "var(--text-primary)", background: on ? "var(--accent-soft)" : undefined }}
     >
-      <Icon size={13} aria-hidden="true" style={{ color: picked ? "var(--text-accent)" : "var(--text-secondary)" }} />
+      <Icon size={13} aria-hidden="true" style={{ color: on ? "var(--text-accent)" : "var(--text-secondary)" }} />
       <span className="flex-1 truncate">{label}</span>
       <span className="tabular-nums text-[11px]" style={{ color: "var(--text-muted)" }}>
         {count ?? ""}
@@ -87,6 +106,7 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
   const more = useQuoteListStore((s) => s.more)
   const [typed, setTyped] = useState(query.search)
   const searchBox = useRef<HTMLInputElement>(null)
+  const page = useRequestKind()
   const columns = listColumns(form)
   const principal = release?.principal ?? ""
   // One who may only read quotes is offered nothing that changes them.
@@ -145,46 +165,35 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
     return () => window.removeEventListener("keydown", onKey)
   }, [editor])
 
-  const view = VIEWS.find((each) => each.view === query.view) ?? VIEWS[0]
-  const filtered = query.search !== "" || query.status !== null || query.assignee !== null
+  const { statuses, assignee } = query
+  const toggled = (filter: PolicyFilter) => FILTERS.filter((each) => (each === filter ? !statuses.includes(each) : statuses.includes(each)))
+  const mine = principal !== "" && assignee === principal
+  const narrowed = query.search !== "" || assignee !== null
+  // What the search and assignee find at a filter that is off.
+  const hidden = FILTERS.some((each) => !statuses.includes(each) && (counts[each] ?? 0) > 0)
+  // One the address names is offered though the app knows no quote of theirs.
+  const offered = assignee === null || people.includes(assignee) ? people : [assignee, ...people]
   const span = 6 + columns.length
 
   return (
     <div className="flex min-h-0 flex-1" data-testid="quotes-page">
-      <nav aria-label="Lists" className="flex w-[200px] shrink-0 flex-col gap-3 overflow-y-auto p-2" style={{ borderRight: "1px solid var(--chrome-border)", background: "var(--bg-panel)" }}>
-        <Collapsible title="Quotes">
-          {VIEWS.map((each) => (
-            <RailItem
-              key={each.view}
-              testId={`list-${each.view}`}
-              icon={each.icon}
-              label={each.label}
-              count={counts[each.view]}
-              picked={query.view === each.view}
-              onPick={() => go({ view: each.view, status: null, assignee: null })}
-            />
-          ))}
-        </Collapsible>
+      <nav aria-label="Filters" className="flex w-[200px] shrink-0 flex-col gap-3 overflow-y-auto p-2" style={{ borderRight: "1px solid var(--chrome-border)", background: "var(--bg-panel)" }}>
         <Collapsible title="Status">
-          {STATUSES.map(({ status: each, icon }) => (
-            <RailItem
-              key={each}
-              testId={`status-filter-${each}`}
-              icon={icon}
-              label={STATUS_LABEL[each]}
-              count={counts[each]}
-              picked={query.status === each}
-              onPick={() => go({ status: query.status === each ? null : each })}
-            />
+          {FILTERS.map((each) => (
+            <Filter key={each} testId={`status-filter-${each}`} icon={FILTER_ICON[each]} label={FILTER_LABEL[each]} count={counts[each]} on={statuses.includes(each)} onToggle={() => go({ statuses: toggled(each) })} />
           ))}
         </Collapsible>
+        {principal !== "" && (
+          <Collapsible title="In progress">
+            <Filter testId="filter-mine" icon={UserRound} label="My work" count={counts.mine} on={mine} onToggle={() => go({ assignee: mine ? null : principal })} />
+          </Collapsible>
+        )}
       </nav>
 
       <main className="flex min-w-0 flex-1 flex-col" aria-label="Quotes">
         <div className="flex flex-wrap items-center gap-2 px-4 py-2" style={{ borderBottom: "1px solid var(--border)" }}>
           <h2 className="text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
-            {view.label}
-            {query.status !== null && <span style={{ color: "var(--text-secondary)" }}> · {STATUS_LABEL[query.status]}</span>}
+            Quotes
           </h2>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1.5 rounded-md border border-[var(--border)] px-1.5 focus-within:border-[var(--accent-ring)] focus-within:shadow-[0_0_0_2px_var(--accent-soft)]" style={{ background: "var(--bg-input)" }}>
@@ -203,16 +212,14 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
                 style={{ color: "var(--text-primary)" }}
               />
             </label>
-            {query.view === "all" && (
-              <select aria-label="In progress with" value={query.assignee ?? ""} onChange={(event) => go({ assignee: event.target.value || null })} className={SELECT} style={SELECT_STYLE}>
-                <option value="">Anyone</option>
-                {people.map((person) => (
-                  <option key={person} value={person}>
-                    {person === principal ? `${person} (you)` : person}
-                  </option>
-                ))}
-              </select>
-            )}
+            <select aria-label="In progress with" value={assignee ?? ""} onChange={(event) => go({ assignee: event.target.value || null })} className={SELECT} style={SELECT_STYLE}>
+              <option value="">Anyone</option>
+              {offered.map((person) => (
+                <option key={person} value={person}>
+                  {person === principal ? `${person} (you)` : person}
+                </option>
+              ))}
+            </select>
             <select aria-label="Order" value={query.sort} onChange={(event) => go({ sort: event.target.value as PoliciesQuery["sort"] })} className={SELECT} style={SELECT_STYLE}>
               {SORTS.map((sort) => (
                 <option key={sort} value={sort}>
@@ -232,7 +239,7 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full border-collapse text-[13px]" aria-label={view.label}>
+          <table className="w-full border-collapse text-[13px]" aria-label="Quotes">
             <thead className="sticky top-0 z-10" style={{ background: "var(--bg-elevated)" }}>
               <tr className="text-left text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase" style={{ color: "var(--text-secondary)" }}>
                 <th className="h-7 px-3 font-semibold">{referenceLabel(form)}</th>
@@ -273,17 +280,24 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
               {status === "ready" && policies.length === 0 && (
                 <tr>
                   <td colSpan={span} className="px-3 py-10 text-center" style={{ color: "var(--text-secondary)" }} data-testid="quotes-empty">
-                    {filtered ? (
-                      <>
-                        None match.{" "}
-                        <button type="button" className={BUTTON} onClick={() => { setTyped(""); go({ search: "", status: null, assignee: null }) }}>
-                          Clear search
-                        </button>
-                      </>
+                    {narrowed || hidden ? (
+                      <span className="inline-flex items-center gap-2">
+                        None match.
+                        {hidden && (
+                          <button type="button" className={BUTTON} onClick={() => go({ statuses: FILTERS })}>
+                            Show every status
+                          </button>
+                        )}
+                        {narrowed && (
+                          <button type="button" className={BUTTON} onClick={() => { setTyped(""); go({ search: "", statuses: SHOWN, assignee: null }) }}>
+                            Clear search
+                          </button>
+                        )}
+                      </span>
                     ) : (
                       <>
-                        {view.empty}{" "}
-                        {query.view !== "archived" && editor && (
+                        No quotes yet.{" "}
+                        {editor && (
                           <a href={newQuotePath()} onClick={openNewQuote} className={BUTTON}>
                             <Plus size={12} /> New quote
                           </a>
@@ -327,10 +341,13 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
                     <td className="px-2 whitespace-nowrap" style={{ color: "var(--text-secondary)" }} title={fullTime(policy.saved_at)}>
                       {relativeTime(new Date(policy.saved_at))}
                     </td>
-                    <td className="px-2 text-right">
-                      <button type="button" className={ROW_FILL_BUTTON} style={FILL_STYLE} onClick={() => void navigate(policyPath(policy.reference))} aria-label={`Open ${policy.reference}`}>
-                        Open
-                      </button>
+                    <td className="px-2">
+                      <span className="flex items-center justify-end gap-1.5">
+                        {editor && <ArchiveButton policy={policy} page={page} />}
+                        <button type="button" className={ROW_FILL_BUTTON} style={FILL_STYLE} onClick={() => void navigate(policyPath(policy.reference))} aria-label={`Open ${policy.reference}`}>
+                          Open
+                        </button>
+                      </span>
                     </td>
                   </tr>
                 ))}

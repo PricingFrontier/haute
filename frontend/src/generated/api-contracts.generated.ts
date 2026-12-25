@@ -6405,9 +6405,9 @@ export interface ExportCell {
  * The version of the policy an MTA or a cancellation changes, as a request's
  * :data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its
  * inputs, each table's under its name, an object for a one-row table and a list for a many-row
- * one; the first day a change of it can take effect on; what the pipeline priced it at, of the
- * outputs of ``transaction_details``; and what each bound and actioned entry of its term
- * charged, in the order they were made. The editor carries it, so a whole number past 2^53,
+ * one; the first day a change of it can take effect on; the premium for the full term the
+ * pipeline priced it at; and what each bound and actioned entry of its term charged, in the order
+ * they were made. The editor carries it, so a whole number past 2^53,
  * which a browser would round, is its text, and
  * :func:`haute._workbench_tables.version_in_request` reads it back.
  *
@@ -6417,24 +6417,20 @@ export interface ExportCell {
 export interface PreviousVersion {
   charges: TermEntryOutput[] | null;
   earliest: string | null;
+  full_term_premium: number | null;
   inputs: {
     [k: string]: unknown;
   };
-  priced: {
-    [k: string]: number | null;
-  } | null;
 }
 /**
  * What one bound or actioned entry of a policy's term charged, as a request's
  * :data:`PREVIOUS_KEY` holds it.
  */
 export interface TermEntryOutput {
-  amounts: {
-    [k: string]: number | null;
-  } | null;
-  counted: string[] | null;
+  fee_charged: number | null;
   from: string;
   option: number;
+  premium_charged: number | null;
 }
 /**
  * The data the sheets work with: tables of named, typed columns.
@@ -6455,7 +6451,6 @@ export interface SchemaTable {
 }
 export interface SchemaColumn {
   cancellation_default: string | boolean;
-  charge: Charge | null;
   decimal_places: number | null;
   default_value: string | boolean;
   group: string;
@@ -6474,14 +6469,6 @@ export interface SchemaColumn {
   use_grouping: boolean;
   validation: boolean;
   validation_message: string;
-}
-/**
- * How a field of ``transaction_details`` is charged.
- */
-export interface Charge {
-  charged: 'term' | 'once';
-  in_total: boolean;
-  on: ('new' | 'mta' | 'cancellation')[];
 }
 /**
  * A column of a CSV in the pipeline's ``files/params/`` folder: the file by its name in
@@ -6547,10 +6534,12 @@ export interface EntryCharge {
   changed: ChangedInput[];
   days: number | null;
   days_left: number | null;
+  fee: ChargeLine;
   kind: 'new' | 'mta' | 'cancellation';
-  lines: ChargeLine[];
   notices: string[];
   other: OtherRates | null;
+  premium: ChargeLine;
+  premium_override: number | null;
   rates_basis: 'Inception' | 'Effective date' | null;
   rating_date: string | null;
   reason: string | null;
@@ -6569,15 +6558,12 @@ export interface ChangedInput {
   table: string;
 }
 /**
- * What an entry charges for one field of ``transaction_details``.
+ * What an entry charges of the premium, or of its fee.
  */
 export interface ChargeLine {
   after: number | null;
   before: number | null;
   charged: number | null;
-  field: string;
-  in_total: boolean;
-  override: number | null;
   why: string | null;
   worked_out: number | null;
 }
@@ -6894,8 +6880,8 @@ export interface WorkbenchAppPriceResponse {
   };
 }
 /**
- * A page of a list of references, the cursor of the next, and each list's and status's count
- * of them.
+ * A page of the list of references, the cursor of the next, and how many are at each status,
+ * ``archived`` whole, and ``mine``, with an entry in progress the signed-in underwriter has.
  */
 export interface WorkbenchAppPoliciesResponse {
   counts: {
@@ -6977,8 +6963,8 @@ export interface WorkbenchAppPolicyQuote {
     [k: string]: string | number | boolean | null;
   };
   earliest: string | null;
-  endorsed_from: string | null;
   endorsements: number;
+  failing: number | null;
   final_at: string | null;
   final_by: string | null;
   kind: 'new' | 'mta' | 'cancellation';
@@ -7063,7 +7049,6 @@ export interface WorkbenchAppQuote {
     [k: string]: string | number | boolean | null;
   };
   earliest: string | null;
-  endorsed_from: string | null;
   endorsements: number;
   final_at: string | null;
   final_by: string | null;
@@ -7203,7 +7188,6 @@ export interface WorkbenchAppQuoteActivityEntry {
   at: string;
   changes: WorkbenchAppQuoteChanged[];
   charge: WorkbenchAppSavedCharge | null;
-  effective_date: string | null;
   note: string | null;
   priced_release: string | null;
   reason: string | null;
@@ -7230,19 +7214,12 @@ export interface WorkbenchAppQuoteChanged {
 }
 /**
  * What a save worked out that the quote charges in all, null where that is not known, with
- * each amount typed over and why.
+ * what was typed over its premium and why.
  */
 export interface WorkbenchAppSavedCharge {
-  overrides: WorkbenchAppTypedCharge[];
+  premium_override: number | null;
   reason: string | null;
   total: number | null;
-}
-/**
- * What was typed over what a save worked out that the quote charges for one field.
- */
-export interface WorkbenchAppTypedCharge {
-  charged: number;
-  field: string;
 }
 /**
  * Everyone a quote is with, or was made, saved or changed by: those a quote can be
@@ -7465,9 +7442,9 @@ export interface WorkbenchAppQuoteEntry {
 /**
  * The version of the policy an MTA or a cancellation changes, as a request holds it under
  * ``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's
- * under its name, the first day a change of it can take effect on, what it was priced at, on an
- * MTA alone, and what each entry of its term charged, which one an earlier Haute kept lacks. Its
- * whole numbers are as they are, so it is read by no browser.
+ * under its name, the first day a change of it can take effect on, the premium it was priced at,
+ * on an MTA alone, and what each entry of its term charged, which one an earlier Haute kept
+ * lacks. Its whole numbers are as they are, so it is read by no browser.
  */
 export interface WorkbenchAppPreviousVersion {
   /**
@@ -7475,24 +7452,20 @@ export interface WorkbenchAppPreviousVersion {
    */
   charges?: TermEntry[] | null;
   earliest?: string | null;
+  full_term_premium?: number | null;
   inputs: {
     [k: string]: unknown;
   };
-  priced?: {
-    [k: string]: number | null;
-  } | null;
 }
 /**
  * What one bound or actioned entry of a policy's term charged, as a request's
  * :data:`PREVIOUS_KEY` holds it.
  */
 export interface TermEntry {
-  amounts?: {
-    [k: string]: number | null;
-  } | null;
-  counted?: string[] | null;
+  fee_charged?: number | null;
   from: string;
   option: number;
+  premium_charged?: number | null;
 }
 /**
  * A new quote, made unpriced from the values on the sheets and priced as it opens.
@@ -7600,14 +7573,13 @@ export interface WorkbenchAppQuoteUndo {
   version: number;
 }
 /**
- * An endorsement of ``version`` of a quote from ``effective_date``: ``values`` as they stand
- * on the sheets it was opened to endorse on. ``operation`` makes a repeated one write once.
+ * An endorsement of ``version`` of a quote: ``values`` as they stand on the sheets it was
+ * opened to endorse on. ``operation`` makes a repeated one write once.
  * ``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it
  * is applied all the same.
  */
 export interface WorkbenchAppQuoteEndorseRequest {
   confirmed?: string | null;
-  effective_date: string;
   form_revision: string;
   operation: string;
   reason?: string | null;

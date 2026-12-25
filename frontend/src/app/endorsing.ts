@@ -7,17 +7,15 @@
 import type { FormSpec, SchemaTable, WorkbenchAppEndorsementCheck, WorkbenchAppEndorsementWarning, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteEndorseRequest } from "../api/types"
 import type { EndorsingSheets } from "../stores/useWorkbenchPreviewStore"
 import { bothTexts, cellPlace, columnLabel, columnOf, rowText, valueText } from "../utils/changeWords"
-import { inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { typedOn, VERSION_DETAILS } from "../utils/entryTyping"
-import { hasInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableIndex } from "../utils/quoteIdentity"
+import { hasInputs, QUOTE_DETAILS_NAME, tableIndex } from "../utils/quoteIdentity"
 import { indexKey, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, valuesIndex, withPresetRows } from "../utils/sheetValues"
 import { columnKey, enteredValue, lockedColumns, quoteIndexProblems, sheetVisibility } from "../utils/sheetVisibility"
 import type { SampleRow } from "../utils/workbenchForm"
 import { cellPlaces, readKept, valuesKey, type Values } from "./quoteValues"
 
-/** The endorsement being typed: the day it takes effect on, as entered, and the changes at quote it leaves out of date. */
+/** The endorsement being typed: the changes at quote it leaves out of date. */
 export interface Endorsing {
-  effective: string
   leaves: string[]
 }
 
@@ -82,21 +80,12 @@ export function endorsingSheets(form: FormSpec, opened: Values): EndorsingSheets
 export const withoutRowKeys = (values: Values): Values =>
   Object.fromEntries(Object.entries(values).map(([table, rows]) => [table, rows.map((row) => Object.fromEntries(Object.entries(row).filter(([id]) => id !== ROW_KEY)))]))
 
-/** The days an endorsement of `quote` can take effect on. */
-export function endorsedPeriod(quote: Pick<WorkbenchAppQuote, "earliest" | "details">): Period {
-  const expiry = quote.details[QUOTE_DETAILS.expiry_date]
-  return [quote.earliest, typeof expiry === "string" ? expiry : null]
-}
-
-/** Why the endorsement `values` make of `quote`, opened as the one `baseline` identifies (`valuesKey`), from the day `effective` cannot be applied as it is typed; null when it can be sent. */
-export function applyBlock(form: FormSpec, quote: WorkbenchAppQuote, values: Values, baseline: string, effective: string): string | null {
+/** Why the endorsement `values` make of the quote opened as `baseline` identifies (`valuesKey`) cannot be applied as it is typed; null when it can be sent. */
+export function applyBlock(form: FormSpec, values: Values, baseline: string): string | null {
   if (valuesKey(values) === baseline) return "Nothing is changed yet"
   // A typed index blank, repeated or too long keys no row.
   const [unkeyed] = quoteIndexProblems(form, values)
-  if (unkeyed !== undefined) return unkeyed.message
-  if (effective === "") return "Give the effective date"
-  const period = endorsedPeriod(quote)
-  return inPeriod(effective, period) ? null : `Effective date: ${periodText(period)}`
+  return unkeyed === undefined ? null : unkeyed.message
 }
 
 // ── Kept in the browser ──────────────────────────────────────────────────
@@ -128,7 +117,6 @@ export interface EndorsementDraft {
   values: Values
   /** The quote's contents it was typed over, by their version (`content_version`): its rows are rows of these alone. */
   contents: number
-  effective: string
   /** What the sheets it was typed into opened with, which what was typed is told from. */
   opened: Values
   /** How the rows of each table of those sheets were told apart. */
@@ -146,7 +134,7 @@ export const endorsementKey = (app: string, principal: string, quote: string): s
 /** The endorsement kept under `key`, or null. */
 export function readEndorsement(key: string): EndorsementDraft | null {
   const kept = readKept<EndorsementDraft>(key)
-  if (kept === null || typeof kept.contents !== "number" || typeof kept.effective !== "string" || typeof kept.opened !== "object" || kept.opened === null || typeof kept.told !== "object" || kept.told === null) return null
+  if (kept === null || typeof kept.contents !== "number" || typeof kept.opened !== "object" || kept.opened === null || typeof kept.told !== "object" || kept.told === null) return null
   const body = kept.pending?.body
   return { ...kept, pending: typeof body?.operation === "string" && typeof body.values === "object" ? kept.pending : null }
 }

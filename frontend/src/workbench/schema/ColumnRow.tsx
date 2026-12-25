@@ -14,8 +14,8 @@ import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore, { type SchemaDetails } from "../../stores/useWorkbenchViewStore"
 import useStoreCompareStore from "../../stores/useStoreCompareStore"
-import { type Block, isManagedDetail, isQuoteKey, referenceName, tableColumns, tableReference } from "../../utils/quoteIdentity"
-import { fieldNameProblem, isHauteColumn, isMadeColumn, madeFor } from "../../utils/transactionAmounts"
+import { type Block, isManagedDetail, isQuoteKey, tableColumns, tableReference } from "../../utils/quoteIdentity"
+import { isHauteColumn } from "../../utils/transactionAmounts"
 import {
   buttonUses,
   keptUses,
@@ -94,11 +94,8 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
   // The quote's reference and option are Haute's: they take no label or rule, and stay.
   const identity = isQuoteKey(table, column)
   const keyColumn = identity || column.index !== null
-  // An amount of transaction_details, which is a Decimal, and a column of Haute's own there, which stays.
-  const amount = column.charge !== null
-  // One Haute makes beside the amounts, which takes no label or rule either.
-  const made = isMadeColumn(table, column)
-  const standard = isHauteColumn(table, column.name) || made
+  // A column of Haute's own in transaction_details, which stays.
+  const standard = isHauteColumn(table, column.name)
   // Its type stays, and it stays: in quote_details, the quote's identity, a column of Haute's, and in Preview.
   const fixed = locked || readOnly || identity || standard
   // The quote's reference is named once, in quote_details: its name there takes typing while
@@ -106,8 +103,6 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
   const reference = locked && column.name === tableReference(table)
   const nameFixed = fixed && !(reference && !readOnly)
   const summary = columnSummary(table, column)
-  // The columns Haute makes for a table's amounts, after them, are rows of a group of their own.
-  const length = table[block].filter((other) => !isMadeColumn(table, other)).length
   // The index is an Integer or Text alone.
   const typeOptions = column.index === null ? COLUMN_TYPE_OPTIONS : INDEX_TYPE_OPTIONS
   const set = (patch: Partial<SchemaColumn>) => change((f) => updateSchemaColumn(f, table.name, column.name, patch))
@@ -132,10 +127,10 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
     if (fixed || filtering) return
     if (e.key === "Enter") {
       e.preventDefault()
-      if (index === length - 1) onInsertAfter()
+      if (index === table[block].length - 1) onInsertAfter()
       return
     }
-    const to = altArrowMove(e, "vertical", index, length)
+    const to = altArrowMove(e, "vertical", index, table[block].length)
     if (to === null) return
     // Its name field takes the focus again in its new place.
     refocus.moved(column.name)
@@ -154,8 +149,8 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
     >
       <div className="group flex items-stretch gap-1 rounded">
         <DragGrip drag={drag} image={row} />
-        {fixed || amount ? (
-          // Haute's columns keep their types, and an amount its own.
+        {fixed ? (
+          // Haute's columns keep their types.
           <span className={`relative flex w-6 shrink-0 items-center justify-center rounded-md ${color}`} style={MARKER_STYLE} title={label}>
             <Icon size={12} aria-hidden="true" />
           </span>
@@ -182,12 +177,9 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
               nameReference(name)
               return
             }
-            const taken = amount
-              ? fieldNameProblem(table, name, referenceName(form), column.name)
-              : nameTaken(tableColumns(table).map((other) => other.name), name, column.name) ? `${table.name} already has a column named ${name}` : null
-            const held = [name, ...(amount ? madeFor(name) : [])].find((each) => sampleHolds(form, table.name, each))
-            if (taken !== null || held !== undefined) {
-              addToast("error", taken ?? `The sample already holds values under ${held} in ${table.name}`)
+            const taken = nameTaken(tableColumns(table).map((other) => other.name), name, column.name)
+            if (taken || sampleHolds(form, table.name, name)) {
+              addToast("error", taken ? `${table.name} already has a column named ${name}` : `The sample already holds values under ${name} in ${table.name}`)
               return
             }
             set({ name })
@@ -200,8 +192,8 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
           className={`${COMPACT_FIELD_CLASS} ${COLUMN_NAME_WIDTH} font-mono`}
           style={{ ...(nameFixed && (identity || locked || standard) ? LOCKED_FIELD_STYLE : INPUT_STYLE), border: keyColumn ? KEY_BORDER : INPUT_STYLE.border }}
         />
-        {identity || made ? (
-          // The quote's identity, and a column Haute makes, has no label or rules to open.
+        {identity ? (
+          // The quote's identity has no label or rules to open.
           <span className="size-5 shrink-0" aria-hidden="true" />
         ) : (
           <IconButton
@@ -248,7 +240,7 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
         )}
       </div>
       {details === "database" && <ColumnDatabaseDetails table={table} column={column} readOnly={readOnly} />}
-      {details === "config" && !identity && !made && <ColumnDetails table={table} column={column} managed={managed} readOnly={readOnly} set={set} />}
+      {details === "config" && !identity && <ColumnDetails table={table} column={column} managed={managed} readOnly={readOnly} set={set} />}
       {details === "uses" && <ColumnUses form={form} table={table} column={column} />}
     </div>
   )

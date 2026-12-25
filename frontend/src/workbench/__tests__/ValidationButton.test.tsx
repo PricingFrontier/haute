@@ -62,8 +62,7 @@ describe("ValidationButton", () => {
   it("holds an MTA's date to the days it can take effect on, saying them, and says what is ruled out", () => {
     const changeForm = fixture.change_form as unknown as FormSpec
     const { values, tables, charged, earliest } = fixture.change_cases[0] as unknown as { values: Record<string, SampleRow[]>; tables: PricedQuote["tables"]; charged: Record<string, number>; earliest: string }
-    const lines = Object.entries(charged).map(([name, amount]) => ({ field: name.replace("_charged", ""), charged: amount }))
-    const charge = { lines, total: 8 } as unknown as PricedQuote["charge"]
+    const charge = { premium: { charged: charged.premium_charged }, fee: { charged: 0 }, total: 8 } as unknown as PricedQuote["charge"]
     const early = { ...values, transaction_details: [{ ...values.transaction_details[0], effective_date: "2025-12-31" }] }
 
     const { rerender } = render(<ValidationButton form={changeForm} values={early} price={priced(tables, charge)} earliest={earliest} />)
@@ -76,7 +75,7 @@ describe("ValidationButton", () => {
     expect(failing()).toEqual([`transaction_details · Effective from ${dayText("2026-09-01")} to ${dayText("2026-12-31")}`])
 
     // A charge Haute could not work out is typed.
-    rerender(<ValidationButton form={changeForm} values={values} price={priced(tables, { ...charge!, lines: [{ ...charge!.lines[0], charged: null }, ...charge!.lines.slice(1)] })} earliest={earliest} />)
+    rerender(<ValidationButton form={changeForm} values={values} price={priced(tables, { ...charge!, premium: { ...charge!.premium, charged: null } })} earliest={earliest} />)
     expect(failing()).toEqual(["transaction_details · Premium charged Could not be worked out: type what it charges"])
   })
 

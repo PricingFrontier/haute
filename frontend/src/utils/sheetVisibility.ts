@@ -8,7 +8,7 @@
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
 import { detailsHome, ENTRY_DETAILS, entryDetails, entryType, fromInception, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, sheetColumns, tableColumns, tableIndex, TRANSACTION_NAME, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
-import { isLockedInput, isUntested, keptWhole, requestInputs, typedOn } from "./entryTyping"
+import { isHautes, isLockedInput, isUntested, keptWhole, requestInputs, typedOn } from "./entryTyping"
 import { isDay } from "./isoDate"
 import {
   filled,
@@ -23,7 +23,7 @@ import {
   withPresetRows,
   type RowsByTable,
 } from "./sheetValues"
-import { isPricedInput } from "./transactionAmounts"
+import { isFee } from "./transactionAmounts"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 
 export type ConditionTest = Condition["op"]
@@ -221,7 +221,7 @@ export const conditionInputs = (table: SchemaTable): SchemaColumn[] => typedInpu
 
 /** What a condition cannot test in `column` of `table`, one of Haute's (`isUntested`). */
 const untestedAs = (table: SchemaTable, column: SchemaColumn): string =>
-  `${column.name}, which ${table.name === QUOTE_DETAILS_NAME ? "the checks work out from what shows" : isPricedInput(table, column.name) ? "the pipeline fills on a new quote" : `Haute makes in ${table.name}`}`
+  `${column.name}, which ${table.name === QUOTE_DETAILS_NAME ? "the checks work out from what shows" : isFee(table, column.name) ? "the pipeline fills on a new quote" : `Haute makes in ${table.name}`}`
 
 /**
  * What stops a condition holding as written, or null when it fits: a clause completing a
@@ -837,7 +837,7 @@ function unsentColumns(schema: FormSchema): ReadonlySet<string> {
   const held = unsentBySchema.get(schema)
   if (held !== undefined) return held
   const made = new Set(
-    schema.tables.filter((table) => keptWhole(table.name)).flatMap((table) => {
+    schema.tables.filter((table) => isHautes(table.name)).flatMap((table) => {
       const sent = new Set(requestInputs(table))
       return table.inputs.filter((column) => !sent.has(column)).map((column) => columnKey(table.name, column.name))
     }),
@@ -848,14 +848,14 @@ function unsentColumns(schema: FormSchema): ReadonlySet<string> {
 
 /**
  * The schema without the columns no request holds, the quote's tables as the server reads
- * them: the hidden columns of every table but Haute's own, which a request holds whole
- * whatever the sheets hide, and the inputs of those the quote store keeps alone or Haute
- * works out (`requestInputs`). Each table's index stays whatever the sheets hide, an index of
+ * them: the hidden columns but Haute's own (`keptWhole`), which a request holds whatever the
+ * sheets hide, and the inputs of its tables the quote store keeps alone or Haute works out
+ * (`requestInputs`). Each table's index stays whatever the sheets hide, an index of
  * values with its allowed values, as the server sends it, so `presetRows` reads the table as
  * the server does.
  */
 export function quotedSchema(schema: FormSchema, hidden: ReadonlySet<string>): FormSchema {
-  const whole = new Set(schema.tables.filter((table) => keptWhole(table.name)).flatMap((table) => tableColumns(table).map((column) => columnKey(table.name, column.name))))
+  const whole = new Set(schema.tables.flatMap((table) => tableColumns(table).filter((column) => keptWhole(table, column)).map((column) => columnKey(table.name, column.name))))
   return withoutColumns(schema, new Set([...[...hidden].filter((key) => !whole.has(key)), ...unsentColumns(schema)]))
 }
 
@@ -952,7 +952,7 @@ export function quoteEligible(form: FormSpec, values: RowsByTable, locked: Reado
   return quoteTyped(form.schema, withPresetRows(form.schema, values), (table, column) => {
     const key = columnKey(table.name, column.name)
     return !locked.has(key) && !unsentColumns(form.schema).has(key)
-      && (keptWhole(table.name) || column.index !== null || !hidden.has(key))
+      && (keptWhole(table, column) || column.index !== null || !hidden.has(key))
   })
 }
 

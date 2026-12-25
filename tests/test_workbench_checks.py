@@ -134,7 +134,6 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
         document["previous"] = {
             "inputs": {"quote_details": {}},
             "earliest": case["earliest"],
-            "priced": {},
             "charges": [],
         }
     form = FormSpec.model_validate(document)
@@ -147,7 +146,9 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
         "w_slip",
         priced,
         {**own, **(case["tables"] or {})},
-        charge_of(case.get("charged") or {}),
+        charge_of(
+            *((case.get("charged") or {}).get(n) for n in ("premium_charged", "fee_charged"))
+        ),
     )
 
     said = load_workbook(io.BytesIO(data))["Slip"]["A1"].value
@@ -191,12 +192,16 @@ def test_a_period_is_said_by_its_days(period: Any, text: str) -> None:
     assert check_text(CHANGE_FORM, check) == f"transaction_details.Effective from {text}"
 
 
-def test_what_could_not_be_worked_out_says_what_to_type() -> None:
-    check = Check("charged", TRANSACTION_NAME, "fee_charged", False)
+def test_what_could_not_be_worked_out_says_what_to_do() -> None:
+    said = [
+        check_text(CHANGE_FORM, Check("charged", TRANSACTION_NAME, name, False))
+        for name in ("premium_charged", "fee_charged")
+    ]
 
-    assert check_text(CHANGE_FORM, check) == (
-        "its fee could not be worked out: type what it charges"
-    )
+    assert said == [
+        "its premium could not be worked out: type what it charges",
+        "its fees could not be worked out: untick Refund fees",
+    ]
 
 
 @pytest.mark.parametrize(

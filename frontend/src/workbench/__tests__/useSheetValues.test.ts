@@ -15,11 +15,11 @@ import { appSetColumns, columnKey } from "../../utils/sheetVisibility"
 import { chargedAmounts } from "../../utils/transactionAmounts"
 import { renameReference } from "../../utils/workbenchForm"
 import { useQuoteValues, useSampleValues } from "../useSheetValues"
-import { amountsTable, detailsTable } from "./fixtures"
+import { transactionTable, detailsTable } from "./fixtures"
 
 const checked = fixture.form as unknown as FormSpec
 // Haute's own tables first, as every form holds them.
-const form: FormSpec = { ...checked, schema: { tables: [detailsTable(), amountsTable(), ...checked.schema.tables] } }
+const form: FormSpec = { ...checked, schema: { tables: [detailsTable(), transactionTable(), ...checked.schema.tables] } }
 const TYPED = { region: "south", agreed: true }
 const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }], transaction_details: [{ full_term_premium: 250, fee: 0 }] }, charge: null }) as unknown as SamplePrice
 /** The values typed, with the cell saying `said`, the opposite of what the checks come to. */

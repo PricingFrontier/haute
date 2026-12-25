@@ -189,7 +189,6 @@ None of these stops the change:
 
 | Warning | Why |
 |---|---|
-| "The old details now price at 12,150, and were priced at 12,000. The charge may not be what was paid." | The pipeline prices the same policy, on the same day's rates, differently than when it was sold. Check that the old rates are still in the pipeline. An amendment of the policy's wording since can cause it too |
 | "What is taken off is refunded at 8 August 2026's rates, not at what was paid." | The MTA takes cover off on the effective date's rates. Choose **Inception** to refund it at the rates it was sold on |
 | "This refunds more premium than was charged." | An amount typed over, or cover taken off at dearer rates, gives back more than the policy has paid |
 | "This cancellation charges the customer." | Its fee is more than its refund |

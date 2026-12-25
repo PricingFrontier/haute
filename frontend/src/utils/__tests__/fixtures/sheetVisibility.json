@@ -30,8 +30,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -52,8 +51,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "bi_cover",
@@ -74,8 +72,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "class_of_business",
@@ -96,8 +93,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "assured_name",
@@ -118,8 +114,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "sum_insured",
@@ -140,8 +135,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "reference",
@@ -162,8 +156,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "rate",
@@ -184,8 +177,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -213,8 +205,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -235,8 +226,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "bi_sum_insured",
@@ -257,8 +247,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "bi_extensions",
@@ -279,8 +268,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -308,8 +296,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -330,8 +317,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "extension_days",
@@ -352,8 +338,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -381,8 +366,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -403,8 +387,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "row_number",
@@ -425,8 +408,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "item",
@@ -447,8 +429,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "value",
@@ -469,8 +450,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -499,8 +479,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -521,8 +500,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "premium",
@@ -543,8 +521,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ]
           }
@@ -921,8 +898,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -943,8 +919,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "tick",
@@ -965,8 +940,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "text",
@@ -987,8 +961,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "choice",
@@ -1009,8 +982,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "count",
@@ -1031,8 +1003,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "amount",
@@ -1053,8 +1024,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "day",
@@ -1075,8 +1045,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -1104,8 +1073,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -1126,8 +1094,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "row_number",
@@ -1148,8 +1115,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "key",
@@ -1170,8 +1136,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "v",
@@ -1192,8 +1157,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -1222,8 +1186,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -1244,8 +1207,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "o",
@@ -1266,8 +1228,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ]
           },
@@ -1294,8 +1255,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -1316,8 +1276,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "x",
@@ -1338,8 +1297,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -1565,8 +1523,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -1587,8 +1544,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "cover",
@@ -1609,8 +1565,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "flood",
@@ -1631,8 +1586,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "class",
@@ -1653,8 +1607,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "name",
@@ -1675,8 +1628,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "area",
@@ -1697,8 +1649,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "note",
@@ -1719,8 +1670,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "rate",
@@ -1741,8 +1691,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -1770,8 +1719,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -1792,8 +1740,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "depth",
@@ -1814,8 +1761,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "barrier",
@@ -1836,8 +1782,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -1866,8 +1811,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -1888,8 +1832,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "premium",
@@ -1910,8 +1853,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ]
           }
@@ -2326,8 +2268,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -2348,8 +2289,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "cover",
@@ -2370,8 +2310,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "claims",
@@ -2392,8 +2331,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "extras",
@@ -2414,8 +2352,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -2443,8 +2380,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -2465,8 +2401,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "row",
@@ -2487,8 +2422,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "name",
@@ -2509,8 +2443,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "age",
@@ -2531,8 +2464,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "occupation",
@@ -2553,8 +2485,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -2582,8 +2513,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -2604,8 +2534,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "peril",
@@ -2629,8 +2558,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "limit",
@@ -2651,8 +2579,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -2680,8 +2607,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -2702,8 +2628,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "row_number",
@@ -2724,8 +2649,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "amount",
@@ -2746,8 +2670,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -2776,8 +2699,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -2798,8 +2720,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "row_number",
@@ -2820,8 +2741,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "price",
@@ -2842,8 +2762,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ]
           },
@@ -2870,8 +2789,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -2892,8 +2810,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "x",
@@ -2914,8 +2831,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -3238,8 +3154,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -3260,8 +3175,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "eq_included",
@@ -3282,8 +3196,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "eq_limit",
@@ -3304,8 +3217,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "eq_deductible",
@@ -3326,8 +3238,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "flood_included",
@@ -3348,8 +3259,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "flood_limit",
@@ -3370,8 +3280,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "cat_limit_combined",
@@ -3392,8 +3301,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "note",
@@ -3414,8 +3322,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -3443,8 +3350,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -3465,8 +3371,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "row_number",
@@ -3487,8 +3392,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "peril",
@@ -3509,8 +3413,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "limit",
@@ -3531,8 +3434,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "deductible",
@@ -3553,8 +3455,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -3783,8 +3684,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -3805,8 +3705,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "limit",
@@ -3827,8 +3726,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "mga_limit",
@@ -3849,8 +3747,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "insured",
@@ -3871,8 +3768,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "name",
@@ -3893,8 +3789,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "start",
@@ -3915,8 +3810,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "end",
@@ -3937,8 +3831,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "flag",
@@ -3959,8 +3852,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -3988,8 +3880,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -4010,8 +3901,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "row_number",
@@ -4032,8 +3922,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "value",
@@ -4054,8 +3943,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "cap",
@@ -4076,8 +3964,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -4105,8 +3992,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -4127,8 +4013,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "x",
@@ -4149,8 +4034,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []
@@ -4349,8 +4233,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -4371,8 +4254,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "row_number",
@@ -4393,8 +4275,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "item",
@@ -4415,8 +4296,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "value",
@@ -4437,8 +4317,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": [
@@ -4461,8 +4340,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ]
           },
@@ -4489,8 +4367,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "quote_option",
@@ -4511,8 +4388,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               },
               {
                 "name": "x",
@@ -4533,8 +4409,7 @@
                 "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
-                "use_grouping": true,
-                "charge": null
+                "use_grouping": true
               }
             ],
             "outputs": []

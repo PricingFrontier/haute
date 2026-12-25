@@ -24,7 +24,13 @@ from haute._json_values import JsonValueError, json_value
 from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
-from haute._workbench_amounts import TOTAL_CHARGED, TRANSACTION_NAME, charged_of, unread_on
+from haute._workbench_amounts import (
+    FEE_CHARGED,
+    PREMIUM_CHARGED,
+    TOTAL_CHARGED,
+    TRANSACTION_NAME,
+    unread_on,
+)
 from haute._workbench_charge import Charges
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
@@ -407,22 +413,15 @@ def without_charges(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Rows]
 
 
 def with_charges(rows: Mapping[str, Rows], charges: Charges | None) -> dict[str, Rows]:
-    """*rows*, the quote's, its ``transaction_details`` row given what Haute works out: what each
-    field charges and their total, each null where it cannot be, and all of them for a quote
-    without *charges*, as one unpriced."""
-    worked = {} if charges is None else {line.name: line.charged for line in charges.lines}
-    total = None if charges is None else charges.total
-    return {
-        **rows,
-        TRANSACTION_NAME: [
-            {
-                **row,
-                **{charged_of(name): amount for name, amount in worked.items()},
-                TOTAL_CHARGED: total,
-            }
-            for row in rows[TRANSACTION_NAME]
-        ],
+    """*rows*, the quote's, its ``transaction_details`` row given what Haute works out: the premium
+    and the fee it charges and their total, each null where it cannot be, and all of them for a
+    quote without *charges*, as one unpriced."""
+    worked = {
+        PREMIUM_CHARGED: None if charges is None else charges.premium.charged,
+        FEE_CHARGED: None if charges is None else charges.fee.charged,
+        TOTAL_CHARGED: None if charges is None else charges.total,
     }
+    return {**rows, TRANSACTION_NAME: [{**row, **worked} for row in rows[TRANSACTION_NAME]]}
 
 
 def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
@@ -600,7 +599,7 @@ def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows
     table that the sheets hide for them, and that the store holds null, holding the default a
     new quote starts its column with: the store keeps nothing of a hidden cell, so a sheet
     hidden when the quote was saved shows its defaults once it shows. A box held unticked is
-    false, not null, and stays unticked, and Haute's own tables are stored whole, their cells
+    false, not null, and stays unticked, and Haute's own columns are stored whole, their cells
     read as saved. A default can show what holds it, as a box ticked by default showing the sheet it
     is on, which would show and price what the quote was not saved with: the defaults are filled
     together when together they change nothing that shows, else one at a time in the schema's
@@ -609,9 +608,9 @@ def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows
     starts = [
         (table.name, column.name, start)
         for table in form.data_schema.tables
-        if not kept_whole(table.name)
         for column in table.columns
-        if (start := starting_value(table, column)) is not None
+        if not kept_whole(table.name, column.name)
+        and (start := starting_value(table, column)) is not None
         and (table.name, column.name) in shown.hidden
         and _stored(rows, table.name, column.name) is None
     ]

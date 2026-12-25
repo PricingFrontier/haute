@@ -33,7 +33,6 @@ import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
-import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
 import { endorsementKey } from "../endorsing"
 import QuoteView from "../QuoteView"
@@ -53,7 +52,6 @@ const CHECK: WorkbenchAppEndorsementCheck = {
 const button = (name: string) => screen.getByRole("button", { name })
 const absent = (...names: string[]) => names.filter((name) => screen.queryByRole("button", { name }) !== null)
 const type = (value: string) => act(() => useWorkbenchPreviewStore.getState().setCell("policy", 0, "state", value))
-const date = (value: string) => fireEvent.change(screen.getByLabelText("Effective date"), { target: { value } })
 const confirmQuestion = (label: string) => fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name: label }))
 
 async function opened(quote: Partial<WorkbenchAppQuote> = BOUND, route: QuoteRoute = QUOTE, leaves: string[] = []) {
@@ -130,29 +128,24 @@ describe("endorsing on the quote's page", () => {
     expect(openToEndorse).toHaveBeenCalledTimes(asked)
   })
 
-  it("puts Apply, Cancel and the date in place of every other change, Apply off until it can be sent", async () => {
+  it("puts Apply and Cancel in place of every other change, Apply off until something is changed, with no date asked for", async () => {
     await endorsing()
 
     expect(absent("Save", "Amend", "Bind", "Undo bind")).toEqual([])
     expect(screen.getByLabelText("Assigned to")).toBeDisabled()
     expect(screen.queryByTestId("notice-final")).toBeNull()
-    expect(screen.getByLabelText("Effective date")).toHaveAttribute("min", "2026-01-01")
+    expect(screen.queryByLabelText("Effective date")).toBeNull()
     const apply = screen.getByTestId("apply-endorsement")
     expect(apply).toHaveAttribute("title", "Nothing is changed yet")
 
-    type("CA")
-    expect(apply).toHaveAttribute("title", "Give the effective date")
-    date("2027-04-01")
-    expect(apply).toHaveAttribute("title", `Effective date: ${dayText("2026-01-01")} to ${dayText("2026-12-31")}`)
     expect(apply).toBeDisabled()
-    date("2026-04-01")
+    type("CA")
     expect(apply).toBeEnabled()
   })
 
   it("applies on Ctrl+S, saying so, and shows the quote as it stands", async () => {
     await endorsing()
     type("CA")
-    date("2026-04-01")
     vi.mocked(endorseAppQuote).mockResolvedValue({ opened: answer({ ...BOUND, version: 2 }, { values: { policy: [{ state: "CA" }] } }), check: null })
 
     fireEvent.keyDown(window, { key: "s", ctrlKey: true })
@@ -160,13 +153,11 @@ describe("endorsing on the quote's page", () => {
     expect(await screen.findByText("Amended Q-000001/1")).toBeInTheDocument()
     expect(button("Undo bind")).toBeEnabled()
     expect(screen.queryByTestId("quote-unsaved")).toBeNull()
-    expect(screen.queryByLabelText("Effective date")).toBeNull()
   })
 
   it("asks of what it is warned of, going back to the sheets or applying it with a reason", async () => {
     await endorsing()
     type("CA")
-    date("2026-04-01")
     vi.mocked(endorseAppQuote).mockResolvedValue({ opened: null, check: CHECK })
     fireEvent.click(screen.getByTestId("apply-endorsement"))
 
@@ -211,13 +202,11 @@ describe("endorsing on the quote's page", () => {
   it("says one had no answer and sends it again, Cancel off meanwhile", async () => {
     await endorsing()
     type("CA")
-    date("2026-04-01")
     vi.mocked(endorseAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app", new TypeError("Failed to fetch")))
     fireEvent.click(screen.getByTestId("apply-endorsement"))
 
     const notice = await screen.findByTestId("notice-unanswered")
     expect(button("Cancel")).toBeDisabled()
-    expect(screen.getByLabelText("Effective date")).toBeDisabled()
     vi.mocked(endorseAppQuote).mockResolvedValue({ opened: answer({ ...BOUND, version: 2 }), check: null })
     fireEvent.click(within(notice).getByRole("button", { name: "Try again" }))
 
@@ -229,7 +218,6 @@ describe("endorsing on the quote's page", () => {
   it("says what it was refused for, and offers the newest alone when the quote moved on", async () => {
     await endorsing()
     type("CA")
-    date("2026-04-01")
     const refuse = (error_code: string, extra: object) => vi.mocked(endorseAppQuote).mockRejectedValueOnce(new ApiError("HTTP 409", 409, "no", {}, { message: "It has changed.", error_code, ...extra }))
     refuse("quote_not_ready", { failing: ["policy · State needs one of its allowed values"] })
     fireEvent.click(screen.getByTestId("apply-endorsement"))
@@ -245,9 +233,8 @@ describe("endorsing on the quote's page", () => {
   it("keeps one as it is typed, asks before leaving it, and offers it back", async () => {
     await endorsing()
     type("CA")
-    date("2026-04-01")
     const key = endorsementKey("motor", "ana@example.com", "Q-000001/1")
-    await vi.waitFor(() => expect(window.localStorage.getItem(key)).toContain("2026-04-01"))
+    await vi.waitFor(() => expect(window.localStorage.getItem(key)).toContain("CA"))
     act(() => void navigate("/"))
     expect(await screen.findByTestId("question")).toHaveTextContent("Your amendment of this quote is not applied.")
     confirmQuestion("Cancel")
@@ -258,7 +245,7 @@ describe("endorsing on the quote's page", () => {
     expect(notice).toHaveTextContent("that was not applied.")
     fireEvent.click(within(notice).getByRole("button", { name: "Restore it" }))
     expect(await screen.findByTestId("quote-endorsing")).toBeInTheDocument()
-    expect(screen.getByLabelText("Effective date")).toHaveValue("2026-04-01")
+    expect(useWorkbenchPreviewStore.getState().quote.policy[0].state).toBe("CA")
     expect(screen.queryByTestId("notice-offered")).toBeNull()
     cleanup()
 
@@ -299,10 +286,10 @@ describe("endorsing on the quote's page", () => {
     expect(window.localStorage.getItem(key)).toBeNull()
   })
 
-  it("shows an endorsement in History: its date, its reason, what it changed and what it was warned of", async () => {
+  it("shows an endorsement in History: its reason, what it changed and what it was warned of", async () => {
     vi.mocked(fetchAppQuoteActivity).mockResolvedValue({
       entries: [{
-        action: "endorsed", actor: "ana", at: "2026-10-12T12:00:00Z", version: 2, assignee: null, note: null, reason: "Broker asked", priced_release: null, charge: null, effective_date: "2026-04-01",
+        action: "endorsed", actor: "ana", at: "2026-10-12T12:00:00Z", version: 2, assignee: null, note: null, reason: "Broker asked", priced_release: null, charge: null,
         changes: [{ table: "policy", row: null, column: "state", before: "NY", after: "CA", added: null, removed: null }],
         warnings: CHECK.warnings,
       }],
@@ -312,7 +299,7 @@ describe("endorsing on the quote's page", () => {
     await opened()
     fireEvent.click(button("History"))
     const entry = await screen.findByTestId("activity-endorsed")
-    expect(entry).toHaveTextContent(`ana amended it from ${dayText("2026-04-01")}: Broker asked`)
+    expect(entry).toHaveTextContent("ana amended it: Broker asked")
     expect(within(entry).getByTestId("endorsed-changes")).toHaveTextContent(/policy · state: NY → CA/i)
     expect(within(entry).getByTestId("endorsed-warnings")).toHaveTextContent(/120 as stored, 130 as amended/)
   })

@@ -12,11 +12,15 @@ vi.mock("../../api/app", () => ({
   fetchAppPolicies: vi.fn(),
   fetchAppPeople: vi.fn(),
   createAppQuote: vi.fn(),
+  fetchAppPolicy: vi.fn(),
+  changeAppQuote: vi.fn(),
 }))
 
-import { fetchAppPeople, fetchAppPolicies, type PoliciesQuery } from "../../api/app"
+import { changeAppQuote, fetchAppPeople, fetchAppPolicies, fetchAppPolicy, type PoliciesQuery } from "../../api/app"
 import { ApiError } from "../../api/client"
 import type { WorkbenchAppPoliciesResponse, WorkbenchAppPolicyRow } from "../../api/types"
+import ToastContainer from "../../components/Toast"
+import useToastStore from "../../stores/useToastStore"
 import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
 import NewQuoteWindow from "../NewQuoteWindow"
@@ -25,20 +29,24 @@ import { navigate, quotesQueryOf, setLeaveGuard } from "../route"
 import useAppStore from "../useAppStore"
 import useNewQuoteStore from "../useNewQuoteStore"
 import useQuoteListStore from "../useQuoteListStore"
-import { policyRow, release } from "./fixtures"
+import { appQuote, changed, policyOf, policyRow, release } from "./fixtures"
 
 const ALL: PoliciesQuery = quotesQueryOf("")
 const page = (policies: WorkbenchAppPolicyRow[], next: string | null = null): WorkbenchAppPoliciesResponse => ({
   policies,
   next_cursor: next,
-  counts: { all: 5, mine: policies.length, archived: 1, draft: 2, final: 3, bound: 4, cancelled: 6, declined: 7, not_taken_up: 8 },
+  counts: { mine: policies.length, archived: 1, draft: 2, final: 3, bound: 4, cancelled: 6, declined: 7, not_taken_up: 8 },
 })
+/** A list with nothing at any filter. */
+const nothing: WorkbenchAppPoliciesResponse = { policies: [], next_cursor: null, counts: {} }
+const on = () => screen.queryAllByRole("button", { pressed: true }).map((filter) => filter.dataset.testid)
 
 function show(query: PoliciesQuery = ALL) {
   return render(
     <>
       <QuotesPage query={query} />
       <NewQuoteWindow />
+      <ToastContainer />
     </>,
   )
 }
@@ -50,6 +58,7 @@ describe("QuotesPage", () => {
     useAppStore.setState({ release, form, revision: "rev-9", people: [] })
     useQuoteListStore.setState({ query: null, policies: [], counts: {}, next: null, status: "idle", error: null, loadingMore: false })
     useNewQuoteStore.setState({ shown: null })
+    useToastStore.setState({ toasts: [] })
     vi.mocked(fetchAppPeople).mockResolvedValue({ people: ["ana@example.com", "jo@example.com"] })
     await navigate("/", { force: true })
   })
@@ -79,7 +88,7 @@ describe("QuotesPage", () => {
     for (const header of ["Quote reference", "Quote name", "Insured", "Placing broker", "Inception date", "Status", "In progress", "Saved"]) {
       expect(screen.getByRole("columnheader", { name: header })).toBeInTheDocument()
     }
-    const counts = { "list-all": "5", "list-mine": "2", "list-archived": "1", "status-filter-draft": "2", "status-filter-final": "3", "status-filter-bound": "4", "status-filter-cancelled": "6", "status-filter-declined": "7", "status-filter-not_taken_up": "8" }
+    const counts = { "filter-mine": "2", "status-filter-archived": "1", "status-filter-draft": "2", "status-filter-final": "3", "status-filter-bound": "4", "status-filter-cancelled": "6", "status-filter-declined": "7", "status-filter-not_taken_up": "8" }
     for (const [item, count] of Object.entries(counts)) expect(screen.getByTestId(item)).toHaveTextContent(count)
     expect(fetchAppPolicies).toHaveBeenCalledWith(ALL)
     // The search says what it finds as the release's form names it.
@@ -112,7 +121,7 @@ describe("QuotesPage", () => {
     fireEvent.click(within(row).getByText("ABC 1"))
     fireEvent.click(within(row).getByText("Fleet"))
     expect(window.location.pathname).toBe("/")
-    expect(within(row).getAllByRole("button")).toHaveLength(1)
+    expect(within(row).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Archive ABC 1", "Open ABC 1"])
     expect(within(row).queryByRole("link")).toBeNull()
     fireEvent.click(within(row).getByRole("button", { name: "Open ABC 1" }))
     expect(window.location.pathname).toBe("/policies/ABC%201")
@@ -135,26 +144,46 @@ describe("QuotesPage", () => {
     expect(screen.getByLabelText("Search quotes")).toHaveAttribute("placeholder", "Search policy number, name… ( / )")
   })
 
-  it("puts the list, status, order and assignee in the address, a status picked again taking it out", async () => {
+  it("opens on Draft, Final and Bound, and turns each status and Archived on and off in the address", async () => {
+    vi.mocked(fetchAppPolicies).mockResolvedValue(page([]))
+    const view = show()
+    await screen.findByTestId("quotes-empty")
+    const press = (filter: string) => {
+      fireEvent.click(screen.getByTestId(`status-filter-${filter}`))
+      view.rerender(<QuotesPage query={quotesQueryOf(window.location.search)} />)
+      return window.location.search
+    }
+
+    expect(on()).toEqual(["status-filter-draft", "status-filter-final", "status-filter-bound"])
+    expect(press("cancelled")).toBe("?status=draft,final,bound,cancelled")
+    expect(press("archived")).toBe("?status=draft,final,bound,cancelled,archived")
+    expect(on()).toEqual(["status-filter-draft", "status-filter-final", "status-filter-bound", "status-filter-cancelled", "status-filter-archived"])
+    expect(press("archived")).toBe("?status=draft,final,bound,cancelled")
+    expect(press("cancelled")).toBe("")
+    for (const filter of ["draft", "final"]) press(filter)
+    expect(press("bound")).toBe("?status=none")
+    expect(on()).toEqual([])
+    expect(press("cancelled")).toBe("?status=cancelled")
+  })
+
+  it("puts the order and assignee in the address, My work being what is in progress with whoever is signed in", async () => {
     vi.mocked(fetchAppPolicies).mockResolvedValue(page([]))
     const view = show()
     await screen.findByTestId("quotes-empty")
 
-    fireEvent.click(screen.getByTestId("status-filter-final"))
-    expect(window.location.search).toBe("?status=final")
-    view.rerender(<QuotesPage query={quotesQueryOf("?status=final")} />)
-    fireEvent.click(screen.getByTestId("status-filter-final"))
-    expect(window.location.search).toBe("")
     fireEvent.change(screen.getByLabelText("Order"), { target: { value: "insured" } })
     expect(window.location.search).toContain("sort=insured")
     await screen.findByRole("option", { name: "jo@example.com" })
     fireEvent.change(screen.getByLabelText("In progress with"), { target: { value: "jo@example.com" } })
     expect(window.location.search).toContain("assignee=jo%40example.com")
-    fireEvent.click(screen.getByTestId("list-archived"))
-    expect(window.location.search).toBe("?view=archived")
-    // An assignee narrows All policies alone.
-    view.rerender(<QuotesPage query={quotesQueryOf("?view=mine")} />)
-    expect(screen.queryByLabelText("In progress with")).toBeNull()
+    const mine = `?assignee=${encodeURIComponent(release.principal)}`
+    fireEvent.click(screen.getByTestId("filter-mine"))
+    expect(window.location.search).toBe(mine)
+    view.rerender(<QuotesPage query={quotesQueryOf(mine)} />)
+    expect(screen.getByLabelText("In progress with")).toHaveValue(release.principal)
+    expect(screen.getByTestId("filter-mine")).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(screen.getByTestId("filter-mine"))
+    expect(window.location.search).toBe("")
   })
 
   it("puts the search in the address after a pause, and takes one reached from the address", async () => {
@@ -175,11 +204,12 @@ describe("QuotesPage", () => {
   })
 
   it.each([
-    ["", "No quotes yet. New quote"],
-    ["?view=mine", "Nothing in progress is with you. New quote"],
-    ["?view=archived", "Nothing is archived."],
-  ])("says why the list at '%s' is empty", async (address, said) => {
-    vi.mocked(fetchAppPolicies).mockResolvedValue(page([]))
+    ["there are no quotes", "", nothing, "No quotes yet. New quote"],
+    ["there are some at a status that is off", "", page([]), "None match.Show every status"],
+    ["a search finds none anywhere", "?q=zzz", nothing, "None match.Clear search"],
+    ["a search finds some at a status that is off", "?q=zzz", page([]), "None match.Show every statusClear search"],
+  ])("says so when %s", async (_, address, found, said) => {
+    vi.mocked(fetchAppPolicies).mockResolvedValue(found)
     show(quotesQueryOf(address))
     expect((await screen.findByTestId("quotes-empty")).textContent?.trim().replace(/\s+/g, " ")).toBe(said)
   })
@@ -190,6 +220,8 @@ describe("QuotesPage", () => {
     expect(await screen.findByTestId("quotes-empty")).toHaveTextContent("None match.")
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
     expect(window.location.search).toBe("")
+    fireEvent.click(screen.getByRole("button", { name: "Show every status" }))
+    expect(window.location.search).toBe("?status=draft,final,bound,cancelled,declined,not_taken_up,archived&q=zzz")
   })
 
   it("says why the list could not be read, and reads it again on Retry", async () => {
@@ -257,18 +289,64 @@ describe("QuotesPage", () => {
     }
   })
 
+  it("archives everything under a reference at Draft from its row, one declined among it, with Undo", async () => {
+    const draft = appQuote({ version: 3 })
+    const declined = appQuote({ option: 2, stage: "declined", version: 5 })
+    const put = appQuote({ option: 3, archived: true })
+    vi.mocked(fetchAppPolicies).mockResolvedValueOnce(page([policyRow()])).mockResolvedValue(page([]))
+    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([draft, declined, put]))
+    vi.mocked(changeAppQuote).mockImplementation(async (_, option, change, version) => changed({ option, version: version + 1, archived: change === "archive" }))
+    show()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Archive Q-000001" }))
+    const said = (await screen.findByText("Archived Q-000001")).closest("[role]") as HTMLElement
+    expect(await screen.findByTestId("quotes-empty")).toBeInTheDocument()
+    fireEvent.click(within(said).getByRole("button", { name: "Undo" }))
+    expect(await screen.findByText("Restored Q-000001")).toBeInTheDocument()
+
+    expect(vi.mocked(changeAppQuote).mock.calls).toEqual([
+      ["Q-000001", 1, "archive", 3, {}],
+      ["Q-000001", 2, "archive", 5, {}],
+      ["Q-000001", 1, "restore", 4, {}],
+      ["Q-000001", 2, "restore", 6, {}],
+    ])
+    expect(fetchAppPolicies).toHaveBeenCalledTimes(3)
+  })
+
+  it("archives no reference past Draft, saying why, as it was listed or as it has moved on since", async () => {
+    const entry = { option: 2, term: 1, kind: "new", number: 2, stage: "final", assignee: "jo@example.com" } as const
+    vi.mocked(fetchAppPolicies).mockResolvedValue(
+      page([policyRow(), policyRow({ reference: "beside", in_progress: [entry] }), policyRow({ reference: "bound", status: "bound", in_progress: [] }), policyRow({ reference: "put-by", archived: true, in_progress: [] })]),
+    )
+    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([appQuote({ stage: "final" })]))
+    show()
+
+    const why = async (reference: string) => {
+      const button = await screen.findByRole("button", { name: `Archive ${reference}` })
+      expect(button).toBeDisabled()
+      return button.title
+    }
+    expect(await why("beside")).toBe("Only a draft can be archived: beside/2 is final")
+    expect(await why("bound")).toBe("Only a draft can be archived: bound is bound")
+    expect(await why("put-by")).toBe("Archived already: open it to restore it")
+    fireEvent.click(screen.getByRole("button", { name: "Archive Q-000001" }))
+    expect(await screen.findByText("Could not archive Q-000001: Q-000001/1 is final")).toBeInTheDocument()
+    expect(changeAppQuote).not.toHaveBeenCalled()
+  })
+
   it("offers one who may only read quotes no New quote, and each policy to open", async () => {
     useAppStore.setState({ release: { ...release, can_edit: false, edit_role: "Quotes.Edit" } })
-    vi.mocked(fetchAppPolicies).mockResolvedValueOnce(page([policyRow()])).mockResolvedValueOnce(page([]))
+    vi.mocked(fetchAppPolicies).mockResolvedValueOnce(page([policyRow()])).mockResolvedValueOnce(nothing)
     const view = show()
 
     await screen.findByTestId("policy-row-Q-000001")
     expect(screen.queryByTestId("new-quote")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Archive Q-000001" })).toBeNull()
     expect(screen.getByRole("button", { name: "Open Q-000001" })).toBeInTheDocument()
     fireEvent.keyDown(document.body, { key: "n" })
     expect(screen.queryByTestId("new-quote-window")).toBeNull()
 
-    view.rerender(<QuotesPage query={quotesQueryOf("?view=mine")} />)
+    view.rerender(<QuotesPage query={quotesQueryOf("?status=bound")} />)
     expect(await screen.findByTestId("quotes-empty")).not.toHaveTextContent("New quote")
   })
 })

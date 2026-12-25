@@ -53,24 +53,25 @@ from haute._json_files import ANY, JsonPath, at, render_json_bytes
 from haute._temp_folder import haute_temp_root
 from haute._workbench_amounts import (
     AMOUNT_DECIMALS,
-    ENTRY_NAMES,
     ENTRY_OPTIONS,
-    FIELD_ANY,
-    FIELD_TYPED,
-    PREMIUM,
+    FEE,
+    FULL_TERM_PREMIUM,
+    FULL_TERM_PREMIUM_LABEL,
+    HAUTE_NAMES,
+    MONEY,
+    SHOWN_AS,
     TRANSACTION_NAME,
-    standard_field,
 )
 from haute._workbench_config import WorkbenchConfig
 
 if TYPE_CHECKING:
     from haute._workbench_params import ParamValues
 from haute._workbench_folder_files import (
-    AMOUNT_ALONE,
     COMPONENT,
     COMPONENT_FILES,
     DETAILS_ANY,
     DETAILS_TYPED,
+    FEE_ALONE,
     INDEX_VALUES_SETTINGS,
     INPUT_ONLY,
     NAME_PATTERN,
@@ -100,6 +101,7 @@ from haute._workbench_form import (
     WorkbenchFormError,
     _condition_kind,
     _grown_to_hold,
+    kept_whole,
     quote_details_table,
     sheet_name,
     with_own_tables,
@@ -478,13 +480,21 @@ def _sheet_file(page: Any) -> SheetFile:
 
 
 def _table_file_model(table: SchemaTable, problems: list[str]) -> TableFile:
-    """*table*'s file but its name. The quote's identity at its first block's head is
+    """*table*'s file but its name (:func:`_blocks`)."""
+    return TableFile.model_validate({"rows": table.rows, **_blocks(table, problems)})
+
+
+def _blocks(table: SchemaTable, problems: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """The project's own columns of *table* as its file holds them, by block, none of Haute's
+    among them. The quote's identity at its first block's head is
     Haute's and not written; a column of either name elsewhere is the project's own and is.
     An output is written without what only an input takes, which it holds only at its
     defaults; one set is a problem."""
     inputs: list[dict[str, Any]] = []
     for column in table.own_inputs:
-        data = column.model_dump(mode="json", exclude={*AMOUNT_ALONE})
+        if kept_whole(table.name, column.name):
+            continue
+        data = column.model_dump(mode="json", exclude={*FEE_ALONE})
         if column.options_source is not None:
             # Its values are its params file's, read with the form (READ-25): only the
             # reference is written.
@@ -492,7 +502,9 @@ def _table_file_model(table: SchemaTable, problems: list[str]) -> TableFile:
         inputs.append(data)
     outputs: list[dict[str, Any]] = []
     for column in table.own_outputs:
-        data = column.model_dump(mode="json", exclude={*AMOUNT_ALONE})
+        if kept_whole(table.name, column.name):
+            continue
+        data = column.model_dump(mode="json", exclude={*FEE_ALONE})
         # A table of outputs alone's index of values holds its allowed values as an input
         # does, written as its params file's reference alone.
         held = INDEX_VALUES_SETTINGS if column.index == "values" else ()
@@ -509,7 +521,7 @@ def _table_file_model(table: SchemaTable, problems: list[str]) -> TableFile:
                     "input takes"
                 )
         outputs.append(data)
-    return TableFile.model_validate({"rows": table.rows, "inputs": inputs, "outputs": outputs})
+    return {"inputs": inputs, "outputs": outputs}
 
 
 def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
@@ -521,14 +533,13 @@ def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
 
 
 def _details_given(columns: Iterable[SchemaColumn]) -> list[dict[str, Any]]:
-    """What the project gives each of *columns*, those of an entry's details, that it gives
-    something."""
+    """What the project gives each of *columns*, Haute's own, that it gives something."""
     details: list[dict[str, Any]] = []
     for column in columns:
         given = {
             key: value
             for key, value in column.model_dump(mode="json").items()
-            if key in (*DETAILS_ANY, *DETAILS_TYPED)
+            if key in (*DETAILS_ANY, *DETAILS_TYPED, *(FEE_ALONE if column.name == FEE else ()))
             and value != SchemaColumn.model_fields[key].get_default(call_default_factory=True)
             # Sourced values are its params file's, read with the form (READ-25), and Haute's
             # own are not the project's.
@@ -542,30 +553,24 @@ def _details_given(columns: Iterable[SchemaColumn]) -> list[dict[str, Any]]:
     return details
 
 
-def _transaction_file(table: SchemaTable) -> TransactionFile:
-    """*table*'s, ``transaction_details``', file: of each column saying what an entry is and of
-    each field what the project gives it, and one of Haute's given nothing left out. The columns
-    Haute makes are not written."""
-    blocks: dict[str, list[dict[str, Any]]] = {"inputs": [], "outputs": []}
-    for name, column in table.amounts.items():
-        output, standard = table.is_output(name), standard_field(name)
-        data = column.model_dump(mode="json")
-        settings = FIELD_ANY if output else (*FIELD_ANY, *FIELD_TYPED)
-        given = {
-            key: data[key]
-            for key in settings
-            if data[key] != SchemaColumn.model_fields[key].get_default(call_default_factory=True)
-        }
-        if standard is not None and given.get("label") == standard.label:
+def _transaction_file(table: SchemaTable, problems: list[str]) -> TransactionFile:
+    """*table*'s, ``transaction_details``', file: what the project gives each of Haute's columns,
+    one given nothing left out, and the columns it adds. How the amounts show is written of the
+    premium alone, which gives it them."""
+    held = {column.name: column for column in table.columns}
+    columns = _details_given(held[name] for name in HAUTE_NAMES)
+    for given in columns:
+        premium = given["name"] == FULL_TERM_PREMIUM
+        if premium and given.get("label") == FULL_TERM_PREMIUM_LABEL:
             del given["label"]
-        if name == PREMIUM and column.decimal_places != AMOUNT_DECIMALS:
-            given["decimal_places"] = column.decimal_places
-        if standard is None:
-            given["charge"] = data["charge"]
-        if given:
-            blocks["outputs" if output else "inputs"].append({"name": name, **given})
-    said = [column for column in table.own_inputs if column.name in ENTRY_NAMES]
-    return TransactionFile.model_validate({"columns": _details_given(said), **blocks})
+        if premium and given.get("decimal_places") == AMOUNT_DECIMALS:
+            del given["decimal_places"]
+        if given["name"] in MONEY and not premium:
+            for key in SHOWN_AS:
+                given.pop(key, None)
+    return TransactionFile.model_validate(
+        {"columns": [given for given in columns if len(given) > 1], **_blocks(table, problems)}
+    )
 
 
 def _sample_rows(table: SchemaTable, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -610,7 +615,7 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
         model: BaseModel = (
             _quote_details_file(table)
             if table.name == QUOTE_DETAILS_NAME
-            else _transaction_file(table)
+            else _transaction_file(table, problems)
             if table.name == TRANSACTION_NAME
             else _table_file_model(table, problems)
         )
@@ -1159,8 +1164,10 @@ def form_from_files(
         else TransactionFile()
     )
     given_there = transaction.model_dump(mode="json", exclude_unset=True)
-    said = given_there.pop("columns", [])
-    given_there["inputs"] = [*said, *given_there.get("inputs", [])]
+    # Haute's one output is told from its inputs by its name.
+    for column in reversed(given_there.pop("columns", [])):
+        block = "outputs" if column["name"] == FULL_TERM_PREMIUM else "inputs"
+        given_there[block] = [column, *given_there.get(block, [])]
     tables: list[dict[str, Any]] = [quote_details, {"name": TRANSACTION_NAME, **given_there}]
     parsed_tables: list[tuple[str, TableFile]] = []
     for name in index.tables[1:]:

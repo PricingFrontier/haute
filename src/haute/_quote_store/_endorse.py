@@ -34,7 +34,7 @@ from haute._quote_store._rows import (
 )
 from haute._quote_store._store import QuoteNotReadyError, QuoteStoreError
 from haute._typed_numbers import trim_typed
-from haute._workbench_amounts import TRANSACTION_NAME
+from haute._workbench_amounts import HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_checks import Check, CheckKind, broken_rules, check_text
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
@@ -44,6 +44,7 @@ from haute._workbench_form import (
     SchemaColumn,
     SchemaTable,
     column_label,
+    kept_whole,
     managed_details,
     typed_on,
 )
@@ -89,7 +90,7 @@ def endorsed(
     sent = {
         **values,
         QUOTE_DETAILS_NAME: [_details(form, label, opened, values)],
-        TRANSACTION_NAME: _amounts(form, label, opened, values),
+        TRANSACTION_NAME: [_transaction(form, label, opened, values)],
     }
     comparison = _Comparison(
         form=form,
@@ -104,8 +105,7 @@ def endorsed(
     after = {name: list(held) for name, held in rows.items()}
     writes: dict[str, TableWrites] = {}
     for table in form.data_schema.tables:
-        # What the entry is and what it charges stay as they are, whichever sheets show them.
-        if not table.has_inputs or table.name == TRANSACTION_NAME:
+        if not table.has_inputs:
             continue
         name = table.name
         held, now = rows.get(name, []), typed[name]
@@ -137,21 +137,24 @@ def _details(form: FormSpec, label: str, opened: Values, values: Values) -> dict
     }
 
 
-def _amounts(form: FormSpec, label: str, opened: Values, values: Values) -> list[dict[str, Any]]:
-    """The ``transaction_details`` rows an endorsement sends, as they were opened; refused when
-    any of what is typed there, what says what a change is among it, is sent otherwise."""
-    held = [dict(row) for row in opened.get(TRANSACTION_NAME) or []]
-    was, sent = (next(iter(rows), {}) for rows in (held, values.get(TRANSACTION_NAME) or []))
-    for table in form.data_schema.tables:
-        if table.name == TRANSACTION_NAME and any(
-            _amount(column, sent.get(column.name)) != _amount(column, was.get(column.name))
-            for column in table.inputs
-            if typed_on(table, column.name)
-        ):
-            raise QuoteStoreError(
-                f"An endorsement changes neither what {label} is nor what it charges."
-            )
-    return held
+def _transaction(form: FormSpec, label: str, opened: Values, values: Values) -> dict[str, Any]:
+    """The ``transaction_details`` row an endorsement sends, Haute's columns of it as they were
+    opened; refused when any of what is typed there, what says what a change is among it, is sent
+    otherwise."""
+    held, sent = (next(iter(each.get(TRANSACTION_NAME) or []), {}) for each in (opened, values))
+    table = next(each for each in form.data_schema.tables if each.name == TRANSACTION_NAME)
+    if any(
+        _amount(column, sent.get(column.name)) != _amount(column, held.get(column.name))
+        for column in table.inputs
+        if typed_on(table, column.name)
+    ):
+        raise QuoteStoreError(
+            f"An endorsement changes neither what {label} is nor what it charges."
+        )
+    return {
+        **{name: cell for name, cell in sent.items() if name not in HAUTE_NAMES},
+        **{name: cell for name, cell in held.items() if name in HAUTE_NAMES},
+    }
 
 
 def _amount(column: SchemaColumn, cell: Any) -> Any:
@@ -327,10 +330,10 @@ class _Comparison:
         was opened and as it is sent. One the sheets hide is left alone, and one they did not
         show before is written as a save would write it, whatever was entered."""
         changed: dict[str, Any] = {}
-        # Its details are the quote's whatever the sheets hide.
-        whole = table.name == QUOTE_DETAILS_NAME
         for column in table.own_inputs:
             named = (table.name, column.name)
+            # Haute's own are the quote's whatever the sheets hide.
+            whole = kept_whole(*named)
             if column.index or (not whole and named in self.hidden):
                 continue
             appeared = not whole and named in self.was_hidden

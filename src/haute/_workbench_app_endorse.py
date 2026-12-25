@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from haute._json_safe import to_json_safe
+from haute._workbench_amounts import CHARGE_NAMES, TRANSACTION_NAME
 from haute._workbench_form import FormSpec, SchemaColumn, SchemaTable, TransactionType
 from haute.deploy._validators import response_changes
 
@@ -42,10 +43,10 @@ def price_warnings(
     tolerance: float,
 ) -> list[dict[str, Any]]:
     """Where the document priced as a quote, an entry of *kind*, is *endorsed* differs from the
-    one priced as it is *stored*, in the form's order: an output but a validation, or an input
-    the pipeline fills on such an entry, by each row whose values differ by more than
-    *tolerance*; and a validation that every row passes as stored, by each row that fails it as
-    endorsed."""
+    one priced as it is *stored*, in the form's order: what the pipeline fills of the premium and
+    the fee of ``transaction_details`` on such an entry, when it moves by more than *tolerance*;
+    and a validation that every row passes as stored, by each row that fails it as endorsed. No
+    other output is compared: a price is what the policy is charged, not what it is made of."""
     warnings: list[dict[str, Any]] = []
     for table in form.data_schema.tables:
         if not table.has_outputs:
@@ -54,8 +55,10 @@ def price_warnings(
         for column in (*table.priced_outputs, *table.priced_inputs(kind)):
             if column.validation:
                 differing = _failing(column, before, after)
-            else:
+            elif table.name == TRANSACTION_NAME and column.name in CHARGE_NAMES:
                 differing = _moved(column, before, after, tolerance)
+            else:
+                continue
             if differing:
                 warnings.append(
                     {

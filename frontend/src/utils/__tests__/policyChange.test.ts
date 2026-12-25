@@ -4,7 +4,7 @@
  * fixture (`tests/test_workbench_previous.py`), with the dates a change may take effect on.
  */
 import { describe, expect, it } from "vitest"
-import type { FormSpec, SchemaColumn } from "../../api/types"
+import type { FormSpec } from "../../api/types"
 import type { PricedQuote } from "../../api/workbench"
 import { changeDates, sampleEarliest, withoutPolicyChange, withPolicyChange, type AskedOfChange } from "../policyChange"
 import cancelled from "./fixtures/policyCancelled.json"
@@ -16,14 +16,11 @@ const price = fixture.price as unknown as PricedQuote
 const on = (effective: string): AskedOfChange => ({ effective, fromInception: false, rates: "Inception" })
 /** The price of a quote whose details are `details` and whose entry is `entry`. */
 const dated = (details: Record<string, unknown>, entry: Record<string, unknown> = {}): PricedQuote => ({ ...price, sample: { ...price.sample, quote_details: details, transaction_details: entry } })
-/** `form` with what its fee starts at on an MTA and on a cancellation, and a survey fee typed on new quotes and MTAs. */
-const withDefaults = ({ survey = "", mta = "", cancellation = "" }): FormSpec => {
+/** `form` with what its fee starts at on an MTA and on a cancellation. */
+const withDefaults = ({ mta = "", cancellation = "" }): FormSpec => {
   const spec = structuredClone(form)
-  const amounts = spec.schema.tables.find((table) => table.name === "transaction_details")!
-  const fee = amounts.inputs.find((column) => column.name === "fee")!
-  const surveyFee: SchemaColumn = { ...fee, name: "survey_fee", charge: { charged: "once", on: ["new", "mta"], in_total: true }, default_value: survey }
-  Object.assign(fee, { default_value: mta, cancellation_default: cancellation })
-  amounts.inputs = [surveyFee, ...amounts.inputs]
+  const table = spec.schema.tables.find((each) => each.name === "transaction_details")!
+  Object.assign(table.inputs.find((column) => column.name === "fee")!, { default_value: mta, cancellation_default: cancellation })
   return spec
 }
 
@@ -43,24 +40,25 @@ describe("withPolicyChange", () => {
   })
 
   it("holds an entry with a charge not known as charging nothing known", () => {
-    const [premium, ...rest] = price.charge!.lines
-    const unknown = { ...price, charge: { ...price.charge!, lines: [{ ...premium, charged: null }, ...rest] } }
+    const unknown = { ...price, charge: { ...price.charge!, premium: { ...price.charge!.premium, charged: null }, total: null } }
 
-    expect(withPolicyChange(form, unknown, "mta", on("2026-08-08")).previous?.charges).toEqual([{ option: 1, from: "2026-01-01", counted: null, amounts: null }])
+    expect(withPolicyChange(form, unknown, "mta", on("2026-08-08")).previous).toMatchObject({
+      full_term_premium: null,
+      charges: [{ option: 1, from: "2026-01-01", premium_charged: null, fee_charged: null }],
+    })
   })
 
-  it("holds an output the pipeline gave no number for as empty", () => {
+  it("holds a premium the pipeline gave no number for as empty", () => {
     const tables = { ...price.tables, transaction_details: [{ full_term_premium: { __haute_type__: "non_finite_float", value: "nan" } }] }
 
-    expect(withPolicyChange(form, { ...price, tables }, "mta", on("2026-08-08")).previous?.priced).toEqual({ full_term_premium: null })
+    expect(withPolicyChange(form, { ...price, tables }, "mta", on("2026-08-08")).previous?.full_term_premium).toBeNull()
   })
 
-  it("starts a change with the defaults of what it is charged alone", () => {
-    const spec = withDefaults({ survey: "75", mta: "25", cancellation: "50" })
-    const typed = { ...spec, sample: { ...spec.sample, transaction_details: [{ survey_fee: "90" }] } }
+  it("starts a change's fee at its default, and the project's own columns at the version's", () => {
+    const spec = withDefaults({ mta: "25", cancellation: "50" })
 
-    expect(withPolicyChange(typed, price, "mta", on("2026-08-08")).sample.transaction_details).toEqual([{ transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Inception", survey_fee: "75", fee: "25" }])
-    expect(withPolicyChange(typed, price, "cancellation", on("2026-08-08")).sample.transaction_details).toEqual([{ transaction_type: "cancellation", effective_date: "2026-08-08", fee: "50" }])
+    expect(withPolicyChange(spec, price, "mta", on("2026-08-08")).sample.transaction_details).toEqual([{ laid_up_days: "30", transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Inception", fee: "25" }])
+    expect(withPolicyChange(spec, price, "cancellation", on("2026-08-08")).sample.transaction_details).toEqual([{ laid_up_days: "30", transaction_type: "cancellation", effective_date: "2026-08-08", fee: "50" }])
   })
 
   it("makes a cancellation with its reason to be typed, whatever an earlier one held", () => {
@@ -91,7 +89,7 @@ describe("withPolicyChange", () => {
     const made = withPolicyChange(spec, price, "cancellation", { ...on("2026-01-01"), fromInception: true })
 
     expect(made.sample.transaction_details).toEqual([
-      { transaction_type: "cancellation", effective_date: "2026-01-01", cancelled_from_inception: true, fee: "", refund_fees: true },
+      { laid_up_days: "30", transaction_type: "cancellation", effective_date: "2026-01-01", cancelled_from_inception: true, fee: "", refund_fees: true },
     ])
   })
 
@@ -124,12 +122,6 @@ describe("withoutPolicyChange", () => {
     const changed = withPolicyChange(form, price, "mta", on("2026-08-08"))
     const typed = { ...changed, sample: { ...changed.sample, transaction_details: [{ ...changed.sample.transaction_details[0], fee: "25", premium_override: "60", override_reason: "Agreed" }] } }
     expect(withoutPolicyChange(typed)).toEqual(form)
-  })
-
-  it("gives the new quote the defaults of what it is charged back", () => {
-    const spec = withDefaults({ survey: "75", mta: "25" })
-
-    expect(withoutPolicyChange(withPolicyChange(spec, price, "mta", on("2026-08-08"))).sample.transaction_details).toEqual([{ survey_fee: "75" }])
   })
 
   it("makes a cancellation a new quote, without its reason and what it charged and with no cell for an unticked box, as a new quote's", () => {

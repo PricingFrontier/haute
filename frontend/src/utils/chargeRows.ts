@@ -1,76 +1,26 @@
 /**
- * What the charge panel of an MTA or a cancellation shows of `transaction_details` (specs/workbench):
- * which of its fields have a line, in what order, which box each has, and how a cancellation says
- * an amount. A cancellation charges a fee of its own beside what it gives back of the term's, so
- * the two have a line each. What an entry charges is stored as a charge, so what a cancellation gives back is below
- * 0: its panel shows it as a refund, and turns the sign of a refund typed over to store it.
+ * The lines the charge panel of an MTA or a cancellation shows (specs/workbench): the premium,
+ * the change's own fee, and on a cancellation what it gives back of the fees the term was
+ * charged. What an entry charges is stored as a charge, so what a cancellation gives back is
+ * below 0: its panel shows it as a refund, and turns the sign of a refund typed over to store it.
  */
-import type { EntryCharge, SchemaColumn, SchemaTable } from "../api/types"
-import { isOutputColumn } from "./quoteIdentity"
-import { amountFields, amountTypedOn, isChargedOn, madeFor } from "./transactionAmounts"
-import { readTypedNumber, trimTyped } from "./typedNumbers"
-import type { PolicyChange } from "./policyChange"
-import type { SampleRow } from "./workbenchForm"
+import type { EntryCharge } from "../api/types"
+import { readTypedNumber } from "./typedNumbers"
 
-/** What an entry charges for one field, as it was worked out. */
-export type ChargeLine = EntryCharge["lines"][number]
-
-/** A field's line on the panel, or one of a cancellation's two for a field it charges of its own. */
+/** One line of the panel. */
 export interface ChargeRow {
-  field: SchemaColumn
-  /** What was worked out for it; null before anything is. */
-  line: ChargeLine | null
-  /** It says what the cancellation gives back of the field, under the line of what it charges. */
-  refund: boolean
-  /** It is typed on the entry, in a box of its own. */
-  own: boolean
-  /** What Haute works out for it takes an amount typed over. */
-  over: boolean
+  of: "premium" | "fee" | "fee-refunded"
+  /** What its columns before the last hold, null for an amount not known and undefined for a column the line leaves empty. */
+  held: (number | null | undefined)[]
+  /** What the line comes to, a refund as an amount given back; null while it is not known. */
+  comes: number | null
+  /** Why it could not be worked out, while nothing is typed over it. */
+  why: string | null
 }
 
-export interface ChargeRows {
-  /** The lines the total is made of: the fields over the term, then those charged once. */
-  counted: ChargeRow[]
-  /** Those outside the total, in the same order. */
-  outside: ChargeRow[]
-  /** An MTA's other fields charged once, each of which it can still give back or charge. */
-  more: SchemaColumn[]
-}
-
-const typedText = (row: SampleRow, name: string): boolean => {
-  const value = row[name]
-  return typeof value === "string" && trimTyped(value) !== ""
-}
-
-/**
- * The lines of a `change` whose `transaction_details` `table` holds `typed`, charged as `charge`
- * says (null before it is worked out): every field over the term, every one charged on the entry,
- * any with an amount typed over it, those `added` to an MTA, and on a cancellation what is given
- * back of any the term was charged or whose refund is not known.
- */
-export function chargeRows(table: SchemaTable, change: PolicyChange, charge: EntryCharge | null, typed: SampleRow, added: ReadonlySet<string>): ChargeRows {
-  const lines = new Map((charge?.lines ?? []).map((line) => [line.field, line]))
-  const rows: ChargeRow[] = []
-  const more: SchemaColumn[] = []
-  const fields = amountFields(table)
-  const inOrder = [...fields.filter(({ charge: how }) => how?.charged === "term"), ...fields.filter(({ charge: how }) => how?.charged === "once")]
-  for (const field of inOrder) {
-    const how = field.charge
-    if (how === null) continue
-    const line = lines.get(field.name) ?? null
-    const [override] = madeFor(field.name)
-    const own = !isOutputColumn(table, field) && isChargedOn(how, change)
-    // One whose refund could not be worked out needs its box even where the term was charged none.
-    const given = typedText(typed, override) || (change === "cancellation" && line !== null && (line.why !== null || (line.before ?? 0) !== 0))
-    if (own) rows.push({ field, line, refund: false, own, over: false })
-    const over = amountTypedOn(table, override)?.includes(change) ?? false
-    const shows = given || (!own && (isChargedOn(how, change) || how.charged === "term" || added.has(field.name)))
-    if (shows && !(own && !over)) rows.push({ field, line, refund: own, own: false, over })
-    else if (change === "mta" && !own && over) more.push(field)
-  }
-  const inTotal = ({ field }: ChargeRow) => field.charge?.in_total ?? true
-  return { counted: rows.filter(inTotal), outside: rows.filter((row) => !inTotal(row)), more }
-}
+const PREMIUM = { of: "premium" } as const
+const OWN_FEE = { of: "fee" } as const
+const FEE_REFUNDED = { of: "fee-refunded" } as const
 
 /** An amount as a cancellation says it, a refund where it is stored as a charge, or the other way round. */
 export const turned = (amount: number | null): number | null => (amount === null || amount === 0 ? amount : -amount)
@@ -80,3 +30,45 @@ export function turnedText(text: string): string {
   const number = readTypedNumber(text)
   return number === null ? text : String(turned(number))
 }
+
+/** What the term a change is made to was charged of `amount` by every entry of it, null while that of any is not known. */
+function soFar(charge: EntryCharge | null, amount: "premium_charged" | "fee_charged"): number | null {
+  const charged = charge?.term.map((entry) => entry[amount]) ?? []
+  return charged.length === 0 || charged.includes(null) ? null : charged.reduce<number>((sum, each) => sum + (each ?? 0), 0)
+}
+
+/**
+ * An MTA's lines, charged as `charge` says (null before it is worked out): its premium, by what
+ * the term was charged so far and the full term before and after it, and its fee, 0 while none
+ * is typed. The full term before is the old details priced now, on the rates the MTA is at, so
+ * it is not what was charged where the version was amended at its agreed price since.
+ */
+function mtaRows(charge: EntryCharge | null): ChargeRow[] {
+  const premium = charge?.premium ?? null
+  return [
+    { ...PREMIUM, held: [soFar(charge, "premium_charged"), premium?.before ?? null, premium?.after ?? null], comes: premium?.charged ?? null, why: overWhy(charge) },
+    { ...OWN_FEE, held: [soFar(charge, "fee_charged"), undefined, undefined], comes: ownFee(charge), why: null },
+  ]
+}
+
+/**
+ * A cancellation's lines: the return premium, by what the term was charged so far, its fee off it, and
+ * what it refunds of the fees where the term was charged any, or where that is not known.
+ */
+function cancellationRows(charge: EntryCharge | null): ChargeRow[] {
+  const premium = charge?.premium ?? null
+  const fee = charge?.fee ?? null
+  const refunded = fee !== null && (fee.why !== null || (fee.before ?? 0) !== 0)
+  return [
+    { ...PREMIUM, held: [premium?.before ?? null], comes: turned(premium?.charged ?? null), why: overWhy(charge) },
+    { ...OWN_FEE, held: [undefined], comes: turned(ownFee(charge)), why: null },
+    ...(refunded ? [{ ...FEE_REFUNDED, held: [fee.before], comes: turned(fee.worked_out), why: fee.why }] : []),
+  ]
+}
+
+const overWhy = (charge: EntryCharge | null): string | null => (charge === null || charge.premium_override !== null ? null : charge.premium.why)
+const ownFee = (charge: EntryCharge | null): number | null => (charge === null ? null : (charge.fee.after ?? 0))
+
+/** The panel's lines for a `change`, charged as `charge` says (null before it is worked out). */
+export const chargeRows = (change: "mta" | "cancellation", charge: EntryCharge | null): ChargeRow[] =>
+  change === "mta" ? mtaRows(charge) : cancellationRows(charge)

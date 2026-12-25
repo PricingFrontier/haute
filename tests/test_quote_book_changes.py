@@ -202,10 +202,10 @@ def test_a_cancellation_holds_what_its_version_does_but_its_date_and_reason(
 AMOUNTS = {
     "fee": "25",
     "premium_override": "160",
-    "fee_override": "-15",
     "refund_fees": True,
     "override_reason": "Agreed",
     "premium_charged": "9999",
+    "fee_charged": "9999",
     "total_charged": "9999",
 }
 
@@ -233,7 +233,7 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
     bound = bind(book, book.finalise("A-1", 1, **release))
     # What it charges is worked out from its price, and its fee is the price's, whatever the page
     # sent.
-    new = {"fee": 0.0, "premium_charged": 500.0, "total_charged": 500.0}
+    new = {"fee": 0.0, "premium_charged": 500.0, "fee_charged": 0.0, "total_charged": 500.0}
     assert _amounts(store, 1) == new
 
     mta = change(book, bound)
@@ -243,6 +243,7 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
         "premium_override": 160.0,
         "override_reason": "Agreed",
         "premium_charged": 160.0,
+        "fee_charged": 25.0,
         "total_charged": 160.0 + 25.0,
     }
     assert _amounts(store, 2) == amounts
@@ -250,7 +251,11 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
     # it is made: 306 of the 365 days of the premium bound, and all of the MTA's.
     cancellation = change(book, action(book, mta), "cancellation")
     refund = -round(500.0 * 306 / 365 + 160.0, 2)
-    assert _amounts(store, 3) == {"premium_charged": refund, "total_charged": refund}
+    assert _amounts(store, 3) == {
+        "premium_charged": refund,
+        "fee_charged": 0.0,
+        "total_charged": refund,
+    }
     save_change(
         book,
         cancellation,
@@ -259,9 +264,10 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
     )
     assert _amounts(store, 3) == {
         **amounts,
-        "fee_override": -15.0,
         "refund_fees": True,
-        "total_charged": 160.0 + 25.0 - 15.0,
+        # Its own fee, and the MTA's back.
+        "fee_charged": 0.0,
+        "total_charged": 160.0,
     }
     # The entries before it charge what they did.
     assert (_amounts(store, 1), _amounts(store, 2)) == (new, amounts)
@@ -773,15 +779,14 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
         (row["row_number"], row["reg"], row["mileage"]) for row in section["inputs"]["vehicles"]
     ] == [(1, "AB12 CDE", None), (3, "XY34 ZZZ", 9007199254740993)]
     # What it was priced at, and what each entry of its term charged, from the day it did.
-    new = {"full_term_premium": 500.0, "fee": 0.0}
     first = {
         "option": 1,
         "from": POLICY_YEAR["inception_date"],
-        "counted": ["full_term_premium"],
-        "amounts": new,
+        "premium_charged": 500.0,
+        "fee_charged": 0.0,
     }
     assert section["earliest"] == POLICY_YEAR["inception_date"]
-    assert section["priced"] == {"full_term_premium": 500.0}
+    assert section["full_term_premium"] == 500.0
     assert section["charges"] == [first]
     assert PreviousVersion.model_validate(section).charges is not None
 
@@ -791,12 +796,9 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
     change(book, done, effective_date="2027-04-01")
     later = book.previous("A-1", 3)
     assert later["inputs"]["policy"]["drivers"] == 3
-    assert (later["earliest"], later["priced"]) == (MIDYEAR, {"full_term_premium": 700.0})
-    charged = {**new, "full_term_premium": round(200.0 * 306 / 365, 2)}
-    assert later["charges"] == [
-        first,
-        {"option": 2, "from": MIDYEAR, "counted": ["full_term_premium"], "amounts": charged},
-    ]
+    assert (later["earliest"], later["full_term_premium"]) == (MIDYEAR, 700.0)
+    charged = {"premium_charged": round(200.0 * 306 / 365, 2), "fee_charged": 0.0}
+    assert later["charges"] == [first, {"option": 2, "from": MIDYEAR, **charged}]
     with pytest.raises(QuoteStoreError, match="A-1/1 changes no policy"):
         book.previous("A-1", 1)
 
@@ -991,7 +993,7 @@ def test_a_quote_kept_before_the_content_version_was_is_changed_and_priced(
     assert (made.source.content_version, made.out_of_date) == (0, None)
     # Amounts of a version nobody counted count for nothing: an MTA is worked out without them.
     held = book.previous("A-1", 2)
-    assert "priced" not in held
+    assert "full_term_premium" not in held
     assert held["charges"] == [{"option": 1, "from": POLICY_YEAR["inception_date"]}]
     assert action(book, save_change(book, made)).stage == "actioned"
 

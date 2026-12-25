@@ -48,7 +48,6 @@ YEAR = {"inception_date": "2026-11-01", "expiry_date": "2027-10-31"}
 MILEAGE = 9007199254740993
 POLICY = {"state": "NY", "exposure": "1000", "wording": "All risks", "mileage": str(MILEAGE)}
 VALUES = {"quote_details": [{**DETAILS, **YEAR}], "policy_details": [POLICY]}
-AUTUMN = "2027-09-01"
 
 
 @pytest.fixture(autouse=True)
@@ -111,7 +110,6 @@ def _endorse(
         "release": page.release,
         "version": quote["version"],
         "values": values,
-        "effective_date": AUTUMN,
         **fields,
     }
     return page.client.post(f"{address(quote)}/endorse", json=body, headers=headers)
@@ -150,10 +148,10 @@ def test_a_wording_no_output_reads_is_endorsed_at_once(page: Page, pricings: lis
     assert opened == {**_opened(page, bound), "moved": False}
     assert opened["values"]["policy_details"] == [{**POLICY, "wording": "All risks but war"}]
     assert (opened["tables"], opened["quote"]["stage"]) == (before["tables"], "bound")
-    assert (opened["quote"]["endorsed_from"], opened["quote"]["earliest"]) == (AUTUMN, AUTUMN)
+    assert (opened["quote"]["endorsements"], opened["quote"]["earliest"]) == (1, bound["earliest"])
     entry = page.activity(bound)["entries"][-1]
     assert (entry["action"], entry["actor"]) == ("endorsed", "jo@example.com")
-    assert (entry["effective_date"], entry["reason"], entry["warnings"]) == (AUTUMN, None, [])
+    assert (entry["reason"], entry["warnings"]) == (None, [])
     assert entry["changes"] == [
         {
             "table": "policy_details",
@@ -170,7 +168,7 @@ def test_a_wording_no_output_reads_is_endorsed_at_once(page: Page, pricings: lis
     assert len(page.activity(bound)["entries"]) == 5 and len(pricings) == 2
 
 
-def test_an_output_that_differs_is_warned_of_and_kept_as_agreed_once_confirmed(
+def test_a_premium_that_differs_is_warned_of_alone_and_kept_as_agreed_once_confirmed(
     page: Page, pricings: list[int]
 ) -> None:
     bound = _bound(page)
@@ -186,17 +184,14 @@ def test_an_output_that_differs_is_warned_of_and_kept_as_agreed_once_confirmed(
         for one in warned["check"]["warnings"]
     ] == [
         ("transaction_details", "full_term_premium", 500.0, 600.0),
-        ("pricing_output", "premium", 500.0, 600.0),
-        ("pricing_output", "note", None, " referred"),
     ]
     assert {one["kind"] for one in warned["check"]["warnings"]} == {"output"}
     assert _opened(page, bound) == before
     confirm = {"confirmed": warned["check"]["confirm"], "reason": "Agreed with the broker"}
-    # What was warned of is what is confirmed: not another change, another day or no reason.
+    # What was warned of is what is confirmed: not another change, or no reason.
     other = _to_endorse(page, bound, exposure="1300", wording="All risks: referred")
     for sent, fields in (
         (other, confirm),
-        (values, {**confirm, "effective_date": "2027-09-02"}),
         (values, {**confirm, "confirmed": confirm["confirmed"].replace("600", "501")}),
     ):
         refused = _endorse(page, bound, sent, **fields)
@@ -284,10 +279,9 @@ def test_an_mta_is_endorsed_on_its_own_details_at_what_it_was_charged(page: Page
     values = _to_endorse(page, actioned, exposure="1700")
     check = _ok(_endorse(page, actioned, values))["check"]
 
-    amount, premium = check["warnings"]
-    assert (amount["table"], premium["table"]) == ("transaction_details", "pricing_output")
-    for warned in (amount, premium):
-        assert warned["rows"] == [{"row": None, "stored": 800.0, "endorsed": 850.0}]
+    [warned] = check["warnings"]
+    assert (warned["table"], warned["column"]) == ("transaction_details", "full_term_premium")
+    assert warned["rows"] == [{"row": None, "stored": 800.0, "endorsed": 850.0}]
     done = _endorse(page, actioned, values, confirmed=check["confirm"], reason="Agreed")
     opened = _ok(done)["opened"]
     assert (opened["charge"], opened["tables"]) == (before["charge"], before["tables"])
@@ -351,7 +345,7 @@ def _layers(*premiums: float, placed: bool = True) -> list[dict[str, Any]]:
     ]
 
 
-def test_rows_are_compared_by_their_index_and_the_first_of_many_shown() -> None:
+def test_a_validations_rows_are_compared_by_their_index_and_the_first_of_many_shown() -> None:
     form = _priced_form()
     stored = {"items": [{"row_number": 2, "item_premium": 1.0}], "layers": _layers(1.0, 2.0)}
     endorsed = {
@@ -359,23 +353,19 @@ def test_rows_are_compared_by_their_index_and_the_first_of_many_shown() -> None:
         "layers": [*_layers(1.0, 3.0), *_layers(*[5.0] * 32, placed=False)[2:]],
     }
 
-    premium, placed = price_warnings(form, "new", stored, endorsed, 1e-9)
+    # The layers' own premiums move too, and are not listed: the policy's premium says it.
+    [placed] = price_warnings(form, "new", stored, endorsed, 1e-9)
 
-    assert (premium["column"], len(premium["rows"]), premium["more"]) == (
-        "layer_premium",
+    assert (placed["kind"], placed["column"], len(placed["rows"]), placed["more"]) == (
+        "validation",
+        "placed",
         WARNED_ROWS,
-        31 - WARNED_ROWS,
+        30 - WARNED_ROWS,
     )
-    assert premium["rows"][:2] == [
-        {"row": "2", "stored": 2.0, "endorsed": 3.0},
-        {"row": "3", "stored": None, "endorsed": 5.0},
-    ]
-    assert (placed["kind"], placed["rows"][0]["row"]) == ("validation", "3")
-    # One failing already is no news, and a number a browser would round is sent as text.
+    assert placed["rows"][0] == {"row": "3", "stored": None, "endorsed": False}
+    # One failing already is no news.
     stored["layers"] = _layers(1.0, 2.0, placed=False)
-    assert [one["column"] for one in price_warnings(form, "new", stored, endorsed, 1e-9)] == [
-        "layer_premium"
-    ]
+    assert price_warnings(form, "new", stored, endorsed, 1e-9) == []
 
 
 def test_a_new_quotes_fee_is_compared_as_the_pipelines_and_an_mtas_as_nobodys() -> None:
@@ -397,7 +387,7 @@ def test_a_new_quotes_fee_is_compared_as_the_pipelines_and_an_mtas_as_nobodys() 
 def test_a_confirmation_is_of_one_endorsement_and_one_app() -> None:
     app, other = Confirmations(), Confirmations()
     warnings = [{"kind": "unpriced", "which": "stored", "problem": "It cost £5. Try again."}]
-    asked = ["A-1", 1, 3, AUTUMN, [{"table": "policy", "after": "Café"}]]
+    asked = ["A-1", 1, 3, [{"table": "policy", "after": "Café"}]]
 
     text = app.of(asked, warnings)
 

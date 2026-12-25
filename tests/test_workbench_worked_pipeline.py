@@ -16,7 +16,6 @@ import pytest
 from haute import _workbench_test_quotes as test_quotes
 from haute._project_context import current_project
 from haute._typed_numbers import read_typed_number
-from haute._workbench_amounts import charged_of
 from haute._workbench_app import ResolvedRelease, resolve_release
 from haute.errors import DeployError
 from tests._project import use_project
@@ -74,10 +73,6 @@ VESSELS: list[dict[str, Any]] = [
 TUG = {"vessel": "Guillemot", "vessel_type": "Tug", "hull_value": 150000.0}
 
 TABLES = [
-    form_table(
-        "transaction_details",
-        outputs=[{"name": "levy", "type": "float", "charge": {"charged": "term"}}],
-    ),
     form_table(
         "vessels",
         {"name": "vessel", "type": "str", "index": "typed"},
@@ -219,17 +214,14 @@ def _charge(
     return charge
 
 
-def _said(charge: dict[str, Any]) -> tuple[float, float, float, float]:
-    """The page's columns of *charge*: the premium, the levy, the fee and the total."""
-    names = ("premium", "levy", "fee", "total")
-    premium, levy, fee, total = (charge[f"{name}_charged"] for name in names)
-    return premium, levy, fee, total
+def _said(charge: dict[str, Any]) -> tuple[float, float, float]:
+    """The page's columns of *charge*: the premium, the fee and the total."""
+    premium, fee, total = (charge[f"{name}_charged"] for name in ("premium", "fee", "total"))
+    return premium, fee, total
 
 
 def _documented(rows: list[dict[str, str]]) -> list[tuple[float, ...]]:
-    return [
-        tuple(_number(row[name]) for name in ("Premium", "Levy", "Fee", "Total")) for row in rows
-    ]
+    return [tuple(_number(row[name]) for name in ("Premium", "Fee", "Total")) for row in rows]
 
 
 def _version(vessels: list[dict[str, Any]], *entries: dict[str, Any]) -> dict[str, Any]:
@@ -237,13 +229,12 @@ def _version(vessels: list[dict[str, Any]], *entries: dict[str, Any]) -> dict[st
     starts = [YEAR["inception_date"], *(FROM_8_AUGUST["effective_date"] for _ in entries[1:])]
     charges = []
     for option, (entry, start) in enumerate(zip(entries, starts, strict=True), 1):
-        amounts = {name: entry[charged_of(name)] for name in ("full_term_premium", "levy", "fee")}
-        counted = sorted(name for name, amount in amounts.items() if amount)
-        charges.append({"option": option, "from": start, "counted": counted, "amounts": amounts})
+        amounts = {name: entry[name] for name in ("premium_charged", "fee_charged")}
+        charges.append({"option": option, "from": start, **amounts})
     return {
         "inputs": {"quote_details": YEAR, "vessels": vessels},
         "earliest": starts[-1],
-        "priced": None,
+        "full_term_premium": None,
         "charges": charges,
     }
 
@@ -258,7 +249,7 @@ def test_each_entry_is_charged_as_the_page_says(release: ResolvedRelease) -> Non
     inception = _charge(release, fleet, sold, fee, **mta, rates_basis="Inception")
     effective = _charge(release, fleet, sold, fee, **mta, rates_basis="Effective date")
 
-    rows = _rows(_section("What it charges"), "Entry", "Rates", "Premium", "Levy", "Fee", "Total")
+    rows = _rows(_section("What it charges"), "Entry", "Rates", "Premium", "Fee", "Total")
     assert [(row["Entry"], row["Rates"]) for row in rows] == [
         ("New quote", "Inception"),
         ("MTA", "Inception"),
@@ -287,7 +278,7 @@ def test_each_cancellation_refunds_as_the_page_says(release: ResolvedRelease) ->
     ends |= {"cancelled_from_inception": True, "effective_date": YEAR["inception_date"]}
     never = _charge(release, fleet, changed, {"refund_fees": True}, **ends)
 
-    rows = _rows(_section("What it charges"), "Cancellation", "Premium", "Levy", "Fee", "Total")
+    rows = _rows(_section("What it charges"), "Cancellation", "Premium", "Fee", "Total")
     assert [_said(charge) for charge in (kept, refunded, never)] == _documented(rows)
 
 

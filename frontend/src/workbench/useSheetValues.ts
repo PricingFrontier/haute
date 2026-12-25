@@ -30,7 +30,7 @@ import { ENTRY_DETAILS, entryDetails, TRANSACTION_NAME, QUOTE_DETAILS, QUOTE_DET
 import { sampleEarliest } from "../utils/policyChange"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
-import { amountKind, chargedAmounts, isAmounts, isPricedInput, isPricedOn } from "../utils/transactionAmounts"
+import { chargedAmounts, isChargeWorkedOut, isFee, isPricedOn, isTransaction } from "../utils/transactionAmounts"
 import { withSampleCell, withSampleRows, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 import { holdsOutput } from "../utils/workbenchTables"
 
@@ -149,8 +149,8 @@ function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
  * each held: quote_details' validation_passed, ticked while every check passes (`quoteChecks`,
  * which Validation reads too, with the earliest day a change can take effect on); and in
  * `transaction_details` its rating_date (`ratingDate`), what the entry charges
- * (`chargedAmounts`) and what the pipeline fills though it is an input (`isPricedInput`), empty
- * where that is not known. A quote held to reading with no charge worked out shows what it was
+ * (`chargedAmounts`) and the fee where the pipeline fills it (`isPricedOn`), empty where that is
+ * not known. A quote held to reading with no charge worked out shows what it was
  * kept with.
  */
 function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null, earliest: string | null, readOnly: boolean): RowsByTable {
@@ -158,16 +158,15 @@ function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, p
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
   const transaction: SampleRow = { ...rows[TRANSACTION_NAME]?.[0], [ENTRY_DETAILS.rating_date]: ratingDate(entryDetails(rows)) ?? "" }
   const settled = { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, [QUOTE_DETAILS.validation_passed]: passed }, ...rest], [TRANSACTION_NAME]: [transaction] }
-  const table = form.schema.tables.find(isAmounts)
+  const table = form.schema.tables.find(isTransaction)
   const charge = price?.charge ?? null
   if (table === undefined || (charge === null && readOnly)) return settled
   const amounts = chargedAmounts(charge)
   const [answered = {}] = price?.tables[TRANSACTION_NAME] ?? []
   const type = transactionType(values)
-  const charged = table.inputs.flatMap((column): [string, string][] => {
-    const { name } = column
-    if (amountKind(table, name) === "worked_out") return [[name, String(amounts[name] ?? "")]]
-    return isPricedInput(table, name) && isPricedOn(table, column, type) ? [[name, holdsOutput(answered[name]) ? String(answered[name]) : ""]] : []
+  const charged = table.inputs.flatMap(({ name }): [string, string][] => {
+    if (isChargeWorkedOut(table, name)) return [[name, String(amounts[name] ?? "")]]
+    return isFee(table, name) && isPricedOn(table, name, type) ? [[name, holdsOutput(answered[name]) ? String(answered[name]) : ""]] : []
   })
   return { ...settled, [TRANSACTION_NAME]: [{ ...transaction, ...Object.fromEntries(charged) }] }
 }

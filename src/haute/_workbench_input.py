@@ -27,7 +27,7 @@ import polars as pl
 
 from haute._json_values import JsonValueError, json_value
 from haute._polars_utils import execution_collect
-from haute._workbench_amounts import ENTRY_NAMES, TRANSACTION_NAME
+from haute._workbench_amounts import CHARGE_NAMES, TRANSACTION_NAME
 from haute._workbench_form import (
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
@@ -388,7 +388,7 @@ def _refuse_change(quote: Mapping[str, Any]) -> None:
     held = quote.get(TRANSACTION_NAME)
     transaction = held if isinstance(held, Mapping) else {}
     kind = transaction.get(TRANSACTION_TYPE)
-    typed = next((name for name in transaction if name not in ENTRY_NAMES), None)
+    typed = next((name for name in transaction if name in CHARGE_NAMES), None)
     asked: str | None = None
     if entry_type(kind) in ("mta", "cancellation"):
         asked = f"{TRANSACTION_NAME}.{TRANSACTION_TYPE} is {kind!r}"

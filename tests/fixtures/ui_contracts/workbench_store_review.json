@@ -35,8 +35,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "quote_option",
@@ -57,8 +56,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "quote_name",
@@ -79,8 +77,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "insured",
@@ -101,8 +98,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "broker",
@@ -123,8 +119,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "inception_date",
@@ -145,8 +140,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "expiry_date",
@@ -167,8 +161,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "is_renewal",
@@ -189,8 +182,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "stage",
@@ -211,8 +203,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "assignee",
@@ -233,8 +224,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "archived",
@@ -255,8 +245,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "created_date",
@@ -277,8 +266,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "created_by",
@@ -299,8 +287,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "modified_date",
@@ -321,8 +308,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "modified_by",
@@ -343,8 +329,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "haute_version",
@@ -365,8 +350,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "validation_passed",
@@ -387,8 +371,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             }
           ],
           "outputs": []
@@ -416,8 +399,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "quote_option",
@@ -438,8 +420,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "transaction_type",
@@ -460,8 +441,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "effective_date",
@@ -482,8 +462,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "rates_basis",
@@ -507,8 +486,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "rating_date",
@@ -529,8 +507,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "cancelled_from_inception",
@@ -551,8 +528,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "cancellation_reason",
@@ -573,8 +549,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "fee",
@@ -595,16 +570,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
-              "use_grouping": true,
-              "charge": {
-                "charged": "once",
-                "on": [
-                  "new",
-                  "mta",
-                  "cancellation"
-                ],
-                "in_total": true
-              }
+              "use_grouping": true
             },
             {
               "name": "premium_override",
@@ -625,96 +591,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "premium_charged",
-              "type": "float",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "cancellation_default": "",
-              "number_format": "general",
-              "decimal_places": 2,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "fee_override",
-              "type": "float",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "cancellation_default": "",
-              "number_format": "general",
-              "decimal_places": 2,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "fee_charged",
-              "type": "float",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "cancellation_default": "",
-              "number_format": "general",
-              "decimal_places": 2,
-              "use_grouping": true,
-              "charge": null
-            },
-            {
-              "name": "refund_fees",
-              "type": "bool",
-              "label": "",
-              "group": "",
-              "required": false,
-              "min": null,
-              "max": null,
-              "options": [],
-              "options_source": null,
-              "validation": false,
-              "validation_message": "",
-              "index": null,
-              "help": "",
-              "placeholder": "",
-              "default_value": "",
-              "cancellation_default": "",
-              "number_format": "general",
-              "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "override_reason",
@@ -735,8 +612,70 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
+            },
+            {
+              "name": "refund_fees",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "premium_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true
+            },
+            {
+              "name": "fee_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true
             },
             {
               "name": "total_charged",
@@ -757,8 +696,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             }
           ],
           "outputs": [
@@ -781,12 +719,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": 2,
-              "use_grouping": true,
-              "charge": {
-                "charged": "term",
-                "on": [],
-                "in_total": true
-              }
+              "use_grouping": true
             }
           ]
         },
@@ -813,8 +746,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "quote_option",
@@ -835,8 +767,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "territory",
@@ -857,8 +788,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "exposure",
@@ -879,8 +809,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             }
           ],
           "outputs": []
@@ -909,8 +838,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "quote_option",
@@ -931,8 +859,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "premium",
@@ -953,8 +880,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             }
           ]
         },
@@ -981,8 +907,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "quote_option",
@@ -1003,8 +928,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             },
             {
               "name": "new_location",
@@ -1025,8 +949,7 @@
               "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
-              "use_grouping": true,
-              "charge": null
+              "use_grouping": true
             }
           ],
           "outputs": []
@@ -2098,22 +2021,6 @@
           "quotes": 0
         },
         {
-          "name": "charge_fields",
-          "kind": "string",
-          "type": "TEXT",
-          "nullable": true,
-          "capacity": {
-            "bits": null,
-            "length": null,
-            "every_character": true,
-            "unpadded": true,
-            "zoneless": true
-          },
-          "numbered": false,
-          "collation": null,
-          "quotes": 0
-        },
-        {
           "name": "change_date",
           "kind": "date",
           "type": "DATE",
@@ -2318,44 +2225,12 @@
           "quotes": 0
         },
         {
-          "name": "premium_charged",
-          "kind": "float",
-          "type": "DOUBLE",
+          "name": "override_reason",
+          "kind": "string",
+          "type": "TEXT",
           "nullable": true,
           "capacity": {
-            "bits": 64,
-            "length": null,
-            "every_character": true,
-            "unpadded": true,
-            "zoneless": true
-          },
-          "numbered": false,
-          "collation": null,
-          "quotes": 0
-        },
-        {
-          "name": "fee_override",
-          "kind": "float",
-          "type": "DOUBLE",
-          "nullable": true,
-          "capacity": {
-            "bits": 64,
-            "length": null,
-            "every_character": true,
-            "unpadded": true,
-            "zoneless": true
-          },
-          "numbered": false,
-          "collation": null,
-          "quotes": 0
-        },
-        {
-          "name": "fee_charged",
-          "kind": "float",
-          "type": "DOUBLE",
-          "nullable": true,
-          "capacity": {
-            "bits": 64,
+            "bits": null,
             "length": null,
             "every_character": true,
             "unpadded": true,
@@ -2382,12 +2257,28 @@
           "quotes": 0
         },
         {
-          "name": "override_reason",
-          "kind": "string",
-          "type": "TEXT",
+          "name": "premium_charged",
+          "kind": "float",
+          "type": "DOUBLE",
           "nullable": true,
           "capacity": {
-            "bits": null,
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "fee_charged",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
             "length": null,
             "every_character": true,
             "unpadded": true,

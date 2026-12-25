@@ -10,12 +10,10 @@ The bar at the top names the release and, beside it, the environment the app kee
 
 ## The Quotes page
 
-The app opens on the Quotes page. It lists each reference once, however many options, MTAs and cancellations are under it. On the left are:
+The app opens on the Quotes page, one list of every reference. Each is in it once, however many options, MTAs and cancellations are under it. On the left you choose what the list shows, each with its count:
 
-- **All policies**: every reference, bound or not.
-- **My work**: the references with something in progress that is with you.
-- **Archived**: the references with anything archived.
-- The statuses of the list on screen, **Draft**, **Final**, **Bound**, **Cancelled**, **Declined** and **Not taken up**, each with its count. Press one to narrow the list to it, and again to widen it.
+- **Status**: press **Draft**, **Final**, **Bound**, **Cancelled**, **Declined**, **Not taken up** or **Archived** to show it, and again to hide it, as many as you like. Those showing are highlighted in blue, the first three when the page opens. A reference is under **Archived**, and no other, once everything in it is archived.
+- **My work**: press it to see only the references with something in progress that is with you.
 
 Each row shows:
 
@@ -30,28 +28,31 @@ A bound policy's row reads from the policy as it now stands. Before anything is 
 To find a policy:
 
 - The search matches every word you type against the reference (however its letters are cased), the quote name, insured and broker. `ABC-1/2` finds the reference holding that option.
-- Pressing `/` jumps to the search.
-- In **All policies** you can narrow the list to who has something in progress. You can order any list by when it was saved, by **Quote reference** (A to Z) or by its insured.
-- The list, the search and the order are in the page's address, so a link or Back returns to the same list.
+- Pressing `/` jumps to the search. It looks in the statuses that are showing. The counts say what it finds in the others.
+- You can narrow the list to who has something in progress, and order it by when it was saved, by **Quote reference** (A to Z) or by its insured.
+- What is showing, the search and the order are in the page's address, so a link or Back returns to the same list.
 
 **Open** opens the policy's page; clicking the row itself opens nothing.
 
+**Archive**, the box, puts away a reference still at **Draft**, with every option under it. You can undo it from the message it shows, or press **Archived**, open it and press **Restore**. It is greyed out, saying why, once anything under the reference is final or bound.
+
 ## The policy's page
 
-A policy's page shows everything under one reference, before it is bound and after. At the top are its insured and broker, its dates, its status and, once it is bound, the version in force today. Beneath is a table for each term, the newest first. It lists the term's options, MTAs and cancellations in the order they were made, each with:
+A policy's page shows everything under one reference, before it is bound and after. At the top are its reference, its status, and its insured and broker. Beneath is a table for each term, the newest first, headed by the term's dates. It lists the term's options, MTAs and cancellations in the order they were made, each with:
 
-- its type and number (**Option 1**, **MTA 2**), and how many times it has been [amended](#amending-a-bound-quote) once bound;
-- its reference and its option number, each in its own column;
-- its transaction type: **Quote**, **MTA** or **Cancellation**;
-- its stage, **Archived** when it is, and whether it is out of date;
+- its option number;
+- its transaction type, **Quote**, **MTA** or **Cancellation**, and how many times it has been [amended](#amending-a-bound-quote) once bound;
+- its stage, and whether it is out of date;
 - the day it takes effect;
-- under **Validation**, a green tick when it passes every check as last saved, and a red cross when it doesn't;
+- under **Validation**, **Pass** in green when it passes every check as last saved, or how many it fails in red, such as **2 Fails**;
 - who it is with, and when it was saved.
+
+A blue border marks the row the policy now stands at: the bound quote or, once it has been changed, its latest actioned MTA or cancellation. Nothing has one until a quote is bound.
 
 Each has these buttons and an **Actions** menu:
 
 - **Copy link**, the chain, copies the quote's address.
-- **Archive**, the box, puts the quote away; it opens read only until restored. You can undo it from the message it shows, or with **Restore**, which takes the button's place. A bound quote and an actioned change can't be archived.
+- **Archive**, the box, moves the quote off this screen and into the policy's archive; it opens read only until restored. To get it back, undo it from the message it shows, or press **Archive** at the top of the page and then **Restore** on its row. **Back** returns to the quotes in use. A bound quote and an actioned change can't be archived.
 - **Read** opens the quote to look at it, changing nothing.
 - **Edit** opens it to work on it. One person edits a quote at a time: **Edit** on a quote someone else is editing says who, and **Read** still opens it. A quote is free again as its editor leaves it, or a few minutes after their page closes.
 
@@ -173,17 +174,16 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 
 ### Amending a bound quote
 
-Amending a bound quote or an actioned MTA changes its wording, such as an address or a clause, and leaves the price as it was agreed. To charge for a change, make an [MTA](#mtas-and-cancellations) instead. A final quote that isn't bound goes back to draft when you amend it, and is priced again.
+Amending a bound quote or an actioned MTA changes its wording, such as an address or a clause, and leaves the price as it was agreed. It has no effective date: the new wording stands for the whole of the quote or MTA. To change the policy from a day, or to charge for a change, make an [MTA](#mtas-and-cancellations) instead. A final quote that isn't bound goes back to draft when you amend it, and is priced again.
 
 1. Choose **Amend** in the quote's **Actions**, or open it with **Edit** and press **Amend**. Its sheets take typing again, and the bar says **Amending**.
 2. Type what changes. The prices on the sheets stay as they are.
-3. In the bar, give the **Effective date**: any day from the policy's inception to its expiry, and no earlier than the last amendment's or, on an MTA, the MTA's own.
-4. Press **Apply** (or Ctrl+S). **Cancel** leaves the quote as it was.
+3. Press **Apply** (or Ctrl+S). **Cancel** leaves the quote as it was.
 
-If your changes would move the price or fail a validation, or the quote can't be priced to find out, the app lists what differs before it changes anything. Give a reason and press **Apply** to go ahead at the agreed price, or **Cancel** to go back to the sheets.
+If your changes would move the full-term premium or the fee, or fail a validation, the app lists what differs before it changes anything. It tells you too when the quote can't be priced to find out. Give a reason and press **Apply** to go ahead at the agreed price, or **Cancel** to go back to the sheets.
 
 - **What stays as it is.** The quote's name and its inception and expiry dates can't be amended. In a grid whose rows have prices you can change the cells, but not add or delete rows or change their index: a priced item added or taken off is an MTA. Imports and Exports are off until you apply or cancel.
-- **From when.** The quote holds the new wording at once, whatever the effective date. **History** shows the date, who amended it, why, and each value before and after.
+- **In History.** Who amended it, when and why, and each value before and after.
 - **What it puts out of date.** An MTA or a cancellation of the policy still at **Quote** was made from the old wording, so an amendment puts it out of date. A notice names each one before you apply.
 - **Only the policy as it now stands.** Once a policy has an actioned MTA, amend that and not the quote it was made from.
 - **To correct one,** amend the quote again. An amendment has no undo.
@@ -193,7 +193,7 @@ If your changes would move the price or fail a validation, or the quote can't be
 A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellation ends it on a day. Haute works out what each one charges or refunds ([MTAs and Cancellations](mtas-and-cancellations.md)).
 
 1. On the policy's page, choose **MTA** or **Cancel policy** in **Actions** on the row the policy now stands at: the bound quote or, once it has been changed, its latest actioned MTA.
-2. Key the **Effective date**, any day from the policy's inception to its expiry. After an MTA or an amendment, the next change can't be dated before it.
+2. Key the **Effective date**, any day from the policy's inception to its expiry. After an MTA, the next change can't be dated before it.
     - An MTA also asks for its **Rates basis**, which day's rates to price it on.
     - A cancellation needs its **Cancellation reason**, and can take a **Fee**. Tick **Cancelled from inception** for a policy that should never have begun: it needs no date.
 3. **Create** makes the change the policy's next option (`ABC-1/2` from `ABC-1/1`), at the stage **Quote**, and opens it.
@@ -218,7 +218,8 @@ A panel above the sheets of an MTA or a cancellation shows what it charges, line
 **On an MTA:**
 
 - **Rates basis** has **Inception**, the rates the policy was sold on, and **Effective date**, the rates on the day of the change. Each shows its total, so you can see both before you choose.
-- Each line shows the amount for the **Full term before** and the **Full term after** the change, and what is **Charged**, pro rata for the days left. A charge below 0 is a return premium.
+- The premium's line shows what the policy was **Charged so far**, the premium for the **Full term before** and the **Full term after** the change, and what is **Charged**, pro rata for the days left. A charge below 0 is a return premium.
+- **Full term before** is the old details priced again, on the rates you chose. It differs from **Charged so far** when the policy was amended at its agreed price, has had an MTA already, or was sold on rates the pipeline no longer has.
 - Type the MTA's own fee on its line.
 - **Add a fee or refund** adds a line for another fee the policy was charged, such as a survey fee, to charge it again or give some of it back.
 - **What changed** lists everything that differs from the policy as it was.

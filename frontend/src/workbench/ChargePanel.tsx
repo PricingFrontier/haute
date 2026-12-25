@@ -1,12 +1,12 @@
 /**
  * The charge panel of an MTA or a cancellation (specs/workbench), in the underwriter app and in
  * Preview alike, above the sheets and part of none: when the change takes effect, an MTA's rates
- * with what each charges in all, a line for each amount, the total, why anything is typed over,
- * what an MTA changed, and what the underwriter is told of it. Its boxes are the cells of
- * quote_details and `transaction_details`, which a sheet may hold too, and take typing when the
+ * with what each charges in all, a line for the premium and for the fees, the total, why the
+ * premium is typed over, what an MTA changed, and what the underwriter is told of it. Its boxes are the cells of
+ * `transaction_details`, which a sheet may hold too, and take typing when the
  * sheets do; what is worked out is dimmed while it is for other values, as a price is.
  */
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import type { EntryCharge, FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
@@ -14,10 +14,10 @@ import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
 import { changedText } from "../utils/changeWords"
 import { chargeRows, turned, turnedText, type ChargeRow } from "../utils/chargeRows"
 import type { PolicyChange } from "../utils/policyChange"
-import { ENTRY_DETAILS, RATES_BASES, transactionType, type RatesBasis } from "../utils/quoteIdentity"
+import { ENTRY_DETAILS, RATES_BASES, tableColumns, transactionType, type RatesBasis } from "../utils/quoteIdentity"
 import { cellKey } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
-import { isAmounts, madeFor, OVERRIDE_REASON, PREMIUM, REFUND_FEES, TOTAL_CHARGED } from "../utils/transactionAmounts"
+import { FEE, FULL_TERM_PREMIUM, isTransaction, OVERRIDE_REASON, PREMIUM_OVERRIDE, REFUND_FEES, TOTAL_CHARGED } from "../utils/transactionAmounts"
 import type { SampleValue } from "../utils/workbenchForm"
 import { Cell, FieldLabel } from "./sheet/Cell"
 import { fieldLabel, shown, type Fillable } from "./sheet/fieldCells"
@@ -51,42 +51,41 @@ const SamplePanel = (props: PanelProps) => <Panel {...props} values={useSampleVa
 
 /** The column `name` of `table`, asked for as a field `required` is. */
 function fieldOf(table: SchemaTable, name: string, required = false): Fillable {
-  const column = table.inputs.find((candidate) => candidate.name === name) as SchemaColumn
+  const column = tableColumns(table).find((candidate) => candidate.name === name) as SchemaColumn
   return { table, column: required ? { ...column, required } : column }
 }
 
 function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
-  const [added, setAdded] = useState<ReadonlySet<string>>(new Set())
-  const amounts = form.schema.tables.find(isAmounts) as SchemaTable
+  const table = form.schema.tables.find(isTransaction) as SchemaTable
   const { price, basis, rows, readOnly, locked } = values
   const charge = price?.charge ?? null
   const stale = price !== null && price.basis !== basis
-  const typed = rows[amounts.name]?.[0] ?? {}
-  const { counted, outside, more } = chargeRows(amounts, change, charge, typed, added)
-  const off = (table: string, column: string) => readOnly || locked.has(columnKey(table, column))
-  const isTypedOver = [...counted, ...outside].some(({ field }) => (typed[madeFor(field.name)[0]] ?? "") !== "")
-  // One more can be given back or charged while what is typed over takes typing.
-  const adds = more.filter((field) => !off(amounts.name, madeFor(field.name)[0]))
+  const typed = rows[table.name]?.[0] ?? {}
   const refunds = change === "cancellation"
+  const isOff = (name: string) => readOnly || locked.has(columnKey(table.name, name))
   /** A box of the panel, holding what its cell does, or a refund for the charge it stores. */
-  const box = (found: Fillable, { label = fieldLabel(found), refund = false }: { label?: string; refund?: boolean } = {}) => {
-    const value = rows[found.table.name]?.[0]?.[found.column.name]
+  const box = (found: Fillable, { refund = false }: { refund?: boolean } = {}) => {
+    const value = typed[found.column.name]
     const turn = (given: SampleValue): SampleValue => (refund && typeof given === "string" ? turnedText(given) : given)
     return (
       <Cell
         found={found}
         value={value === undefined ? undefined : turn(value)}
-        onChange={(given) => values.setCell(found.table.name, 0, found.column.name, turn(given))}
-        label={label}
+        onChange={(given) => values.setCell(table.name, 0, found.column.name, turn(given))}
+        label={fieldLabel(found)}
         height="h-6"
         box={found.column.type === "bool" ? null : BOX}
         font={null}
-        problem={values.problems[cellKey(found.table.name, 0, found.column.name)] ?? null}
-        disabled={off(found.table.name, found.column.name)}
+        problem={values.problems[cellKey(table.name, 0, found.column.name)] ?? null}
+        disabled={isOff(found.column.name)}
       />
     )
   }
-  const lineProps = { table: amounts, refunds, stale, box }
+  const boxes: Record<ChargeRow["of"], ReactNode> = {
+    premium: box(fieldOf(table, PREMIUM_OVERRIDE), { refund: refunds }),
+    fee: box(fieldOf(table, FEE)),
+    "fee-refunded": null,
+  }
   const field = (found: Fillable, width: string) => (
     <Labelled label={<FieldLabel found={found} />} width={width}>
       {box(found)}
@@ -109,28 +108,28 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
       <div className="flex min-w-[260px] flex-1 flex-col gap-2">
         {refunds ? (
           <>
-            {tick(fieldOf(amounts, ENTRY_DETAILS.cancelled_from_inception))}
+            {tick(fieldOf(table, ENTRY_DETAILS.cancelled_from_inception))}
             <div className="flex flex-wrap gap-x-3 gap-y-2">
-              {field(fieldOf(amounts, ENTRY_DETAILS.effective_date, true), "w-36")}
-              {field(fieldOf(amounts, ENTRY_DETAILS.cancellation_reason, true), "w-56")}
+              {field(fieldOf(table, ENTRY_DETAILS.effective_date, true), "w-36")}
+              {field(fieldOf(table, ENTRY_DETAILS.cancellation_reason, true), "w-56")}
             </div>
-            {tick(fieldOf(amounts, REFUND_FEES))}
+            {tick(fieldOf(table, REFUND_FEES))}
           </>
         ) : (
           <div className="flex flex-wrap gap-x-6 gap-y-2">
-            {field(fieldOf(amounts, ENTRY_DETAILS.effective_date, true), "w-36")}
+            {field(fieldOf(table, ENTRY_DETAILS.effective_date, true), "w-36")}
             <Rates
-              label={fieldLabel(fieldOf(amounts, ENTRY_DETAILS.rates_basis))}
+              label={fieldLabel(fieldOf(table, ENTRY_DETAILS.rates_basis))}
               chosen={typed[ENTRY_DETAILS.rates_basis]}
-              onChoose={(rates) => values.setCell(amounts.name, 0, ENTRY_DETAILS.rates_basis, rates)}
-              disabled={off(amounts.name, ENTRY_DETAILS.rates_basis)}
+              onChoose={(rates) => values.setCell(table.name, 0, ENTRY_DETAILS.rates_basis, rates)}
+              disabled={isOff(ENTRY_DETAILS.rates_basis)}
               charge={charge}
-              total={fieldOf(amounts, TOTAL_CHARGED)}
+              total={fieldOf(table, TOTAL_CHARGED)}
               stale={stale}
             />
           </div>
         )}
-        {isTypedOver && field(fieldOf(amounts, OVERRIDE_REASON, true), "w-full")}
+        {(typed[PREMIUM_OVERRIDE] ?? "") !== "" && field(fieldOf(table, OVERRIDE_REASON, true), "w-full")}
         {charge !== null && (
           <div className="flex flex-col gap-1.5" style={{ opacity: stale ? 0.5 : 1 }}>
             {!refunds && charge.changed.length > 0 && (
@@ -158,7 +157,7 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
           <thead style={MUTED}>
             <tr>
               <th aria-label="Amount" />
-              {(refunds ? ["Charged so far", "Refund"] : ["Full term before", "Full term after", "Charged"]).map((head) => (
+              {(refunds ? ["Charged so far", "Refund"] : ["Charged so far", "Full term before", "Full term after", "Charged"]).map((head) => (
                 <th key={head} className={HEAD}>
                   {head}
                 </th>
@@ -167,31 +166,14 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
             </tr>
           </thead>
           <tbody>
-            {counted.map((row) => (
-              <Line key={rowKey(row)} row={row} {...lineProps} />
+            {chargeRows(change, charge).map((row) => (
+              <Line key={row.of} row={row} table={table} refunds={refunds} stale={stale}>
+                {boxes[row.of]}
+              </Line>
             ))}
-            <Total charge={charge} table={amounts} refunds={refunds} stale={stale} />
-            {outside.map((row) => (
-              <Line key={rowKey(row)} row={row} {...lineProps} />
-            ))}
+            <Total charge={charge} table={table} refunds={refunds} stale={stale} />
           </tbody>
         </table>
-        {adds.length > 0 && (
-          <select
-            aria-label="Add a fee or refund"
-            value=""
-            onChange={(event) => setAdded(new Set([...added, event.target.value]))}
-            className="focus-ring h-6 rounded-md px-1.5"
-            style={{ background: "var(--bg-input)", color: "var(--text-secondary)", ...BOX }}
-          >
-            <option value="">Add a fee or refund</option>
-            {adds.map((column) => (
-              <option key={column.name} value={column.name}>
-                {fieldLabel({ table: amounts, column })}
-              </option>
-            ))}
-          </select>
-        )}
       </div>
     </section>
   )
@@ -256,41 +238,30 @@ function Rates({
   )
 }
 
-/** A line's name among the others: its field's, and which of the field's two it is. */
-const rowKey = ({ field, refund }: ChargeRow): string => (refund ? `${field.name}-refunded` : field.name)
-
-/** A field's line: what it was, what it is, what it comes to, and its box; and why it could not be worked out while nothing is typed over it. */
-function Line({ row, table, refunds, stale, box }: { row: ChargeRow; table: SchemaTable; refunds: boolean; stale: boolean; box: (found: Fillable, options?: { label?: string; refund?: boolean }) => ReactNode }) {
-  const { field, line, own, over } = row
-  const found = { table, column: field }
-  // What a cancellation gives back of the premium is no full-term one.
-  const label = refunds && field.name === PREMIUM ? "Return premium" : fieldLabel(found)
-  const term = field.charge?.charged === "term"
-  // A cancellation's own fee has a line apart from what it gives back.
-  const comes = line === null ? null : own ? (line.after ?? 0) : (line.override ?? line.worked_out)
+/** A line: what it was, what it is, what it comes to, and its box, its children; and why it could not be worked out while nothing is typed over it. */
+function Line({ row, table, refunds, stale, children }: { row: ChargeRow; table: SchemaTable; refunds: boolean; stale: boolean; children: ReactNode }) {
+  const found = fieldOf(table, row.of === "premium" ? FULL_TERM_PREMIUM : FEE)
   const dim = { opacity: stale ? 0.5 : 1 }
   return (
-    <tr data-testid={`charge-${rowKey(row)}`} style={{ borderTop: "1px solid var(--border)" }}>
+    <tr data-testid={`charge-${row.of}`} style={{ borderTop: "1px solid var(--border)" }}>
       <th scope="row" className="py-1 pr-2 text-left font-normal">
-        {row.refund ? `${label} refunded` : label}
-        {!own && line !== null && line.why !== null && line.override === null && (
+        {/* What a cancellation gives back of the premium is no full-term one. */}
+        {refunds && row.of === "premium" ? "Return premium" : row.of === "fee-refunded" ? `${fieldLabel(found)} refunded` : fieldLabel(found)}
+        {row.why !== null && (
           <span className="block text-[11px]" style={{ ...WARNING, ...dim }}>
-            Could not be worked out: {line.why}
+            Could not be worked out: {row.why}
           </span>
         )}
       </th>
-      {(refunds ? [own ? undefined : (line?.before ?? null)] : term ? [line?.before ?? null, line?.after ?? null] : [undefined, undefined]).map((amount, at) => (
+      {row.held.map((amount, at) => (
         <td key={at} className={AMOUNT} style={{ color: "var(--text-secondary)", ...dim }}>
           {amount === undefined ? "" : shown(amount, found)}
         </td>
       ))}
-      <td className={AMOUNT} style={dim} data-testid={`charged-${rowKey(row)}`}>
-        {shown(refunds ? turned(comes) : comes, found)}
+      <td className={AMOUNT} style={dim} data-testid={`charged-${row.of}`}>
+        {shown(row.comes, found)}
       </td>
-      <td className="py-0.5 pl-2">
-        {own && box(fieldOf(table, field.name))}
-        {over && box(fieldOf(table, madeFor(field.name)[0]), { label: `${label} override`, refund: refunds })}
-      </td>
+      <td className="py-0.5 pl-2">{children}</td>
     </tr>
   )
 }
@@ -304,7 +275,7 @@ function Total({ charge, table, refunds, stale }: { charge: EntryCharge | null; 
       <th scope="row" className="py-1 pr-2 text-left font-semibold">
         {!refunds ? "Total" : pays ? "Total to pay" : "Total refunded"}
       </th>
-      <td colSpan={refunds ? 1 : 2} />
+      <td colSpan={refunds ? 1 : 3} />
       <td className={AMOUNT} style={{ opacity: stale ? 0.5 : 1 }} data-testid="charge-total">
         {shown(pays ? total : turned(total), fieldOf(table, TOTAL_CHARGED))}
       </td>
