@@ -3171,7 +3171,8 @@ Out of scope:
   are typed, again as the quote is left, whatever another tab of it did with what was kept
   meanwhile, and again after a save for what was typed during
   it, and offered back when the quote is opened again, or restored or amended, as not saved
-  to the server, until they are saved or discarded; only a quote that may change offers
+  to the server, or, where a save of them had no answer, as one that may have been made, until
+  they are saved or discarded; only a quote that may change offers
   them, and they are put back on its sheets' columns alone, the details the app sets as the
   quote has them. Leaving a quote with unsaved values asks first, Back and Forward too, the
   history's entries kept as they were, and closing the tab warns. Archiving says so with

@@ -327,22 +327,23 @@ describe("PolicyPage", () => {
     }
   })
 
-  it("keeps a bind from being undone while anything rests on it, naming what is archived first", async () => {
+  it("keeps a bind from being undone while anything rests on it, naming what does", async () => {
     const next = await show(policyOf([{ ...BOUND, next_bound: 2 }]))
     expect(whyOff("ABC-1/1", "Undo bind")).toBe("ABC-1/2 is bound for the next term")
     next.unmount()
 
     const mta = changeQuote({ option: 2, current_option: 1, source_option: 1 }, "mta")
     const renewal = option({ option: 2, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 1 })
-    for (const [resting, archived, renewed_to] of [
-      ["ABC-1/2", mta, []],
-      ["ABC-1/2", renewal, []],
-      ["R-1", null, [{ reference: "R-1", source_option: 1, archived: false }]],
+    for (const [why, archived, renewed_to] of [
+      ["Archive ABC-1/2 first", mta, []],
+      ["Archive ABC-1/2 first", renewal, []],
+      // Bound or not, which the policy it was renewed from does not know.
+      ["Renewed to R-1", null, [{ reference: "R-1", source_option: 1, archived: false }]],
     ] as const) {
       for (const put of [false, true]) {
         const beside = archived === null ? [] : [{ ...archived, archived: put }]
         const shown = await show(policyOf([BOUND, ...beside], { renewed_to: renewed_to.map((each) => ({ ...each, archived: put })) }))
-        expect(whyOff("ABC-1/1", "Undo bind")).toBe(put ? null : `Archive ${resting} first`)
+        expect(whyOff("ABC-1/1", "Undo bind")).toBe(put ? null : why)
         shown.unmount()
       }
     }
@@ -581,6 +582,16 @@ describe("PolicyPage", () => {
       ["ABC-1", 1, "restore", 2, {}],
     ])
     await vi.waitFor(() => expect(fetchAppPolicy).toHaveBeenCalledTimes(3))
+  })
+
+  it("leaves out the second click of a double click, which lands on the row that moved up into the first's place", async () => {
+    await show(policyOf([option(), option({ option: 2, archived: true })]))
+
+    fireEvent.click(screen.getByRole("button", { name: "Archive ABC-1/1" }), { detail: 2 })
+    press("Archive (1)")
+    fireEvent.click(screen.getByRole("button", { name: "Restore ABC-1/2" }), { detail: 2 })
+
+    expect(changeAppQuote).not.toHaveBeenCalled()
   })
 
   it("leaves the policy showing when an entry of the one before it is restored late", async () => {

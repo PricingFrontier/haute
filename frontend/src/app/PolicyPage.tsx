@@ -6,7 +6,7 @@
  * why while the entry does not take it (`quoteActions`). What is archived is on a screen of its
  * own, opened from the head.
  */
-import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, CheckCheck, ChevronDown, CircleX, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, UserX } from "lucide-react"
+import { Archive, ArrowLeft, BadgeCheck, CalendarX2, CheckCheck, ChevronDown, CircleX, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, UserX } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { QuoteChange, QuoteChangeFields } from "../api/app"
 import { apiErrorStatus } from "../api/errors"
@@ -24,7 +24,7 @@ import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, isClosed, madeBloc
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
-import { BUTTON, FILL_STYLE, FROM_INCEPTION, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, ROW_ICON_BUTTON, StageChip, type MenuItem } from "./ui"
+import { ArchiveRowButton, BUTTON, FILL_STYLE, FROM_INCEPTION, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, ROW_ICON_BUTTON, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import { editQuote, openDraftKey } from "./useOpenQuoteStore"
@@ -372,16 +372,13 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
             <Link2 size={14} aria-hidden="true" />
           </button>
           {editor && (
-            <button
-              type="button"
-              className={ROW_ICON_BUTTON}
-              onClick={() => void (entry.archived ? restore() : archive())}
-              disabled={archiveWhy !== null}
+            <ArchiveRowButton
+              of={label}
+              restores={entry.archived}
               title={archiveWhy === null ? putBack : `${putBack}: ${archiveWhy}`}
-              aria-label={`${putBack} ${label}`}
-            >
-              {entry.archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
-            </button>
+              disabled={archiveWhy !== null}
+              onPress={() => void (entry.archived ? restore() : archive())}
+            />
           )}
           <button type="button" className={ROW_BUTTON} onClick={() => void navigate(quotePath(entry.reference, entry.option))} title={`Read ${label}, changing nothing`} aria-label={`Read ${label}`}>
             Read

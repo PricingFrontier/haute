@@ -34,7 +34,7 @@ describe("madeBlock", () => {
     [
       "an MTA out of date",
       changeQuote({ current_option: 3, out_of_date: "ABC-1/3 was actioned since" }),
-      { renewal: "Action it first", alternative: "Out of date: ABC-1/3 was actioned since", mta: "ABC-1/3 is actioned", cancellation: "ABC-1/3 is actioned" },
+      { renewal: "Out of date: ABC-1/3 was actioned since", alternative: "Out of date: ABC-1/3 was actioned since", mta: "ABC-1/3 is actioned", cancellation: "ABC-1/3 is actioned" },
     ],
     ["the current MTA", changeQuote({ stage: "actioned", current_option: 2 }), { alternative: "ABC-1/1 is bound" }],
     [

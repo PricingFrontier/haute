@@ -29,8 +29,9 @@ const noMenu = (event: MouseEvent) => event.preventDefault()
  * A grid row's menu at the pointer, kept inside the window: Insert, a row or as many as
  * typed above or below it, and Delete Row; transposed, columns left or right of it. It is
  * drawn on the document's body, as the sheet's zoom would scale and place it, and closes
- * on a press outside it, a scroll, the window's resize or blur, or Escape, which gives
- * the focus back to what held it. A Multiple entry swaps it for a box asking how many.
+ * on a press outside it, a scroll, the window's resize or blur, or, giving the focus back to
+ * what held it, once it has done what was chosen or on Escape. A Multiple entry swaps it for a
+ * box asking how many.
  */
 export function RowMenu({
   row,
@@ -122,12 +123,14 @@ export function RowMenu({
     setInserting(false)
     insert.current?.focus({ preventScroll: true })
   }
-  const choose = (side: Side, count: number | null) => {
-    if (count === null) setAsking(side)
-    else {
-      onInsert(side, count)
-      onClose()
-    }
+  /** Closed from inside it, the focus given back to what held it. */
+  const giveBack = () => {
+    onClose()
+    if (before instanceof HTMLElement) before.focus({ preventScroll: true })
+  }
+  const insertRows = (side: Side, count: number) => {
+    onInsert(side, count)
+    giveBack()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -139,10 +142,8 @@ export function RowMenu({
       list[at === -1 ? (step === 1 ? 0 : list.length - 1) : (at + step + list.length) % list.length]?.focus({ preventScroll: true })
     } else if (event.key === "ArrowRight" && !inSubmenu && at === 0) openSubmenu()
     else if ((event.key === "ArrowLeft" || event.key === "Escape") && inSubmenu) closeSubmenu()
-    else if (event.key === "Escape" || event.key === "Tab") {
-      onClose()
-      if (before instanceof HTMLElement) before.focus({ preventScroll: true })
-    } else return
+    else if (event.key === "Escape" || event.key === "Tab") giveBack()
+    else return
     event.preventDefault()
     event.stopPropagation()
   }
@@ -153,11 +154,8 @@ export function RowMenu({
       <CountBox
         title={`Insert ${words.many} ${side}`}
         label={words.many}
-        onInsert={(count) => {
-          onInsert(asking, count)
-          onClose()
-        }}
-        onCancel={onClose}
+        onInsert={(count) => insertRows(asking, count)}
+        onCancel={giveBack}
       />
     )
   }
@@ -214,7 +212,7 @@ export function RowMenu({
                 type="button"
                 role="menuitem"
                 tabIndex={-1}
-                onClick={() => choose(entry.side, entry.count)}
+                onClick={() => (entry.count === null ? setAsking(entry.side) : insertRows(entry.side, entry.count))}
                 className={ITEM}
               >
                 {entry.label}
@@ -233,7 +231,7 @@ export function RowMenu({
         onPointerEnter={() => setInserting(false)}
         onClick={() => {
           onDelete()
-          onClose()
+          giveBack()
         }}
         className={`${ITEM} menu-item--danger`}
       >

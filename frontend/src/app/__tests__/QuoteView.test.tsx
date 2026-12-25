@@ -651,6 +651,22 @@ describe("QuoteView", () => {
     expect(useWorkbenchPreviewStore.getState().quote).toEqual({ policy: [{ state: "CA" }] })
   })
 
+  it("offers back a save that had no answer as one that may have been made", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer())
+    const body = { operation: "save-held-0001", form_revision: "rev-9", release: "rel-1", values: { policy: [{ state: "CA" }] }, shown: null, shown_charge: null }
+    writeDraft(draftKey("motor", "ana@example.com", "Q-000001/1"), {
+      values: body.values,
+      version: 0,
+      places: {},
+      keptAt: new Date().toISOString(),
+      pending: { basis: "held", write: { kind: "save", reference: "Q-000001", option: 1, version: 0, body } },
+    })
+    await opened()
+
+    expect(screen.getByTestId("notice-recovered")).toHaveTextContent("whose save had no answer, so it may have been made. The quote has changed since then.")
+    expect(screen.getByTestId("notice-recovered")).not.toHaveTextContent("not saved")
+  })
+
   it("assigns the quote to someone from the people, or to a name typed", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     vi.mocked(changeAppQuote)
@@ -934,7 +950,10 @@ describe("QuoteView", () => {
     vi.mocked(openAppQuote).mockRejectedValue(new ApiError("HTTP 404", 404, "The app keeps no quote Q-000001/1."))
     show(QUOTE)
 
+    // Named by its address while it opens, and where there is none.
+    expect(screen.getByTestId("quote-reference")).toHaveTextContent("Q-000001/1")
     expect(await screen.findByRole("alert")).toHaveTextContent("The quote could not be opened: The app keeps no quote Q-000001/1.")
+    expect(screen.getByTestId("quote-reference")).toHaveTextContent("Q-000001/1")
     expect(screen.getByRole("link", { name: "Back to Quotes" })).toHaveAttribute("href", "/")
   })
 

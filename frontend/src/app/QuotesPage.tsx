@@ -20,7 +20,7 @@ import { relativeTime } from "../utils/relativeTime"
 import { archiveAllBlock, entryName } from "./quoteActions"
 import { appErrorMessage, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords, STATUS_LABEL } from "./quoteValues"
 import { FILTERS, navigate, newQuotePath, policyPath, quotesPath, quotesQueryOf, SHOWN } from "./route"
-import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, PolicyStatusChip, ROW, ROW_FILL_BUTTON, ROW_ICON_BUTTON } from "./ui"
+import { ArchiveRowButton, BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, PolicyStatusChip, ROW, ROW_FILL_BUTTON } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import useQuoteListStore from "./useQuoteListStore"
@@ -46,7 +46,7 @@ function openNewQuote(event: MouseEvent): void {
 const undone = requestKind()
 
 /** Archive a reference from its row, everything under it, with Undo on what says it is done: under the `page`'s life, as the row leaves the list. */
-function ArchiveButton({ policy, page }: { policy: WorkbenchAppPolicyRow; page: RequestKind }) {
+function ArchivePolicy({ policy, page }: { policy: WorkbenchAppPolicyRow; page: RequestKind }) {
   const { reference } = policy
   const addToast = useToastStore((s) => s.addToast)
   const [working, setWorking] = useState(false)
@@ -64,11 +64,7 @@ function ArchiveButton({ policy, page }: { policy: WorkbenchAppPolicyRow; page: 
   const restore = (archived: WorkbenchAppPolicyEntries) => void send(restoreAppPolicy(reference, archived), () => addToast("success", `Restored ${reference}`), `Could not restore ${reference}`, undone)
   const archive = () => void send(archiveAppPolicy(reference), (archived) => addToast("success", `Archived ${reference}`, { label: "Undo", run: () => restore(archived) }), `Could not archive ${reference}`)
   const why = archiveAllBlock(policy)
-  return (
-    <button type="button" className={ROW_ICON_BUTTON} onClick={archive} disabled={why !== null || working} title={why ?? "Archive"} aria-label={`Archive ${reference}`}>
-      <Archive size={14} aria-hidden="true" />
-    </button>
-  )
+  return <ArchiveRowButton of={reference} title={why ?? "Archive"} disabled={why !== null || working} onPress={archive} />
 }
 
 /** A filter in the rail, highlighted while it is on: its icon, name and how many references it holds. */
@@ -324,11 +320,14 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
                     <td className="max-w-[280px] truncate px-2 font-medium" style={{ color: "var(--text-primary)" }} title={policy.title}>
                       {policy.title}
                     </td>
-                    {columns.map((column) => (
-                      <td key={column.key} className="max-w-[200px] truncate px-2 whitespace-nowrap" style={{ color: "var(--text-secondary)" }}>
-                        {listValue(column, policy[column.key])}
-                      </td>
-                    ))}
+                    {columns.map((column) => {
+                      const value = listValue(column, policy[column.key])
+                      return (
+                        <td key={column.key} className="max-w-[200px] truncate px-2 whitespace-nowrap" style={{ color: "var(--text-secondary)" }} title={value}>
+                          {value}
+                        </td>
+                      )
+                    })}
                     <td className="px-2">
                       <PolicyStatusChip policy={policy} />
                     </td>
@@ -345,7 +344,7 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
                     </td>
                     <td className="px-2">
                       <span className="flex items-center justify-end gap-1.5">
-                        {editor && <ArchiveButton policy={policy} page={page} />}
+                        {editor && <ArchivePolicy policy={policy} page={page} />}
                         <button type="button" className={ROW_FILL_BUTTON} style={FILL_STYLE} onClick={() => void navigate(policyPath(policy.reference))} aria-label={`Open ${policy.reference}`}>
                           Open
                         </button>

@@ -226,7 +226,7 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
 
   return (
     <>
-      <QuoteBar reference={route.reference} dirty={dirty} />
+      <QuoteBar reference={route.reference} option={route.option} dirty={dirty} />
       {status === "loading" && (
         <div role="status" className="flex flex-1 items-center justify-center text-[13px]" style={{ color: "var(--text-muted)" }}>
           Opening the quote…
@@ -262,7 +262,7 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
 }
 
 /** The quote's bar: back to the policy of `reference`, its identity, its actions and the zoom. */
-function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
+function QuoteBar({ reference, option, dirty }: { reference: string; option: number; dirty: boolean }) {
   const form = useAppStore((s) => s.form)
   const release = useAppStore((s) => s.release)
   const status = useOpenQuoteStore((s) => s.status)
@@ -389,7 +389,7 @@ function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
       <div className="flex min-w-[180px] max-w-[320px] flex-col gap-0.5" data-testid="quote-identity">
         <div className="flex items-center gap-1.5">
           <span className="font-mono text-[12px] font-semibold" style={{ color: "var(--text-accent)" }} data-testid="quote-reference">
-            {quote?.label ?? "New quote"}
+            {quote?.label ?? `${reference}/${option}`}
           </span>
           {quote !== null && <ChangeLabel quote={quote} />}
           {quote !== null && <StageChip stage={quote.stage} />}
@@ -708,7 +708,7 @@ function QuoteNotices({ unkept, dirty }: { unkept: boolean; dirty: boolean }) {
             </>
           }
         >
-          You have changes to this quote from {relativeTime(new Date(recovered.keptAt))} that were not saved to the server.
+          You have changes to this quote from {relativeTime(new Date(recovered.keptAt))} {recovered.pending === null ? "that were not saved to the server." : "whose save had no answer, so it may have been made."}
           {quote !== null && recovered.version !== null && recovered.version !== quote.version && " The quote has changed since then."}
         </Notice>
       )}

@@ -113,6 +113,15 @@ describe("QuotesPage", () => {
     expect(await said("put-by")).toBe("DraftArchived")
   })
 
+  it("says the whole of a name its column cuts short when it is pointed at", async () => {
+    const insured = "Northern Lights Shipping and Offshore Services (Aberdeen) Limited"
+    vi.mocked(fetchAppPolicies).mockResolvedValue(page([policyRow({ insured, broker: "Harbour" })]))
+    show()
+
+    const row = await screen.findByTestId("policy-row-Q-000001")
+    for (const said of ["Fleet", insured, "Harbour"]) expect(within(row).getByText(said)).toHaveAttribute("title", said)
+  })
+
   it("opens a policy's page from its row's Open, the row itself opening nothing", async () => {
     vi.mocked(fetchAppPolicies).mockResolvedValue(page([policyRow({ reference: "ABC 1" })]))
     show()
@@ -305,6 +314,15 @@ describe("QuotesPage", () => {
     expect(vi.mocked(archiveAppPolicy).mock.calls).toEqual([["Q-000001"]])
     expect(vi.mocked(restoreAppPolicy).mock.calls).toEqual([["Q-000001", archived]])
     expect(fetchAppPolicies).toHaveBeenCalledTimes(3)
+  })
+
+  it("leaves out the second click of a double click on Archive, which lands on the row that moved up into the first's place", async () => {
+    vi.mocked(fetchAppPolicies).mockResolvedValue(page([policyRow()]))
+    show()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Archive Q-000001" }), { detail: 2 })
+
+    expect(archiveAppPolicy).not.toHaveBeenCalled()
   })
 
   it("archives no reference past Draft, saying why, as it was listed or as it has moved on since", async () => {

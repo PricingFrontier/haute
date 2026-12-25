@@ -3,7 +3,7 @@
  * and a policy's status as a chip, and what change it is, a one-line notice with its actions, the notice of a page drawn for an earlier
  * release, a titled part that folds, and a menu behind an icon button.
  */
-import { AlertTriangle, ChevronDown, ChevronRight, Info, X, type LucideIcon } from "lucide-react"
+import { AlertTriangle, Archive, ArchiveRestore, ChevronDown, ChevronRight, Info, X, type LucideIcon } from "lucide-react"
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import type { WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
@@ -46,6 +46,29 @@ function Chip({ look, testId, children }: { look: keyof typeof STAGE_STYLE; test
     >
       {children}
     </span>
+  )
+}
+
+/**
+ * Archive at the end of a list's row, or Restore, of what the row is `of`. It takes the row off
+ * the list, so the second click of a double click is left out: it lands on the row that moved up
+ * into its place.
+ */
+export function ArchiveRowButton({ of, restores = false, title, disabled, onPress }: { of: string; restores?: boolean; title: string; disabled: boolean; onPress: () => void }) {
+  const Icon = restores ? ArchiveRestore : Archive
+  return (
+    <button
+      type="button"
+      className={ROW_ICON_BUTTON}
+      onClick={(event) => {
+        if (event.detail <= 1) onPress()
+      }}
+      disabled={disabled}
+      title={title}
+      aria-label={`${restores ? "Restore" : "Archive"} ${of}`}
+    >
+      <Icon size={14} aria-hidden="true" />
+    </button>
   )
 }
 

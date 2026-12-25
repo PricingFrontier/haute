@@ -366,6 +366,31 @@ describe("WidgetBody", () => {
     expect(currentForm().sample).toEqual({})
   })
 
+  it("gives the focus back once a row's menu has done what was chosen, or its box is shut", () => {
+    renderBody("w_grid")
+    const cell = screen.getByRole("textbox", { name: "Item row 1" })
+    const count = () => screen.getByRole("textbox", { name: "Rows" })
+    for (const then of [
+      () => fromRowMenu(cell, "Insert", "Insert Row Below"),
+      () => fromRowMenu(cell, "Delete Row"),
+      () => {
+        fromRowMenu(cell, "Insert", "Insert Multiple Rows Below")
+        fireEvent.change(count(), { target: { value: "2" } })
+        fireEvent.click(screen.getByRole("button", { name: "Insert" }))
+      },
+      () => {
+        fromRowMenu(cell, "Insert", "Insert Multiple Rows Below")
+        fireEvent.keyDown(count(), { key: "Escape" })
+      },
+    ]) {
+      cell.focus()
+      then()
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(cell).toHaveFocus()
+    }
+  })
+
   it("shows every row the values hold once they hold any, fewer than the grid starts with too, a grid of fixed rows never fewer than those", () => {
     const form = sheetForm()
     form.sample = { equipment: [{ item: "Crane" }] }

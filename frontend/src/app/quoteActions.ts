@@ -46,7 +46,7 @@ export function madeBlock(quote: WorkbenchAppQuote, relation: Relation): string 
     case "duplicate":
       return kind === "cancellation" ? cancels : null
     case "renewal":
-      return quote.stage === "quote" ? "Action it first" : supersededBy(quote)
+      return quote.stage === "quote" ? (outOfDate(quote) ?? "Action it first") : supersededBy(quote)
     case "alternative":
       if (kind === "cancellation") return cancels
       if (quote.stage === "quote") return outOfDate(quote)
@@ -167,15 +167,15 @@ export const nextBound = (quote: Pick<WorkbenchAppQuote, "reference" | "next_bou
 export const undoBlock = (quote: Versions & Pick<WorkbenchAppQuote, "next_bound">): string | null => supersededBy(quote) ?? nextBound(quote)
 
 /**
- * What of `policy` rests on its entry `quote`, not archived, and is undone or archived before
- * that is undone (`QuoteBook._refuse_undo`): an MTA or a cancellation made of it, an entry of the
- * next term, or a reference it was renewed to; null while nothing does.
+ * What of `policy` rests on its entry `quote`, not archived, and keeps it from being undone
+ * (`QuoteBook._refuse_undo`): an MTA or a cancellation made of it or an entry of the next term,
+ * which is archived first, or a reference it was renewed to, bound or not; null while nothing does.
  */
 export function restingBlock(quote: Pick<WorkbenchAppQuote, "option" | "term">, policy: Pick<WorkbenchAppPolicyResponse, "entries" | "renewed_to">): string | null {
-  const resting =
-    policy.entries.find((entry) => !entry.archived && (entry.term === quote.term + 1 || (entry.kind !== "new" && entry.source_option === quote.option)))?.label ??
-    policy.renewed_to.find((renewal) => !renewal.archived && renewal.source_option === quote.option)?.reference
-  return resting === undefined ? null : `Archive ${resting} first`
+  const resting = policy.entries.find((entry) => !entry.archived && (entry.term === quote.term + 1 || (entry.kind !== "new" && entry.source_option === quote.option)))
+  if (resting !== undefined) return `Archive ${resting.label} first`
+  const renewal = policy.renewed_to.find((each) => !each.archived && each.source_option === quote.option)
+  return renewal === undefined ? null : `Renewed to ${renewal.reference}`
 }
 
 /**
