@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from haute._quote_store import QuoteBook, QuoteNotReadyError, QuoteStoreError, Source
+from haute._quote_store import QuoteBook, QuoteNotReadyError, QuoteStoreError, Source, open_book
 from haute._workbench_charge import OldPremium
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
@@ -159,6 +159,31 @@ def test_the_history_keeps_what_each_save_charged(book: QuoteBook, store: Target
     ]
     # Made and saved unpriced last, neither worked out anything.
     assert totals == [None, 1075.6, 975.5, None]
+
+
+def test_the_working_kept_names_the_haute_that_did_it_whichever_changed_the_quote_since(
+    book: QuoteBook, store: Target
+) -> None:
+    change = _change(book, _bound(book), "cancellation")
+    refund = "SELECT charge FROM haute_activity WHERE quote_option = 2 AND charge IS NOT NULL"
+    [[kept]] = sql(store, refund)
+
+    with open_book(
+        store.url,
+        _charging(),
+        environment=store.environment,
+        haute_version="99.1",
+        clock=book.now,
+        sign_in=store.sign_in,
+    ) as later:
+        later.assign("A-1", 2, version=change.version, actor=ANA, assignee="ben")
+
+    assert sql(store, "SELECT haute_version FROM quote_details WHERE quote_option = 2") == [
+        ("99.1",)
+    ]
+    assert sql(store, refund) == [(kept,)]
+    held = json.loads(kept)
+    assert (held["haute_version"], held["kind"]) == (book.haute_version, "cancellation")
 
 
 #: What the first release that binds keeps of a new quote, an MTA and a cancellation, as written.

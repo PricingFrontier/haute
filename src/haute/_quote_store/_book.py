@@ -1619,7 +1619,7 @@ class QuoteBook:
             at,
             actor,
             "created",
-            charge=_kept_charge(worked),
+            charge=_kept_charge(worked, self.haute_version),
         )
         return self._open(connection, reference, option, checked=True)
 
@@ -1714,7 +1714,7 @@ class QuoteBook:
                     actor,
                     "saved",
                     priced_release=None if priced is None else priced.release,
-                    charge=_kept_charge(worked),
+                    charge=_kept_charge(worked, self.haute_version),
                 )
                 return self._open(connection, reference, option, checked=True)
         except IntegrityError:
@@ -3006,9 +3006,15 @@ def _changes_kept(kept: str | None) -> dict[str, Any]:
     return {name: held[name] for name in ("changes", "warnings") if name in held}
 
 
-def _kept_charge(worked: Worked | None) -> str | None:
-    """What was *worked* out as the history keeps it."""
-    return None if worked is None else worked.answer.model_dump_json()
+def _kept_charge(worked: Worked | None, haute_version: str | None) -> str | None:
+    """What was *worked* out as the history keeps it, beside the Haute that did the sums: a quote's
+    own ``haute_version`` is that of its latest change, and nothing prices a cancellation."""
+    if worked is None:
+        return None
+    return json.dumps(
+        {"haute_version": haute_version, **worked.answer.model_dump(mode="json")},
+        ensure_ascii=False,
+    )
 
 
 def _charge_kept(kept: str | None, quote: str) -> EntryCharge | None:

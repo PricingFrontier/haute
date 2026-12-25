@@ -4844,7 +4844,8 @@ to. The view's copy makes the same.
 | Amend a bound quote or an MTA | Prices what is stored and what is typed on the entry's own rating date, with no `haute_previous`. None of the amounts or choices changes |
 | Undo | The amounts are kept |
 
-*What the history keeps.* A save's row of `haute_activity` holds in `charge`, JSON text, what was worked
+*What the history keeps.* A save's row of `haute_activity` holds in `charge`, JSON text, the Haute version
+that did the sums, since a quote's own `haute_version` is that of its latest change, and what was worked
 out: the rates chosen and their rating date, days and days left, the premium's old and new or why not,
 Haute's own figure and what was typed over it, the reason, the fee, the term's charges, the total and the
 notices. The history shows its total, and the override with the reason. The panel of a saved entry is drawn from

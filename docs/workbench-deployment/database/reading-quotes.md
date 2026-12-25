@@ -268,7 +268,7 @@ Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 | **occurred_at**, **actor** | When, and by whom |
 | **quote_version** | The quote's **quote_version** after it, or the one exported |
 | **reason** | Why, where the app asked |
-| **charge** | On a save, what was worked out, as JSON text: the premium and the fee, the premium typed over and why, and the total |
+| **charge** | On a save, what was worked out, as JSON text: the premium and the fee, the premium typed over and why, the total, and the Haute version that worked it out |
 | **changes** | On an [amendment of a bound quote](../../building-the-workbench/underwriter-app.md#amending-a-bound-quote), `endorsed`: what it changed and was warned of, as JSON text. On `undone`: every row the quote or the change held, by table, as JSON text |
 
 Your tables hold what a quote says now. What it said before is in **changes**: each value an amendment changed, and everything a bound quote or an actioned change held when its bind or its action was undone, however it is saved afterwards:
