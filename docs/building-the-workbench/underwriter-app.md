@@ -156,7 +156,7 @@ When the insured takes a final quote up, press **Bind**. The quote becomes **Bou
 
 - It needs an inception date and an expiry date, in that order. If one is missing, **Bind** is greyed out: reopen the quote, fill the date in and mark it final again.
 - One option of a term is bound at a time. While one is, no other option of it can be bound or renewed, and no alternative of a quote can be made in it. Options already there can still be saved and marked final.
-- A bound quote can't be saved or archived. You can still assign it, write its note, run its Exports, renew it and make an MTA or a cancellation of it. For the first 30 days you can also [amend its details](#amending-a-quote).
+- A bound quote can't be saved or archived. You can still assign it, write its note, run its Exports, renew it and make an MTA or a cancellation of it. You can also [amend its details](#amending-a-quote) for the first 30 days, unless your project sets another number.
 
 If a quote was bound by mistake, **Undo bind** takes it back to **Final** and asks for a reason. It is refused while the quote has a renewal, an MTA or a cancellation that isn't archived, naming it. Undo one that is bound or actioned before you archive it.
 

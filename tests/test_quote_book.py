@@ -985,9 +985,12 @@ def test_a_bound_quote_takes_no_save_amendment_or_archiving(book: QuoteBook) -> 
 
     # Who it is with, its note and its Exports go on.
     book.record_export("A-1", 1, version=bound.version, actor=JO, release=RELEASE)
-    book.set_note("A-1", 1, actor=JO, note="Documents sent")
+    noted = book.set_note("A-1", 1, actor=JO, note="Documents sent")
     assigned = book.assign("A-1", 1, version=bound.version, actor=ANA, assignee=JO)
-    assert (assigned.stage, assigned.assignee, assigned.locked_by) == ("bound", JO, ANA)
+    assert (assigned.stage, assigned.assignee) == ("bound", JO)
+    # Each answers who bound it and when, as the days it can be amended for run from then.
+    for answered in (noted, assigned):
+        assert (answered.locked_by, answered.locked_at) == (ANA, bound.locked_at)
 
 
 def test_a_term_has_one_bound_option_and_the_rest_are_no_way_on(book: QuoteBook) -> None:
