@@ -86,7 +86,9 @@ const entry = (action: WorkbenchAppQuoteActivityEntry["action"], actor: string, 
   priced_release: null,
   charge: null,
   changes: [],
-  warnings: [],
+  kept: [],
+  fails: [],
+  problem: null,
   ...carried,
 })
 
@@ -243,7 +245,7 @@ describe("QuoteView", () => {
     expect(vi.mocked(changeAppQuoteOnce).mock.calls[0].slice(0, 5)).toEqual(["Q-000001", 1, "bind", 1, {}])
     expect(screen.getByTestId("stage-bound")).toHaveTextContent("Bound")
     // A bound quote is neither saved nor bound again: its bind is undone, or its details amended.
-    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Change the quote's details without changing the premium")
+    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Change the quote, priced again as you type")
     for (const name of ["Bind", "Mark final"]) expect(screen.queryByRole("button", { name })).toBeNull()
     expect(screen.queryByTestId("notice-final")).toBeNull()
     expect(screen.getByTestId("save-quote")).toBeDisabled()

@@ -237,7 +237,7 @@ The pipeline receives the six as `transaction_details_input`, whatever the sheet
 
 ### How long a bound quote can be amended
 
-For 30 days after a quote is bound, an underwriter can [amend](underwriter-app.md#amending-a-quote) its details without changing the premium. After that, any change to the policy is an MTA.
+For 30 days after a quote is bound, an underwriter can [amend](underwriter-app.md#amending-a-quote) it, its premium too. After that, any change to the policy is an MTA.
 
 Set the number of days in the settings of **transaction_type**, under **Amend for**:
 

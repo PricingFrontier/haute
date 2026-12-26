@@ -3,7 +3,7 @@ order, the last of them the entry as it stands, with the premium at each and wha
 
 The rows are read from what was done to an entry, ``haute_activity``, and kept nowhere: the tables
 hold it once, as it stands. So a row says no more of an entry as it was than the history does, which
-of all it held then is what its last save charged.
+of all it held then is what it charged.
 """
 
 from __future__ import annotations
@@ -87,7 +87,8 @@ class EntryStep:
 
 @dataclass(slots=True)
 class _Begun:
-    """A step as it is read: the one that began it, and the save whose contents it holds."""
+    """A step as it is read: the one that began it, and the write that last priced what it
+    holds."""
 
     stage: Stage
     action: StepAction | None
@@ -170,7 +171,9 @@ def _steps(
     saved: Row[Any] | None = None
     stage = entry.stage
     for row in done:
-        if row.action in ("created", "saved"):
+        # An amendment that gave the quote a new price says what that charges, as a save does;
+        # one that kept the price it had says nothing.
+        if row.action in ("created", "saved") or row.charge is not None:
             saved = row
         if row.action == "saved" and begun:
             last = begun[-1]

@@ -29,7 +29,7 @@ import SheetCanvas from "../workbench/SheetCanvas"
 import { checkedPrice, quoteChecks } from "../utils/quoteChecks"
 import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
-import { applyBlock, warningTexts, type ConfirmedAmendment, type AmendmentDraft } from "./amending"
+import { amendmentQuestion, applyBlock, type AmendmentDraft, type AnsweredAmendment } from "./amending"
 import HistoryPanel from "./HistoryPanel"
 import { bindBlock, CHANGE_LABEL, amendBlock, isClosed, madeBlock, restingBlock, savedBlock, savedOn, savedUnpriced, takesAmendment, undoBlock } from "./quoteActions"
 import { askChange, changeAsked, type AskedChange } from "./quoteChanges"
@@ -58,28 +58,26 @@ async function saveOpen(): Promise<void> {
 }
 
 /**
- * Apply the amendment on the open quote's sheets, or the one `confirmed`: what it is warned of
- * is asked about, and confirmed with a reason, sent again as it was.
+ * Apply the amendment on the open quote's sheets, or the one `answered`: one that moves the
+ * premium, or that something then fails, is asked about first (`amendmentQuestion`), and sent
+ * again as it was with the answer and its reason.
  */
-async function applyOpen(confirmed?: ConfirmedAmendment): Promise<void> {
-  await answer([openQuotePart()], useOpenQuoteStore.getState().applyAmendment(confirmed), {
-    ok: async (answered) => {
-      if (answered === null) return
-      if ("amended" in answered) {
-        useToastStore.getState().addToast("success", `Amended ${answered.amended.label}`)
+async function applyOpen(answered?: AnsweredAmendment): Promise<void> {
+  await answer([openQuotePart()], useOpenQuoteStore.getState().applyAmendment(answered), {
+    ok: async (made) => {
+      if (made === null) return
+      if ("amended" in made) {
+        useToastStore.getState().addToast("success", `Amended ${made.amended.label}`)
         return
       }
       const { form } = useAppStore.getState()
       const { quote } = useOpenQuoteStore.getState()
       if (form === null || quote === null) return
-      const given = await useQuestionStore.getState().ask({
-        title: `Amend ${quote.label} at the same premium?`,
-        text: "Priced again with these changes, it differs.",
-        list: answered.check.warnings.flatMap((warning) => warningTexts(form, warning)),
-        confirm: "Apply",
-        reason: { label: "Why the premium stays the same" },
-      })
-      if (given !== null) await applyOpen({ sent: answered.sent, confirm: answered.check.confirm, reason: given.reason })
+      const { sent, check } = made
+      const given = await useQuestionStore.getState().ask(amendmentQuestion(form, quote.label, check))
+      if (given === null) return
+      const way = check.ways[given.choice === "confirm" ? 0 : 1]
+      await applyOpen({ sent, answer: { asked: check.confirm, way, reason: given.reason } })
     },
   })
 }
@@ -423,7 +421,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
       </div>
       <ToolbarColumn role="group" aria-label="Save">
         {amending !== null ? (
-          <button type="button" className="toolbar-fill toolbar-fill-save" onClick={() => void applyOpen()} disabled={!ready || working || applyTitle !== null} title={applyTitle ?? "Change the quote without changing the premium (Ctrl+S)"} data-testid="apply-amendment">
+          <button type="button" className="toolbar-fill toolbar-fill-save" onClick={() => void applyOpen()} disabled={!ready || working || applyTitle !== null} title={applyTitle ?? "Apply the amendment (Ctrl+S)"} data-testid="apply-amendment">
             {saving ? "Applying…" : "Apply"}
           </button>
         ) : (
@@ -472,7 +470,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
       )}
       {amending === null && quote !== null && takesAmendment(quote) && (
         <ToolbarColumn role="group" aria-label="Amend">
-          <ToolbarButton icon={PenLine} onClick={() => void useOpenQuoteStore.getState().startAmending()} disabled={working || amendTitle !== null} title={amendTitle ?? "Change the quote's details without changing the premium"}>
+          <ToolbarButton icon={PenLine} onClick={() => void useOpenQuoteStore.getState().startAmending()} disabled={working || amendTitle !== null} title={amendTitle ?? "Change the quote, priced again as you type"}>
             Amend
           </ToolbarButton>
         </ToolbarColumn>

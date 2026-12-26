@@ -152,7 +152,7 @@ export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | 
   }
 }
 
-/** Whether `quote` is at a stage it can be amended at, its price kept: what `amendBlock` then answers. */
+/** Whether `quote` is at a stage it can be amended at, which `amendBlock` then answers for the quote itself. */
 export const takesAmendment = (quote: Pick<WorkbenchAppQuote, "stage">): boolean => quote.stage === "final" || quote.stage === "bound"
 
 type Saved = Pick<WorkbenchAppQuote, "priced_release" | "details">
@@ -220,14 +220,14 @@ export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): stri
   if (quote.term > 1 && quote.previous_ends === null) return `Bind an option of term ${quote.term - 1} first`
   const [inception, expiry] = [QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date]
   const missing = [inception, expiry].filter((name) => !quote.details[name]).map((name) => detailLabel(form, name))
-  if (missing.length > 0) return `The quote has no ${missing.join(" or ")}: reopen it first`
+  if (missing.length > 0) return `The quote has no ${missing.join(" or ")}: amend it first`
   // ISO dates, which sort as the days they are.
   const [from, to] = [String(quote.details[inception]), String(quote.details[expiry])]
   if (from > (form === null ? to : lastDay(form, to))) {
-    return `The quote's ${detailLabel(form, inception)} is ${from > to ? "after" : "on"} its ${detailLabel(form, expiry)}: reopen it first`
+    return `The quote's ${detailLabel(form, inception)} is ${from > to ? "after" : "on"} its ${detailLabel(form, expiry)}: amend it first`
   }
   if (quote.previous_ends !== null && String(quote.details[inception]) < quote.previous_ends) {
-    return `The quote's ${detailLabel(form, inception)} is before the term before it ends, on ${dayText(quote.previous_ends)}: reopen it first`
+    return `The quote's ${detailLabel(form, inception)} is before the term before it ends, on ${dayText(quote.previous_ends)}: amend it first`
   }
   return null
 }

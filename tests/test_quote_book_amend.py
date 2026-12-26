@@ -1,7 +1,8 @@
-"""The book's amendments (specs/workbench, Amend): the details of a final or a bound quote
-changed at the price it was agreed at. What one changes, writes and refuses; which row of a
-table each row of the sheets is; which quotes take one, and for how long once bound; what it
-leaves out of date; and that it holds back no later change.
+"""The book's amendments (specs/workbench, Amend): a final or a bound quote changed, and its
+premium with it, at the stage it is at. What one changes, writes and refuses, with a new price and
+keeping the one it has; which row of a table each row of the sheets is; which quotes take one,
+and for how long once bound; what it leaves out of date; and that it holds back no later change.
+What it asks about first is tests/test_quote_amend_check.py's.
 Each test runs on SQLite and on each SQL Server or PostgreSQL server the
 environment names, as tests/test_quote_book.py's do."""
 
@@ -10,6 +11,7 @@ environment names, as tests/test_quote_book.py's do."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import Any
@@ -17,6 +19,8 @@ from typing import Any
 import pytest
 
 from haute._quote_store import (
+    AmendmentAnswer,
+    PricedOutputs,
     QuoteBook,
     QuoteLockedError,
     QuoteNotReadyError,
@@ -30,7 +34,7 @@ from haute._quote_store import (
 )
 from haute._workbench_form import FormSpec, details_home, with_own_tables
 from tests._store_servers import Target
-from tests._workbench_helpers import entry_rows
+from tests._workbench_helpers import AMOUNTS, entry_rows
 from tests.test_quote_book import (
     ANA,
     HAUTE,
@@ -193,6 +197,8 @@ DOCUMENT = {
     "premium": {"total_premium": 512.4},
     "items": [{"item": 1, "item_premium": 200.0}, {"item": 2, "item_premium": 312.4}],
 }
+#: The release running as a quote is amended, not the one it was priced on.
+LATER = "release-2"
 
 
 def opened_on(store: Target, form: FormSpec, clock: Clock | None = None) -> QuoteBook:
@@ -223,12 +229,46 @@ def bound(book: QuoteBook, reference: str = "A-1", values: dict[str, Any] | None
     return bind(book, final(book, reference, values))
 
 
+def priced_at(amount: float = AMOUNTS["full_term_premium"], /, **tables: Any) -> PricedOutputs:
+    """A pricing on the release running whose premium is *amount*, as every quote here is saved
+    at unless said, of *tables* over the document it is saved with."""
+    amounts = {**AMOUNTS, "full_term_premium": amount}
+    return PricedOutputs(LATER, {**DOCUMENT, "transaction_details": amounts, **tables})
+
+
+#: An amendment and the quote as it is stored both priced where only the rates have moved since.
+DEARER_RATES = {"amended": priced_at(620.0), "stored": priced_at(620.0)}
+
+
+def sent(book: QuoteBook, quote: Any, values: Any, **kwargs: Any) -> dict[str, Any]:
+    """What an amendment of *quote* to *values* is written from: worked out, then priced as it
+    would be and as it is stored, each at the premium it was saved at unless *kwargs* say."""
+    over = {"version": quote.version, "values": values, "actor": JO, "at": book.now()}
+    work = book.amendment(quote.reference, quote.option, **over).work
+    priced = {"amended": priced_at(), "stored": priced_at()}
+    return {**over, "operation": op(), "changes": work.changes, **priced, **kwargs}
+
+
 def amend(book: QuoteBook, quote: Any, values: Any, **kwargs: Any) -> Any:
-    """*quote* amended as the app amends it with no warning: worked out, then written."""
-    over = {"version": quote.version, "values": values}
-    work = book.amendment(quote.reference, quote.option, **over)
-    given = {"operation": op(), "actor": JO, "changes": work.changes, **kwargs}
-    return book.amend(quote.reference, quote.option, **{**over, **given})
+    """*quote* amended as the app amends it (:func:`sent`), or what it is asked about first."""
+    return book.amend(quote.reference, quote.option, **sent(book, quote, values, **kwargs))
+
+
+def held(store: Target, *but: str) -> dict[str, list[tuple[Any, ...]]]:
+    """Every table's rows but *but*'s, each quote's own columns of ``quote_details`` aside."""
+    tables = ("transaction_details", "policy", "premium", "items", "clauses", "interests", "covers")
+    return {
+        name: sql(store, f"SELECT * FROM {name} ORDER BY quote_option")
+        for name in tables
+        if name not in but
+    }
+
+
+def remembered(store: Target) -> dict[str, Any]:
+    """What the history keeps of the one amendment made, as it is stored."""
+    [(kept,)] = sql(store, "SELECT changes FROM haute_activity WHERE action = 'amended'")
+    said: dict[str, Any] = json.loads(kept)
+    return said
 
 
 def sheets(book: QuoteBook, quote: Any) -> dict[str, Any]:
@@ -257,21 +297,19 @@ def of(changes: list[dict[str, Any]], table: str) -> list[tuple[Any, ...]]:
 # ── What it changes ─────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize("rates", [{}, DEARER_RATES], ids=["priced again", "price kept"])
 @pytest.mark.parametrize(("made", "stage"), [(final, "final"), (bound, "bound")])
 def test_a_wording_changes_on_that_quote_alone_and_its_stage_and_price_stand(
-    book: QuoteBook, store: Target, made: Any, stage: str
+    book: QuoteBook, store: Target, made: Any, stage: str, rates: dict[str, Any]
 ) -> None:
     quote = made(book)
-    before = {
-        name: sql(store, f"SELECT * FROM {name} ORDER BY quote_option")
-        for name in ("transaction_details", "premium", "items", "clauses", "interests", "covers")
-    }
+    before = held(store, "policy")
     dated = "SELECT change_date, change_from_inception FROM quote_details ORDER BY quote_option"
     days = sql(store, dated)
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
 
-    after = amend(book, quote, values).quote
+    after = amend(book, quote, values, **rates).quote
 
     assert sql(
         store, f"SELECT address, cover_limit FROM policy WHERE quote_option = {quote.option}"
@@ -279,11 +317,12 @@ def test_a_wording_changes_on_that_quote_alone_and_its_stage_and_price_stand(
     assert {("1 High St",)} >= set(
         sql(store, f"SELECT address FROM policy WHERE quote_option <> {quote.option}")
     )
-    for name, rows in before.items():
-        assert sql(store, f"SELECT * FROM {name} ORDER BY quote_option") == rows
+    assert held(store, "policy") == before
     assert sql(store, dated) == days
-    # Everything the quote's row says of its stage, its price and its save stands.
-    assert (after.stage, after.priced, after.priced_release) == (stage, True, RELEASE)
+    # Everything the quote's row says of its stage and its save stands, and its price is of the
+    # release that last gave it one.
+    assert (after.stage, after.priced) == (stage, True)
+    assert after.priced_release == (RELEASE if rates else LATER)
     assert (after.saved_at, after.saved_by) == (quote.saved_at, quote.saved_by)
     assert (after.final_by, after.locked_by) == (quote.final_by, quote.locked_by)
     assert after.details["validation_passed"] is True
@@ -292,7 +331,8 @@ def test_a_wording_changes_on_that_quote_alone_and_its_stage_and_price_stand(
     assert (after.details["modified_by"], after.details["haute_version"]) == (JO, HAUTE)
     entry = book.activity(quote.reference, quote.option).entries[-1]
     assert (entry.action, entry.actor) == ("amended", JO)
-    assert (entry.version, entry.warnings, entry.reason) == (after.version, [], None)
+    assert (entry.version, entry.reason) == (after.version, None)
+    assert (entry.kept, entry.fails, entry.problem) == ([], [], None)
     assert entry.changes == [
         {
             "table": "policy",
@@ -304,8 +344,9 @@ def test_a_wording_changes_on_that_quote_alone_and_its_stage_and_price_stand(
     ]
 
 
-def test_rows_are_told_by_the_row_they_were_and_only_what_changed_is_written(
-    book: QuoteBook, store: Target
+@pytest.mark.parametrize("rates", [{}, DEARER_RATES], ids=["priced again", "price kept"])
+def test_rows_are_told_by_the_row_they_were(
+    book: QuoteBook, store: Target, rates: dict[str, Any]
 ) -> None:
     """The first of a table's rows taken off is one row off, not every row changed; a numbered row
     moves up as it is and a typed index renamed keeps its row."""
@@ -322,14 +363,14 @@ def test_rows_are_told_by_the_row_they_were_and_only_what_changed_is_written(
             {**second, "clause": "A"},
         ]
 
-        work = book.amendment("A-1", 1, version=quote.version, values=values)
-        done = amend(book, quote, values)
+        done = amend(book, quote, values, **rates)
 
-        assert of(work.changes, "interests") == [
+        changes = book.activity("A-1", 1).entries[-1].changes
+        assert of(changes, "interests") == [
             ("4", {"name": "Port", "since": "2027-09-01"}),
             ("1", {"name": "Bank", "ledger": "Bank"}),
         ]
-        assert sorted(of(work.changes, "clauses")) == [
+        assert sorted(of(changes, "clauses")) == [
             ("A", "clause", "A", "B"),
             ("B", "clause", "B", "A"),
             ("C", "wording", "No war", "No war or strikes"),
@@ -345,10 +386,8 @@ def test_rows_are_told_by_the_row_they_were_and_only_what_changed_is_written(
             ("B", "All risks"),
             ("C", "No war or strikes"),
         ]
-        # It opens again as it was left, and as it was priced.
         again = sheets(book, done.quote)
         assert [row.get("name") for row in again["interests"]] == ["Lessor", None, "Broker", "Port"]
-        assert work.amended["clauses"] == done.values["clauses"]
 
 
 def test_the_row_of_a_value_allowed_since_is_added_once_something_is_typed_in_it(
@@ -364,18 +403,18 @@ def test_the_row_of_a_value_allowed_since_is_added_once_something_is_typed_in_it
         fire, flood, theft = values["covers"]
         values["covers"] = [{**fire, "extent": ""}, theft, {"peril": "Storm", "extent": "Named"}]
 
-        amend(book, quote, values)
+        done = amend(book, quote, values, **DEARER_RATES).quote
 
         assert of(book.activity("A-1", 1).entries[-1].changes, "covers") == [
             ("Fire", "extent", "Full", None),
             ("Storm", {"extent": "Named"}),
         ]
-        assert sql(store, "SELECT peril, extent FROM covers ORDER BY peril") == [
-            ("Fire", None),
-            ("Flood", None),
-            ("Storm", "Named"),
-            ("Theft", "Part"),
-        ]
+        extents = "SELECT peril, extent FROM covers ORDER BY peril"
+        rows = [("Fire", None), ("Flood", None), ("Storm", "Named"), ("Theft", "Part")]
+        assert sql(store, extents) == rows
+        # Priced again, it holds a row of each, as a quote saved now does.
+        amend(book, done, _moved(book, done))
+        assert sql(store, extents) == sorted([*rows, ("Ice", None)])
 
 
 def test_a_value_typed_again_as_it_is_stored_changes_nothing(book: QuoteBook) -> None:
@@ -397,25 +436,23 @@ def test_what_the_sheets_hide_is_left_as_it_is_stored_and_what_an_amendment_show
     values = sheets(book, shown)
     values["policy"][0].update(address="2 Low Rd", breakdown=False, breakdown_wording="Typed")
 
-    hidden = amend(book, shown, values).quote
+    hidden = amend(book, shown, values, **DEARER_RATES).quote
 
     wording = "SELECT breakdown, breakdown_wording, breakdown_agreed FROM policy"
-    # The agreed price was made with it, so the wording the change itself hides stays.
+    # The agreed price was made with it, so the wording the change itself hides stays with it.
     assert sql(store, wording) == [(0, "Hoists", 0)]
-    assert book.activity("A-1", 1).entries[-1].changes[1:] == [
-        {
-            "table": "policy",
-            "row": None,
-            "column": "breakdown",
-            "before": True,
-            "after": False,
-        }
-    ]
-    # And stays while something else is amended.
+    unticked = [(None, "address", "1 High St", "2 Low Rd"), (None, "breakdown", True, False)]
+    assert of(book.activity("A-1", 1).entries[-1].changes, "policy") == unticked
+    # Priced again it holds what a quote saved now does, and the history what it held.
     values = sheets(book, hidden)
     values["policy"][0]["address"] = "3 Mid Ln"
     amend(book, hidden, values)
-    assert sql(store, wording) == [(0, "Hoists", 0)]
+    assert sql(store, wording) == [(0, None, None)]
+    assert of(book.activity("A-1", 1).entries[-1].changes, "policy") == [
+        (None, "address", "2 Low Rd", "3 Mid Ln"),
+        (None, "breakdown_wording", "Hoists", None),
+        (None, "breakdown_agreed", False, None),
+    ]
 
     never = bound(book, "B-1")
     values = sheets(book, never)
@@ -444,18 +481,204 @@ def test_a_row_the_form_no_longer_allows_is_left_as_it_is(store: Target) -> None
         ]
 
 
+# ── What it does to the premium ─────────────────────────────────────────────
+
+
+def _dearer(book: QuoteBook, quote: Any) -> dict[str, Any]:
+    """What amends *quote* to a truck worth more, which moves its premium from 500 to 620."""
+    values = sheets(book, quote)
+    values["items"][1]["value"] = "30"
+    items = [{"item": 1, "item_premium": 200.0}, {"item": 2, "item_premium": 432.4}]
+    amended = priced_at(620.0, premium={"total_premium": 632.4}, items=items)
+    return {"values": values, "amended": amended}
+
+
+def _answer(asked: Any, way: Any, reason: str = "Agreed with the broker") -> AmendmentAnswer:
+    return AmendmentAnswer(asked.confirm, way, reason)
+
+
+#: What its premium moves by, as the check asks about it and the history keeps it.
+DEARER = {"before": 500.0, "after": 620.0}
+PREMIUM = {"table": "transaction_details", "row": None, "column": "full_term_premium", **DEARER}
+WORTH = {"table": "items", "row": "2", "column": "value", "before": 20.0, "after": 30.0}
+CHARGED = "SELECT full_term_premium, premium_charged, total_charged FROM transaction_details"
+ITEMS = "SELECT item, value, item_premium FROM items ORDER BY item"
+
+
+@pytest.mark.parametrize(("made", "stage"), [(final, "final"), (bound, "bound")])
+def test_a_premium_the_changes_move_is_asked_about_then_changed_at_the_stage_it_is_at(
+    book: QuoteBook, store: Target, made: Any, stage: str
+) -> None:
+    quote = made(book)
+    before = held(store)
+    dearer = _dearer(book, quote)
+
+    asked = amend(book, quote, **dearer)
+
+    assert (asked.charges, asked.fails, asked.problem) == ([PREMIUM], [], None)
+    assert asked.ways == ("change", "keep")
+    # Nothing is written until it is answered, nor of an answer to something else, or without why.
+    other = _answer(amend(book, quote, _moved(book, quote), amended=dearer["amended"]), "change")
+    assert amend(book, quote, **dearer, answer=other) == asked
+    with pytest.raises(QuoteStoreError, match="Give a reason for amending it"):
+        amend(book, quote, **dearer, answer=_answer(asked, "change", "  "))
+    assert (held(store), book.get("A-1", 1)) == (before, quote)
+
+    done = amend(book, quote, **dearer, answer=_answer(asked, "change", " Worth more "))
+
+    after = done.quote
+    assert sql(store, CHARGED) == [(620.0, 620.0, 620.0)]
+    assert sql(store, ITEMS) == [(1, 10.0, 200.0), (2, 30.0, 432.4)]
+    assert sql(store, "SELECT total_premium FROM premium") == [(632.4,)]
+    assert (after.stage, after.priced_release) == (stage, LATER)
+    assert (after.final_at, after.locked_at) == (quote.final_at, quote.locked_at)
+    assert (after.saved_at, after.saved_by) == (quote.saved_at, quote.saved_by)
+    assert after.details["validation_passed"] is True
+    assert (after.version, after.content_version) == (quote.version + 1, quote.version + 1)
+    assert done.charge.premium.charged == 620.0
+    entry = book.activity("A-1", 1).entries[-1]
+    assert (entry.action, entry.actor, entry.reason) == ("amended", JO, "Worth more")
+    assert (entry.changes, entry.kept) == ([WORTH, PREMIUM], [])
+    assert (entry.priced_release, entry.charge) == (LATER, done.charge)
+    # Every price it had is the history's to tell, as nothing of them is left in the tables.
+    was = remembered(store)["held"]
+    assert was.keys() == {table.name for table in FORM.data_schema.tables}
+    assert [(row["value"], row["item_premium"]) for row in was["items"]] == [
+        (10.0, 200.0),
+        (20.0, 312.4),
+    ]
+    assert [row["total_premium"] for row in was["premium"]] == [512.4]
+    assert [row["total_charged"] for row in was["transaction_details"]] == [500.0]
+    assert [row["priced_release"] for row in was["quote_details"]] == [RELEASE]
+
+
+@pytest.mark.parametrize("made", [final, bound])
+def test_a_premium_kept_is_kept_whole_with_what_it_came_to_in_the_history(
+    book: QuoteBook, store: Target, made: Any
+) -> None:
+    quote = made(book)
+    before = held(store, "items")
+    dearer = _dearer(book, quote)
+    asked = amend(book, quote, **dearer)
+
+    done = amend(book, quote, **dearer, answer=_answer(asked, "keep"))
+
+    assert held(store, "items") == before
+    assert sql(store, ITEMS) == [(1, 10.0, 200.0), (2, 30.0, 312.4)]
+    assert (done.quote.stage, done.quote.priced_release) == (quote.stage, RELEASE)
+    assert done.charge.premium.charged == 500.0
+    entry = book.activity("A-1", 1).entries[-1]
+    assert (entry.reason, entry.changes, entry.kept) == (
+        "Agreed with the broker",
+        [WORTH],
+        [PREMIUM],
+    )
+    assert (entry.priced_release, entry.charge) == (None, None)
+    assert "held" not in remembered(store)
+
+
+def test_what_a_quote_charges_is_what_the_write_that_last_priced_it_worked_out(
+    book: QuoteBook,
+) -> None:
+    def charged() -> float | None:
+        charge = book.read("A-1", 1).charge
+        return None if charge is None else charge.premium.charged
+
+    quote = final(book)
+    quote = amend(book, quote, _moved(book, quote), **DEARER_RATES).quote
+    assert charged() == 500.0
+    dearer = _dearer(book, quote)
+    answer = _answer(amend(book, quote, **dearer), "change")
+    quote = amend(book, quote, **dearer, answer=answer).quote
+    assert charged() == 620.0
+    values = sheets(book, quote)
+    values["policy"][0]["address"] = "3 Mid Ln"
+    at = {"amended": priced_at(700.0), "stored": priced_at(700.0)}
+    quote = amend(book, quote, values, **at).quote
+    assert charged() == 620.0
+    # Bound since, so an MTA of it is worked out from that.
+    assert bind(book, quote).stage == "bound"
+
+    undone = undo(book, book.get("A-1", 1))
+    draft = book.reopen("A-1", 1, version=undone.version, actor=ANA, reason="A new survey")
+    save(book, draft, values=VALUES, priced=False)
+    assert charged() is None
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda items: items.append({"described": "Van"}),
+        lambda items: items.pop(0),
+        lambda items: items.insert(0, {"described": "Van"}),
+        lambda items: items[1].clear(),
+    ],
+    ids=["added", "taken off", "moved", "emptied"],
+)
+def test_a_priced_tables_rows_change_with_the_price_of_them(
+    book: QuoteBook, store: Target, edit: Any
+) -> None:
+    """Its price is of the rows it was made on, so none of it is kept, whatever it comes to."""
+    quote = bound(book)
+    values = sheets(book, quote)
+    edit(values["items"])
+    placed = [at for at, row in enumerate(values["items"], 1) if row.get("described")]
+    items = [{"item": item, "item_premium": 100.0 * item} for item in range(1, len(placed) + 1)]
+
+    with pytest.raises(QuoteLockedError, match="A-1/1 could not be priced with these changes: No"):
+        amend(book, quote, values, amended="No rate for a van.")
+    assert amend(book, quote, values, amended=priced_at(620.0, items=items)).ways == ("change",)
+    amend(book, quote, values, amended=priced_at(items=items))
+
+    assert sql(store, "SELECT item, item_premium FROM items ORDER BY item") == [
+        (at, 100.0 * number) for number, at in enumerate(placed, 1)
+    ]
+    assert of(book.activity("A-1", 1).entries[-1].changes, "items")
+
+
+def test_a_check_the_changes_break_is_asked_about_on_a_bound_quote_and_refused_on_a_final_one(
+    book: QuoteBook,
+) -> None:
+    fails = priced_at(premium={"total_premium": None})
+    waiting = final(book, "F-1")
+    why = "F-1/1 is final, and with these changes would not pass: .*Reopen it to make them"
+    with pytest.raises(QuoteLockedError, match=why):
+        amend(book, waiting, _moved(book, waiting), amended=fails)
+    assert book.get("F-1", 1) == waiting
+
+    quote = bound(book)
+    values = _moved(book, quote)
+    asked = amend(book, quote, values, amended=fails)
+    assert (asked.charges, len(asked.fails), asked.ways) == ([], 1, ("change",))
+    done = amend(book, quote, values, amended=fails, answer=_answer(asked, "change")).quote
+    assert (done.stage, done.details["validation_passed"]) == ("bound", False)
+    assert book.activity("A-1", 1).entries[-1].fails == asked.fails
+
+
+def test_a_bound_quote_without_a_price_keeps_the_one_it_has_for_a_reason(
+    book: QuoteBook, store: Target
+) -> None:
+    quote = bound(book)
+    values = _moved(book, quote)
+    unpriced = {"amended": "No rate for Low Rd."}
+    asked = amend(book, quote, values, **unpriced)
+    assert (asked.problem, asked.ways) == ("No rate for Low Rd.", ("keep",))
+
+    amend(book, quote, values, **unpriced, answer=_answer(asked, "keep"))
+
+    assert sql(store, CHARGED) == [(500.0, 500.0, 500.0)]
+    entry = book.activity("A-1", 1).entries[-1]
+    assert (entry.problem, entry.kept, len(entry.changes)) == ("No rate for Low Rd.", [], 1)
+
+
 # ── What refuses one ────────────────────────────────────────────────────────
 
 
 def _refused(book: QuoteBook, quote: Any, values: Any, why: str) -> None:
     """Refused as it is worked out, before anything is priced, with nothing written."""
+    at = {"version": quote.version, "actor": JO, "at": book.now()}
     with pytest.raises(QuoteStoreError, match=why):
-        book.amendment(
-            quote.reference,
-            quote.option,
-            version=quote.version,
-            values=values,
-        )
+        book.amendment(quote.reference, quote.option, values=values, **at)
     assert book.get(quote.reference, quote.option).version == quote.version
 
 
@@ -485,53 +708,79 @@ def test_only_what_an_amendment_changes_is_held_to_its_columns_rules(store: Targ
         assert amend(book, quote, values).values["policy"][0]["address"] == "2 Low Rd"
 
 
-@pytest.mark.parametrize(
-    "edit",
-    [
-        lambda items: items.append({"described": "Van"}),
-        lambda items: items.pop(0),
-        lambda items: items.insert(0, {"described": "Van"}),
-        lambda items: items[1].clear(),
-    ],
-    ids=["added", "taken off", "moved", "emptied"],
-)
-def test_a_priced_tables_rows_stay_and_only_their_cells_change(
-    book: QuoteBook, store: Target, edit: Any
-) -> None:
-    quote = bound(book)
-    for held, instead in ((final(book, "F-1"), "reopen it"), (quote, "make an MTA")):
-        values = sheets(book, held)
-        edit(values["items"])
-        _refused(book, held, values, f"The rows of items are priced.*: {instead} instead")
-
-    values = sheets(book, quote)
-    values["items"][1]["described"] = "Lorry"
-    amend(book, quote, values)
-    held = "SELECT item, described, item_premium FROM items WHERE quote_reference = 'A-1'"
-    assert sql(store, f"{held} ORDER BY item") == [(1, "Crane", 200.0), (2, "Lorry", 312.4)]
-
-
-@pytest.mark.parametrize(
-    ("typed", "why"),
-    [
-        ({"quote_name": "Other"}, "neither the name"),
-        ({"inception_date": "2027-01-02"}, "nor its dates"),
-    ],
-)
-def test_the_quotes_name_and_dates_and_what_the_app_sets_stand(
-    book: QuoteBook, typed: dict[str, str], why: str
+@pytest.mark.parametrize("rates", [{}, DEARER_RATES], ids=["priced again", "price kept"])
+def test_the_quotes_name_and_what_the_app_sets_stand(
+    book: QuoteBook, rates: dict[str, Any]
 ) -> None:
     quote = bound(book)
     values = sheets(book, quote)
-    for name, value in typed.items():
-        values[details_home(name)][0][name] = value
-    _refused(book, quote, values, why)
+    set_by_the_app = {"quote_name": "Other", "assignee": JO, "stage": "draft"}
+    values["quote_details"][0].update(set_by_the_app)
+    _refused(book, quote, values, "Nothing of A-1/1 has changed")
 
     # A page that sends other administration sends nothing: it is taken as stored.
-    values = sheets(book, quote)
-    values["quote_details"][0].update(insured="Acme Ltd", assignee=JO, stage="draft")
-    after = amend(book, quote, values).quote
+    values["quote_details"][0].update(insured="Acme Ltd")
+    after = amend(book, quote, values, **rates).quote
+    assert after.details["quote_name"] == "Fleet"
     assert (after.details["insured"], after.assignee, after.stage) == ("Acme Ltd", ANA, "bound")
+
+
+def _dated(book: QuoteBook, quote: Any, **dates: str) -> dict[str, Any]:
+    values = sheets(book, quote)
+    values["quote_details"][0].update(dates)
+    return values
+
+
+@pytest.mark.parametrize("rates", [{}, DEARER_RATES], ids=["priced again", "price kept"])
+def test_the_dates_of_a_policy_change_to_those_it_could_be_bound_with(
+    book: QuoteBook, rates: dict[str, Any]
+) -> None:
+    waiting, quote = final(book, "F-1"), bound(book)
+    for dates, why in (
+        ({"expiry_date": ""}, "without a value in Expiry date"),
+        ({"inception_date": "2028-01-01"}, "with its Inception date after its Expiry date"),
+    ):
+        _refused(book, quote, _dated(book, quote, **dates), f"A-1/1 is bound, so.* {why}")
+        # One not bound yet is held to them as it is bound.
+        waiting = amend(book, waiting, _dated(book, waiting, **dates), **rates).quote
+        with pytest.raises(QuoteNotReadyError, match=f"F-1/1 cannot be bound {why}"):
+            bind(book, waiting)
+        waiting = amend(book, waiting, _dated(book, waiting, **POLICY_YEAR), **rates).quote
+
+    after = amend(book, quote, _dated(book, quote, inception_date="2027-02-01"), **rates).quote
+
+    assert after.details["inception_date"] == "2027-02-01"
+    assert (after.stage, after.earliest) == ("bound", "2027-02-01")
+    assert of(book.activity("A-1", 1).entries[-1].changes, "quote_details") == [
+        (None, "inception_date", "2027-01-01", "2027-02-01")
+    ]
+
+
+def test_the_dates_of_a_term_meet_those_beside_it(book: QuoteBook) -> None:
+    first = bound(book)
+    year = {"inception_date": "2027-12-31", "expiry_date": "2028-12-31"}
+    typed = {**VALUES, "quote_details": [{**VALUES["quote_details"][0], **year}]}
+    source = Source("A-1", 1, "renewal", continues=True)
+    renewed = save(
+        book,
+        make(book, None, source=source, values=typed),  # type: ignore[arg-type]
+        values=typed,
+        document=DOCUMENT,
+    )
+    # Until the next term is bound this one's dates are its own to change.
+    first = amend(book, first, _dated(book, first, expiry_date="2027-12-30")).quote
+    first = amend(book, first, _dated(book, first, expiry_date="2027-12-31")).quote
+    ready = book.finalise("A-1", 2, version=renewed.version, actor=ANA, release=RELEASE)
+    second = bind(book, ready)
+
+    early = _dated(book, second, inception_date="2027-12-30")
+    before = "with its Inception date before the term before it ends, on 31 December 2027"
+    _refused(book, second, early, f"A-1/2 is bound, so it cannot be left {before}")
+    late = _dated(book, first, expiry_date="2028-01-31")
+    stand = "A-1/2 is bound for the next term, so the policy dates of A-1/1 stand"
+    _refused(book, first, late, stand)
+    # All else of it can still be amended.
+    assert amend(book, first, _moved(book, first)).quote.stage == "bound"
 
 
 def test_what_a_quote_is_and_charges_is_no_amendments_to_change(
@@ -539,7 +788,7 @@ def test_what_a_quote_is_and_charges_is_no_amendments_to_change(
 ) -> None:
     """Nobody types any of it on a quote, so what is sent of it is not read."""
     quote = bound(book)
-    held = sql(store, "SELECT * FROM transaction_details")
+    charged = sql(store, "SELECT * FROM transaction_details")
     values = sheets(book, quote)
     values["transaction_details"][0].update(
         transaction_type="mta", effective_date=MIDYEAR, fee="30", premium_override="0"
@@ -548,9 +797,9 @@ def test_what_a_quote_is_and_charges_is_no_amendments_to_change(
 
     values["policy"][0]["address"] = "2 Low Rd"
     amend(book, quote, values)
-    assert sql(store, "SELECT * FROM transaction_details") == held
-    [kept] = book.activity("A-1", 1).entries[-1].changes
-    assert (kept["table"], kept["column"]) == ("policy", "address")
+    assert sql(store, "SELECT * FROM transaction_details") == charged
+    [change] = book.activity("A-1", 1).entries[-1].changes
+    assert (change["table"], change["column"]) == ("policy", "address")
 
 
 def test_rows_that_are_not_those_opened_are_refused(book: QuoteBook) -> None:
@@ -682,22 +931,13 @@ def test_an_amendment_begun_in_time_is_refused_once_the_days_have_passed(store: 
     with opened_on(store, FORM, clock) as book:
         quote = bound(book)
         values = _moved(book, quote)
-        work = book.amendment("A-1", 1, version=quote.version, values=values)
+        written = sent(book, quote, values)
         clock.now += timedelta(days=FORM.amend_days)
         late = "A-1/1 was bound more than 30 days ago"
 
+        _refused(book, quote, values, late)
         with pytest.raises(QuoteLockedError, match=late):
-            book.amendment("A-1", 1, version=quote.version, values=values)
-        with pytest.raises(QuoteLockedError, match=late):
-            book.amend(
-                "A-1",
-                1,
-                operation=op(),
-                version=quote.version,
-                actor=JO,
-                values=values,
-                changes=work.changes,
-            )
+            book.amend("A-1", 1, **written)
         assert sql(store, "SELECT address FROM policy") == [("1 High St",)]
         assert book.get("A-1", 1) == quote
 
@@ -743,22 +983,15 @@ def test_an_amendment_sent_again_writes_once_and_one_overtaken_writes_nothing(
     quote = bound(book)
     values = sheets(book, quote)
     values["policy"][0]["address"] = "2 Low Rd"
-    key = op()
-    first = amend(book, quote, values, operation=key)
-    work = first.quote
+    written = sent(book, quote, values)
+    key = written["operation"]
+    first = book.amend("A-1", 1, **written)
+    work = first.quote  # type: ignore[union-attr]
 
     replayed = book.replayed(key, JO, "amended", "A-1", 1)
-    again = book.amend(
-        "A-1",
-        1,
-        operation=key,
-        version=quote.version,
-        actor=JO,
-        values=values,
-        changes=[],
-    )
+    again = book.amend("A-1", 1, **{**written, "changes": []})
     assert replayed is not None
-    assert replayed.quote == again.quote == work
+    assert replayed == again == first
     assert sql(store, "SELECT COUNT(*) FROM haute_activity WHERE action = 'amended'") == [(1,)]
 
     with pytest.raises(StaleQuoteError):
@@ -784,14 +1017,10 @@ def _an_amendment_and_an_action_at_once_never_lose_the_wording(target: Target) -
         for reference in ("A-1", "B-1"):
             quote = bound(setting, reference)
             made = save(setting, change(setting, quote), values=typed, document=DOCUMENT)
-            values = sheets(setting, quote)
-            values["policy"][0]["address"] = "2 Low Rd"
-            over = {"version": quote.version, "values": values}
-            work = setting.amendment(reference, 1, **over)
-            policies.append((reference, {**over, "changes": work.changes}, made))
+            policies.append((reference, sent(setting, quote, _moved(setting, quote)), made))
 
     def amended(app: QuoteBook, policy: Any) -> Any:
-        return app.amend(policy[0], 1, operation=op(), actor=JO, **policy[1]).quote
+        return app.amend(policy[0], 1, **policy[1]).quote
 
     # The amendment first: the MTA priced on the wording before it is then out of date.
     done, refused = _sent_as_the_first_was_checked(

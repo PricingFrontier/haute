@@ -919,14 +919,14 @@ def test_a_quote_not_final_or_archived_is_not_bound(book: QuoteBook) -> None:
 @pytest.mark.parametrize(
     ("details", "why"),
     [
-        ({"inception_date": ""}, "without a value in Inception date: reopen it"),
+        ({"inception_date": ""}, "without a value in Inception date: amend it"),
         (
             {"inception_date": "", "expiry_date": ""},
-            "without a value in Inception date and Expiry date: reopen it",
+            "without a value in Inception date and Expiry date: amend it",
         ),
         (
             {"inception_date": "2028-01-01"},
-            "with its Inception date after its Expiry date: reopen it",
+            "with its Inception date after its Expiry date: amend it",
         ),
     ],
 )
@@ -960,7 +960,7 @@ def test_a_policy_covering_no_day_is_not_bound(store: Target, book: QuoteBook) -
         clock=Clock(),
         sign_in=store.sign_in,
     ) as other:
-        why = "A-1/1 cannot be bound with its Inception date on its Expiry date: reopen it"
+        why = "A-1/1 cannot be bound with its Inception date on its Expiry date: amend it"
         with pytest.raises(QuoteNotReadyError, match=why):
             bind(other, final)
         assert bind(other, final_quote(other, "B-1", expiry_date=next_day)).stage == "bound"
@@ -1068,7 +1068,7 @@ def test_an_undo_keeps_all_the_quote_held_whatever_is_saved_over_it_after(
     assert held["transaction_details"][0]["total_charged"] == AMOUNTS["full_term_premium"]
     # The page is sent none of it: it is for whoever reads the database.
     [entry] = [each for each in book.activity("A-1", 1).entries if each.action == "undone"]
-    assert (entry.reason, entry.changes, entry.warnings) == ("Bound the wrong option", [], [])
+    assert (entry.reason, entry.changes, entry.kept) == ("Bound the wrong option", [], [])
 
 
 def test_an_undo_is_refused_while_a_renewal_rests_on_the_quote(book: QuoteBook) -> None:

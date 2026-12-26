@@ -40,7 +40,7 @@ from haute._failure_answers import answer_failure
 from haute._json_safe import to_json_safe
 from haute._logging import get_logger
 from haute._quote_store import (
-    Amendment,
+    AmendmentAnswer,
     AppQuote,
     EntryStep,
     OpenQuote,
@@ -67,7 +67,6 @@ from haute._quote_store import (
 from haute._quote_store._book import MAX_PAGE_SIZE, PAGE_SIZE, Action
 from haute._quote_store._store import run_again
 from haute._workbench_app import Pricing
-from haute._workbench_app_amend import Confirmations, final_refusal, price_warnings, unpriced
 from haute._workbench_app_editing import EDIT_LEASE_SECONDS, EditHeldError, EditLeases
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate
 from haute._workbench_change import ChargedAmounts, EntryCharge, charged_amounts
@@ -107,7 +106,6 @@ from haute.errors import (
 )
 from haute.schemas import (
     WorkbenchAppAmendmentCheck,
-    WorkbenchAppAmendmentWarning,
     WorkbenchAppEditing,
     WorkbenchAppEditingResponse,
     WorkbenchAppEntryVersion,
@@ -182,7 +180,6 @@ class QuoteApp:
     gate: StoreGate
     price: Pricer
     editing: EditLeases = field(default_factory=EditLeases)
-    confirmations: Confirmations = field(default_factory=Confirmations)
 
 
 def _iso(moment: Any) -> str | None:
@@ -522,24 +519,16 @@ async def change_priced(
     return await _call(app, read, (reference, option))
 
 
-async def _amendment_warnings(app: QuoteApp, work: Amendment) -> list[dict[str, Any]]:
-    """What the amendment *work* is to be warned of, its quote's details priced as they are
-    stored and as they would be amended, on the quote's own rating date: where the two differ, or,
-    when either has no price, why. An app too busy to price is no warning but its refusal (503)."""
-    documents: dict[str, Mapping[str, Any]] = {}
-    problems = []
-    # One after the other, so an amendment takes one of the app's places to price.
-    for which, values in (("stored", work.stored), ("amended", work.amended)):
-        try:
-            documents[which] = (await app.price(values, None)).priced.document
-        except RequestRefusedError as refused:
-            if refused.status_code == 503:
-                raise
-            problems.append(unpriced(which, str(refused)))
-    if problems:
-        return problems
-    stored, amended = documents["stored"], documents["amended"]
-    return price_warnings(app.form, stored, amended, PRICE_TOLERANCE)
+async def _amendment_priced(app: QuoteApp, values: WorkbenchValues) -> PricedOutputs | str:
+    """The details of a quote being amended priced on the release running, or why they have no
+    price. An app too busy to price says nothing of them: it refuses the amendment (503)."""
+    try:
+        priced = (await app.price(values, None)).priced
+    except RequestRefusedError as refused:
+        if refused.status_code == 503:
+            raise
+        return str(refused)
+    return PricedOutputs(app.release_id, priced.document, priced.old)
 
 
 def _saved_charge(charge: EntryCharge) -> WorkbenchAppSavedCharge:
@@ -558,7 +547,7 @@ def _changed(form: FormSpec, change: Mapping[str, Any]) -> WorkbenchAppQuoteChan
         column.name: column
         for table in form.data_schema.tables
         if table.name == change["table"]
-        for column in table.inputs
+        for column in table.columns
     }
 
     def cell(name: str, value: Any) -> str | bool | None:
@@ -835,8 +824,8 @@ def quote_router(app: QuoteApp) -> APIRouter:
         "/quotes/{reference}/{option}/amend", response_model=WorkbenchAppQuoteAmendResponse
     )
     async def amend(reference: str, option: int, http: Request) -> WorkbenchAppQuoteAmendResponse:
-        """A quote amended, or what it is to be warned of first with nothing written, to be sent
-        again with that confirmed."""
+        """A quote amended, or what it is asked about first with nothing written, to be sent again
+        with that answered."""
         actor = _editor(http)
         body = await app_body(http, WorkbenchAppQuoteAmendRequest)
         identity = (reference, option)
@@ -848,44 +837,26 @@ def quote_router(app: QuoteApp) -> APIRouter:
         if replay is not None:
             return WorkbenchAppQuoteAmendResponse(opened=answer(replay))
         _drawn_for(app, body)
+        answered = body.answer
         with _writing(app, reference, option, actor):
-            work = await _call(
+            # One instant stamps the amendment: the requests priced and the rows written.
+            at = (await _book(app)).now()
+            asked = await _call(
                 app,
                 lambda book: book.amendment(
                     reference,
                     option,
                     version=body.version,
                     values=body.values,
+                    actor=actor,
+                    at=at,
                 ),
                 identity,
             )
-            asked = [*identity, body.version, work.changes]
-            if body.confirmed is None:
-                warnings = await _amendment_warnings(app, work)
-                if work.quote.stage == "final":
-                    refused = final_refusal(app.form, work.quote.label, warnings)
-                    if refused is not None:
-                        raise _refusal(409, QuoteLockedError(refused))
-                if warnings:
-                    return WorkbenchAppQuoteAmendResponse(
-                        check=WorkbenchAppAmendmentCheck(
-                            warnings=[WorkbenchAppAmendmentWarning(**each) for each in warnings],
-                            confirm=app.confirmations.of(asked, warnings),
-                        )
-                    )
-            else:
-                confirmed = app.confirmations.warnings(asked, body.confirmed)
-                if confirmed is None:
-                    raise RequestRefusedError(
-                        {
-                            "message": "The app has started again since this amendment was "
-                            "checked: apply it again.",
-                            "error_code": "amendment_unconfirmed",
-                        },
-                        status_code=409,
-                    )
-                warnings = confirmed
-            amended = await _call(
+            # One after the other, so an amendment takes one of the app's places to price.
+            amended = await _amendment_priced(app, asked.amended)
+            stored = await _amendment_priced(app, asked.stored)
+            made = await _call(
                 app,
                 lambda book: book.amend(
                     reference,
@@ -894,13 +865,27 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     version=body.version,
                     actor=actor,
                     values=body.values,
-                    changes=work.changes,
-                    warnings=warnings,
-                    reason=body.reason,
+                    changes=asked.work.changes,
+                    amended=amended,
+                    stored=stored,
+                    at=at,
+                    answer=None
+                    if answered is None
+                    else AmendmentAnswer(answered.asked, answered.way, answered.reason),
                 ),
                 identity,
             )
-            return WorkbenchAppQuoteAmendResponse(opened=answer(amended))
+        if isinstance(made, OpenQuote):
+            return WorkbenchAppQuoteAmendResponse(opened=answer(made))
+        return WorkbenchAppQuoteAmendResponse(
+            check=WorkbenchAppAmendmentCheck(
+                charges=[_changed(app.form, change) for change in made.charges],
+                fails=made.fails,
+                problem=made.problem,
+                ways=list(made.ways),
+                confirm=made.confirm,
+            )
+        )
 
     def change(
         path: str,
@@ -1072,7 +1057,9 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     priced_release=entry.priced_release,
                     charge=None if entry.charge is None else _saved_charge(entry.charge),
                     changes=[_changed(app.form, change) for change in entry.changes],
-                    warnings=[WorkbenchAppAmendmentWarning(**each) for each in entry.warnings],
+                    kept=[_changed(app.form, change) for change in entry.kept],
+                    fails=entry.fails,
+                    problem=entry.problem,
                 )
                 for entry in done.entries
             ],

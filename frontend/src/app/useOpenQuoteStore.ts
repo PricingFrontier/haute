@@ -6,8 +6,9 @@
  * or saved at (`base`), a change's details taken onto the sheets, and each answer the open
  * quote's alone, dropped when another was opened meanwhile; the values kept in this browser
  * while they are not saved; what a save or change that could not be made offers instead; and
- * its amendment, opened over the quote's stored rows, typed on the sheets beside the price
- * stored, kept in this browser apart from values to save, and applied (`amending.ts`).
+ * its amendment, opened over the quote's stored rows, typed on the sheets as a draft is and
+ * priced as it is typed, kept in this browser apart from values to save, and applied
+ * (`amending.ts`).
  * A quote under a new reference is made in the New quote window (`useNewQuoteStore`).
  */
 import { create } from "zustand"
@@ -29,6 +30,7 @@ import { apiErrorMessage, apiErrorRawDetail, isStaleRevision } from "../api/erro
 import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, WorkbenchAppQuoteResponse } from "../api/types"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
+import useWorkbenchPricingStore from "../stores/useWorkbenchPricingStore"
 import { answer, ask, newest, requestKind, under, watch, type Part } from "../utils/answers"
 import { QUOTE_DETAILS, referenceName, transactionType } from "../utils/quoteIdentity"
 import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
@@ -36,16 +38,16 @@ import { chargedAmounts } from "../utils/transactionDetails"
 import {
   applyBlock,
   amendmentKey,
-  amendingSheets,
+  amendmentPricer,
   keptSheets,
   readAmendment,
   restored,
   withoutRowKeys,
-  type ConfirmedAmendment,
-  type AmendmentAnswer,
   type AmendmentDraft,
+  type AmendmentOutcome,
   type AmendmentWrite,
   type Amending,
+  type AnsweredAmendment,
 } from "./amending"
 import { amendBlock, isRenewed, savedBlock, takesAmendment } from "./quoteActions"
 import { sendChange } from "./quoteChanges"
@@ -178,16 +180,16 @@ interface OpenQuoteState {
    */
   change: <C extends QuoteChange>(change: C, fields: QuoteChangeFields<C>, asked?: WorkbenchAppQuote) => Promise<WorkbenchAppQuote | null>
   /**
-   * Open the quote's sheets to an amendment: the quote read again as it is stored, its price
-   * standing, with `kept`, one kept in this browser, typed back on them.
+   * Open the quote's sheets to an amendment: the quote read again as it is stored, at the price
+   * it has, with `kept`, one kept in this browser, typed back on them.
    */
   startAmending: (kept?: AmendmentDraft) => Promise<void>
   /**
-   * Apply the amendment on the sheets, one sent before and not answered in its place, or one
-   * warned of and `confirmed`: the quote as it now stands, or what it is warned of, with
-   * nothing written; null when it was not made.
+   * Apply the amendment on the sheets, one sent before with no answer to it in its place, or
+   * one asked about and `answered`: the quote as it now stands, or what it is asked about first,
+   * with nothing written; null when it was not made.
    */
-  applyAmendment: (confirmed?: ConfirmedAmendment) => Promise<AmendmentAnswer | null>
+  applyAmendment: (answered?: AnsweredAmendment) => Promise<AmendmentOutcome | null>
   /** Put the sheets back as the quote is stored, what was typed of an amendment gone. */
   stopAmending: () => void
   /** Forget the amendment offered back. */
@@ -554,15 +556,16 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     endSheets()
   }
 
-  /** The amendment on the sheets ended, and forgotten by this browser: the sheets back as the quote was opened to it, read only, at its price. */
+  /** The amendment on the sheets ended, and forgotten by this browser: the sheets back as the quote was opened to it, read only, at the price it has. */
   const endSheets = (): void => {
     const { form } = useAppStore.getState()
+    const { amending, offered, savedValues } = get()
     const key = openAmendmentKey(get())
-    if (key !== null) keepOffer(key, get().offered)
-    if (form === null || get().amending === null) return
-    const values = withoutRowKeys(get().savedValues)
-    const preview = useWorkbenchPreviewStore.getState()
-    preview.adopt(values, preview.price === null ? null : { ...preview.price, basis: basisOf(form, values) }, true)
+    if (key !== null) keepOffer(key, offered)
+    if (form === null || amending === null) return
+    const values = withoutRowKeys(savedValues)
+    const { agreed } = amending
+    useWorkbenchPreviewStore.getState().adopt(values, agreed === null ? null : { ...agreed, basis: basisOf(form, values) }, true)
     set({ amending: null, savedValues: values, baseline: valuesKey(values), dropped: [] })
   }
 
@@ -581,12 +584,14 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
         }
         const renews = isRenewed(opened.quote)
         const back = kept === undefined ? { values, dropped: [] } : restored(form, values, kept, renews)
-        useWorkbenchPreviewStore.getState().amend(back.values, savedPrice(form, values, opened), amendingSheets(form, values, renews))
+        const agreed = savedPrice(form, values, opened)
+        const { quotePricer } = useWorkbenchPricingStore.getState()
+        useWorkbenchPreviewStore.getState().amend(back.values, agreed, agreed === null || quotePricer === null ? null : amendmentPricer(quotePricer, values, agreed))
         set((state) => ({
           quote: opened.quote,
           base: opened.quote.version,
           ...holding(opened),
-          amending: { leaves: opened.leaves },
+          amending: { leaves: opened.leaves, agreed },
           offered: kept === undefined ? state.offered : null,
           dropped: [...opened.dropped, ...back.dropped],
         }))
@@ -1019,23 +1024,23 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       }
     },
 
-    applyAmendment: async (confirmed) => {
+    applyAmendment: async (answered) => {
       const { quote, status } = get()
       const key = openAmendmentKey(get())
       if (quote === null || key === null || status !== "ready" || busy(get())) return null
       const reason = readOnlyReason(get())
       if (reason !== "amending" && (reason !== quote.stage || heldAmendment() === null)) return null
       const write =
-        confirmed === undefined
+        answered === undefined
           ? (heldAmendment() ?? nextAmendment())
-          : { ...confirmed.sent, body: { ...confirmed.sent.body, operation: operationKey(), confirmed: confirmed.confirm, reason: confirmed.reason } }
+          : { ...answered.sent, body: { ...answered.sent.body, operation: operationKey(), answer: answered.answer } }
       if (write === null || !sameQuote(write, quote)) return null
       const inQuote = ask([under(loads)])
       const sheets = () => useWorkbenchPreviewStore.getState()
       set({ saving: true, error: null, conflict: null, refusal: null })
       // What is sent is what is on the sheets until it is answered.
       sheets().setReadOnly(true)
-      let made: AmendmentAnswer | null = null
+      let made: AmendmentOutcome | null = null
       try {
         await inQuote.answer(sendHeld(amendmentHold(key), write, (sent, ticket) => amendAppQuote(sent.reference, sent.option, sent.body, ticket)), {
           ok: async ({ opened, check }) => {

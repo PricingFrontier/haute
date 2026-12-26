@@ -288,6 +288,32 @@ describe("useWorkbenchPreviewStore", () => {
     expect(store().price).toMatchObject(answered(7))
   })
 
+  it("prices a quote being amended by its own pricer, at once where its price is of other values, until another is on the sheets", async () => {
+    const quotePricer = vi.fn<QuotePricer>(() => Promise.resolve(answered(7)))
+    const ownPricer = vi.fn<QuotePricer>(() => Promise.resolve(answered(6)))
+    useWorkbenchPricingStore.setState({ quotePricer })
+    const opened = { policy_details: [{ exposure: "5" }] }
+    const price = { basis: valuesBasis(form.schema, new Set(), opened), ...answered(5) }
+
+    // At the price it has, nothing typed yet.
+    store().amend(opened, price, ownPricer)
+    await store().settle()
+    expect(ownPricer).not.toHaveBeenCalled()
+    expect(store()).toMatchObject({ readOnly: false, price })
+
+    // Typed on before, and put back.
+    store().amend({ policy_details: [{ exposure: "8" }] }, price, ownPricer)
+    await store().settle()
+    expect(ownPricer).toHaveBeenCalledExactlyOnceWith(form, { policy_details: [{ exposure: "8" }] })
+    expect(store().price).toMatchObject(answered(6))
+    expect(quotePricer).not.toHaveBeenCalled()
+
+    store().adopt({ policy_details: [{ exposure: "9" }] }, null, false)
+    await store().settle()
+    expect(ownPricer).toHaveBeenCalledOnce()
+    expect(quotePricer).toHaveBeenCalledOnce()
+  })
+
   it("leaves a value in a section the quote hides out of what is priced, the price for the schema without it", async () => {
     const quotePricer = vi.fn<QuotePricer>(() => Promise.resolve(answered(5000)))
     useWorkbenchPricingStore.setState({ quotePricer })

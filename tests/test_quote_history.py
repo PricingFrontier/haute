@@ -12,7 +12,14 @@ from typing import Any
 
 import pytest
 
-from haute._quote_store import EntryStep, Premium, QuoteBook, Source
+from haute._quote_store import (
+    AmendmentAnswer,
+    EntryStep,
+    Premium,
+    PricedOutputs,
+    QuoteBook,
+    Source,
+)
 from haute._workbench_charge import OldPremium
 from tests._store_servers import Target
 from tests.test_quote_book import (
@@ -185,6 +192,41 @@ def test_an_mta_on_dearer_rates_differs_from_the_premium_the_policy_stands_at(
 
     # Up 2,000 on what the policy stands at, and charged for the 1,000 the change itself makes.
     assert said(book, 2) == [("quote", "created", (12_000, 2_000), (10_400, 400))]
+
+
+def repriced(book: QuoteBook, quote: Any, premium: float, way: Any) -> Any:
+    """*quote*, standing at 10,000 on the rates as they are, amended to what prices at *premium*,
+    which it is given or not as *way* says."""
+
+    def at(amount: float) -> PricedOutputs:
+        amounts = {**AMOUNTS, "full_term_premium": amount}
+        return PricedOutputs(RELEASE, {**document(), "transaction_details": amounts})
+
+    values = sheets(book, quote)
+    values["policy"][0]["region"] = f"south {quote.version}"
+    priced = {"amended": at(premium), "stored": at(10_000)}
+    asked = amend(book, quote, values, **priced)
+    answer = AmendmentAnswer(asked.confirm, way, f"To {way}")
+    return amend(book, quote, values, **priced, answer=answer).quote
+
+
+def test_an_amendment_is_a_row_at_the_premium_it_leaves_the_quote_at(book: QuoteBook) -> None:
+    quote = finalised(book, priced(book, make(book, values=policy_values()), 10_000))
+    quote = repriced(book, quote, 10_400, "change")
+    quote = bind(book, repriced(book, quote, 11_000, "keep"))
+    quote = repriced(book, quote, 10_900, "change")
+
+    risen, same = (10_400, 400), (10_400, 0)
+    assert said(book)[2:] == [
+        ("final", "amended", risen, risen),
+        ("final", "amended", same, same),
+        ("bound", "bound", same, same),
+        ("bound", "amended", (10_900, 500), (10_900, 500)),
+    ]
+    assert [step.reason for step in steps(book)][2:] == ["To change", "To keep", None, "To change"]
+    # What changes the policy next changes it from there: 40% of the 1,100 it goes up by.
+    adjusted(book, quote, 12_000, 10_900, effective_date="2027-08-08")
+    assert said(book, 2) == [("quote", "created", (12_000, 1_100), (11_340, 440))]
 
 
 def test_a_final_quote_amended_stays_final_and_is_bound_and_changed_at_its_premium(

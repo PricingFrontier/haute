@@ -1,6 +1,7 @@
 /**
  * The open quote amended (specs/workbench, Amend): its sheets opened to it over the stored
- * rows, at a price that stands; what it is sent as; one warned of confirmed as it was sent; one
+ * rows, at the price it has, and priced as they are typed on; what it is sent as; one asked
+ * about answered as it was sent; one
  * whose answer is lost sent again exactly, across a reload too; one overtaken, moved on or
  * refused; and what this browser keeps of one, apart from values typed to save, offered back
  * only over the contents it was typed over.
@@ -23,16 +24,17 @@ vi.mock("../../api/app", () => ({
 import { changeAppQuote, changeAppQuoteOnce, editAppQuote, amendAppQuote, openAppQuote, openToAmend, saveAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
 import { ServerUnreachableError } from "../../api/transportErrors"
+import type { PricedQuote } from "../../api/workbench"
 import type { WorkbenchAppAmendmentCheck, WorkbenchAppQuote, WorkbenchAppQuoteAmending } from "../../api/types"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { type QuotePricer } from "../../stores/useWorkbenchPricingStore"
 import { sheetForm } from "../../workbench/__tests__/fixtures"
-import { amendmentKey, readAmendment, type AmendmentAnswer } from "../amending"
+import { amendmentKey, readAmendment, type AmendmentOutcome } from "../amending"
 import { draftKey } from "../quoteValues"
 import useAppStore from "../useAppStore"
 import useOpenQuoteStore, { readOnlyReason } from "../useOpenQuoteStore"
-import { answer, appQuote, changed, changeQuote, release, TABLES } from "./fixtures"
+import { answer, appQuote, changed, changeQuote, charging, release, TABLES } from "./fixtures"
 
 const store = () => useOpenQuoteStore.getState()
 const preview = () => useWorkbenchPreviewStore.getState()
@@ -46,9 +48,14 @@ const KEYED = { policy: [{ state: "NY" }], equipment: [{ $row: "1", item: "Crane
 const amending = (quote: Partial<WorkbenchAppQuote> = BOUND, leaves: string[] = []): WorkbenchAppQuoteAmending => ({ ...answer(quote, { values: KEYED }), leaves })
 const bound = (quote: Partial<WorkbenchAppQuote> = BOUND) => answer(quote, { values: STORED })
 const CHECK: WorkbenchAppAmendmentCheck = {
-  confirm: "signed",
-  warnings: [{ kind: "output", table: "premiums", column: "premium", rows: [{ row: "1", stored: 120, amended: 130 }], more: 0, which: null, problem: null }],
+  charges: [{ table: "transaction_details", row: null, column: "full_term_premium", before: "120", after: "130", added: null, removed: null }],
+  fails: [],
+  problem: null,
+  ways: ["change", "keep"],
+  confirm: "asked",
 }
+/** A pricing of the app's, at `premium`. */
+const at = (premium: number): PricedQuote => ({ tables: { ...TABLES, transaction_details: [{ full_term_premium: premium, fee: 0 }] }, sample: {}, charge: charging(premium) })
 const refused = (error_code: string, extra: Record<string, unknown> = {}) => new ApiError("HTTP 409", 409, "no", { detail: {} }, { message: `Refused: ${error_code}.`, error_code, ...extra })
 
 /** The bound quote open to edit, its sheets opened to an amendment of it. */
@@ -71,6 +78,8 @@ describe("amending the open quote", () => {
     const form = sheetForm()
     useAppStore.setState({ release, form, revision: "rev-9", people: [], releaseChanged: false })
     useWorkbenchFormStore.setState({ form, status: "ready" })
+    // The app prices Californian work at 130, and any other at what was agreed.
+    quotePricer.mockImplementation(async (_, values) => at(values.policy[0].state === "CA" ? 130 : 120))
     useWorkbenchPricingStore.setState({ quotePricer })
     preview().open({}, null, true)
     store().close()
@@ -83,22 +92,32 @@ describe("amending the open quote", () => {
     window.localStorage.clear()
   })
 
-  it("opens the sheets over the stored rows at a price that stands, whatever is typed", async () => {
+  it("opens the sheets over the stored rows at the price it has, and prices what is typed", async () => {
     await started()
+    await preview().settle()
 
     expect(openToAmend).toHaveBeenCalledWith("Q-000001", 1)
     expect(readOnlyReason(store())).toBe("amending")
     expect(preview()).toMatchObject({ quote: KEYED, readOnly: false, price: { tables: TABLES } })
     expect(preview().exporter).toBeNull()
+    expect(quotePricer).not.toHaveBeenCalled()
 
     preview().setCell("policy", 0, "state", "CA")
     await preview().settle()
 
-    expect(quotePricer).not.toHaveBeenCalled()
-    expect(preview().price?.tables).toEqual(TABLES)
+    expect(preview().price?.charge?.premium.charged).toBe(130)
     expect(await store().save()).toBeNull()
     expect(await store().change("undo", { reason: "x" })).toBeNull()
     expect([vi.mocked(saveAppQuote).mock.calls, vi.mocked(changeAppQuoteOnce).mock.calls]).toEqual([[], []])
+  })
+
+  it("goes on showing the premium agreed while what is typed does not move it, though the rates have since", async () => {
+    quotePricer.mockImplementation(async () => at(150))
+    await typed()
+    await preview().settle()
+
+    expect(preview().price).toMatchObject({ tables: TABLES, charge: { premium: { charged: 120 } } })
+    expect(quotePricer.mock.calls.map(([, values]) => values)).toEqual([{ ...KEYED, policy: [{ state: "CA" }] }, KEYED])
   })
 
   it.each([
@@ -121,11 +140,11 @@ describe("amending the open quote", () => {
     const made = await store().applyAmendment()
 
     expect(sent()).toMatchObject({ version: 3, release: "rel-1", form_revision: "rev-9", values: { ...KEYED, policy: [{ state: "CA" }] } })
-    expect(sent().confirmed).toBeUndefined()
+    expect(sent().answer).toBeUndefined()
     expect(made).toMatchObject({ amended: { version: 4 } })
     expect(readOnlyReason(store())).toBe("bound")
     expect(preview().quote).toEqual({ ...STORED, policy: [{ state: "CA" }] })
-    expect(preview()).toMatchObject({ readOnly: true, amending: null, price: { tables: TABLES } })
+    expect(preview()).toMatchObject({ readOnly: true, ownPricer: null, price: { tables: TABLES } })
     expect(preview().exporter).not.toBeNull()
     expect(kept()).toBeNull()
   })
@@ -136,22 +155,23 @@ describe("amending the open quote", () => {
     expect(amendAppQuote).not.toHaveBeenCalled()
   })
 
-  it("goes back to the sheets as typed when warned, and confirms what was sent under a key of its own", async () => {
+  it("goes back to the sheets as typed when it is asked about, and answers for what was sent under a key of its own", async () => {
     await typed()
     vi.mocked(amendAppQuote).mockResolvedValueOnce({ opened: null, check: CHECK })
 
-    const warned = (await store().applyAmendment()) as Extract<AmendmentAnswer, { check: unknown }>
+    const asked = (await store().applyAmendment()) as Extract<AmendmentOutcome, { check: unknown }>
 
-    expect(warned.check).toEqual(CHECK)
+    expect(asked.check).toEqual(CHECK)
     expect(preview()).toMatchObject({ readOnly: false, quote: { policy: [{ state: "CA" }] } })
     expect(kept()).toMatchObject({ pending: null, contents: 2 })
 
     vi.mocked(amendAppQuote).mockResolvedValueOnce({ opened: bound({ ...BOUND, version: 4 }), check: null })
-    await store().applyAmendment({ sent: warned.sent, confirm: warned.check.confirm, reason: "Broker asked" })
+    const given = { asked: "asked", way: "keep", reason: "Broker asked" } as const
+    await store().applyAmendment({ sent: asked.sent, answer: given })
 
     const { operation, ...first } = sent(0)
-    const { operation: second, ...confirmed } = sent(1)
-    expect(confirmed).toEqual({ ...first, confirmed: "signed", reason: "Broker asked" })
+    const { operation: second, ...answered } = sent(1)
+    expect(answered).toEqual({ ...first, answer: given })
     expect(second).not.toBe(operation)
     expect(readOnlyReason(store())).toBe("bound")
   })
@@ -193,7 +213,7 @@ describe("amending the open quote", () => {
     expect([store().offered, kept()]).toEqual([null, null])
   })
 
-  it("puts one sent again after a reload and warned of on the sheets, to go back to", async () => {
+  it("puts one sent again after a reload and asked about on the sheets, to go back to", async () => {
     await typed()
     vi.mocked(amendAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch"))).mockResolvedValueOnce({ opened: null, check: CHECK })
     await store().applyAmendment()
@@ -224,14 +244,15 @@ describe("amending the open quote", () => {
     vi.mocked(amendAppQuote).mockRejectedValueOnce(refused("write_superseded"))
     await store().applyAmendment()
     expect(store()).toMatchObject({ amending: null, unanswered: null, offered: null, conflict: { message: "Refused: write_superseded." } })
-    expect(preview()).toMatchObject({ quote: STORED, readOnly: true, amending: null })
+    expect(preview()).toMatchObject({ quote: STORED, readOnly: true, ownPricer: null })
     expect(kept()).toBeNull()
   })
 
-  it("puts the sheets back on Cancel, saying of no row which stored row it is", async () => {
+  it("puts the sheets back on Cancel at the price it has, saying of no row which stored row it is", async () => {
     await typed()
+    await preview().settle()
     store().stopAmending()
-    expect(preview()).toMatchObject({ quote: STORED, readOnly: true, price: { tables: TABLES } })
+    expect(preview()).toMatchObject({ quote: STORED, readOnly: true, price: { tables: TABLES, charge: { premium: { charged: 120 } } } })
     expect(readOnlyReason(store())).toBe("bound")
     expect(kept()).toBeNull()
   })
@@ -250,6 +271,9 @@ describe("amending the open quote", () => {
 
     expect(preview().quote).toEqual({ policy: [{ state: "CA" }], equipment: [{ item: "Hoist" }, { $row: "1", item: "Crane" }] })
     expect(store()).toMatchObject({ amending: { leaves: [] }, offered: null })
+    // Priced as it is put back, with nothing more typed.
+    await preview().settle()
+    expect(preview().price?.charge?.premium.charged).toBe(130)
   })
 
   it("offers none to a quote opened to read, and one over contents since changed is not put back", async () => {

@@ -328,7 +328,9 @@ describe("activityText", () => {
     priced_release: null,
     charge: null,
     changes: [],
-    warnings: [],
+    kept: [],
+    fails: [],
+    problem: null,
     ...carried,
   })
 

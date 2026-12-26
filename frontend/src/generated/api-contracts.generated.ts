@@ -7144,41 +7144,42 @@ export interface WorkbenchAppQuoteAmending {
   };
 }
 /**
- * The quote as an amendment left it, or the ``check`` it is to be confirmed after, with
- * nothing written.
+ * The quote as an amendment left it, or the ``check`` it is asked about first, with nothing
+ * written.
  */
 export interface WorkbenchAppQuoteAmendResponse {
   check: WorkbenchAppAmendmentCheck | null;
   opened: WorkbenchAppQuoteResponse | null;
 }
 /**
- * What an amendment was warned of, and the text that confirms it sent back.
+ * What an amendment is asked about before it is made: the premium and the fee it moves
+ * (``charges``), what ``fails`` with it in the words of the checks, and the ``problem`` that left
+ * it without a price; the ``ways`` it can be made; and ``confirm``, sent back with the answer.
  */
 export interface WorkbenchAppAmendmentCheck {
+  charges: WorkbenchAppQuoteChanged[];
   confirm: string;
-  warnings: WorkbenchAppAmendmentWarning[];
-}
-/**
- * Where pricing a quote as it would be amended differs from pricing it as it is stored: an
- * ``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and
- * ``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``.
- */
-export interface WorkbenchAppAmendmentWarning {
-  column: string | null;
-  kind: 'output' | 'validation' | 'unpriced';
-  more: number;
+  fails: string[];
   problem: string | null;
-  rows: WorkbenchAppWarnedRow[];
-  table: string | null;
-  which: 'stored' | 'amended' | null;
+  ways: ('change' | 'keep')[];
 }
 /**
- * An output's value in a row as the quote is stored and as it would be amended.
+ * What an amendment changed: a cell, by its ``column`` and its values ``before`` and
+ * ``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is
+ * its index as it was before, null in a one-row table.
  */
-export interface WorkbenchAppWarnedRow {
-  amended: unknown;
+export interface WorkbenchAppQuoteChanged {
+  added: {
+    [k: string]: string | boolean;
+  } | null;
+  after: string | boolean | null;
+  before: string | boolean | null;
+  column: string | null;
+  removed: {
+    [k: string]: string | boolean;
+  } | null;
   row: string | null;
-  stored: unknown;
+  table: string;
 }
 /**
  * What was done to a quote in order, the quote it was made from and those made from
@@ -7224,29 +7225,13 @@ export interface WorkbenchAppQuoteActivityEntry {
   at: string;
   changes: WorkbenchAppQuoteChanged[];
   charge: WorkbenchAppSavedCharge | null;
+  fails: string[];
+  kept: WorkbenchAppQuoteChanged[];
   note: string | null;
   priced_release: string | null;
+  problem: string | null;
   reason: string | null;
   version: number | null;
-  warnings: WorkbenchAppAmendmentWarning[];
-}
-/**
- * What an amendment changed: a cell, by its ``column`` and its values ``before`` and
- * ``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is
- * its index as it was before, null in a one-row table.
- */
-export interface WorkbenchAppQuoteChanged {
-  added: {
-    [k: string]: string | boolean;
-  } | null;
-  after: string | boolean | null;
-  before: string | boolean | null;
-  column: string | null;
-  removed: {
-    [k: string]: string | boolean;
-  } | null;
-  row: string | null;
-  table: string;
 }
 /**
  * What a save worked out that the quote charges in all, null where that is not known, with
@@ -7616,15 +7601,13 @@ export interface WorkbenchAppQuoteUndo {
 }
 /**
  * An amendment of ``version`` of a quote: ``values`` as they stand on the sheets it was
- * opened to amend on. ``operation`` makes a repeated one write once.
- * ``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it
- * is applied all the same.
+ * opened to amend on. ``operation`` makes a repeated one write once. ``answer`` answers what
+ * one sent before was asked about.
  */
 export interface WorkbenchAppQuoteAmendRequest {
-  confirmed?: string | null;
+  answer?: WorkbenchAppAmendmentAnswer | null;
   form_revision: string;
   operation: string;
-  reason?: string | null;
   release: string;
   values: {
     /**
@@ -7635,6 +7618,15 @@ export interface WorkbenchAppQuoteAmendRequest {
     }[];
   };
   version: number;
+}
+/**
+ * What was answered to what an amendment was asked about: the ``confirm`` of that check, as
+ * ``asked``, the ``way`` chosen of its ways, and why.
+ */
+export interface WorkbenchAppAmendmentAnswer {
+  asked: string;
+  reason: string;
+  way: 'change' | 'keep';
 }
 /**
  * The quote's handover note; blank clears it. A note moves no version, so it names none.

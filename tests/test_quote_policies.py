@@ -60,7 +60,7 @@ from tests.test_quote_book import (
     store,
     undo,
 )
-from tests.test_quote_book_amend import amend, sheets
+from tests.test_quote_book_amend import DEARER_RATES, amend, sheets
 from tests.test_quote_book_changes import (
     MIDYEAR,
     _opened,
@@ -176,13 +176,16 @@ def test_an_amendment_unticks_nothing_made_with_renew(
 ) -> None:
     source = Source("A-1", 1, "renewal", continues=under is None)
     renewed = bind(book, final_quote(book, under, source, **NEXT_YEAR))
-    sent = sheets(book, renewed)
-    [details] = sent["quote_details"]
-    assert details.pop("is_renewal") is True
-
-    why = f"{renewed.label} was made with Renew, so it is a renewal"
-    with pytest.raises(QuoteStoreError, match=why):
-        amend(book, renewed, sent)
+    # Whether it is priced again or keeps its price.
+    for rates in ({}, DEARER_RATES):
+        sent = sheets(book, renewed)
+        [details] = sent["quote_details"]
+        assert details.pop("is_renewal") is True
+        with pytest.raises(QuoteStoreError, match=f"Nothing of {renewed.label} has changed"):
+            amend(book, renewed, sent)
+        details["broker"] = f"Marsh {renewed.version}"
+        renewed = amend(book, renewed, sent, **rates).quote
+        assert renewed.details["is_renewal"] is True
 
     # Of any other the underwriter says it, one bound as new business among them.
     first = sheets(book, bound)

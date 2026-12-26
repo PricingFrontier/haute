@@ -132,13 +132,13 @@ describe("bindBlock", () => {
   it.each([
     ["both dates in order", dated("2026-11-01", "2027-10-31"), null],
     ["a policy of one day", dated("2026-11-01", "2026-11-01"), null],
-    ["no expiry", dated("2026-11-01", null), "The quote has no Expiry date: reopen it first"],
-    ["neither date", dated(null, null), "The quote has no Inception date or Expiry date: reopen it first"],
-    ["an expiry before the inception", dated("2026-11-01", "2026-10-31"), "The quote's Inception date is after its Expiry date: reopen it first"],
+    ["no expiry", dated("2026-11-01", null), "The quote has no Expiry date: amend it first"],
+    ["neither date", dated(null, null), "The quote has no Inception date or Expiry date: amend it first"],
+    ["an expiry before the inception", dated("2026-11-01", "2026-10-31"), "The quote's Inception date is after its Expiry date: amend it first"],
     ["another option bound", dated("2026-11-01", "2027-10-31", { bound_option: 2 }), "Q-000001/2 is bound already"],
     ["the term before with none bound", dated("2026-11-01", "2027-10-31", { term: 2 }), "Bind an option of term 1 first"],
     ["the term before ending that day", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-01" }), null],
-    ["the term before ending after it", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-02" }), `The quote's Inception date is before the term before it ends, on ${dayText("2026-11-02")}: reopen it first`],
+    ["the term before ending after it", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-02" }), `The quote's Inception date is before the term before it ends, on ${dayText("2026-11-02")}: amend it first`],
   ])("reads whether a final quote can be bound: %s", (_case, quote, why) => {
     expect(bindBlock(null, quote)).toBe(why)
   })
@@ -146,7 +146,7 @@ describe("bindBlock", () => {
   it("binds no policy from a day to itself where cover ends as the expiry date starts", () => {
     const form: FormSpec = { ...sheetForm(), cover_ends: "start_of_day" }
 
-    expect(bindBlock(form, dated("2026-11-01", "2026-11-01"))).toBe("The quote's Inception date is on its Expiry date: reopen it first")
+    expect(bindBlock(form, dated("2026-11-01", "2026-11-01"))).toBe("The quote's Inception date is on its Expiry date: amend it first")
     expect(bindBlock(form, dated("2026-11-01", "2026-11-02"))).toBeNull()
   })
 
@@ -154,6 +154,6 @@ describe("bindBlock", () => {
     const details = detailsTable()
     const form = { ...sheetForm(), schema: { tables: [{ ...details, inputs: details.inputs.map((column) => (column.name === "expiry_date" ? { ...column, label: "Ends" } : column)) }] } }
 
-    expect(bindBlock(form, dated("2026-11-01", null))).toBe("The quote has no Ends: reopen it first")
+    expect(bindBlock(form, dated("2026-11-01", null))).toBe("The quote has no Ends: amend it first")
   })
 })

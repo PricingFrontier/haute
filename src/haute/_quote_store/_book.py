@@ -18,8 +18,9 @@ current version itself, which takes none until that is undone. A save writes the
 whole in one
 transaction: a compare-and-swap on its ``quote_details`` row by its version, every other table's
 rows deleted and inserted again, and its activity row. An amendment changes what a final
-or a bound quote holds and keeps its price, writing the cells changed and no others
-(``_amend``). Each change names the version it was made
+or a bound quote holds and leaves its stage as it is: with a new price it is written whole as a
+save is, and one that keeps the price it has writes the cells changed and no others (``_amend``,
+``_amend_check``). Each change names the version it was made
 on and is refused, with nothing written, when the quote has moved on; each write carries an
 operation key, bound to who sent it, the quote and what it does, so one repeated after its answer
 was lost writes nothing more. What rests on a reference's other options or on a renewal of the quote
@@ -61,7 +62,13 @@ from sqlalchemy.exc import IntegrityError
 
 from haute._json_safe import to_json_safe
 from haute._logging import get_logger
-from haute._quote_store._amend import Change, TableWrites, amended, write
+from haute._quote_store._amend import Amended, Change, amended, write
+from haute._quote_store._amend_check import (
+    AmendmentAnswer,
+    AmendmentCheck,
+    PricedRows,
+    checked,
+)
 from haute._quote_store._history import EntryStep, kept_charge, policy_steps, read_charge
 from haute._quote_store._policy_list import (
     POLICY_STATUSES,
@@ -458,15 +465,17 @@ class Amending:
 
 @dataclass(frozen=True, slots=True)
 class Amendment:
-    """An amendment worked out against the rows of *quote* and not yet written: its *changes*,
-    as the history keeps them, and the values the quote holds as it is *stored* and as it would
-    be *amended*, each to be priced."""
+    """An amendment worked out against the *rows* of *quote* and not yet written: the *work* of
+    it, the values the quote holds as it is *stored* and as it would be *amended*, each to be
+    priced as a save now would keep them, and each row that no longer fits the sheets, *dropped*
+    by both."""
 
     quote: AppQuote
-    changes: list[Change]
+    rows: Mapping[str, Rows]
+    work: Amended
     stored: Values
     amended: Values
-    writes: Mapping[str, TableWrites]
+    dropped: list[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -514,9 +523,12 @@ class ActivityEntry:
     priced_release: str | None = None
     #: What a save worked out that the quote charges; None where that was nothing.
     charge: EntryCharge | None = None
-    #: An amendment's: what it changed and what it was warned of.
+    #: An amendment's: what it changed, the premium and the fee it kept though they came to
+    #: something else, what failed with it and why it had no price.
     changes: list[Change] = field(default_factory=list)
-    warnings: list[dict[str, Any]] = field(default_factory=list)
+    kept: list[Change] = field(default_factory=list)
+    fails: list[str] = field(default_factory=list)
+    problem: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1044,24 +1056,27 @@ class QuoteBook:
     def _last_charge(
         self, connection: Connection, reference: str, option: int
     ) -> EntryCharge | None:
-        """What the quote's last save worked out that it charges, which an amendment leaves as it
-        is; None when it was saved unpriced."""
+        """What the write that last priced the quote worked out that it charges; None when it was
+        saved unpriced."""
         kept = self._charge_of_last_save(connection, reference, option)
         return read_charge(kept, identity_label(reference, option))
 
     def _charge_of_last_save(
         self, connection: Connection, reference: str, option: int
     ) -> str | None:
-        """The ``charge`` the quote's last save kept, as it is stored: None when it was saved
-        unpriced, or by an earlier Haute, which keeps none and leaves the amounts of the save
-        before as they are."""
+        """The ``charge`` the quote's last save kept, or an amendment since that gave it a new
+        price, as it is stored: None when it was saved unpriced, or by an earlier Haute, which
+        keeps none and leaves the amounts of the save before as they are."""
         activity = self._activity
         return connection.execute(
             select(activity.c.charge)
             .where(
                 activity.c[self._reference] == reference,
                 activity.c.quote_option == option,
-                activity.c.action.in_(("created", "saved")),
+                or_(
+                    activity.c.action.in_(("created", "saved")),
+                    activity.c.charge.is_not(None),
+                ),
             )
             .order_by(activity.c.activity_id.desc())
             .limit(1)
@@ -1720,7 +1735,6 @@ class QuoteBook:
         current = self.get(reference, option)
         managed = self.managed(current, at=at, actor=actor)
         written = self.written(current, values, at=at, actor=actor)
-        document = None if priced is None else priced.document
         try:
             with self._changing(reference, option) as connection:
                 # The rows are made for the tables as they are now, which a kept value names.
@@ -1731,52 +1745,20 @@ class QuoteBook:
                     if current.version != version or current.archived:
                         raise _NotMovedError
                     _refuse_out_of_date(current)
-                rows = with_outputs(
-                    self._form,
-                    {
-                        **input_rows(self._form, written, (reference, option), self._schema.kept),
-                        **output_rows(self._form, document, (reference, option)),
-                    },
-                    document,
-                )
-                earliest = None if current.kind == "quote" else current.earliest
-                worked = self._worked(
+                rows, worked = self._as_priced(connection, current, written, priced)
+                self._put(
                     connection,
-                    current.kind,
-                    current.source,
-                    current.term,
-                    written,
-                    None if priced is None else Priced(priced.document, priced.old),
-                )
-                rows = with_charges(rows, None if worked is None else worked.charges)
-                details = rows.pop(QUOTE_DETAILS_NAME)[0]
-                moved = connection.execute(
-                    update(self._details)
-                    .where(
-                        *self._is(reference, option),
-                        self._details.c.quote_version == version,
-                        self._details.c.stage.in_(EDITED_STAGES),
-                        self._details.c.archived == false(),
-                    )
-                    .values(
-                        **{
-                            name: value
-                            for name, value in details.items()
-                            if name not in self._schema.identity
-                        },
+                    current,
+                    version,
+                    rows,
+                    {
                         **self._store_only(managed),
-                        saved_at=at,
-                        saved_by=actor,
-                        priced_release=None if priced is None else priced.release,
-                        quote_version=self._details.c.quote_version + 1,
-                        content_version=self._details.c.quote_version + 1,
-                        **_change_columns(rows),
-                    )
+                        "saved_at": at,
+                        "saved_by": actor,
+                        "priced_release": None if priced is None else priced.release,
+                    },
+                    EDITED_STAGES,
                 )
-                if moved.rowcount != 1:
-                    raise _NotMovedError
-                self._replace_rows(connection, reference, option, rows)
-                self._set_validation(connection, reference, option, earliest)
                 self._record(
                     connection,
                     operation,
@@ -1808,6 +1790,67 @@ class QuoteBook:
             f"{identity_label(reference, option)} took no save over version {version}: open it "
             "again."
         )
+
+    def _as_priced(
+        self,
+        connection: Connection,
+        quote: AppQuote,
+        written: Values,
+        priced: PricedOutputs | None,
+    ) -> tuple[dict[str, Rows], Worked | None]:
+        """Every table's rows of *quote* holding *written*, as they are written whole: with the
+        outputs of *priced*'s document, none of them when it is unpriced, and with what it charges,
+        which is answered too, as worked out here (:meth:`_worked`)."""
+        identity = (quote.reference, quote.option)
+        document = None if priced is None else priced.document
+        rows = with_outputs(
+            self._form,
+            {
+                **input_rows(self._form, written, identity, self._schema.kept),
+                **output_rows(self._form, document, identity),
+            },
+            document,
+        )
+        given = None if priced is None else Priced(priced.document, priced.old)
+        worked = self._worked(connection, quote.kind, quote.source, quote.term, written, given)
+        return with_charges(rows, None if worked is None else worked.charges), worked
+
+    def _put(
+        self,
+        connection: Connection,
+        quote: AppQuote,
+        version: int,
+        rows: Mapping[str, Rows],
+        stamped: Mapping[str, Any],
+        stages: Sequence[Stage],
+    ) -> None:
+        """*rows*, every table's, written whole over *version* of *quote*, its ``quote_details``
+        *stamped* too, with whether they pass the checks of its form: :class:`_NotMovedError`, with
+        nothing written, when it has moved past *version*, is archived or is at none of
+        *stages*."""
+        held = dict(rows)
+        details = held.pop(QUOTE_DETAILS_NAME)[0]
+        moved = connection.execute(
+            update(self._details)
+            .where(
+                *self._is(quote.reference, quote.option),
+                self._details.c.quote_version == version,
+                self._details.c.stage.in_(stages),
+                self._details.c.archived == false(),
+            )
+            .values(
+                **{n: value for n, value in details.items() if n not in self._schema.identity},
+                **stamped,
+                quote_version=self._details.c.quote_version + 1,
+                content_version=self._details.c.quote_version + 1,
+                **_change_columns(held),
+            )
+        )
+        if moved.rowcount != 1:
+            raise _NotMovedError
+        self._replace_rows(connection, quote.reference, quote.option, held)
+        earliest = None if quote.kind == "quote" else quote.earliest
+        self._set_validation(connection, quote.reference, quote.option, earliest)
 
     def _refuse_change(self, reference: str, option: int, version: int, what: str) -> None:
         """Raise why the quote took no *what* over *version*: it is gone, moved on, archived,
@@ -2493,13 +2536,22 @@ class QuoteBook:
             ).scalars()
             return Amending(opened, [identity_label(reference, int(at)) for at in options])
 
-    def amendment(self, reference: str, option: int, *, version: int, values: Values) -> Amendment:
+    def amendment(
+        self,
+        reference: str,
+        option: int,
+        *,
+        version: int,
+        values: Values,
+        actor: str,
+        at: datetime,
+    ) -> Amendment:
         """What the amendment *values*, from the sheets the quote was opened to amend on, makes
-        of it, with nothing written. Refused as :meth:`amend` refuses it,
-        so nothing it would refuse is priced."""
+        of it by *actor* at *at*, with nothing written. Refused as :meth:`amend` refuses it
+        whatever it is priced at, so nothing it would refuse so is priced."""
         try:
             with self._engine.begin() as connection:
-                work = self._amendment(connection, reference, option, version, values)
+                work = self._amendment(connection, reference, option, version, values, actor, at)
                 now = connection.execute(
                     select(self._details.c.quote_version).where(*self._is(reference, option))
                 ).scalar_one_or_none()
@@ -2519,57 +2571,65 @@ class QuoteBook:
         actor: str,
         values: Values,
         changes: Sequence[Change],
-        warnings: Sequence[Mapping[str, Any]] = (),
-        reason: str | None = None,
-    ) -> OpenQuote:
-        """The quote amended over *version*, with what it holds after:
-        *values*' *changes*, which :meth:`amendment` answered and were priced, and no other cell
-        of any table; its stage, its outputs, the release that priced it, who saved it and whether
-        it passes its checks as they were, whatever *warnings* of its price were confirmed with
-        *reason*. Refused with nothing written when the quote takes no amendment, or not this one
-        (:meth:`_amendment`), or its changes are not those that were priced. Repeated with
+        amended: PricedOutputs | str,
+        stored: PricedOutputs | str,
+        at: datetime,
+        answer: AmendmentAnswer | None = None,
+    ) -> OpenQuote | AmendmentCheck:
+        """The quote amended over *version* at *at*, with what it holds after, at the stage it is
+        at: *values*' *changes*, which :meth:`amendment` answered, and what they do to its price
+        (:func:`haute._quote_store._amend_check.checked`). *amended* and *stored* are its values
+        priced as they would be amended and as they are, or why each has no price. Given its new
+        price, it is written whole as a save is, but for who saved it; keeping the one it has, the
+        cells changed and no other. What is asked about first is answered instead, with nothing
+        written, until *answer* answers it. Refused with nothing written when the quote takes no
+        amendment, or not this one, or its changes are not those that were priced. Repeated with
         *operation*'s key, it writes nothing more."""
         _check_operation(operation)
         actor = _check_principal(actor, "Who amends a quote")
-        at = self._clock()
-        details = self._details
         try:
             with self._changing(reference, option) as connection:
                 done = self._replayed(connection, operation, actor, "amended", reference, option)
                 if done is not None:
                     return self._open(connection, reference, option)
-                work = self._amendment(connection, reference, option, version, values)
-                if work.changes != list(changes):
+                asked = self._amendment(connection, reference, option, version, values, actor, at)
+                if asked.work.changes != list(changes):
                     raise _NotMovedError
-                own = work.writes[QUOTE_DETAILS_NAME].cells
-                moved = connection.execute(
-                    update(details)
-                    .where(
-                        *self._is(reference, option),
-                        details.c.quote_version == version,
-                        details.c.archived == false(),
-                        details.c.stage.in_(AMENDED_STAGES),
-                    )
-                    .values(
-                        **(own[0][1] if own else {}),
-                        modified_date=at.astimezone(UTC).date(),
-                        modified_by=actor,
-                        haute_version=self.haute_version,
-                        quote_version=details.c.quote_version + 1,
-                        content_version=details.c.quote_version + 1,
-                    )
+                quote = asked.quote
+                new, worked = self._repriced(connection, quote, asked.amended, amended)
+                check = checked(
+                    self._form,
+                    quote.label,
+                    quote.stage == "final",
+                    asked.work,
+                    asked.dropped,
+                    PricedRows(asked.rows, self._failed(asked.rows, None)),
+                    new,
+                    self._repriced(connection, quote, asked.stored, stored)[0],
                 )
-                if moved.rowcount != 1:
-                    raise _NotMovedError
-                for stored in self._schema.tables:
-                    writes = work.writes.get(stored.form.name)
-                    if writes is None or stored.form.name == QUOTE_DETAILS_NAME:
-                        continue
-                    of_quote = [
-                        stored.table.c[self._reference] == reference,
-                        stored.table.c.quote_option == option,
-                    ]
-                    write(connection, stored.table, stored.index, of_quote, writes)
+                way = check.way(answer)
+                if way is None:
+                    return check
+                reason = None if answer is None else answer.reason.strip()
+                if reason == "":
+                    raise QuoteStoreError("Give a reason for amending it.")
+                stamped = self._store_only(self.managed(quote, at=at, actor=actor))
+                carried: dict[str, Any] = {}
+                done_to = list(asked.work.changes)
+                was: dict[str, Any] = {}
+                if way == "keep":
+                    self._write_changes(connection, quote, version, asked.work, stamped)
+                else:
+                    assert isinstance(new, PricedRows) and isinstance(amended, PricedOutputs)
+                    done_to += [*asked.work.cleared, *check.charges]
+                    # A write of it whole leaves none of the prices it had.
+                    was = _as_held(self._rows(connection, reference, option, whole=True))
+                    carried = {
+                        "priced_release": amended.release,
+                        "charge": kept_charge(worked, self.haute_version),
+                    }
+                    stamped = {**stamped, "priced_release": amended.release}
+                    self._put(connection, quote, version, new.rows, stamped, AMENDED_STAGES)
                 self._record(
                     connection,
                     operation,
@@ -2581,12 +2641,74 @@ class QuoteBook:
                     "amended",
                     reason=reason,
                     changes=json.dumps(
-                        {"changes": work.changes, "warnings": list(warnings)}, ensure_ascii=False
+                        {
+                            "changes": done_to,
+                            "kept": check.charges if way == "keep" else [],
+                            "fails": check.fails,
+                            "problem": check.problem,
+                            **was,
+                        },
+                        ensure_ascii=False,
                     ),
+                    **carried,
                 )
                 return self._open(connection, reference, option, checked=True)
         except _NotMovedError:
             self._refuse_amendment(reference, option, version)
+
+    def _repriced(
+        self,
+        connection: Connection,
+        quote: AppQuote,
+        written: Values,
+        priced: PricedOutputs | str,
+    ) -> tuple[PricedRows | str, Worked | None]:
+        """*quote* holding *written* and *priced*, as a write of it whole would hold it, with what
+        that is worked out to charge; or why it has no price."""
+        if isinstance(priced, str):
+            return priced, None
+        rows, worked = self._as_priced(connection, quote, written, priced)
+        return PricedRows(rows, self._failed(rows, None)), worked
+
+    def _write_changes(
+        self,
+        connection: Connection,
+        quote: AppQuote,
+        version: int,
+        work: Amended,
+        stamped: Mapping[str, Any],
+    ) -> None:
+        """What *work* changes of *quote* written over *version*, its ``quote_details`` *stamped*
+        too, and nothing else: :class:`_NotMovedError`, with nothing written, when it has moved
+        past *version*, is archived or takes no amendment at its stage."""
+        details = self._details
+        own = work.writes[QUOTE_DETAILS_NAME].cells
+        moved = connection.execute(
+            update(details)
+            .where(
+                *self._is(quote.reference, quote.option),
+                details.c.quote_version == version,
+                details.c.archived == false(),
+                details.c.stage.in_(AMENDED_STAGES),
+            )
+            .values(
+                **(own[0][1] if own else {}),
+                **stamped,
+                quote_version=details.c.quote_version + 1,
+                content_version=details.c.quote_version + 1,
+            )
+        )
+        if moved.rowcount != 1:
+            raise _NotMovedError
+        for stored in self._schema.tables:
+            writes = work.writes.get(stored.form.name)
+            if writes is None or stored.form.name == QUOTE_DETAILS_NAME:
+                continue
+            of_quote = [
+                stored.table.c[self._reference] == quote.reference,
+                stored.table.c.quote_option == quote.option,
+            ]
+            write(connection, stored.table, stored.index, of_quote, writes)
 
     def _amendment(
         self,
@@ -2595,10 +2717,13 @@ class QuoteBook:
         option: int,
         version: int,
         values: Values,
+        actor: str,
+        at: datetime,
     ) -> Amendment:
-        """The amendment *values* makes of the quote as *connection* reads it: refused when it
-        has moved past *version*, when it takes none, and as
-        :func:`haute._quote_store._amend.amended` refuses one."""
+        """The amendment *values* makes by *actor* at *at* of the quote as *connection* reads it:
+        refused when it has moved past *version*, when it takes none, as
+        :func:`haute._quote_store._amend.amended` refuses one, and when a bound one is left with
+        policy dates it cannot have (:meth:`_refuse_redated`)."""
         self._check_tables(connection)
         quote = self._get(connection, reference, option)
         if quote.version != version:
@@ -2606,15 +2731,38 @@ class QuoteBook:
         self._refuse_amend(quote)
         rows = self._rows(connection, reference, option)
         kept = self._schema.kept
-        instead = "reopen it" if quote.stage == "final" else "make an MTA"
-        done = amended(self._form, quote.label, _renews(quote), rows, values, kept, instead=instead)
+        work = amended(self._form, quote.label, _renews(quote), rows, values, kept)
+        self._refuse_redated(quote, work.changes)
+        managed = self.managed(quote, at=at, actor=actor)
+        held, dropped = cells(self._form, rows, kept)
         return Amendment(
             quote=quote,
-            changes=done.changes,
-            stored=cells(self._form, rows, kept)[0],
-            amended=cells(self._form, done.rows, kept)[0],
-            writes=done.writes,
+            rows=rows,
+            work=work,
+            stored=as_written(held, managed, self._form),
+            amended=as_written(values, managed, self._form),
+            dropped=dropped,
         )
+
+    def _refuse_redated(self, quote: AppQuote, changes: Iterable[Change]) -> None:
+        """Refuse *changes* that leave *quote*, once it is bound, with policy dates it could not
+        have been bound with (:meth:`_misdated`), or that move them at all once the term after it
+        is bound, which begins as this one ends. A final one's are checked as it is bound."""
+        moved = {
+            change["column"]: change["after"]
+            for change in changes
+            if change["table"] == QUOTE_DETAILS_NAME and change["column"] in POLICY_DATES
+        }
+        if quote.stage != "bound" or not moved:
+            return
+        if quote.next_bound is not None:
+            after = identity_label(quote.reference, quote.next_bound)
+            raise QuoteLockedError(
+                f"{after} is bound for the next term, so the policy dates of {quote.label} stand."
+            )
+        why = self._misdated(quote, {**quote.details, **moved})
+        if why is not None:
+            raise QuoteNotReadyError(f"{quote.label} is bound, so it cannot be left {why}.")
 
     def _refuse_amend(self, quote: AppQuote) -> None:
         """Refuse to amend *quote* unless it is final, beside an option that is bound too, as one
@@ -2671,31 +2819,9 @@ class QuoteBook:
                 f"{quote.label} is in term {quote.term} of {quote.reference}: bind an option of "
                 f"term {quote.term - 1} first."
             )
-        labels = {
-            column.name: column_label(column)
-            for table in self._form.data_schema.tables
-            if table.name == QUOTE_DETAILS_NAME
-            for column in table.columns
-        }
-        inception, expiry = (quote.details.get(name) for name in POLICY_DATES)
-        missing = [labels[name] for name in POLICY_DATES if quote.details.get(name) is None]
-        if missing:
-            raise QuoteNotReadyError(
-                f"{quote.label} cannot be bound without a value in {' and '.join(missing)}: "
-                "reopen it."
-            )
-        # ISO dates, which sort as the days they are.
-        if str(inception) > self._form.last_day(date.fromisoformat(str(expiry))).isoformat():
-            first, last = (labels[name] for name in POLICY_DATES)
-            said = "after" if str(inception) > str(expiry) else "on"
-            raise QuoteNotReadyError(
-                f"{quote.label} cannot be bound with its {first} {said} its {last}: reopen it."
-            )
-        if quote.previous_ends is not None and str(inception) < quote.previous_ends:
-            raise QuoteNotReadyError(
-                f"{quote.label} cannot be bound with its {labels[POLICY_DATES[0]]} before the term "
-                f"before it ends, on {day_text(quote.previous_ends)}: reopen it."
-            )
+        why = self._misdated(quote, quote.details)
+        if why is not None:
+            raise QuoteNotReadyError(f"{quote.label} cannot be bound {why}: amend it.")
         amounts = self._schema.by_name(TRANSACTION_NAME).table
         charged = connection.execute(
             select(amounts.c[TOTAL_CHARGED]).where(
@@ -2709,6 +2835,30 @@ class QuoteBook:
                 f"{quote.label} holds no amounts from its last save: reopen it, then save it and "
                 "mark it final again."
             )
+
+    def _misdated(self, quote: AppQuote, details: Mapping[str, Any]) -> str | None:
+        """What is wrong with a bound *quote*'s policy dates as *details* give them, in the words
+        that say what it is ``with``; None where it has both, covering a day at least, and the
+        first is no earlier than the day the term before ends."""
+        labels = {
+            column.name: column_label(column)
+            for table in self._form.data_schema.tables
+            if table.name == QUOTE_DETAILS_NAME
+            for column in table.columns
+        }
+        first, last = (labels[name] for name in POLICY_DATES)
+        inception, expiry = (details.get(name) for name in POLICY_DATES)
+        missing = [labels[name] for name in POLICY_DATES if details.get(name) is None]
+        if missing:
+            return f"without a value in {' and '.join(missing)}"
+        # ISO dates, which sort as the days they are.
+        if str(inception) > self._form.last_day(date.fromisoformat(str(expiry))).isoformat():
+            said = "after" if str(inception) > str(expiry) else "on"
+            return f"with its {first} {said} its {last}"
+        if quote.previous_ends is not None and str(inception) < quote.previous_ends:
+            ends = day_text(quote.previous_ends)
+            return f"with its {first} before the term before it ends, on {ends}"
+        return None
 
     def _refuse_undo(self, connection: Connection, quote: AppQuote) -> None:
         """Refuse to undo *quote*, its reference held, while a quote not archived rests on it: an
@@ -2942,7 +3092,8 @@ class QuoteBook:
                     refuse(connection, quote)
             if keeping:
                 rows = self._rows(connection, reference, option, whole=True)
-                carried = {**(carried or {}), "changes": _as_held(rows)}
+                kept = json.dumps(_as_held(rows), ensure_ascii=False)
+                carried = {**(carried or {}), "changes": kept}
             if self._swap(
                 connection,
                 reference,
@@ -3120,17 +3271,17 @@ def _refuse_dropped(version: str, kind: TransactionType, dropped: Sequence[str])
         )
 
 
-def _as_held(rows: Mapping[str, Rows]) -> str:
-    """A quote's *rows*, by table, as the history keeps what one undone held: as JSON text, each
-    day and time its ISO text."""
-    return json.dumps({"held": to_json_safe(dict(rows))}, ensure_ascii=False)
+def _as_held(rows: Mapping[str, Rows]) -> dict[str, Any]:
+    """A quote's *rows*, by table, as the history's JSON keeps all that one undone, or one given
+    another price by an amendment, held before it: each day and time its ISO text."""
+    return {"held": to_json_safe(dict(rows))}
 
 
 def _changes_kept(kept: str | None) -> dict[str, Any]:
-    """What an amendment changed and was warned of, as the history *kept* them; nothing of what
-    a quote undone held (:func:`_as_held`), which is for whoever reads the database."""
+    """What an amendment changed, kept and failed, as the history *kept* them; nothing of all
+    the quote held (:func:`_as_held`), which is for whoever reads the database."""
     held = {} if kept is None else json.loads(kept)
-    return {name: held[name] for name in ("changes", "warnings") if name in held}
+    return {name: held[name] for name in ("changes", "kept", "fails", "problem") if name in held}
 
 
 class _NotMovedError(Exception):

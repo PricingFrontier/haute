@@ -1,77 +1,71 @@
 /**
- * What the underwriter app works out of an amendment (specs/workbench, Amend): what the
- * sheets of a quote opened to amend take, and which of its cells are held to their columns'
- * rules; why Apply is off; what was typed kept in this browser until it is applied or
- * discarded, and put back; and what one changed and was warned of, in words.
+ * What the underwriter app works out of an amendment (specs/workbench, Amend): the price its
+ * sheets show as it is typed; why Apply is off; what was typed kept in this browser until it is
+ * applied or discarded, and put back; what is asked before one that moves the price is made; and
+ * what one did, in words.
  */
-import type { FormSpec, SchemaTable, WorkbenchAppAmendmentCheck, WorkbenchAppAmendmentWarning, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteAmendRequest } from "../api/types"
-import type { AmendingSheets } from "../stores/useWorkbenchPreviewStore"
+import type { FormSpec, SchemaTable, WorkbenchAppAmendmentAnswer, WorkbenchAppAmendmentCheck, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteAmendRequest } from "../api/types"
+import type { PricedQuote } from "../api/workbench"
+import type { QuestionAsked } from "../stores/useQuestionStore"
+import type { QuotePricer, SamplePrice } from "../stores/useWorkbenchPricingStore"
+import { canonicalJson } from "../utils/canonicalJson"
 import { bothTexts, cellPlace, columnLabel, columnOf, rowText, valueText } from "../utils/changeWords"
-import { VERSION_DETAILS } from "../utils/entryTyping"
-import { hasInputs, QUOTE_DETAILS_NAME, tableIndex } from "../utils/quoteIdentity"
-import { indexKey, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, valuesIndex, withPresetRows } from "../utils/sheetValues"
-import { columnKey, enteredValue, lockedColumns, quoteIndexProblems, sheetVisibility } from "../utils/sheetVisibility"
+import { hasInputs, tableIndex, TRANSACTION_NAME } from "../utils/quoteIdentity"
+import { indexKey, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, rowFilled, valuesIndex, withPresetRows } from "../utils/sheetValues"
+import { columnKey, enteredValue, lockedColumns, quoteIndexProblems } from "../utils/sheetVisibility"
+import { FULL_TERM_PREMIUM } from "../utils/transactionDetails"
 import type { SampleRow } from "../utils/workbenchForm"
 import { cellPlaces, readKept, valuesKey, type Values } from "./quoteValues"
 
-/** The amendment being typed: the changes at quote it leaves out of date. */
+/** The amendment being typed: the changes at quote it leaves out of date, and the price the quote has until it is applied. */
 export interface Amending {
   leaves: string[]
+  agreed: SamplePrice | null
 }
 
-// ── What its sheets take ─────────────────────────────────────────────────
+// ── Its price ────────────────────────────────────────────────────────────
 
-/** The inputs no amendment changes beside those no quote takes typing in: its name and its policy's dates. */
-const STANDING = [...VERSION_DETAILS].map((name) => columnKey(QUOTE_DETAILS_NAME, name))
+/** Whether `a` and `b` charge the same premium and the same fee, each as it was rounded, or are alike in having none. */
+const chargesAlike = (a: PricedQuote, b: PricedQuote): boolean =>
+  (["premium", "fee"] as const).every((amount) => (a.charge?.[amount].charged ?? null) === (b.charge?.[amount].charged ?? null))
 
-/** Which stored row `row` of `table` is: the one a many-row table's row names, or a one-row table's one; null for one added, or a gap in its numbers. */
-const storedAs = (table: SchemaTable, row: SampleRow): string | null => (table.rows === "one" ? "" : isStoredRow(row) ? String(row[ROW_KEY]) : null)
-
-/** The rows of `table` among `rows` that are stored, by which each is. */
-const storedRows = (table: SchemaTable, rows: readonly SampleRow[] | undefined): Map<string, SampleRow> =>
-  new Map((rows ?? []).flatMap((row) => {
-    const as = storedAs(table, row)
-    return as === null ? [] : [[as, row] as const]
-  }))
+/** Whether `values` hold the rows `opened` did of every table the pipeline prices the rows of, none added, taken off or given another index: only then can the quote keep its price (`Amended.keeps`). */
+const keepsPricedRows = (form: FormSpec, opened: Values, values: Values): boolean =>
+  form.schema.tables.filter((table) => table.rows === "many" && hasInputs(table) && table.outputs.length > 0).every((table) => {
+    const index = tableIndex(table)
+    // A numbered row is told by the number its place gives it, any other by its index's value.
+    const rows = (held: Values) => (held[table.name] ?? [])
+      .flatMap((row, at) => (rowFilled(table, row) ? [index === null || index.index === "numbered" ? `${at} ${String(row[ROW_KEY])}` : (indexKey(index, row[index.name]) ?? "")] : []))
+      .sort()
+    return canonicalJson(rows(values)) === canonicalJson(rows(opened))
+  })
 
 /**
- * What `form`'s sheets take of the quote `opened` to amend: no typing in what no amendment
- * changes, the index of a many-row table that holds outputs among it, whose rows stay as they
- * are; and the rules of a column held of the cells it changes, those of a row it adds and those
- * the sheets hid as it was opened alone. `renews` is as `lockedColumns` takes it.
+ * What prices an amendment of the quote `opened`, which has the price `agreed`, through the app's
+ * own pricer `price`, as the server does once it is applied (`_amend_check.checked`): what is
+ * typed shows its new price, unless the quote as it is stored comes to the same premium and fee
+ * today, when only the rates have moved and the quote keeps the price it has. That one is priced
+ * once, and only where it is needed.
  */
-export function amendingSheets(form: FormSpec, opened: Values, renews = false): AmendingSheets {
-  const priced = form.schema.tables.filter((table) => table.rows === "many" && hasInputs(table) && table.outputs.length > 0)
-  const { hidden } = sheetVisibility(form, opened)
-  const tables = new Map(form.schema.tables.map((table) => [table.name, { table, stored: storedRows(table, opened[table.name]) }]))
-  return {
-    locked: new Set([
-      ...lockedColumns(form, opened, renews),
-      ...STANDING,
-      // An index numbered or of values takes no typing anywhere.
-      ...priced.flatMap((table) => (tableIndex(table)?.index === "typed" ? [columnKey(table.name, tableIndex(table)?.name ?? "")] : [])),
-    ]),
-    fixedRows: new Set(priced.map((table) => table.name)),
-    held: (name, row, column) => {
-      const { table, stored } = tables.get(name) ?? {}
-      const as = table === undefined ? null : storedAs(table, row)
-      const was = as === null ? undefined : stored?.get(as)
-      return was === undefined || hidden.has(columnKey(name, column)) || enteredValue(was[column]) !== enteredValue(row[column])
-    },
-    takesRows: (name, rows) => {
-      const table = priced.find((candidate) => candidate.name === name)
-      if (table === undefined) return true
-      const typedOn = (row: SampleRow) => table.inputs.some((column) => isTyping(column) && enteredValue(row[column.name]) !== null)
-      // A row not stored, a gap in its numbers or a value of its index allowed since, takes nothing typed.
-      if (rows.some((row) => !isStoredRow(row) && typedOn(row))) return false
-      const stands = opened[name] ?? []
-      if (tableIndex(table)?.index !== "values") return rows.length === stands.length && rows.every((row, at) => row[ROW_KEY] === stands[at][ROW_KEY])
-      // An index of values places its rows itself.
-      const now = rows.filter(isStoredRow).map((row) => row[ROW_KEY])
-      return now.length === stands.length && stands.every((row) => now.includes(row[ROW_KEY]))
-    },
+export function amendmentPricer(price: QuotePricer, opened: Values, agreed: SamplePrice): QuotePricer {
+  let today: Promise<PricedQuote> | null = null
+  return async (form, values) => {
+    const amended = await price(form, values)
+    if (chargesAlike(amended, agreed) || !keepsPricedRows(form, opened, values)) return amended
+    today ??= price(form, opened)
+    try {
+      if (!chargesAlike(amended, await today)) return amended
+    } catch {
+      // With no price as it is stored, nothing says the rates moved it: asked again next time.
+      today = null
+      return amended
+    }
+    const { tables, sample, charge } = agreed
+    return { tables, sample, charge }
   }
 }
+
+// ── Its sheets ───────────────────────────────────────────────────────────
 
 /** `values` as the sheets of a quote not being amended hold them, no row saying which stored row it is. */
 export const withoutRowKeys = (values: Values): Values =>
@@ -94,14 +88,13 @@ export interface AmendmentWrite {
   body: WorkbenchAppQuoteAmendRequest
 }
 
-/** What came of sending one: the quote amended, or what it was warned of, with nothing written. */
-export type AmendmentAnswer = { amended: WorkbenchAppQuote } | { sent: AmendmentWrite; check: WorkbenchAppAmendmentCheck }
+/** What came of sending one: the quote amended, or what it is asked about first, with nothing written. */
+export type AmendmentOutcome = { amended: WorkbenchAppQuote } | { sent: AmendmentWrite; check: WorkbenchAppAmendmentCheck }
 
-/** One warned of and to be applied all the same: what was sent, the text that confirms it and why. */
-export interface ConfirmedAmendment {
+/** One asked about and answered: what was sent, and the answer to send with it. */
+export interface AnsweredAmendment {
   sent: AmendmentWrite
-  confirm: string
-  reason: string
+  answer: WorkbenchAppAmendmentAnswer
 }
 
 /** How the rows of a table are told apart: it has one alone, or an index typed or of values, or they go by their places, as a table with no index has them. */
@@ -166,13 +159,13 @@ const sameRows = (a: readonly SampleRow[], b: readonly SampleRow[]): boolean => 
  * release changes nothing nobody typed. Its rows go back as rows only on a table that tells them
  * apart as its own did: by their places while those are the same, or by an index's values while
  * each still has its row; a number or a value the sheets give a row is never put back. Nothing
- * goes where these sheets take none (`amendingSheets`), as in a table priced since. With it, each
- * place it changed that is left out.
+ * goes in a cell these sheets lock (`lockedColumns`). With it, each place it changed that is left
+ * out.
  */
 export function restored(form: FormSpec, opened: Values, kept: AmendmentDraft, renews = false): { values: Values; dropped: string[] } {
   const values: Values = { ...opened }
   const dropped = new Set<string>()
-  const { locked, fixedRows } = amendingSheets(form, opened, renews)
+  const locked = lockedColumns(form, opened, renews)
   for (const [name, typed] of Object.entries(kept.values)) {
     const table = form.schema.tables.find((candidate) => candidate.name === name)
     const [was, now] = [kept.opened[name] ?? [], opened[name] ?? []]
@@ -181,7 +174,7 @@ export function restored(form: FormSpec, opened: Values, kept: AmendmentDraft, r
     const typedOn = typed.map((row, at) => typedCells(openedAs(was, row, at), row))
     const typings = new Set((table?.inputs ?? []).filter((column) => isTyping(column) && !locked.has(columnKey(name, column.name))).map((column) => column.name))
     // Its rows go back as rows.
-    const alike = by === told && !fixedRows.has(name)
+    const alike = by === told
     const lose = (cells: readonly string[]) => {
       for (const cell of cells) dropped.add(kept.places[columnKey(name, cell)] ?? `${name}.${cell}`)
     }
@@ -239,27 +232,42 @@ export function restored(form: FormSpec, opened: Values, kept: AmendmentDraft, r
 
 // ── In words ─────────────────────────────────────────────────────────────
 
-/** What an amendment changed, in words: a cell with both its values, or a row with all it held. */
+/** What an amendment changed, in words: a cell with both its values, what the entry itself holds by its column alone, or a row with all it held. */
 export function changeText(form: FormSpec, changed: WorkbenchAppQuoteChanged): string {
   const { table, row, column } = changed
   const whole = (cells: Readonly<Record<string, string | boolean>>): string =>
     Object.entries(cells).map(([name, value]) => `${columnLabel(form, table, name)} ${valueText(columnOf(form, table, name), value)}`).join(", ") || "blank"
   if (changed.added !== null) return `${rowText(table, row)} added: ${whole(changed.added)}`
   if (changed.removed !== null) return `${rowText(table, row)} taken off: ${whole(changed.removed)}`
-  const [before, after] = bothTexts(columnOf(form, table, column ?? ""), changed.before, changed.after)
-  return `${cellPlace(form, table, row, column ?? "")}: ${before} → ${after}`
+  const name = column ?? ""
+  const [before, after] = bothTexts(columnOf(form, table, name), changed.before, changed.after)
+  return `${table === TRANSACTION_NAME ? columnLabel(form, table, name) : cellPlace(form, table, row, name)}: ${before} → ${after}`
 }
 
-/** What an amendment was warned of, a line for each output of each row that differs. */
-export function warningTexts(form: FormSpec, warning: WorkbenchAppAmendmentWarning): string[] {
-  const { table, column, problem } = warning
-  if (warning.kind === "unpriced" || table === null || column === null) return [`No price as ${warning.which === "stored" ? "stored" : "amended"}: ${problem ?? ""}`]
-  const held = columnOf(form, table, column)
-  const lines = warning.rows.map(({ row, stored, amended }) => {
-    const place = cellPlace(form, table, row, column)
-    if (warning.kind === "validation") return `${place}: ${held?.validation_message || "fails"}`
-    const [before, after] = bothTexts(held, stored, amended)
-    return `${place}: ${before} as stored, ${after} as amended`
-  })
-  return warning.more === 0 ? lines : [...lines, `${table} · ${columnLabel(form, table, column)}: ${warning.more} more ${warning.more === 1 ? "row" : "rows"}`]
+/** A premium or a fee an amendment kept, in words, with what its changes came to. */
+export function keptText(form: FormSpec, { table, column, before, after }: WorkbenchAppQuoteChanged): string {
+  const [kept, priced] = bothTexts(columnOf(form, table, column ?? ""), before, after)
+  return `${columnLabel(form, table, column ?? "")} kept at ${kept}, priced at ${priced}`
+}
+
+/** Why an amendment had no price, in words. */
+export const problemText = (problem: string): string => `No price with these changes: ${problem}`
+
+/**
+ * What an amendment of the quote `label` is asked about before it is made: whether to change the
+ * premium and the fee it moves or keep them, or, where they stand, whether to make it although
+ * something then fails. `confirm` answers it by the first of `check`'s ways and `other` by the second.
+ */
+export function amendmentQuestion(form: FormSpec, label: string, { charges, fails, problem, ways }: WorkbenchAppAmendmentCheck): QuestionAsked {
+  const amounts = charges.map(({ column }) => (column === FULL_TERM_PREMIUM ? "premium" : "fee")).join(" and ") || "premium"
+  const said = { change: `Change the ${amounts}`, keep: `Keep the ${amounts}` }
+  const [first, second] = ways
+  const priced = charges.length > 0 || problem !== null
+  return {
+    title: priced ? `${said[first]} of ${label}?` : `Amend ${label}?`,
+    list: [...charges.map((changed) => changeText(form, changed)), ...fails, ...(problem === null ? [] : [problemText(problem)])],
+    confirm: priced ? said[first] : "Apply",
+    ...(second === undefined ? {} : { other: said[second] }),
+    reason: { label: "Reason" },
+  }
 }

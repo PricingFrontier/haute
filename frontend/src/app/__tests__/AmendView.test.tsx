@@ -1,7 +1,7 @@
 /**
  * A final or bound quote amended on its page (specs/workbench, Amend): Amend on the bar of a quote that
- * takes one, off saying why; Apply and Cancel in place of what else changes it; the question asked of what is
- * warned of; the notices of changes it leaves out of date, of one with no answer and of one this browser kept;
+ * takes one, off saying why; Apply and Cancel in place of what else changes it; the question asked of one that
+ * moves the premium; the notices of changes it leaves out of date, of one with no answer and of one this browser kept;
  * leaving with one not applied; and History.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -26,7 +26,7 @@ vi.mock("../../api/app", () => ({
 import { amendAppQuote, fetchAppPeople, fetchAppQuoteActivity, openAppQuote, openToAmend } from "../../api/app"
 import { ApiError } from "../../api/client"
 import { ServerUnreachableError } from "../../api/transportErrors"
-import type { WorkbenchAppAmendmentCheck, WorkbenchAppQuote } from "../../api/types"
+import type { WorkbenchAppAmendmentCheck, WorkbenchAppQuote, WorkbenchAppQuoteChanged } from "../../api/types"
 import QuestionDialog from "../../components/QuestionDialog"
 import ToastContainer from "../../components/Toast"
 import useQuestionStore from "../../stores/useQuestionStore"
@@ -34,7 +34,7 @@ import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
-import { detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
+import { detailsTable, sheetForm, stubLayout, transactionTable } from "../../workbench/__tests__/fixtures"
 import { amendmentKey } from "../amending"
 import QuoteView from "../QuoteView"
 import { navigate, setLeaveGuard, type AppRoute } from "../route"
@@ -47,10 +47,8 @@ const QUOTE: QuoteRoute = { page: "quote", reference: "Q-000001", option: 1, mod
 const BOUND: Partial<WorkbenchAppQuote> = { stage: "bound", locked_by: "jo", locked_at: new Date().toISOString(), earliest: "2026-01-01", details: { expiry_date: "2026-12-31" } }
 const LONG_AGO = "2026-01-01T10:00:00+00:00"
 const FINAL: Partial<WorkbenchAppQuote> = { stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00" }
-const CHECK: WorkbenchAppAmendmentCheck = {
-  confirm: "signed",
-  warnings: [{ kind: "output", table: "premiums", column: "premium", rows: [{ row: "1", stored: 120, amended: 130 }], more: 0, which: null, problem: null }],
-}
+const MOVED: WorkbenchAppQuoteChanged = { table: "transaction_details", row: null, column: "full_term_premium", before: "120", after: "130", added: null, removed: null }
+const CHECK: WorkbenchAppAmendmentCheck = { charges: [MOVED], fails: ["policy.State needs a value"], problem: null, ways: ["change", "keep"], confirm: "asked" }
 
 const button = (name: string) => screen.getByRole("button", { name })
 const absent = (...names: string[]) => names.filter((name) => screen.queryByRole("button", { name }) !== null)
@@ -79,7 +77,7 @@ describe("amending on the quote's page", () => {
   beforeEach(async () => {
     stubLayout()
     const sheets = sheetForm()
-    const form = { ...sheets, schema: { tables: [detailsTable(), ...sheets.schema.tables] } }
+    const form = { ...sheets, schema: { tables: [detailsTable(), transactionTable(), ...sheets.schema.tables] } }
     useAppStore.setState({ release, form, revision: "rev-9", people: [], releaseChanged: false })
     useQuestionStore.setState({ question: null })
     useWorkbenchFormStore.setState({ form, status: "ready" })
@@ -191,27 +189,32 @@ describe("amending on the quote's page", () => {
     expect(screen.queryByTestId("quote-unsaved")).toBeNull()
   })
 
-  it("asks of what it is warned of, going back to the sheets or applying it with a reason", async () => {
+  it.each<[string, Partial<WorkbenchAppAmendmentCheck>, "change" | "keep"]>([
+    ["Change the premium", {}, "change"],
+    ["Keep the premium", {}, "keep"],
+    ["Keep the premium", { ways: ["keep"] }, "keep"],
+    ["Apply", { charges: [], ways: ["keep"] }, "keep"],
+  ])("asks of one that moves the premium: %s (%o) with a reason, or back to the sheets", async (label, check, way) => {
     await amending()
     type("CA")
-    vi.mocked(amendAppQuote).mockResolvedValue({ opened: null, check: CHECK })
+    vi.mocked(amendAppQuote).mockResolvedValue({ opened: null, check: { ...CHECK, ...check } })
     fireEvent.click(screen.getByTestId("apply-amendment"))
 
     const question = await screen.findByTestId("question")
-    expect(question).toHaveTextContent("Amend Q-000001/1 at the same premium?")
-    expect(within(question).getByTestId("question-list")).toHaveTextContent(/premiums row 1 · premium: 120 as stored, 130 as amended/i)
+    const lines = [...(check.charges === undefined ? ["Full-term premium: 120.00 → 130.00"] : []), "policy.State needs a value"]
+    expect(within(question).getAllByRole("listitem").map((line) => line.textContent)).toEqual(lines)
     confirmQuestion("Cancel")
     await waitFor(() => expect(screen.queryByTestId("question")).toBeNull())
     expect(amendAppQuote).toHaveBeenCalledTimes(1)
     expect(screen.getByTestId("quote-amending")).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId("apply-amendment"))
-    fireEvent.change(within(await screen.findByTestId("question")).getByLabelText("Why the premium stays the same"), { target: { value: "Broker asked" } })
+    fireEvent.change(within(await screen.findByTestId("question")).getByLabelText("Reason"), { target: { value: "Broker asked" } })
     vi.mocked(amendAppQuote).mockResolvedValue({ opened: answer({ ...BOUND, version: 2 }), check: null })
-    confirmQuestion("Apply")
+    confirmQuestion(label)
 
     expect(await screen.findByText("Amended Q-000001/1")).toBeInTheDocument()
-    expect(vi.mocked(amendAppQuote).mock.calls[2][2]).toMatchObject({ confirmed: "signed", reason: "Broker asked" })
+    expect(vi.mocked(amendAppQuote).mock.calls[2][2].answer).toEqual({ asked: "asked", way, reason: "Broker asked" })
   })
 
   it("asks before Cancel once anything is typed, and not before", async () => {
@@ -322,12 +325,12 @@ describe("amending on the quote's page", () => {
     expect(window.localStorage.getItem(key)).toBeNull()
   })
 
-  it("shows an amendment in History: its reason, what it changed and what it was warned of", async () => {
+  it("shows an amendment in History: its reason, what it changed, the premium it kept and what failed", async () => {
     vi.mocked(fetchAppQuoteActivity).mockResolvedValue({
       entries: [{
         action: "amended", actor: "ana", at: "2026-10-12T12:00:00Z", version: 2, assignee: null, note: null, reason: "Broker asked", priced_release: null, charge: null,
         changes: [{ table: "policy", row: null, column: "state", before: "NY", after: "CA", added: null, removed: null }],
-        warnings: CHECK.warnings,
+        kept: [MOVED], fails: CHECK.fails, problem: null,
       }],
       source: null,
       derived: [],
@@ -337,6 +340,6 @@ describe("amending on the quote's page", () => {
     const entry = await screen.findByTestId("activity-amended")
     expect(entry).toHaveTextContent("ana amended it: Broker asked")
     expect(within(entry).getByTestId("amended-changes")).toHaveTextContent(/policy · state: NY → CA/i)
-    expect(within(entry).getByTestId("amended-warnings")).toHaveTextContent(/120 as stored, 130 as amended/)
+    expect(within(entry).getByTestId("amended-asked").textContent).toBe("Full-term premium kept at 120.00, priced at 130.00policy.State needs a value")
   })
 })

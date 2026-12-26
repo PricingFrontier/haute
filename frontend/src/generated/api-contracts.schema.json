@@ -29534,56 +29534,57 @@
       "title": "WarehouseListResponse",
       "type": "object"
     },
-    "WorkbenchAppAmendmentCheck": {
-      "description": "What an amendment was warned of, and the text that confirms it sent back.",
+    "WorkbenchAppAmendmentAnswer": {
+      "description": "What was answered to what an amendment was asked about: the ``confirm`` of that check, as\n``asked``, the ``way`` chosen of its ways, and why.",
       "properties": {
+        "asked": {
+          "maxLength": 512,
+          "title": "Asked",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "way": {
+          "enum": [
+            "change",
+            "keep"
+          ],
+          "title": "Way",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asked",
+        "way",
+        "reason"
+      ],
+      "title": "WorkbenchAppAmendmentAnswer",
+      "type": "object"
+    },
+    "WorkbenchAppAmendmentCheck": {
+      "description": "What an amendment is asked about before it is made: the premium and the fee it moves\n(``charges``), what ``fails`` with it in the words of the checks, and the ``problem`` that left\nit without a price; the ``ways`` it can be made; and ``confirm``, sent back with the answer.",
+      "properties": {
+        "charges": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppQuoteChanged"
+          },
+          "title": "Charges",
+          "type": "array"
+        },
         "confirm": {
           "title": "Confirm",
           "type": "string"
         },
-        "warnings": {
+        "fails": {
           "items": {
-            "$ref": "#/$defs/WorkbenchAppAmendmentWarning"
+            "type": "string"
           },
-          "title": "Warnings",
+          "title": "Fails",
           "type": "array"
-        }
-      },
-      "required": [
-        "warnings",
-        "confirm"
-      ],
-      "title": "WorkbenchAppAmendmentCheck",
-      "type": "object"
-    },
-    "WorkbenchAppAmendmentWarning": {
-      "description": "Where pricing a quote as it would be amended differs from pricing it as it is stored: an\n``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and\n``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``.",
-      "properties": {
-        "column": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Column"
-        },
-        "kind": {
-          "enum": [
-            "output",
-            "validation",
-            "unpriced"
-          ],
-          "title": "Kind",
-          "type": "string"
-        },
-        "more": {
-          "default": 0,
-          "title": "More",
-          "type": "integer"
         },
         "problem": {
           "anyOf": [
@@ -29597,52 +29598,26 @@
           "default": null,
           "title": "Problem"
         },
-        "rows": {
+        "ways": {
           "items": {
-            "$ref": "#/$defs/WorkbenchAppWarnedRow"
+            "enum": [
+              "change",
+              "keep"
+            ],
+            "type": "string"
           },
-          "title": "Rows",
+          "title": "Ways",
           "type": "array"
-        },
-        "table": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Table"
-        },
-        "which": {
-          "anyOf": [
-            {
-              "enum": [
-                "stored",
-                "amended"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Which"
         }
       },
       "required": [
-        "kind",
-        "table",
-        "column",
-        "rows",
-        "more",
-        "which",
-        "problem"
+        "charges",
+        "fails",
+        "problem",
+        "ways",
+        "confirm"
       ],
-      "title": "WorkbenchAppAmendmentWarning",
+      "title": "WorkbenchAppAmendmentCheck",
       "type": "object"
     },
     "WorkbenchAppEditing": {
@@ -31457,6 +31432,20 @@
           ],
           "default": null
         },
+        "fails": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fails",
+          "type": "array"
+        },
+        "kept": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppQuoteChanged"
+          },
+          "title": "Kept",
+          "type": "array"
+        },
         "note": {
           "anyOf": [
             {
@@ -31481,6 +31470,18 @@
           "default": null,
           "title": "Priced Release"
         },
+        "problem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Problem"
+        },
         "reason": {
           "anyOf": [
             {
@@ -31504,13 +31505,6 @@
           ],
           "default": null,
           "title": "Version"
-        },
-        "warnings": {
-          "items": {
-            "$ref": "#/$defs/WorkbenchAppAmendmentWarning"
-          },
-          "title": "Warnings",
-          "type": "array"
         }
       },
       "required": [
@@ -31524,7 +31518,9 @@
         "priced_release",
         "charge",
         "changes",
-        "warnings"
+        "kept",
+        "fails",
+        "problem"
       ],
       "title": "WorkbenchAppQuoteActivityEntry",
       "type": "object"
@@ -31567,20 +31563,18 @@
       "type": "object"
     },
     "WorkbenchAppQuoteAmendRequest": {
-      "description": "An amendment of ``version`` of a quote: ``values`` as they stand on the sheets it was\nopened to amend on. ``operation`` makes a repeated one write once.\n``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it\nis applied all the same.",
+      "description": "An amendment of ``version`` of a quote: ``values`` as they stand on the sheets it was\nopened to amend on. ``operation`` makes a repeated one write once. ``answer`` answers what\none sent before was asked about.",
       "properties": {
-        "confirmed": {
+        "answer": {
           "anyOf": [
             {
-              "maxLength": 16777216,
-              "type": "string"
+              "$ref": "#/$defs/WorkbenchAppAmendmentAnswer"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Confirmed"
+          "default": null
         },
         "form_revision": {
           "maxLength": 512,
@@ -31592,19 +31586,6 @@
           "minLength": 8,
           "title": "Operation",
           "type": "string"
-        },
-        "reason": {
-          "anyOf": [
-            {
-              "maxLength": 1000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Reason"
         },
         "release": {
           "maxLength": 512,
@@ -31658,7 +31639,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteAmendResponse": {
-      "description": "The quote as an amendment left it, or the ``check`` it is to be confirmed after, with\nnothing written.",
+      "description": "The quote as an amendment left it, or the ``check`` it is asked about first, with nothing\nwritten.",
       "properties": {
         "check": {
           "anyOf": [
@@ -32625,38 +32606,6 @@
         "reason"
       ],
       "title": "WorkbenchAppSavedCharge",
-      "type": "object"
-    },
-    "WorkbenchAppWarnedRow": {
-      "description": "An output's value in a row as the quote is stored and as it would be amended.",
-      "properties": {
-        "amended": {
-          "default": null,
-          "title": "Amended"
-        },
-        "row": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Row"
-        },
-        "stored": {
-          "default": null,
-          "title": "Stored"
-        }
-      },
-      "required": [
-        "row",
-        "stored",
-        "amended"
-      ],
-      "title": "WorkbenchAppWarnedRow",
       "type": "object"
     },
     "WorkbenchCatalogueCapacity": {

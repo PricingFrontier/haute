@@ -433,11 +433,13 @@ def _activity_table(metadata: MetaData, reference: str) -> Table:
         Column("note", _text(), nullable=True),
         Column("reason", _text(), nullable=True),
         Column("priced_release", _exact(RELEASE_LENGTH), nullable=True),
-        # An amendment's: what it changed and was warned of; an Undo's: every row the quote
-        # held, by table. JSON text.
+        # An amendment's: what it changed, the premium and the fee it kept, what then failed
+        # and why it had no price. An Undo's, and an amendment's that gave the quote a new price:
+        # every row the quote held, by table. JSON text.
         Column("changes", _text(), nullable=True),
-        # A save's, and a cancellation's as it was made: what the quote charges and what that
-        # was worked out from, as JSON text (``haute._workbench_change.EntryCharge``).
+        # A save's, a cancellation's as it was made and an amendment's that gave the quote a new
+        # price: what the quote charges and what that was worked out from, as JSON text
+        # (``haute._workbench_change.EntryCharge``).
         Column("charge", _text(), nullable=True),
         UniqueConstraint("operation_key", name="haute_uq_activity_operation"),
         ForeignKeyConstraint(

@@ -255,7 +255,7 @@ export async function openToAmend(reference: string, option: number): Promise<Wo
   return expectGeneratedContract("WorkbenchAppQuoteAmending", (await workbenchValidators()).validateWorkbenchAppQuoteAmending, data)
 }
 
-/** The quote amended as `body` says, or what it is warned of first, with nothing written: priced twice, so the browser waits as for two pricings. */
+/** The quote amended as `body` says, or what it is asked about first, with nothing written: priced twice, so the browser waits as for two pricings. */
 export async function amendAppQuote(reference: string, option: number, body: WorkbenchAppQuoteAmendRequest, ticket: KeyedTicket): Promise<WorkbenchAppQuoteAmendResponse> {
   const data = await sendKeyed<unknown>(`${quoteRoute(reference, option)}/amend`, body, ticket, { timeout: 2 * PRICE_TIMEOUT_MS })
   return expectGeneratedContract("WorkbenchAppQuoteAmendResponse", (await workbenchValidators()).validateWorkbenchAppQuoteAmendResponse, data)

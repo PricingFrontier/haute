@@ -1148,25 +1148,30 @@ class WorkbenchAppQuoteAmending(WorkbenchAppQuoteResponse):
     leaves: list[str] = Field(default_factory=list)
 
 
+#: How an amendment is made: the quote given its new price, or keeping the one it has.
+WorkbenchAppAmendmentWay = Literal["change", "keep"]
+
+
+class WorkbenchAppAmendmentAnswer(BaseModel):
+    """What was answered to what an amendment was asked about: the ``confirm`` of that check, as
+    ``asked``, the ``way`` chosen of its ways, and why."""
+
+    asked: BoundedName
+    way: WorkbenchAppAmendmentWay
+    reason: str = Field(min_length=1, max_length=1000)
+
+
 class WorkbenchAppQuoteAmendRequest(BaseModel):
     """An amendment of ``version`` of a quote: ``values`` as they stand on the sheets it was
-    opened to amend on. ``operation`` makes a repeated one write once.
-    ``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it
-    is applied all the same."""
+    opened to amend on. ``operation`` makes a repeated one write once. ``answer`` answers what
+    one sent before was asked about."""
 
     operation: str = Field(min_length=8, max_length=64)
     form_revision: BoundedName
     release: BoundedName
     version: int = Field(ge=1)
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
-    confirmed: BoundedText | None = None
-    reason: str | None = Field(default=None, max_length=1000)
-
-    @model_validator(mode="after")
-    def _confirmed_with_a_reason(self) -> Self:
-        if (self.confirmed is None) != (not (self.reason or "").strip()):
-            raise ValueError("an amendment that was warned of is confirmed with a reason")
-        return self
+    answer: WorkbenchAppAmendmentAnswer | None = None
 
 
 class WorkbenchAppQuoteChanged(BaseModel):
@@ -1183,38 +1188,21 @@ class WorkbenchAppQuoteChanged(BaseModel):
     removed: dict[str, str | bool] | None = None
 
 
-class WorkbenchAppWarnedRow(BaseModel):
-    """An output's value in a row as the quote is stored and as it would be amended."""
-
-    row: str | None = None
-    stored: Any = None
-    amended: Any = None
-
-
-class WorkbenchAppAmendmentWarning(BaseModel):
-    """Where pricing a quote as it would be amended differs from pricing it as it is stored: an
-    ``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and
-    ``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``."""
-
-    kind: Literal["output", "validation", "unpriced"]
-    table: str | None = None
-    column: str | None = None
-    rows: list[WorkbenchAppWarnedRow] = Field(default_factory=list)
-    more: int = 0
-    which: Literal["stored", "amended"] | None = None
-    problem: str | None = None
-
-
 class WorkbenchAppAmendmentCheck(BaseModel):
-    """What an amendment was warned of, and the text that confirms it sent back."""
+    """What an amendment is asked about before it is made: the premium and the fee it moves
+    (``charges``), what ``fails`` with it in the words of the checks, and the ``problem`` that left
+    it without a price; the ``ways`` it can be made; and ``confirm``, sent back with the answer."""
 
-    warnings: list[WorkbenchAppAmendmentWarning]
+    charges: list[WorkbenchAppQuoteChanged]
+    fails: list[str]
+    problem: str | None = None
+    ways: list[WorkbenchAppAmendmentWay]
     confirm: str
 
 
 class WorkbenchAppQuoteAmendResponse(BaseModel):
-    """The quote as an amendment left it, or the ``check`` it is to be confirmed after, with
-    nothing written."""
+    """The quote as an amendment left it, or the ``check`` it is asked about first, with nothing
+    written."""
 
     opened: WorkbenchAppQuoteResponse | None = None
     check: WorkbenchAppAmendmentCheck | None = None
@@ -1290,11 +1278,15 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
     note: str | None = None
     reason: str | None = None
     priced_release: str | None = None
-    #: A save's: what it worked out that the quote charges; null when that was nothing.
+    #: What a save, or an amendment that gave the quote a new price, worked out that it charges;
+    #: null when that was nothing.
     charge: WorkbenchAppSavedCharge | None = None
-    #: An amendment's: what it changed and what it was warned of.
+    #: An amendment's: what it changed, the premium and the fee it kept though they came to
+    #: something else, what failed with it and why it had no price.
     changes: list[WorkbenchAppQuoteChanged] = Field(default_factory=list)
-    warnings: list[WorkbenchAppAmendmentWarning] = Field(default_factory=list)
+    kept: list[WorkbenchAppQuoteChanged] = Field(default_factory=list)
+    fails: list[str] = Field(default_factory=list)
+    problem: str | None = None
 
 
 class WorkbenchAppRelatedQuote(BaseModel):

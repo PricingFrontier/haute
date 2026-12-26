@@ -1,54 +1,48 @@
 /**
- * The sheets of a quote being amended (specs/workbench, Amend): its price standing, never
- * asked for again and never stale; the cells and rows it takes, a priced table's rows neither
- * inserted, deleted, pasted past nor moved; its validation_passed as it is stored; and the rules
- * of a column held of what it changes alone.
+ * The sheets of a quote being amended (specs/workbench, Amend): a draft's, priced as they are
+ * typed on, whose rows of any table are inserted and deleted, a stored row saying which it is
+ * wherever it goes, with its dates typed and its name not.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { act, cleanup, createEvent, fireEvent, render, renderHook, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react"
 import type { FormSpec } from "../../api/types"
-import { amendingSheets } from "../../app/amending"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { type QuotePricer, type SamplePrice } from "../../stores/useWorkbenchPricingStore"
-import { cellKey } from "../../utils/sheetValues"
+import { basisOf } from "../../utils/sheetVisibility"
 import type { SampleRow } from "../../utils/workbenchForm"
 import { everyField } from "../sheet/fieldCells"
 import { SheetValuesContext, useQuoteValues } from "../useSheetValues"
 import WidgetBody from "../WidgetBody"
 import { column, currentForm, detailsTable, loadForm, releasePointer, sheetForm, stubLayout, widgetsOf } from "./fixtures"
 
-const PRICE = { basis: "agreed", sample: {}, tables: { equipment: [{ row_number: 1, premium: 10 }, { row_number: 2, premium: 20 }] } } as unknown as SamplePrice
 const OPENED: Record<string, SampleRow[]> = {
-  quote_details: [{ quote_name: "Fleet", validation_passed: true }],
-  policy: [{ state: "TX", year: "2020" }],
-  equipment: [{ $row: "1", item: "Crane", value: "100" }, { $row: "2", item: "Lift", value: "x" }],
+  quote_details: [{ quote_name: "Fleet", expiry_date: "2026-12-31", validation_passed: true }],
+  policy: [{ state: "NY", year: "2020" }],
+  equipment: [{ $row: "1", item: "Crane", value: "100" }, { $row: "2", item: "Lift", value: "50" }],
 }
+const priced = (premium: number) => ({ sample: {}, tables: { equipment: [{ row_number: 1, premium }] }, charge: null })
 
-/** The sheets with the equipment's rows priced, or holding nothing the pipeline fills. */
-function formWith(priced: boolean): FormSpec {
+/** The sheets, the equipment's rows priced. */
+function pricedForm(): FormSpec {
   const form = sheetForm()
   form.schema.tables.unshift(detailsTable())
-  if (priced) form.schema.tables[2].outputs = [column("premium", { type: "float" })]
+  form.schema.tables[2].outputs = [column("premium", { type: "float" })]
   return form
 }
 
 function Sheet({ children }: { children: React.ReactNode }) {
   return <SheetValuesContext value={useQuoteValues()}>{children}</SheetValuesContext>
 }
-
-/** `OPENED` opened to amend on `form`'s sheets. */
-function amend(form: FormSpec, opened = OPENED): void {
-  loadForm(form)
-  useWorkbenchPreviewStore.getState().amend(opened, PRICE, amendingSheets(currentForm(), opened))
-}
 const quote = () => useWorkbenchPreviewStore.getState().quote
 
 describe("the sheets of a quote being amended", () => {
-  const quotePricer = vi.fn<QuotePricer>()
+  const ownPricer = vi.fn<QuotePricer>(async () => priced(20))
   beforeEach(() => {
     stubLayout()
-    useWorkbenchPricingStore.setState({ quotePricer })
-    useWorkbenchPreviewStore.getState().open({}, null, true)
+    loadForm(pricedForm())
+    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>() })
+    const agreed: SamplePrice = { basis: basisOf(currentForm(), OPENED), ...priced(10) }
+    useWorkbenchPreviewStore.getState().amend(OPENED, agreed, ownPricer)
   })
   afterEach(() => {
     releasePointer()
@@ -59,111 +53,45 @@ describe("the sheets of a quote being amended", () => {
     vi.restoreAllMocks()
   })
 
-  it("keep the price whatever is typed, priced for what they hold, and ask for none", async () => {
-    amend(formWith(true))
+  it("are priced as they are typed on, the policy's dates among them and never the quote's name", async () => {
     const { result } = renderHook(() => useQuoteValues())
-    const { opened } = useWorkbenchPreviewStore.getState()
+    expect(result.current.price?.basis).toBe(result.current.basis)
 
-    act(() => result.current.setCell("policy", 0, "state", "CA"))
-    act(() => result.current.setCell("policy", 0, "state", ""))
-    await act(() => useWorkbenchPreviewStore.getState().settle())
-
-    expect(quotePricer).not.toHaveBeenCalled()
-    expect(result.current.price).toBe(PRICE)
-    expect(result.current.basis).toBe(PRICE.basis)
-    expect(useWorkbenchPreviewStore.getState()).toMatchObject({ opened, error: null })
-    expect(result.current.importRows).toBeNull()
-  })
-
-  it("take no other name or date, and keep validation_passed as it is stored", () => {
-    amend(formWith(true))
-    const { result } = renderHook(() => useQuoteValues())
     act(() => result.current.setCell("quote_details", 0, "quote_name", "Other"))
-    act(() => result.current.setCell("quote_details", 0, "expiry_date", "2027-01-01"))
-    act(() => result.current.setCell("policy", 0, "year", "2021"))
-    expect(quote().quote_details).toEqual(OPENED.quote_details)
-    expect(result.current.rows.quote_details[0].validation_passed).toBe(true)
+    act(() => result.current.setCell("quote_details", 0, "expiry_date", "2027-01-31"))
+    expect(quote().quote_details).toEqual([{ ...OPENED.quote_details[0], expiry_date: "2027-01-31" }])
+    expect(result.current.price?.basis).not.toBe(result.current.basis)
+
+    await act(() => useWorkbenchPreviewStore.getState().settle())
+    expect(ownPricer).toHaveBeenCalledOnce()
+    expect(result.current.price?.basis).toBe(result.current.basis)
+    expect(result.current.price).toMatchObject(priced(20))
   })
 
-  it("say only what a cell the amendment changes breaks", () => {
-    amend(formWith(false))
+  it("mark what breaks a column's rules, as Validation says it", () => {
     const { result } = renderHook(() => useQuoteValues())
-    // As stored, the state is none of its allowed values and a value is not a number.
-    expect(result.current.problems).toEqual({})
-
-    act(() => result.current.setCell("policy", 0, "year", "soon"))
-    act(() => result.current.setRows({ equipment: [{ item: "Hoist", value: "y" }, ...quote().equipment] }))
-
-    expect(Object.keys(result.current.problems).sort()).toEqual([cellKey("equipment", 0, "value"), cellKey("policy", 0, "year")].sort())
+    expect(result.current.rows.quote_details[0].validation_passed).toBe(true)
+    act(() => result.current.setCell("policy", 0, "state", "TX"))
+    expect(Object.values(result.current.problems)).toEqual(["Not one of the allowed values"])
+    expect(result.current.rows.quote_details[0].validation_passed).toBe(false)
   })
 
-  it("take a priced table's cells and none of its rows, and any row of a table without outputs", () => {
-    amend(formWith(true))
-    const { setCell, setRows } = useWorkbenchPreviewStore.getState()
-    setCell("equipment", 1, "item", "Hoist")
-    expect(quote().equipment[1]).toEqual({ $row: "2", item: "Hoist", value: "x" })
-    const held = quote().equipment
-    setCell("equipment", 2, "item", "New")
-    setRows({ equipment: held.slice(1) })
-    setRows({ equipment: [...held, { item: "New" }], policy: [{ state: "NY" }] })
-    expect(quote()).toMatchObject({ equipment: held, policy: [{ state: "NY" }] })
-
-    amend(formWith(false))
-    setRows({ equipment: OPENED.equipment.slice(1) })
-    expect(quote().equipment).toEqual(OPENED.equipment.slice(1))
-  })
-
-  it("are a quote's like any other once another is on them", () => {
-    amend(formWith(true))
-    useWorkbenchPreviewStore.getState().adopt({ policy: [{ state: "NY" }] }, null, false)
-    expect(useWorkbenchPreviewStore.getState().amending).toBeNull()
-    useWorkbenchPreviewStore.getState().setCell("equipment", 0, "item", "New")
-    expect(quote().equipment).toEqual([{ item: "New" }])
-  })
-
-  describe("in a grid", () => {
-    const grid = (priced: boolean, opened = OPENED) => {
-      amend(formWith(priced), opened)
-      const widget = widgetsOf(currentForm()).find(({ id }) => id === "w_grid")!
-      render(<Sheet><WidgetBody widget={widget} drawn={everyField(currentForm().schema, widget)} /></Sheet>)
-    }
-    const cell = (name: string) => screen.queryByRole("textbox", { name })
-    const paste = (at: HTMLElement, text: string) => {
-      at.focus()
-      fireEvent(at, createEvent.paste(at, { clipboardData: { getData: (type: string) => (type === "text/html" ? "" : text) } }))
+  it("take rows inserted into and deleted from a priced table, each other row still saying which stored row it is", () => {
+    const widget = widgetsOf(currentForm()).find(({ id }) => id === "w_grid")!
+    render(<Sheet><WidgetBody widget={widget} drawn={everyField(currentForm().schema, widget)} /></Sheet>)
+    const cell = (name: string) => screen.getByRole("textbox", { name })
+    const choose = (at: HTMLElement, ...entries: string[]) => {
+      fireEvent.contextMenu(at)
+      for (const entry of entries) fireEvent.click(screen.getByRole("menuitem", { name: entry }))
     }
 
-    it("offers no row menu and no cell past a priced table's rows, a paste landing on those it has", () => {
-      grid(true)
-      expect(cell("Item row 1")).toBeEnabled()
-      expect(cell("Item row 3")).toBeNull()
-      // The browser's own menu is left to it.
-      expect(fireEvent.contextMenu(cell("Item row 1")!)).toBe(true)
+    choose(cell("Item row 1"), "Insert", "Insert Row Below")
+    fireEvent.change(cell("Item row 2"), { target: { value: "Hoist" } })
+    fireEvent.blur(cell("Item row 2"))
+    const [first, second] = OPENED.equipment
+    expect(quote().equipment).toEqual([first, { item: "Hoist" }, second])
 
-      paste(cell("Item row 1")!, "Hoist\t5\r\nWinch\t6\r\nDerrick\t7\r\n")
-
-      expect(quote().equipment.map(({ $row }) => $row)).toEqual(["1", "2"])
-    })
-
-    it("takes no typing nor paste in a gap between a priced table's rows", () => {
-      const [first, third] = [OPENED.equipment[0], { $row: "3", item: "Lift" }]
-      grid(true, { ...OPENED, equipment: [first, {}, third] })
-      expect(cell("Item row 2")).toBeNull()
-
-      paste(cell("Item row 1")!, "Hoist\r\nWinch\r\nDerrick\r\n")
-
-      expect(quote().equipment).toEqual([{ ...first, item: "Hoist" }, {}, { ...third, item: "Derrick" }])
-    })
-
-    it("inserts and types rows of a table without outputs", () => {
-      grid(false)
-      expect(fireEvent.contextMenu(cell("Item row 1")!)).toBe(false)
-      for (const entry of ["Insert", "Insert Row Below"]) fireEvent.click(screen.getByRole("menuitem", { name: entry }))
-      const added = cell("Item row 2")!
-      fireEvent.change(added, { target: { value: "Hoist" } })
-      fireEvent.blur(added)
-      const [first, second] = OPENED.equipment
-      expect(quote().equipment).toEqual([first, { item: "Hoist" }, second])
-    })
+    choose(cell("Item row 1"), "Delete Row")
+    expect(quote().equipment).toEqual([{ item: "Hoist" }, second])
   })
 })

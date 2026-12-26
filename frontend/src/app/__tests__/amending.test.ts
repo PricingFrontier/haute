@@ -1,28 +1,32 @@
 /**
- * What the underwriter app works out of an amendment (specs/workbench, Amend): the cells
- * its sheets lock and the tables whose rows stand; the cells held to their columns' rules; why
- * Apply is off; what this browser keeps of one, apart from a draft, and puts back; and what one
- * changed and was warned of, in words.
+ * What the underwriter app works out of an amendment (specs/workbench, Amend): the price its
+ * sheets show, the one agreed while only the rates have moved; why Apply is off; what this
+ * browser keeps of one, apart from a draft, and puts back; what is asked before one is made; and
+ * what one did, in words.
  */
-import { afterEach, describe, expect, it } from "vitest"
-import type { FormSpec, WorkbenchAppAmendmentWarning, WorkbenchAppQuoteChanged } from "../../api/types"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { FormSpec, WorkbenchAppAmendmentCheck, WorkbenchAppQuoteChanged } from "../../api/types"
+import type { PricedQuote } from "../../api/workbench"
+import type { QuotePricer, SamplePrice } from "../../stores/useWorkbenchPricingStore"
 import { inputRowLayout } from "../../utils/sheetRowAlignment"
 import { withPresetRows } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
 import { transactionTable, column, detailsTable, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
 import { withGridCells } from "../../workbench/sheet/gridCells"
-import { applyBlock, changeText, amendmentKey, amendingSheets, keptSheets, readAmendment, restored, warningTexts, withoutRowKeys, type AmendmentDraft } from "../amending"
+import { amendmentKey, amendmentPricer, amendmentQuestion, applyBlock, changeText, keptSheets, keptText, readAmendment, restored, withoutRowKeys, type AmendmentDraft } from "../amending"
 import { draftKey, readDraft, valuesKey, writeDraft, writeKept, type Values } from "../quoteValues"
+import { charging } from "./fixtures"
 
 const named = (form: FormSpec, name: string) => form.schema.tables.find((each) => each.name === name)!
 
-/** Sheets with Haute's own tables, the policy, the equipment, whose rows hold no output, items priced by an index typed, and perils priced a row to each value. */
+/** Sheets with Haute's own tables, the policy, the equipment, whose rows hold no output, items priced by an index typed, perils priced a row to each value and locations priced by their number. */
 function amendedForm(): FormSpec {
   const form = sheetForm()
   form.schema.tables.unshift(detailsTable(), transactionTable())
   form.schema.tables.push(
     table("items", { rows: "many", inputs: [indexColumn("item_id", "typed"), column("note")], outputs: [column("premium", { type: "float", label: "Premium", number_format: "currency_gbp", decimal_places: 0 })] }),
     table("perils", { rows: "many", inputs: [column("peril", { index: "values", options: ["AOP", "FLOOD", "EQ"], options_source: { file: "perils.csv", column: "peril" } }), column("clause")], outputs: [column("rate", { type: "float" })] }),
+    table("locations", { rows: "many", inputs: [indexColumn("location", "numbered"), column("address")], outputs: [column("charge", { type: "float" })] }),
   )
   return form
 }
@@ -33,78 +37,79 @@ const OPENED: Values = {
   equipment: [{ $row: "1", item: "Crane", value: "100" }, { $row: "2", item: "Lift" }],
   items: [{ $row: "7", item_id: "7", note: "a" }, { $row: "9", item_id: "9", note: "b" }],
   perils: [{ $row: "EQ", peril: "EQ", clause: "x" }, { $row: "AOP", peril: "AOP" }],
+  locations: [{ $row: "1", address: "1 High St" }, { $row: "2", address: "2 High St" }],
 }
 
 afterEach(() => window.localStorage.clear())
 
-describe("amendingSheets", () => {
-  it("locks what the app sets, the quote's name and dates, what a change is and a priced table's typed index, and nothing else", () => {
-    const { locked, fixedRows } = amendingSheets(amendedForm(), OPENED)
-    for (const name of ["quote_reference", "quote_name", "inception_date", "expiry_date"]) expect(locked.has(columnKey("quote_details", name)), name).toBe(true)
-    for (const name of ["transaction_type", "effective_date", "rates_basis", "rating_date", "cancelled_from_inception", "cancellation_reason"]) {
-      expect(locked.has(columnKey("transaction_details", name)), name).toBe(true)
+describe("the price an amendment's sheets show", () => {
+  const form = amendedForm()
+  /** What a pricing answers: `premium` and `fee`, and a technical premium only it holds. */
+  const at = (premium: number | null, fee = 0, technical = 0): PricedQuote => ({
+    tables: { transaction_details: [{ full_term_premium: premium, fee }], rating: [{ technical }] },
+    sample: {},
+    charge: charging(premium, "quote", { fee: { before: null, after: fee, worked_out: fee, why: null, charged: fee } }),
+  })
+  const agreed: SamplePrice = { basis: "agreed", ...at(100) }
+  /** The pricer over an app that prices `OPENED` at `today`, and anything else at `changed`. */
+  const over = (today: () => Promise<PricedQuote>, changed: PricedQuote) => {
+    const app = vi.fn<QuotePricer>((_, values) => (values === OPENED ? today() : Promise.resolve(changed)))
+    return { app, price: amendmentPricer(app, OPENED, agreed) }
+  }
+  const typed: Values = { ...OPENED, policy: [{ state: "CA", year: "2020" }] }
+  const { basis: _, ...kept } = agreed
+
+  it("is the new one where what is typed moves the premium or the fee, on today's rates as on any", async () => {
+    for (const changed of [at(120), at(100, 5), at(null)]) {
+      expect(await over(async () => at(100), changed).price(form, typed)).toBe(changed)
+      expect(await over(async () => at(110), changed).price(form, typed)).toBe(changed)
     }
-    expect(locked.has(columnKey("items", "item_id"))).toBe(true)
-    expect([columnKey("items", "note"), columnKey("policy", "state"), columnKey("equipment", "row_number"), columnKey("perils", "peril"), columnKey("quote_details", "insured")].filter((key) => locked.has(key))).toEqual([])
-    expect([...fixedRows]).toEqual(["items", "perils"])
   })
 
-  it("locks that one made with Renew is a renewal, and no other", () => {
-    const renewal = columnKey("quote_details", "is_renewal")
-    expect([false, true].map((renews) => amendingSheets(amendedForm(), OPENED, renews).locked.has(renewal))).toEqual([false, true])
+  it("is the one agreed where only the rates have moved it, the quote as it is stored priced once to tell", async () => {
+    const { app, price } = over(async () => at(110), at(110, 0, 7))
+
+    expect(await price(form, typed)).toEqual(kept)
+    expect(await price(form, { ...typed, equipment: [] })).toEqual(kept)
+    // What was typed gone again, too.
+    expect(await price(form, { ...OPENED })).toEqual(kept)
+
+    expect(app.mock.calls.filter(([, values]) => values === OPENED)).toHaveLength(1)
   })
 
-  it("locks what the entry charges, a fee typed on it among them, which only pricing it again changes", () => {
-    const form = amendedForm()
-    form.schema.tables.splice(1, 1, transactionTable({ inputs: [column("laid_up_days", { type: "int" })] }))
-    const { locked } = amendingSheets(form, OPENED)
-    for (const name of ["fee", "premium_override", "premium_charged", "refund_fees", "total_charged"]) expect(locked.has(columnKey("transaction_details", name)), name).toBe(true)
-    // The project's own column charges nothing, so it is changed as any other table's is.
-    expect(locked.has(columnKey("transaction_details", "laid_up_days"))).toBe(false)
+  it("is its own where it charges what was agreed, with nothing more to price", async () => {
+    const same = at(100, 0, 7)
+    const { app, price } = over(async () => at(110), same)
+    expect(await price(form, typed)).toBe(same)
+    expect(app).toHaveBeenCalledOnce()
   })
 
-  it("takes any rows of a table without outputs, and a priced one's own rows alone", () => {
-    const { takesRows } = amendingSheets(amendedForm(), OPENED)
-    const [seven, nine] = OPENED.items
-
-    expect(takesRows("equipment", [{ item: "New" }])).toBe(true)
-    expect(takesRows("items", [{ ...seven, note: "changed" }, nine])).toBe(true)
-    expect(takesRows("items", [seven])).toBe(false)
-    expect(takesRows("items", [nine, seven])).toBe(false)
-    expect(takesRows("items", [seven, nine, {}])).toBe(false)
-    expect(takesRows("items", [seven, { item_id: "9", note: "b" }])).toBe(false)
+  it.each<[string, Values, boolean]>([
+    ["a cell of a priced row", { items: [{ $row: "7", item_id: "7", note: "changed" }, OPENED.items[1]] }, true],
+    ["a row of a table without outputs", { equipment: [{ item: "Hoist" }] }, true],
+    ["a blank row beside the priced ones", { items: [...OPENED.items, {}], perils: [...OPENED.perils, { peril: "" }] }, true],
+    ["a priced row under the index it had, typed again", { items: [{ item_id: "9" }, OPENED.items[0]] }, true],
+    ["a priced row added", { items: [...OPENED.items, { item_id: "8" }] }, false],
+    ["a priced row taken off", { items: OPENED.items.slice(1) }, false],
+    ["a priced row given another index", { items: [{ ...OPENED.items[0], item_id: "8" }, OPENED.items[1]] }, false],
+    ["a row of a value priced since", { perils: [...OPENED.perils, { peril: "FLOOD", clause: "y" }] }, false],
+    ["a numbered row taken off from above another", { locations: OPENED.locations.slice(1) }, false],
+  ])("stands only over the rows it is of: %s", async (_name, changes, stands) => {
+    const changed = at(110)
+    expect(await over(async () => at(110), changed).price(form, { ...OPENED, ...changes })).toEqual(stands ? kept : changed)
   })
 
-  it("takes nothing typed in a gap between a priced table's numbered rows", () => {
-    const form = amendedForm()
-    form.schema.tables.push(table("locations", { rows: "many", inputs: [indexColumn("location", "numbered"), column("address")], outputs: [column("charge", { type: "float" })] }))
-    const [first, third] = [{ $row: "1", address: "1 High St" }, { $row: "3", address: "3 High St" }]
-    const { takesRows } = amendingSheets(form, { ...OPENED, locations: [first, {}, third] })
-
-    expect(takesRows("locations", [first, {}, { ...third, address: "33 High St" }])).toBe(true)
-    expect(takesRows("locations", [first, { address: "2 High St" }, third])).toBe(false)
+  it("is the new one while the quote as it is stored has no price, which is asked for again", async () => {
+    const today = vi.fn<() => Promise<PricedQuote>>().mockRejectedValueOnce(new Error("Busy")).mockResolvedValue(at(110))
+    const changed = at(110)
+    const { price } = over(today, changed)
+    expect(await price(form, typed)).toBe(changed)
+    expect(await price(form, typed)).toEqual(kept)
   })
 
-  it("takes the rows an index of values places, in its order, a value allowed since among them only while blank", () => {
-    const { takesRows } = amendingSheets(amendedForm(), OPENED)
-    const [eq, aop] = OPENED.perils
-
-    expect(takesRows("perils", [aop, { peril: "FLOOD" }, { ...eq, clause: "y" }])).toBe(true)
-    expect(takesRows("perils", [aop, { peril: "FLOOD", clause: "new" }, eq])).toBe(false)
-    expect(takesRows("perils", [aop, { peril: "FLOOD" }])).toBe(false)
-  })
-
-  it("holds to its rules a cell that is changed, one of a row added, and one the sheets hid as they were opened", () => {
-    const { held } = amendingSheets(amendedForm(), OPENED)
-    expect(held("policy", { state: "NY", year: "20" }, "year")).toBe(true)
-    expect(held("policy", { state: "NY", year: "20" }, "state")).toBe(false)
-    // Told by the row it is stored as, wherever it now is.
-    expect(held("equipment", { $row: "2", item: "Lift" }, "item")).toBe(false)
-    expect(held("equipment", { item: "Lift" }, "item")).toBe(true)
-
-    const form = amendedForm()
-    form.pages[0].sections[0].widgets[0].show_when = { match: "all", conditions: [{ table: "policy", column: "year", op: "equals", values: ["1900"], field: null, days: 0 }] }
-    expect(amendingSheets(form, OPENED).held("policy", { state: "NY", year: "1900" }, "state")).toBe(true)
+  it("is none where the app gives none", async () => {
+    const price = amendmentPricer(() => Promise.reject(new Error("The pipeline failed.")), OPENED, agreed)
+    await expect(price(form, typed)).rejects.toThrow("The pipeline failed.")
   })
 })
 
@@ -234,28 +239,19 @@ describe("an amendment kept in this browser", () => {
     expect(restored(crewed("values", ["1", "2"]), are, filled)).toEqual({ values: are, dropped: ["crew.name"] })
   })
 
-  it("puts back on a table priced since the cells typed alone, its rows and their index standing", () => {
-    const priced = crewed("typed")
-    priced.schema.tables.at(-1)?.outputs.push(column("cost", { type: "float" }))
-    const back = (crew: Values["crew"]) => restored(priced, are, kept({ ...are, crew }, { on: crewed("typed"), opened: are }))
+  it("puts the rows of a priced table back as any other's, and none of the quote's name", () => {
+    const typed: Values = { ...OPENED, items: [{ ...OPENED.items[1], item_id: "8" }, { item_id: "4", note: "new" }], quote_details: [{ ...OPENED.quote_details[0], quote_name: "Other", expiry_date: "2027-01-31" }] }
 
-    expect(back([{ ...one, berth: "9", name: "Ed" }, two])).toEqual({ values: { ...are, crew: [{ ...one, name: "Ed" }, two] }, dropped: ["crew.berth"] })
-    expect(back([one, two, { berth: "9", name: "Di" }])).toEqual({ values: are, dropped: ["crew.berth", "crew.name"] })
-    expect(back([two])).toEqual({ values: are, dropped: ["crew"] })
+    const back = restored(form, OPENED, kept(typed))
+
+    expect(back.values).toEqual({ ...typed, quote_details: [{ ...OPENED.quote_details[0], expiry_date: "2027-01-31" }] })
+    expect(back.dropped).toHaveLength(1)
   })
 
   it("shows on any sheets everything typed on any others, or names it, and nothing nobody typed", () => {
     const single = amendedForm()
     single.schema.tables.push(table("crew", { inputs: [column("berth"), column("name")] }))
-    const priced = (sheets: FormSpec) => {
-      sheets.schema.tables.at(-1)?.outputs.push(column("cost", { type: "float" }))
-      return sheets
-    }
-    const values = ["1", "99", "2"]
-    const kinds = {
-      typed: crewed("typed"), numbered: since, values: crewed("values", values), other: crewed("values", ["2", "7", "99"]), single, none: amendedForm(),
-      pricedTyped: priced(crewed("typed")), pricedNumbered: priced(crewed("numbered")), pricedValues: priced(crewed("values", values)),
-    }
+    const kinds = { typed: crewed("typed"), numbered: since, values: crewed("values", ["1", "99", "2"]), other: crewed("values", ["2", "7", "99"]), single, none: amendedForm() }
     type Kind = keyof typeof kinds
     /** The crew as the sheets of `kind` open them: of a table of values, those allowed, and of one of one row, that row. */
     const opens = (kind: Kind): Values => {
@@ -263,14 +259,12 @@ describe("an amendment kept in this browser", () => {
       if (kind === "single") return { ...OPENED, crew: [{ berth: "1", name: "Al" }] }
       return kind === "other" ? { ...OPENED, crew: [two] } : are
     }
-    const cell = [[{ ...one, name: "Ed" }, two]]
     const edits: Record<Exclude<Kind, "none">, Values["crew"][]> = {
       typed: [[one, two], [{ ...one, name: "Ed" }, two], [{ ...one, name: "" }, two], [one, { ...two, berth: "3" }], [two], [two, one], [{ berth: "99", name: "Di" }, one, two], [{ ...two, name: "Ed" }, { berth: "7", name: "Di" }]],
       numbered: [[one, two], [{ ...one, name: "Ed" }, two], [two], [two, one], [one, { name: "Di" }, two], [one, two, { name: "Di" }]],
       values: [[one, two], [{ ...one, name: "Ed" }, two], [one, { berth: "99", name: "Di" }, { ...two, name: "" }]],
       other: [[two], [{ ...two, name: "Ed" }, { berth: "7", name: "Di" }], [{ berth: "99", name: "Di" }, two]],
       single: [[{ berth: "1", name: "Al" }], [{ berth: "5", name: "" }]],
-      pricedTyped: cell, pricedNumbered: cell, pricedValues: cell,
     }
     const cells = (row: Record<string, unknown> | undefined) => ["berth", "name"].map((name) => row?.[name] || "")
     for (const [told, typings] of Object.entries(edits) as [Exclude<Kind, "none">, Values["crew"][]][]) {
@@ -299,10 +293,6 @@ describe("an amendment kept in this browser", () => {
           // A row moved where its place is its number is where it was put.
           const moved = told === "numbered" && was.some((row, at) => crew[at]?.$row !== row.$row)
           if (moved && crew.some((row, at) => row.$row !== shown[at]?.$row)) expect(dropped, said).toContain("crew")
-          // The sheets take it, to be typed on and applied.
-          const takes = amendingSheets(kinds[by], opens(by))
-          if (by !== "none") expect(takes.takesRows("crew", shown), said).toBe(true)
-          if (takes.locked.has(columnKey("crew", "berth"))) expect(shown.map((row) => row.berth), said).toEqual(now.map((row) => row.berth))
           // Kept as it now is and put back on the same sheets, it is the same.
           if (by !== "none") expect(restored(kinds[by], opens(by), kept({ ...back.values, crew: shown }, { on: kinds[by], opened: opens(by) })), said).toEqual({ values: back.values, dropped: [] })
         }
@@ -366,7 +356,8 @@ describe("an amendment kept in this browser", () => {
 describe("in words", () => {
   const form = amendedForm()
   const change = (made: Partial<WorkbenchAppQuoteChanged>): WorkbenchAppQuoteChanged => ({ table: "policy", row: null, column: null, before: null, after: null, added: null, removed: null, ...made })
-  const warning = (made: Partial<WorkbenchAppAmendmentWarning>): WorkbenchAppAmendmentWarning => ({ kind: "output", table: "items", column: "premium", rows: [], more: 0, which: null, problem: null, ...made })
+  const premium = change({ table: "transaction_details", column: "full_term_premium", before: "100", after: "120" })
+  const fee = change({ table: "transaction_details", column: "fee", before: "5", after: "10" })
 
   it.each([
     [change({ column: "state", before: "NY", after: "CA" }), "policy · State: NY → CA"],
@@ -377,18 +368,29 @@ describe("in words", () => {
     [change({ table: "items", row: "7", column: "premium", before: "100.1", after: "100.2" }), "items row 7 · Premium: 100.1 → 100.2"],
     // A column the form has lost since.
     [change({ column: "old_name", before: true, after: false }), "policy · Old name: Yes → No"],
+    // What the quote charges, by its column alone.
+    [premium, "Full-term premium: 100.00 → 120.00"],
   ])("says what was changed", (made, said) => {
     expect(changeText(form, made).toLowerCase()).toBe(said.toLowerCase())
   })
 
-  it("says each output that differs, each validation that fails and why there is no price", () => {
-    expect(warningTexts(form, warning({ rows: [{ row: "7", stored: 1200, amended: 1350 }], more: 2 }))).toEqual([
-      "items row 7 · Premium: £1,200 as stored, £1,350 as amended",
-      "items · Premium: 2 more rows",
-    ])
-    const checked = amendedForm()
-    named(checked, "items").outputs.push(column("ok", { type: "bool", validation: true, validation_message: "Refer to a senior" }))
-    expect(warningTexts(checked, warning({ kind: "validation", column: "ok", rows: [{ row: "7", stored: true, amended: false }] }))[0]).toMatch(/^items row 7 · Ok: Refer to a senior$/i)
-    expect(warningTexts(form, warning({ kind: "unpriced", table: null, column: null, which: "amended", problem: "The pipeline failed." }))).toEqual(["No price as amended: The pipeline failed."])
+  it("says what a premium was kept at, and what it came to", () => {
+    expect(keptText(form, premium)).toBe("Full-term premium kept at 100.00, priced at 120.00")
+  })
+
+  const check = (made: Partial<WorkbenchAppAmendmentCheck>): WorkbenchAppAmendmentCheck => ({ charges: [], fails: [], problem: null, ways: ["change", "keep"], confirm: "asked", ...made })
+
+  it.each<[string, Partial<WorkbenchAppAmendmentCheck>, object]>([
+    ["whether to change the premium or keep it", { charges: [premium] }, { title: "Change the premium of M-1/1?", list: ["Full-term premium: 100.00 → 120.00"], confirm: "Change the premium", other: "Keep the premium" }],
+    ["of the fee alone", { charges: [fee] }, { title: "Change the fee of M-1/1?", confirm: "Change the fee", other: "Keep the fee" }],
+    ["of both, with what then fails", { charges: [premium, fee], fails: ["policy.Year must be from 1990 to 2030"] }, { title: "Change the premium and fee of M-1/1?", list: ["Full-term premium: 100.00 → 120.00", "Fee: 5.00 → 10.00", "policy.Year must be from 1990 to 2030"], other: "Keep the premium and fee" }],
+    ["to change it, where it cannot be kept", { charges: [premium], ways: ["change"] }, { confirm: "Change the premium", other: undefined }],
+    ["to keep it, where it cannot be changed", { charges: [premium], ways: ["keep"] }, { title: "Keep the premium of M-1/1?", confirm: "Keep the premium", other: undefined }],
+    ["to keep it, with no price", { problem: "The pipeline failed.", ways: ["keep"] }, { title: "Keep the premium of M-1/1?", list: ["No price with these changes: The pipeline failed."], confirm: "Keep the premium" }],
+    ["to go on, where the premium stands and something fails", { fails: ["policy.Year needs a value"], ways: ["change"] }, { title: "Amend M-1/1?", list: ["policy.Year needs a value"], confirm: "Apply", other: undefined }],
+  ])("asks %s, for a reason", (_, made, asked) => {
+    const question = amendmentQuestion(form, "M-1/1", check(made))
+    expect({ other: undefined, ...question }).toMatchObject(asked)
+    expect(question.reason).toEqual({ label: "Reason" })
   })
 })

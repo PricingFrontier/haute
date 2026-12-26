@@ -57,6 +57,7 @@ const LABEL = `${REFERENCE}/1`
 const OTHER = "MAR-2026-000124"
 const REOPENED_BECAUSE = "The broker asked for a higher limit"
 const UNDONE_BECAUSE = "Bound before the broker agreed"
+const AMENDED_BECAUSE = "The limit was typed wrong"
 
 /** The quote's rows in each of the form's tables and in its activity, as SQLite holds them. */
 function quoteRows() {
@@ -92,9 +93,10 @@ async function makeQuote(page: Page, reference: string, name: string): Promise<v
   await newQuote.getByRole("button", { name: "Create" }).click()
 }
 
-/** The Actions menu of the entry labelled `label` opened once its button is in view: a page that scrolls closes the menu open on it. */
+/** The Actions menu of the entry labelled `label` opened once its button is in view and no message covers it: a page that scrolls, as a click scrolls it from under one, closes the menu open on it. */
 async function openActions(page: Page, label: string): Promise<void> {
   const actions = page.getByRole("button", { name: `Actions for ${label}` })
+  await expect(page.getByTestId("toast-notification")).toHaveCount(0)
   await actions.scrollIntoViewIfNeeded()
   await actions.click()
 }
@@ -238,7 +240,7 @@ test.describe("the underwriter app's quotes", () => {
       ])
     })
 
-    await test.step("marked final again and its details amended, final still and at the same premium", async () => {
+    await test.step("marked final again and a detail amended that moves no premium, final still and nothing asked", async () => {
       await page.getByRole("button", { name: "Mark final" }).click()
       await question.getByRole("button", { name: "Mark final" }).click()
       await page.getByRole("button", { name: "Amend" }).click()
@@ -292,7 +294,7 @@ test.describe("the underwriter app's quotes", () => {
       await expect(page.getByTestId("policy-head")).toBeVisible()
     })
 
-    await test.step("the bound quote's details amended from its policy's page, the price as agreed, and what would change that price asked about first", async () => {
+    await test.step("the bound quote amended from its policy's page, its new premium shown as it is typed and asked about before it is changed", async () => {
       await openActions(page, LABEL)
       await page.getByRole("menuitem", { name: "Amend" }).click()
       await expect(page.getByTestId("quote-amending")).toBeVisible()
@@ -300,25 +302,27 @@ test.describe("the underwriter app's quotes", () => {
 
       await limit.fill("2600")
       await limit.press("Enter")
+      await expect(premium).toHaveText(/^260(\.0+)?$/, { timeout: 60_000 })
       await apply.click()
-      await expect(question).toContainText(`Amend ${LABEL} at the same premium?`)
-      await expect(question).toContainText("260")
+      await expect(question).toContainText(`Change the premium of ${LABEL}?`)
+      await expect(question).toContainText("250.00 → 260.00")
       await page.screenshot({ path: testInfo.outputPath("app-amend-question.png") })
       await question.getByRole("button", { name: "Cancel" }).click()
       await expect(page.getByTestId("quote-amending")).toBeVisible()
+      expect(quoteRows().amounts).toEqual([{ premium_charged: 250, fee_charged: 0, total_charged: 250 }])
 
-      await limit.fill("2500")
-      await limit.press("Enter")
-      await page.getByRole("combobox", { name: "Region" }).selectOption("north")
       await apply.click()
+      await question.getByLabel("Reason").fill(AMENDED_BECAUSE)
+      await question.getByRole("button", { name: "Change the premium" }).click()
       await expect(page.getByText(`Amended ${LABEL}`)).toBeVisible()
       await expect(page.getByTestId("quote-amending")).toHaveCount(0)
       await expect(page.getByTestId("stage-bound")).toBeVisible()
 
       const amended = quoteRows()
-      expect(amended.policy).toEqual([{ quote_reference: REFERENCE, quote_option: 1, limit: 2500, region: "north" }])
-      expect(amended.amounts).toEqual([{ premium_charged: 250, fee_charged: 0, total_charged: 250 }])
-      expect(amended.activity.at(-1)).toEqual({ action: "amended", reason: null })
+      expect(amended.policy).toEqual([{ quote_reference: REFERENCE, quote_option: 1, limit: 2600, region: "south" }])
+      expect(amended.pricing).toEqual([{ quote_reference: REFERENCE, quote_option: 1, premium: 260 }])
+      expect(amended.amounts).toEqual([{ premium_charged: 260, fee_charged: 0, total_charged: 260 }])
+      expect(amended.activity.at(-1)).toEqual({ action: "amended", reason: AMENDED_BECAUSE })
     })
 
     await test.step("the policy changed by an MTA charged for the days left, one amount typed over, then cancelled from inception, all it was charged refunded", async () => {
@@ -350,9 +354,9 @@ test.describe("the underwriter app's quotes", () => {
       await typedToItsCalendar(panel.getByLabel("Effective date", { exact: true }), "2027-05-02")
       await page.keyboard.press("Control+s")
       await expect(page.getByText(`Saved ${REFERENCE}/3`)).toBeVisible({ timeout: 60_000 })
-      // The difference of 100 for 183 of the policy's 365 days.
-      expect(held()).toEqual([{ effective_date: "2027-05-02", total_charged: 50.14 }])
-      await expect(total).toHaveText("50.14")
+      // The difference of 90 from the premium as amended, for 183 of the policy's 365 days.
+      expect(held()).toEqual([{ effective_date: "2027-05-02", total_charged: 45.12 }])
+      await expect(total).toHaveText("45.12")
       await page.screenshot({ path: testInfo.outputPath("app-mta.png") })
       await panel.getByLabel("Premium override").fill("40")
       await panel.getByLabel("Premium override").press("Enter")
@@ -367,21 +371,21 @@ test.describe("the underwriter app's quotes", () => {
       await cancel.getByLabel(/Cancellation reason/).fill("Not wanted")
       await cancel.getByRole("button", { name: "Create" }).click()
       await expect(page.getByTestId("quote-reference")).toHaveText(`${REFERENCE}/4`)
-      await expect(total).toHaveText("290.00", { timeout: 60_000 })
+      await expect(total).toHaveText("300.00", { timeout: 60_000 })
       await page.screenshot({ path: testInfo.outputPath("app-cancellation.png") })
       // Its window's values are what it was made with, so only what it charges is new to save.
-      await panel.getByLabel("Premium override").fill("290")
+      await panel.getByLabel("Premium override").fill("300")
       await panel.getByLabel("Premium override").press("Enter")
       await panel.getByLabel(/Override reason/).fill("In full")
       await panel.getByLabel(/Override reason/).press("Enter")
-      await expect(total).toHaveText("290.00", { timeout: 60_000 })
+      await expect(total).toHaveText("300.00", { timeout: 60_000 })
       await saveAndAction()
 
       const { charged } = readStore({ charged: { sql: "SELECT quote_option, premium_override, premium_charged, total_charged FROM transaction_details WHERE quote_reference = ? AND quote_option <> 2 ORDER BY quote_option", params: [REFERENCE] } })
       expect(charged).toEqual([
-        { quote_option: 1, premium_override: null, premium_charged: 250, total_charged: 250 },
+        { quote_option: 1, premium_override: null, premium_charged: 260, total_charged: 260 },
         { quote_option: 3, premium_override: 40, premium_charged: 40, total_charged: 40 },
-        { quote_option: 4, premium_override: -290, premium_charged: -290, total_charged: -290 },
+        { quote_option: 4, premium_override: -300, premium_charged: -300, total_charged: -300 },
       ])
       await page.goto(`${app.url}/policies/${REFERENCE}`)
       await expect(page.getByTestId("term-1")).toContainText("Cancelled from inception")
@@ -389,8 +393,10 @@ test.describe("the underwriter app's quotes", () => {
       await expect(page.getByTestId(`step-${LABEL}`)).toHaveCount(8)
       await expect(page.getByTestId(`step-${LABEL}`).nth(4)).toContainText(`Reopened: ${REOPENED_BECAUSE}250.00+150.00250.00+150.00`)
       await expect(page.getByTestId(`step-${LABEL}`).nth(6)).toContainText(/Final.*Amended.*250\.00250\.00/)
-      await expect(page.getByTestId(`entry-${REFERENCE}/3`)).toContainText("350.00+100.00290.00+40.00")
-      await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("0.00-290.00")
+      await expect(page.getByTestId(`entry-${LABEL}`)).toContainText(`Amended: ${AMENDED_BECAUSE}`)
+      await expect(page.getByTestId(`entry-${LABEL}`)).toContainText("260.00+10.00260.00+10.00")
+      await expect(page.getByTestId(`entry-${REFERENCE}/3`)).toContainText("350.00+90.00300.00+40.00")
+      await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("0.00-300.00")
       await page.getByTestId(`entry-${REFERENCE}/4`).scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath("app-policy.png") })
 

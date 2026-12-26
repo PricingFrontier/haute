@@ -1,6 +1,6 @@
 # MTAs and Cancellations
 
-Once a quote is bound it is a policy, and the policy can change before it expires. A mid-term adjustment (MTA), also called an endorsement, changes what it covers from a day. A cancellation ends it on a day. Underwriters make both in the [app](underwriter-app.md#mtas-and-cancellations). Soon after binding, a detail that doesn't change the premium can be [amended](underwriter-app.md#amending-a-quote) instead.
+Once a quote is bound it is a policy, and the policy can change before it expires. A mid-term adjustment (MTA), also called an endorsement, changes what it covers from a day. A cancellation ends it on a day. Underwriters make both in the [app](underwriter-app.md#mtas-and-cancellations). Soon after binding, a policy that was bound wrong can be [amended](underwriter-app.md#amending-a-quote) instead.
 
 Your pipeline prices the policy for its **full term**, the same way for a new quote, a renewal and an MTA. Haute works out what each one charges or refunds. You build nothing for the days left, the refund or the version before.
 

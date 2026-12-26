@@ -89,7 +89,6 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
     quoted: form.schema,
     readOnly: !editing,
     locked,
-    fixedRows: NOTHING_LOCKED,
     appSet: NOTHING_LOCKED,
     // A quote not made yet is exported nowhere.
     exportCells: null,

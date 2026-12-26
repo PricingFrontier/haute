@@ -1,13 +1,13 @@
 """What an amendment changes of a quote (specs/workbench, Amend).
 
-An amendment sends the sheets back as they were opened, with its details changed, and keeps
-the price the quote has. :func:`amended` compares them with the rows stored, once, and gives
-the one list of changes that the amendment is checked by, priced as, written from and
-remembered by. A row of a many-row table is told by its stored index, which the sheets carry with
-it (:data:`haute._quote_store._rows.ROW_KEY`), so one taken off the top of a numbered table is
-one row off and not every row changed. :func:`write` writes the changes and no other cell, a row
-that takes another index moved rather than written again, so what the store holds of it outside
-the form stays.
+An amendment sends the sheets back as they were opened, with its details changed.
+:func:`amended` compares them with the rows stored, once, and gives the one list of changes that
+the amendment is checked by and remembered by. A row of a many-row table is told by its stored
+index, which the sheets carry with it (:data:`haute._quote_store._rows.ROW_KEY`), so one taken off
+the top of a numbered table is one row off and not every row changed. A quote given a new price is
+written whole, as a save writes it; for one that keeps the price it has, :func:`write` writes the
+changes and no other cell, a row that takes another index moved rather than written again, so all
+the store holds of that price stays, what the form no longer holds of it too.
 """
 
 from __future__ import annotations
@@ -38,12 +38,10 @@ from haute._workbench_checks import Check, CheckKind, broken_rules, check_text
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
-    VERSION_DETAILS,
     FormSpec,
     SchemaColumn,
     SchemaTable,
     cancels,
-    column_label,
     kept_whole,
     managed_details,
     renewal_details,
@@ -68,15 +66,23 @@ class TableWrites:
     moved: list[tuple[Any, Any]] = field(default_factory=list)
     added: Rows = field(default_factory=list)
 
+    @property
+    def rearranged(self) -> bool:
+        """Whether the table is left with other rows, or one of its rows under another index."""
+        return bool(self.removed or self.moved or self.added)
+
 
 @dataclass(frozen=True, slots=True)
 class Amended:
-    """An amendment worked out: its *changes* as the history keeps them, in the form's order,
-    every table's *rows* with them made, and what each table's *writes* are."""
+    """An amendment worked out: its *changes* as the history keeps them, in the form's order;
+    each cell it leaves hidden that holds a value, which a quote written whole is *cleared* of, a
+    change too; what each table's *writes* are where the quote keeps the price it has; and whether
+    it *keeps* each priced row, so that price is still of the rows it would be left with."""
 
     changes: list[Change]
-    rows: dict[str, Rows]
+    cleared: list[Change]
     writes: dict[str, TableWrites]
+    keeps: bool
 
 
 def amended(
@@ -86,25 +92,20 @@ def amended(
     rows: Mapping[str, Rows],
     values: Values,
     kept: KeptColumns,
-    *,
-    instead: str,
 ) -> Amended:
     """The amendment *values*, sent back from the sheets the quote *label*, which *renews* or
-    not, was opened to amend on, makes of its stored *rows*. Refused, with nothing to write,
-    when it changes the quote's name, its dates or that one that does is a renewal; adds, takes
-    off or renames a row whose price is kept beside it, which is done *instead* by what prices
-    it again; holds a changed value that is not its column's or breaks a rule of it; or changes
-    nothing."""
+    not, was opened to amend on, makes of its stored *rows*, whatever they hold of what the app
+    sets and Haute works out. Refused, with nothing to write, when it holds a changed value that
+    is not its column's or breaks a rule of it, or changes nothing."""
     opened, _ = cells(form, rows, kept, keyed=True)
     sent = {
         **values,
-        QUOTE_DETAILS_NAME: [_details(form, label, renews, opened, values)],
+        QUOTE_DETAILS_NAME: [_details(form, renews, opened, values)],
         TRANSACTION_NAME: [_transaction(opened, values)],
     }
     comparison = _Comparison(
         form=form,
         label=label,
-        instead=instead,
         was_hidden=visibility(form, opened).hidden,
         hidden=visibility(form, sent).hidden,
         cancelled=cancels(sent),
@@ -113,7 +114,6 @@ def amended(
     identity = (details[form.reference], int(details[QUOTE_OPTION]))
     typed = input_rows(form, sent, identity, kept)
     places = sheet_places(form, sent)
-    after = {name: list(held) for name, held in rows.items()}
     writes: dict[str, TableWrites] = {}
     for table in form.data_schema.tables:
         if not table.has_inputs:
@@ -122,33 +122,26 @@ def amended(
         held, now = rows.get(name, []), typed[name]
         before, asked = opened.get(name, []), sent.get(name) or []
         if table.rows == "one":
-            made, written = comparison.one_row(table, held, now[0], before, asked)
+            writes[name] = comparison.one_row(table, held, now[0], before, asked)
         else:
-            made, written = comparison.many_rows(table, held, now, places[name], before, asked)
-        after[name] = made
-        writes[name] = written
+            writes[name] = comparison.many_rows(table, held, now, places[name], before, asked)
     comparison.refuse_broken()
     if not comparison.changes:
         raise QuoteStoreError(f"Nothing of {label} has changed, so there is nothing to amend.")
-    return Amended(comparison.changes, after, writes)
+    keeps = not any(
+        table.has_outputs and writes[table.name].rearranged
+        for table in form.data_schema.tables
+        if table.has_inputs
+    )
+    return Amended(comparison.changes, comparison.cleared, writes, keeps)
 
 
-def _details(
-    form: FormSpec, label: str, renews: bool, opened: Values, values: Values
-) -> dict[str, Any]:
-    """The ``quote_details`` row an amendment sends, what the app sets as it was opened; refused
-    when it holds another name or date, or unticks that an entry that *renews* is a renewal."""
+def _details(form: FormSpec, renews: bool, opened: Values, values: Values) -> dict[str, Any]:
+    """The ``quote_details`` row an amendment sends, what no write takes from a page as it was
+    opened: what the app sets, the quote's name, and that one that *renews* is a renewal."""
     [held] = opened.get(QUOTE_DETAILS_NAME) or [{}]
     sent = next(iter(values.get(QUOTE_DETAILS_NAME) or []), {})
-
-    def changed(names: Iterable[str]) -> bool:
-        return any(_entered(sent.get(name)) != _entered(held.get(name)) for name in names)
-
-    if changed(VERSION_DETAILS):
-        raise QuoteStoreError(f"An amendment changes neither the name of {label} nor its dates.")
-    if changed(ticked := renewal_details(renews)):
-        raise QuoteStoreError(f"{label} was made with Renew, so it is a renewal.")
-    aside = {*managed_details(form.reference), *VERSION_DETAILS, *ticked}
+    aside = {*managed_details(form.reference), "quote_name", *renewal_details(renews)}
     return {
         **{name: cell for name, cell in sent.items() if name not in aside},
         **{name: cell for name, cell in held.items() if name in aside},
@@ -196,30 +189,29 @@ class _Comparison:
 
     form: FormSpec
     label: str
-    #: What prices the quote again, where a change would move the price of a row.
-    instead: str
     #: The input columns the sheets hide for the values stored, and for those sent.
     was_hidden: Collection[tuple[str, str]]
     hidden: Collection[tuple[str, str]]
     #: Whether the quote is a cancellation, which gains no row of a value allowed since.
     cancelled: bool
     changes: list[Change] = field(default_factory=list)
+    cleared: list[Change] = field(default_factory=list)
     broken: dict[tuple[CheckKind, str, str], list[str]] = field(default_factory=dict)
 
     def one_row(
         self, table: SchemaTable, held: Rows, now: Mapping[str, Any], before: Any, asked: Any
-    ) -> tuple[Rows, TableWrites]:
-        """A one-row *table*'s row after, and what is written of it: its cells changed, or the
-        row *now* where the store *held* none."""
+    ) -> TableWrites:
+        """What is written of a one-row *table*: its row's cells changed, or the row *now* where
+        the store *held* none."""
         stored = held[0] if held else {}
         changed = self._cells(
             table, None, stored, now, next(iter(before), {}), next(iter(asked), {})
         )
         if not changed:
-            return held, TableWrites()
+            return TableWrites()
         if not held:
-            return [dict(now)], TableWrites(added=[dict(now)])
-        return [{**stored, **changed}], TableWrites(cells=[(None, changed)])
+            return TableWrites(added=[dict(now)])
+        return TableWrites(cells=[(None, changed)])
 
     def many_rows(
         self,
@@ -229,10 +221,10 @@ class _Comparison:
         places: Sequence[int],
         before: Any,
         asked: Any,
-    ) -> tuple[Rows, TableWrites]:
-        """A many-row *table*'s rows after, and what is written of them. *now* are the rows the
-        sheets send, each at its place of *places*, *before* and *asked* the sheets' as they were
-        opened and as they are sent."""
+    ) -> TableWrites:
+        """What is written of a many-row *table*. *now* are the rows the sheets send, each at its
+        place of *places*, *before* and *asked* the sheets' as they were opened and as they are
+        sent."""
         index = table.index
         assert index is not None
         on_sheet = {
@@ -254,7 +246,6 @@ class _Comparison:
         rows = sorted(filled.items())
         stands = _matched(index, rows, sheet, on_sheet)
         written = TableWrites()
-        after: Rows = []
         moved: list[tuple[Any, Any]] = []
         for (place, row), key in zip(rows, stands, strict=True):
             if key is None:
@@ -263,7 +254,6 @@ class _Comparison:
                     continue
                 self._add(table, index, row)
                 written.added.append(row)
-                after.append(row)
                 continue
             was_at, stored = on_sheet[key]
             sent, was = sheet[place - 1], opened[key]
@@ -276,9 +266,8 @@ class _Comparison:
             elif _entered(sent.get(index.name)) != _entered(was.get(index.name)):
                 new = row[index.name]
                 if new != old:
-                    self._change(table, key, index, old, new)
+                    self.changes.append(_change(table, key, index, old, new))
             changed = {} if row is stored else self._cells(table, key, stored, row, was, sent)
-            after.append({**stored, **changed, index.name: new})
             if changed:
                 written.cells.append((old, changed))
             if new != old:
@@ -290,17 +279,10 @@ class _Comparison:
                     {"table": table.name, "row": key, "removed": self._whole(table, stored)}
                 )
                 written.removed.append(stored[index.name])
-        if table.has_outputs and (written.added or written.removed or moved):
-            raise QuoteNotReadyError(
-                f"The rows of {table.name} are priced, so an amendment of {self.label} adds "
-                "none, takes none off and changes no row's "
-                f"{column_label(index)}: {self.instead} instead."
-            )
-        keys = {row[index.name] for row in (*held, *after)}
-        written.moved = list(_in_order(moved, keys))
         # A row the form no longer allows opened on no sheet, and stays as it is.
-        left = [row for row in held if row_key(row[index.name]) not in on_sheet]
-        return [*after, *left], written
+        keys = {row[index.name] for row in (*held, *written.added)} | {new for _, new in moved}
+        written.moved = list(_in_order(moved, keys))
+        return written
 
     def _refuse_strangers(
         self, table: SchemaTable, sheet: Iterable[Mapping[str, Any]], held: Collection[str]
@@ -333,14 +315,18 @@ class _Comparison:
     ) -> dict[str, Any]:
         """The cells of a row the amendment changes, by column, each by its value after: the
         *stored* row, *now* the values the sheets send for it, *was* and *sent* its cells as it
-        was opened and as it is sent. One the sheets hide is left alone, and one they did not
+        was opened and as it is sent. One the sheets hide is no change of it, and one they did not
         show before is written as a save would write it, whatever was entered."""
         changed: dict[str, Any] = {}
         for column in table.own_inputs:
             named = (table.name, column.name)
             # Haute's own are the quote's whatever the sheets hide.
             whole = kept_whole(*named)
-            if column.index or (not whole and named in self.hidden):
+            if column.index:
+                continue
+            if not whole and named in self.hidden:
+                if stored.get(column.name) is not None:
+                    self.cleared.append(_change(table, key, column, stored[column.name], None))
                 continue
             appeared = not whole and named in self.was_hidden
             if not appeared and _entered(sent.get(column.name)) == _entered(was.get(column.name)):
@@ -348,7 +334,7 @@ class _Comparison:
             before, after = stored.get(column.name), now.get(column.name)
             if after != before:
                 changed[column.name] = after
-                self._change(table, key, column, before, after)
+                self.changes.append(_change(table, key, column, before, after))
             elif not appeared:
                 continue
             self._check(table, key, column, after)
@@ -360,19 +346,6 @@ class _Comparison:
         for column in table.own_inputs:
             if not column.index and (table.name, column.name) not in self.hidden:
                 self._check(table, key, column, row.get(column.name))
-
-    def _change(
-        self, table: SchemaTable, key: str | None, column: SchemaColumn, before: Any, after: Any
-    ) -> None:
-        self.changes.append(
-            {
-                "table": table.name,
-                "row": key,
-                "column": column.name,
-                "before": _json(before),
-                "after": _json(after),
-            }
-        )
 
     def _whole(self, table: SchemaTable, row: Mapping[str, Any]) -> dict[str, Any]:
         """All a *row* holds but its quote's identity, by column, the store's columns the form no
@@ -398,6 +371,18 @@ class _Comparison:
             raise QuoteNotReadyError(
                 f"{self.label} cannot be amended so: " + "; ".join(failing) + ".", failing=failing
             )
+
+
+def _change(
+    table: SchemaTable, key: str | None, column: SchemaColumn, before: Any, after: Any
+) -> Change:
+    return {
+        "table": table.name,
+        "row": key,
+        "column": column.name,
+        "before": _json(before),
+        "after": _json(after),
+    }
 
 
 def _matched(

@@ -10,9 +10,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 
+from haute._quote_store._amend_check import AmendmentAnswer, AmendmentCheck
 from haute._quote_store._book import (
     ActivityEntry,
-    Amendment,
     AppQuote,
     OpenQuote,
     Policy,
@@ -103,8 +103,9 @@ def open_book(
 __all__ = [
     "HOST_VARIABLES",
     "ActivityEntry",
+    "AmendmentAnswer",
+    "AmendmentCheck",
     "AppQuote",
-    "Amendment",
     "EntryStep",
     "MisfitCell",
     "OpenQuote",

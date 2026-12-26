@@ -91,7 +91,7 @@ Out of scope:
   bound quote in the underwriter app
   ([WB-11](../roadmap/workbench.md#wb-11--exports-from-templates)).
 - Of a policy: a change dated before one already made; undoing an amendment, which another corrects, or any entry but the
-  current version; reinstating a policy cancelled; changing the policy's period; a policy
+  current version; reinstating a policy cancelled; changing the policy's period from a day; a policy
   bound outside the workbench; carrying what was typed on an entry gone out of date onto a new
   one; fields of a cancellation beyond its date, its reason and what it charges; an amount for each
   vessel or other row; short-period scales and minimum retained premiums that Haute works out; an
@@ -3032,8 +3032,8 @@ Out of scope:
   a change's from the version it changes, so that under its premium charged is its own charge. An
   MTA's full-term premium differs from the one that version holds, as the rows read, and not from
   what its details price at on the MTA's rates, which its charge is worked out from. The
-  premiums are what the entry's tables hold and, on a row a save has written over since, what the
-  history kept of the save it held, blank where it kept nothing. A row the entry has moved on from
+  premiums are what the entry's tables hold and, on a row a save or an amendment has written over
+  since, what the history kept of what it held, blank where it kept nothing. A row the entry has moved on from
   says no more, as the history holds no more of it, and opens nothing. One whose stage was changed
   with SQL, or whose history says nothing of it, still has its row as it stands.
 - **A quote in the app.** A quote opens to read at `/quotes/{reference}/{option}`, the
@@ -3225,25 +3225,30 @@ Out of scope:
   priced or saved, naming each table and column that does not fit. One who may only read quotes is offered nothing that changes them: no
   New quote on the Quotes page, nothing but Read and Copy link on a policy's, and every
   quote read only, saying that changing it needs the app's edit role.
-- **Amending a quote in the app.** Amend changes a quote's details without changing its premium.
-  It is on the bar of a quote opened to edit that is final or bound, and off on a bound one,
-  saying why, once a later version of the term stands or the days the project gives have passed
-  since it was bound. Pressed, it reads the quote again and its sheets take typing. The bar then says Amending, with
+- **Amending a quote in the app.** Amend changes a quote that is final or bound, its premium too, and
+  leaves it at its stage. It is on the bar of a quote opened to edit that is final or bound, and off
+  on a bound one, saying why, once a later version of the term stands or the days the project gives
+  have passed since it was bound. Pressed, it reads the quote again and its sheets take typing as a
+  draft's do, rows, Imports and the marks on what breaks a rule among it: what the app sets and the
+  quote's name alone take none, nor, on one made with Renew, that it is a renewal. The bar then says
+  Amending, with
   Apply in Save's place, which Ctrl+S presses, and Cancel in place of Amend, Bind, Reopen and
-  either Undo, and every other change of the quote is off. Nothing is priced as it is typed:
-  the prices on the sheets are the stored ones throughout. What no amendment changes takes
-  no typing: what the app sets, the quote's name and its policy dates, and, in a many-row table
-  that holds outputs, the index, whose rows are neither added nor taken off, a gap between its
-  numbered rows among them. Only a cell the
-  amendment changes is marked for breaking a rule of its column, and `validation_passed` stays
-  as it was stored. No Import runs, as its rows would be none of the rows stored, and no Export,
-  as the sheets hold what the store does not. A notice names each MTA and cancellation at
+  either Undo, and every other change of the quote is off, its Exports too, as the sheets hold what
+  the store does not. A notice names each MTA and cancellation at
   quote that the amendment will leave out of date.
-  Apply is off, saying why, until something is changed. Where the server warns, a question lists each warning, an output with its value as
-  stored and as amended, and asks for a reason: Apply writes it at the price stored, and
-  Cancel goes back to the sheets as they were typed. Where it refuses, as it does a final quote
+  The quote is priced as it is typed, on the running release, and the sheets show that price, but for
+  one that only the rates have moved. Where what is typed comes to another premium or fee than the
+  quote has, the quote as it is stored is priced too, once, and while the two come to the same the
+  sheets go on showing the price the quote has, which it will keep. So an address put right on a
+  policy sold at older rates never seems to change its premium.
+  Apply is off, saying why, until something is changed. Where the changes move the premium or the
+  fee, a question shows each as it is and as it would be, with what would then fail, and offers
+  Change the premium and Keep the premium, or the one of them the quote can take. Where they move
+  neither and something then fails, it lists that and offers Apply. Both ask for a reason, and
+  Cancel goes back to the sheets as they were typed. Where the server refuses, as it does a final quote
   details it could not be marked final with, the page says why whole and keeps what was typed. Applied, the
-  quote is read as it now stands. Cancel on the bar asks first when anything was typed.
+  quote is read as it now stands. Cancel on the bar puts the quote's own price back, and asks first
+  when anything was typed.
   What is typed is kept in the browser as unsaved values are, marked as an amendment, with what its sheets opened with, so what was typed is told from what was there.
   Opened to edit again, the quote offers it back and is amended again: the cells typed, the rows
   added and the rows taken off are put back on the sheets as they open now, and everything else is
@@ -3252,16 +3257,16 @@ Out of scope:
   as the quote has them. What was typed into a column or a row the sheets no longer show is named
   and left out. Rows go back as rows, added, taken off or moved, only on a table that tells its
   rows apart as it did, by an index typed, by an index's allowed values, each with a row of its own,
-  or by their numbers, which are their places, where those are the same, and whose rows an
-  amendment can change; on any other, one priced since among them, they are named and left out, the
-  cells typed on the rows it still has going back. One typed over
+  or by their numbers, which are their places, where those are the same; on any other they are
+  named and left out, the cells typed on the rows it still has going back. One typed over
   contents the quote no longer has is only discarded, its rows being those of other contents.
   An amendment whose answer was lost may have been made, so it is sent again as it was, as a
   save is: until it is answered its sheets take no typing, Cancel is off and Apply sends that
   one, and after a reload the quote offers it back to send again or discard. One the quote moved
   on from is refused with the newest offered and, unlike a save, no new quote made of it.
-  History shows an amendment's reason, each cell changed with both values,
-  each row added or taken off, and what was warned of.
+  History shows an amendment's reason, each cell changed with both values, the premium and the fee
+  among them, each row added or taken off, and, marked, a premium or a fee kept beside what it was
+  priced at, what then failed, and why there was no price.
 - **Shown when.** A sheet, a section, a component, or a Table's column or a Collection's
   field, with conditions shows only while they
   hold on the values typed into the sheets: a new quote's defaults alone while building, and in
@@ -3847,7 +3852,8 @@ Out of scope:
   reopened, bound, actioned, undone, declined, not taken up, amended, noted, exported), holding who did it and when, the quote's
   version after it (for an export the version exported, and for a note none), its operation
   key, and the reason, note, assignee or pricing release it carried, and in `changes` what an
-  amendment changed (Amend, below) or what a quote undone held (Undo, below), JSON text;
+  amendment changed (Amend, below) or what a quote undone, or given a new price by one, held
+  (Undo, below), JSON text;
   nothing changes or removes a row. Haute writes no other table. `quote_details` also holds the store's own
   columns, which the schema editor does not list and no request or frame
   holds: `quote_version`, which every write but a note moves on; `saved_at` and `saved_by`,
@@ -3873,10 +3879,11 @@ Out of scope:
   request holds, so changing them never leaves a stored price its stored inputs no longer
   give, and so is `validation_passed`, which is read from the price and never an input to
   it: whether the quote as last saved passes every check marking it final, or actioning it,
-  makes, set by the store as it writes the quote's rows (a new quote's and each save's), from
+  makes, set by the store as it writes the quote's rows (a new quote's, each save's and those of an
+  amendment that gives the quote a new price), from
   those rows read back as marking final reads them, so a quote that can be marked final or
   actioned says true and one that cannot for a check says false; nothing else changes it, an
-  amendment neither, whose entry passed when it was agreed, so a quote saved
+  amendment that keeps the price neither, whose entry passed when that was agreed, so a quote saved
   before the column was added holds none until its next save, and one final since before
   then, which takes no save, holds none unless whoever adds the column sets it in SQL
   (true for each final quote, which passed the checks to become one). Preview and the app
@@ -3975,7 +3982,7 @@ Out of scope:
   The earliest day is the later of the source's inception and, when it is an MTA, its own
   effective date, so changes are dated in the order they are made. An amendment has no date
   and holds none back. A
-  final quote takes no save. Amend changes its details at the price it has, and it stays final;
+  final quote takes no save. Amend changes it, its price too, and it stays final;
   Reopen takes it back to draft, giving a reason, and its next
   save overwrites what was offered. Assigning works in every stage, and archiving in draft,
   final, the closed stages and quote, and each changes the quote's details alone, its values and
@@ -4093,7 +4100,8 @@ Out of scope:
   activity row keeps in `changes`, as JSON text under `held`, every row the entry held, by table,
   as it stood: every column the database holds, one the form has dropped since among them, as a
   dropped output's value stays only until the next save. While it is bound or actioned nothing changes it but an amendment, which keeps
-  what it changed, so from the two what was agreed on any day can be told. The page shows none of
+  each detail it changed and, where it gave the quote a new price, every row it held as an Undo does,
+  so from the two what was agreed on any day can be told, its prices too. The page shows none of
   it: it is for whoever reads the database. It is refused, naming the entry, while one not archived rests on it: an MTA or a
   cancellation made from it, any entry of the next term, or any entry of a reference that a
   renewal of it took, so an alternative of that renewal counts though the renewal
@@ -4109,20 +4117,20 @@ Out of scope:
   not stop a policy being renewed. A final option can be renewed too, so a
   renewal restored, or made, after the Undo of a Bind is one of a final quote.
 
-  Amend changes what an entry holds and not what it costs: an address, a name, a clause. It has
+  Amend puts right a quote already final or bound: an address, a limit typed wrong, a vessel left
+  off, and the premium with them (decided 2026-12-26). It has
   no effective date (decided 2026-12-24): it corrects what the entry has said since its own, and a
   change of the policy from a day is an MTA. Two entries take one (decided 2026-12-26). A final
   quote does, beside a bound option too, as it takes a Reopen. So does a bound quote its term
   still stands at, for the days the form's `amend_days` gives, 30 unless the project sets another
-  number: any later change of the policy is an MTA, which can be made before then too, as one
-  that moves the premium has to be. The days are each 24 hours by the store's clock, so no time zone
+  number: any later change of the policy is an MTA, which can be made before then too. The days are
+  each 24 hours by the store's clock, so no time zone
   comes into it and 0 is no time at all, from the moment the quote was last bound, whatever
   amended it since. They are counted as the quote is opened to amend, as the amendment is worked
   out and as it is written, and a quote whose history does not say when it was bound, as SQL can
   leave one, takes none. An MTA actioned takes none either: another MTA changes it, or its Undo.
-  The entry keeps its
-  stage, so a final quote stays final, its
-  outputs, what it charges, the release that priced it and who saved it and when. Its version
+  The entry keeps its stage, so a final quote stays final, and who saved it and when. It is given a
+  new price or keeps the one it has, below. Its version
   and its `content_version` move on, so an MTA or a cancellation at quote made of it is out of date,
   which the app says before the amendment is made, naming them.
 
@@ -4140,55 +4148,74 @@ Out of scope:
   - A cell is changed when its text is not what the stored value reads as, and the value it
     types to is not the one stored. So a number typed again with its separators changes
     nothing, and nor does a stored value the form reads otherwise than it is held.
-  - A cell the sheets hide, for the values as amended, is left as it is stored. That holds for
-    one the amendment itself hides, which the price stored was made with. One it shows is
+  - A cell the sheets hide, for the values as amended, is no change of theirs. An entry given a new
+    price is written whole, which clears it as a save would, and the history lists it then; one that
+    keeps its price keeps it too, as that price was made with it. One the amendment shows is
     written as a save would write it, its default or false for a box left unticked, and is
     checked as a changed cell is.
-  - What the sheets cannot hold is left as it is: a row the form no longer allows, and the
+  - What the sheets cannot hold is no change either: a row the form no longer allows, and the
     columns of the store the form does not hold, which stay with their row. What the app sets
-    of the quote is taken as stored, whatever the page sends, and so is what no one types on a
+    of the quote, its name, and on one made with Renew that it is a renewal, are taken as stored,
+    whatever the page sends, and so is what no one types on a
     quote, what a change is and what it charges.
 
   *What refuses one*, before anything is priced: a changed
   cell, or a cell of an added row, whose value is not of its column's type or breaks a rule of
-  its column, each named; a change to the quote's name, its policy dates or that one made with
-  Renew is a renewal; a typed index left blank or on two rows; in a table that holds outputs, a row added,
-  taken off or given another index, since the row's price would go with it, and a priced
-  item added or taken off is an MTA, or of a final quote a Reopen; the entry having moved on since it was opened; and
+  its column, each named; a typed index left blank or on two rows; on a bound quote, policy dates it
+  could not have been bound with, as Bind would say, or any other at all once the next term is
+  bound, which begins as this one ends; the entry having moved on since it was opened; and
   nothing changed. A field left alone is not checked, so one made required since stops
-  nothing.
+  nothing. The dates of a final quote are checked as it is bound.
 
-  *What it warns of.* The entry is priced twice on the running release, as stored and as
-  amended, and neither price is kept. The two differ by the list of changes alone: both have
-  the entry's own dates and its own rating date. The amendment warns of the full-term premium, or of
-  the fee, that differs between them, with both values; of a validation that passes as
-  stored and fails as amended, in how many rows and with the first of them; and of a price that cannot be made, with why, whether the sheets, the
-  pipeline or its time ran out, though not of an app too busy to price, which is an error to
-  try again. With no warning it is written at once. With any, nothing is written: the
-  underwriter goes back, or gives a reason and applies it at the price stored. It is a warning
-  and no refusal as the comparison proves nothing on its own: a factor under a minimum premium
-  moves nothing. A final quote alone is refused what Mark final would refuse, as Bind makes no
-  check again: a validation that would fail, or no premium at all, each named, saying to reopen
-  it, and a price that cannot be made, with why. No other output is listed or asked about (decided 2026-12-24): one change of a
-  limit moves dozens of figures the premium is made of, and the price agreed is what is charged.
+  *What it does to the price.* The entry is priced twice on the running release, as amended and as
+  stored, each on its own rating date, so what the changes do is told from what only the rates have
+  done since. What is compared is the full-term premium and the fee, each as rounded to be charged,
+  and the checks Mark final makes. No other output is listed or asked about (decided 2026-12-24):
+  one change of a limit moves dozens of figures the premium is made of, and the premium is what was
+  agreed.
 
-  Confirming does not price again, as an output that holds the time would then differ for ever.
-  The answer that warned holds the warnings as text the server signs, under a secret of its own
-  process, for the entry, its version and the changes. The confirmation
-  sends the same amendment and that text back with the reason, and one whose signature is not
-  of that amendment is refused, to be checked again. So the history never holds a warning
-  made of other changes, and an app restarted between the two, on this release or another,
-  asks again.
+  | As amended, the quote | What happens |
+  |---|---|
+  | Comes to the premium and the fee it has, or to those it comes to as stored, only the rates having moved | It is made at once, at the premium and the fee it has. Where the changes break a check, what then fails is asked about first |
+  | Comes to another premium or fee | It is asked first: **change** it, the new one being the whole quote on the running release, or **keep** it |
+  | Has no price, whether the sheets, the pipeline or its time ran out | A bound quote is asked first and keeps the price it has, where it can. A final one is refused, saying why |
+
+  - *Changing it* writes the entry whole, as a save writes it: its details, its outputs, what it
+    charges and the release that priced it. It is what an amendment that moves nothing does too,
+    where the quote would come to what it has and fail nothing but what the changes break, so its
+    other outputs are of its details as they now stand. It cannot be done while a row the form no
+    longer allows is stored, which the sheets do not hold and a write whole would drop: the row is
+    named and the price can only be kept.
+  - *Keeping it* writes the cells and the rows changed and nothing else, so every output, the
+    charges and the release that priced it stay. It cannot be done where a table that holds
+    outputs has a row added, taken off or given another index, as the price kept is of the rows it
+    had: there a premium that only the rates have moved is asked about too, to be changed.
+  - *A final quote* stays fit to bind, as Bind makes no check again: a new price is taken only where
+    it passes every check, and one kept only where the changes break none. An amendment with
+    neither way left is refused, naming what would not pass, saying to reopen the quote. A bound
+    quote is the policy whatever it now fails, so what fails is asked about.
+  - *A check the changes break* is one that fails as amended and not as stored, or on rows it did not
+    fail on, so what the rates alone have done since is not laid at the amendment's door.
+  - *An app too busy to price* is an error to try again, and says nothing of the quote.
+
+  What is asked is answered with the way chosen and a reason. The question carries a digest of what
+  it asks: the changes, both premiums and both fees, what fails, whether there was a price and the
+  ways offered. The amendment is sent again with it, and priced again: one that would now be asked
+  something else, as after a release between the two, is asked anew. So the history never says that
+  someone agreed to a premium they were not shown.
 
   *What it writes*, in one transaction that finds the entry at the version opened and still one
-  that takes an amendment: each changed cell, each row added or taken off, and the index of
-  each row that moved, and no other cell of any table. A row of a numbered index moves up as
-  one above it is taken off, which is no change and is not listed. With them go
+  that takes an amendment, is what the way it is made says, above. A row of a numbered index moves up as
+  one above it is taken off, which is no change and is not listed. With it go
   `modified_date`, `modified_by` and `haute_version`, and an activity row, `amended`, holding
-  the reason where one was given, and as JSON text in `changes` each cell
+  the reason where one was given, for a new price the release that priced it and what it charges as
+  a save's row holds them, and as JSON text in `changes` each cell
   changed, by its table, its row's index as it was before, its column and its values before and
-  after, null for none; each row added or taken off, whole; and what was warned of. The tables
-  hold the newest details alone, and `changes` the earlier.
+  after, null for none, the premium and the fee it moved among them; each row added or taken off,
+  whole; the premium and the fee it kept, beside what they were priced at; what then failed; and why
+  there was no price. One that gave the entry a new price keeps there too, under `held` as an Undo
+  does (below), every row the entry held, since a write of it whole leaves none of the prices it had.
+  The tables hold the newest details alone, and `changes` the earlier.
 
   Two of these at once leave what one after the other would. Every write of a quote the
   store keeps, a save and a note among them, and making a quote from another are each one
@@ -4648,7 +4675,7 @@ reads or writes the table goes by it:
 | In a request | Yes | No | No |
 | Port | None | `transaction_details_output` | None |
 | A save writes | What the page sent | What was priced | The server's sums, whatever the page sent |
-| Amend | Leaves it | Leaves it | Leaves it |
+| Amend | Leaves it | As a save, where the quote is given a new price; else leaves it | As a save, where the quote is given a new price; else leaves it |
 | On the sheets, in an export and in a quote opened again | As an input | As an output, none while the quote holds no price | As an input, so a cancellation shows them with no price |
 
 Haute's columns are kept whole whatever the sheets hide, as `quote_details`' are: the panel above the
@@ -4917,7 +4944,8 @@ has no price to wait for. The charges rest on the version being changed as it wa
 that version moved on is refused as out of date, so a charge never rests on one that has.
 
 **An entry holds its amounts while its row's `total_charged` is filled**, and nothing else says so: every
-save writes the row whole, an unpriced one empty, and an amendment changes none of them. A save that
+save writes the row whole, an unpriced one empty. An amendment writes it whole with a new price, which
+always fills it, and leaves it alone where the price is kept. A save that
 passes the checks below always fills it, so every bound and actioned entry has it.
 
 The version a change is priced from, `haute_previous`, is read from the store in one transaction: the
@@ -4943,10 +4971,11 @@ to. The view's copy makes the same.
 | Mark final | The outputs held, beside what it needs of any quote |
 | Bind | Refused while the quote holds no amounts from its last save: one marked final before Haute kept them, or saved since by a Haute that keeps none, which leaves the amounts of the save before. "ABC-1/1 holds no amounts from its last save: reopen it, then save it and mark it final again." The server's refusal alone says it: the page does not grey Bind for what no save leaves |
 | Action | In date and passing its checks; an MTA priced on the running release; a cancellation needs no release's price |
-| Amend | Prices what is stored and what is typed, on the quote's own rating date. None of the amounts changes |
+| Amend | Prices what is typed and what is stored, each on its own rating date. The amounts are those of the new price, or, where that is kept, as they were |
 | Undo | The amounts are kept |
 
-*What the history keeps.* A save's row of `haute_activity` holds in `charge`, JSON text, the Haute version
+*What the history keeps.* A save's row of `haute_activity`, and that of an amendment that gives the quote
+a new price, holds in `charge`, JSON text, the Haute version
 that did the sums, since a quote's own `haute_version` is that of its latest change, and what was worked
 out: the rates chosen and their rating date, days and days left, the premium's old and new or why not,
 Haute's own figure and what was typed over it, the reason, the fee, the term's charges, the total and the
@@ -5379,17 +5408,28 @@ form's file is refused, naming it.
   A renewal of a policy the app doesn't hold is a new quote, which the underwriter ticks.
 - **Amending a final quote keeps it final** (decided with the owner on 26 December 2026). Reopen was
   the only way to put an address right on a quote already sent, so it went back to draft, to be
-  priced and marked final again, for a change that moved nothing. Amend and Reopen now part by what
-  changes: details at the same premium, or the premium. What a final quote was held to goes on
-  holding of it, so an amendment that would fail a validation is refused there. On a bound quote it
-  is confirmed with a reason, as the policy is sold whatever it now fails.
+  priced and marked final again, for a change that moved nothing. Amend and Reopen part by what the
+  quote is meanwhile: an amendment is one change, made whole or not at all to a quote that stays the
+  final quotation, and Reopen takes it back to draft to be worked on. What a final quote was held to
+  goes on holding of it, so an amendment that would fail a validation is refused there. On a bound
+  quote it is confirmed with a reason, as the policy is sold whatever it now fails.
 - **A bound quote is amended for some days, and changed by MTA after** (decided with the owner on
   26 December 2026). An amendment puts right what was typed wrong, which comes to light soon after
   the policy is sold; any change after that is one of the policy, with a day of its own and an entry
   that says it was made. How soon differs by business, so the days are a setting of the project, and
   it is on `transaction_type`, as it says when a change is an MTA. An MTA takes no amendment: it is a
-  change of the policy already, which another changes or an Undo takes back. A change that moves the
-  premium is an MTA from the day the quote is bound, so the days hold back no MTA.
+  change of the policy already, which another changes or an Undo takes back. A change of the policy
+  from a day is an MTA from the day the quote is bound, so the days hold back no MTA.
+- **An amendment can change the premium** (decided with the owner on 26 December 2026, in place of an
+  Amend that only changed details). A policy bound at the wrong limit was bound at the wrong premium
+  too, and an MTA of it would say that it changed on a day when it never had. The premium is still
+  never changed unasked: rates move between the day a quote is priced and the day it is amended, so
+  the quote is priced as amended and as stored, and one whose changes move nothing keeps the premium
+  that was agreed. Set aside: pricing it once, which asks about the premium on every address
+  put right after the rates moved, until nobody reads the question; asking without a live price,
+  which shows what a change comes to only once it is applied; and an answer the server signs, under a
+  secret of its own process, in place of a digest, which kept an editor from forging an agreement to
+  what they could have agreed to, and asked again after every restart.
 - **An entry's steps are rows of its page, read from its history** (asked for by the owner on
   26 December 2026, to follow a quote's history). The store still holds an entry once, as it
   stands. Rows of the tables for each step would make every query of a project's data choose among

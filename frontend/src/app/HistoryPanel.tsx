@@ -13,7 +13,7 @@ import { turned } from "../utils/chargeRows"
 import { TRANSACTION_NAME } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
 import { PREMIUM_OVERRIDE, TOTAL_CHARGED } from "../utils/transactionDetails"
-import { changeText, warningTexts } from "./amending"
+import { changeText, keptText, problemText } from "./amending"
 import { quoteKind } from "./quoteActions"
 import { RELATION_TEXT as RELATION, activityText, fullTime } from "./quoteValues"
 import { followLink, quotePath } from "./route"
@@ -80,13 +80,17 @@ function Charged({ entry, quote }: { entry: WorkbenchAppQuoteActivityEntry; quot
   )
 }
 
-/** What an amendment changed, and what it was warned of before it was applied. */
+/** What an amendment changed, and what it was asked about before it was applied: the premium it kept, what failed with it and why it had no price. */
 function Amended({ entry }: { entry: WorkbenchAppQuoteActivityEntry }) {
   const form = useAppStore((s) => s.form)
   if (form === null) return null
   const lists = [
     { of: "changes", lines: entry.changes.map((changed) => changeText(form, changed)), color: "var(--text-secondary)" },
-    { of: "warnings", lines: entry.warnings.flatMap((warning) => warningTexts(form, warning)), color: "var(--warning)" },
+    {
+      of: "asked",
+      lines: [...entry.kept.map((kept) => keptText(form, kept)), ...entry.fails, ...(entry.problem === null ? [] : [problemText(entry.problem)])],
+      color: "var(--warning)",
+    },
   ]
   return lists.map(
     ({ of, lines, color }) =>
