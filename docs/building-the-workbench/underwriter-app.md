@@ -21,7 +21,7 @@ Each row shows:
 - its quote name (or its insured when it has no name, or its reference and option when it has neither);
 - its insured, broker and inception date, under the labels the sheets give them;
 - its status. A cancellation to come shows as **Cancelled from 1 Nov 2026**, one of a policy that never began as **Cancelled from inception**, and a [renewal](#renewing-a-policy) bound for the next term as **Renewed from 1 Jan 2027**;
-- under **In progress**, each quote, MTA and cancellation still to be finished, and who it is with (**MTA 1 · You**). One in another term than the row's says which (**Term 2, Option 1 · You**).
+- under **In progress**, each quote, MTA and cancellation still to be finished, and who it is with (**Option 2 · You**, or **MTA, option 3 · You**). One in another term than the row's says which (**Term 2, Option 4 · You**).
 
 A bound policy's row reads from the policy as it now stands. Before anything is bound, it reads from the option saved last, passing over any [declined or not taken up](#a-quote-that-wont-be-bound) while another is still open.
 

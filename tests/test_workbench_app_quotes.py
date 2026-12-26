@@ -917,7 +917,7 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
         "cancelled_from_inception": False,
         "in_progress": [
             {
-                **{"option": 1, "term": 1, "kind": "new", "number": 1, "stage": "draft"},
+                **{"option": 1, "term": 1, "kind": "new", "stage": "draft"},
                 "assignee": "ana@example.com",
             }
         ],

@@ -2945,9 +2945,9 @@ Out of scope:
 
   *In progress* is each entry someone may still act on: an option at draft or final of a
   term with none bound, and an MTA or a cancellation at quote and in date, none of them
-  archived. Each is named by its type and its number among those of its type in its term,
-  `Option 2` or `MTA 1`, and its term before that where it is not the leading entry's, `Term 2,
-  Option 1`, with who has it, "You" for the underwriter's own. So a bound policy
+  archived. Each is named by its option, as everything else names it, and by its type where it is
+  no quote, `Option 2` or `MTA, option 3`, and its term before that where it is not the leading
+  entry's, `Term 2, Option 4`, with who has it, "You" for the underwriter's own. So a bound policy
   with nothing in progress is not in My work, and is in it again with an
   MTA at quote of theirs, whoever has the bound entry.
 

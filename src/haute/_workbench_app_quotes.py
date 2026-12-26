@@ -254,7 +254,6 @@ def policy_model(row: PolicyRow) -> WorkbenchAppPolicyRow:
                 option=entry.option,
                 term=entry.term,
                 kind=entry.kind,
-                number=entry.number,
                 stage=entry.stage,
                 assignee=entry.assignee,
             )

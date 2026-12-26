@@ -714,9 +714,9 @@ def test_a_policy_is_every_entry_under_its_reference_and_what_it_was_renewed_to(
         ("R-1", 2, False),
     ]
     assert policy.row.in_progress == [
-        PolicyEntry(3, 2, "new", 1, "draft", ANA),
-        PolicyEntry(4, 1, "mta", 2, "quote", ANA),
-        PolicyEntry(5, 2, "new", 2, "draft", ANA),
+        PolicyEntry(3, 2, "new", "draft", ANA),
+        PolicyEntry(4, 1, "mta", "quote", ANA),
+        PolicyEntry(5, 2, "new", "draft", ANA),
     ]
     assert policy.row.term == 1
     assert (renewal.term, second.term, beside.term) == (2, 1, 2)
@@ -984,10 +984,6 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
             stands[0]["content_version"] or 0,
         )
 
-    def number(entry: dict[str, Any]) -> int:
-        alike = [e for e in entries if (term(e), kind(e)) == (term(entry), kind(entry))]
-        return alike.index(entry) + 1
-
     if versions:
         begun = [each for each, held in versions.items() if held[0]["inception_date"] <= TODAY]
         leads = versions[max(begun) if begun else min(versions)][-1]
@@ -1019,7 +1015,7 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
         renews_on=following[0][0]["inception_date"] if following else None,
         archived=leads["archived"],
         in_progress=[
-            PolicyEntry(e["quote_option"], term(e), kind(e), number(e), e["stage"], e["assignee"])
+            PolicyEntry(e["quote_option"], term(e), kind(e), e["stage"], e["assignee"])
             for e in entries
             if in_progress(e)
         ],

@@ -29869,10 +29869,6 @@
           "title": "Kind",
           "type": "string"
         },
-        "number": {
-          "title": "Number",
-          "type": "integer"
-        },
         "option": {
           "title": "Option",
           "type": "integer"
@@ -29899,7 +29895,6 @@
         "option",
         "term",
         "kind",
-        "number",
         "stage",
         "assignee"
       ],

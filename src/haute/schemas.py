@@ -926,8 +926,6 @@ class WorkbenchAppPolicyEntry(BaseModel):
     #: Which of its reference's terms it is of, from 1.
     term: int
     kind: WorkbenchAppTransactionType
-    #: Which of its term's entries of its kind it is, from 1.
-    number: int
     stage: WorkbenchAppQuoteStage
     assignee: str
 

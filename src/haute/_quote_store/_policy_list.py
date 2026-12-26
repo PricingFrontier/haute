@@ -75,8 +75,6 @@ class PolicyEntry:
     option: int
     term: int
     kind: TransactionType
-    #: Which of its term's entries of its kind it is, from 1.
-    number: int
     stage: Stage
     assignee: str
 
@@ -133,10 +131,9 @@ def _entries(
     details: Table, reference: str, today: date, *of: ColumnElement[bool], hint: str = ""
 ) -> Subquery:
     """The entries of *details* that *of* picks, each with the rules of the Quotes page worked out
-    for it on *today*: ``number``, which of its term's entries of its kind it is; ``place``, 1 for
-    the one that leads its reference; ``open``, 1 while someone may still act on it; and
-    ``status``, what it makes a reference it leads. *of* picks references whole. *hint* is what SQL
-    Server is told of how to read them."""
+    for it on *today*: ``place``, 1 for the one that leads its reference; ``open``, 1 while someone
+    may still act on it; and ``status``, what it makes a reference it leads. *of* picks references
+    whole. *hint* is what SQL Server is told of how to read them."""
     held = details.c
     changes = held.stage.in_(("quote", "actioned"))
     bound = held.stage == "bound"
@@ -176,9 +173,6 @@ def _entries(
         func.max(case((current, one.contents)))
         .over(partition_by=(one.reference, one.term))
         .label("current_contents"),
-        func.row_number()
-        .over(partition_by=(one.reference, one.term, one.kind), order_by=one.option)
-        .label("number"),
         func.row_number()
         .over(
             partition_by=one.reference,
@@ -365,7 +359,7 @@ def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
         renews_on=min(later, key=lambda e: e.term).inception_date if later else None,
         archived=bool(leading.archived),
         in_progress=[
-            PolicyEntry(int(e.option), int(e.term), e.kind, int(e.number), e.stage, e.assignee)
+            PolicyEntry(int(e.option), int(e.term), e.kind, e.stage, e.assignee)
             for e in entries
             if e.open == 1
         ],

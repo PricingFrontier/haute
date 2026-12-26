@@ -6910,7 +6910,6 @@ export interface WorkbenchAppPolicyRow {
 export interface WorkbenchAppPolicyEntry {
   assignee: string;
   kind: 'new' | 'mta' | 'cancellation';
-  number: number;
   option: number;
   stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
   term: number;

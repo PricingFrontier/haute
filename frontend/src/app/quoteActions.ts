@@ -27,8 +27,9 @@ export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): Transactio
 export const CHANGE_LABEL: Readonly<Record<PolicyChange, string>> = { mta: "MTA", cancellation: "Cancellation" }
 const A_CHANGE: Readonly<Record<PolicyChange, string>> = { mta: "An MTA", cancellation: "A cancellation" }
 
-/** An entry by its type and its number among those of its type in its term: `Option 2`, `MTA 1`. */
-export const entryName = (entry: Pick<WorkbenchAppPolicyEntry, "kind" | "number">): string => `${entry.kind === "new" ? "Option" : CHANGE_LABEL[entry.kind]} ${entry.number}`
+/** An entry by its option, as its reference numbers it, and what it is if no quote: `Option 2`, `MTA, option 3`. */
+export const entryName = (entry: Pick<WorkbenchAppPolicyEntry, "kind" | "option">): string =>
+  entry.kind === "new" ? `Option ${entry.option}` : `${CHANGE_LABEL[entry.kind]}, option ${entry.option}`
 
 type Versions = Pick<WorkbenchAppQuote, "reference" | "option" | "bound_option" | "current_option">
 
