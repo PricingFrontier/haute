@@ -111,8 +111,9 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     out_of_date: null,
     final_by: null,
     final_at: null,
-    locked_by: null,
-    locked_at: null,
+    // Bound or actioned just now, by Ana, unless the test says more.
+    locked_by: stands ? "ana@example.com" : null,
+    locked_at: stands ? new Date().toISOString() : null,
     closed_by: null,
     closed_at: null,
     closed_reason: null,

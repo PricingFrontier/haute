@@ -1008,7 +1008,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     startAmending: async (kept) => {
       const { quote, status } = get()
       if (quote === null || status !== "ready" || busy(get()) || readOnlyReason(get()) !== quote.stage) return
-      if (!takesAmendment(quote) || amendBlock(quote) !== null || heldAmendment() !== null) return
+      if (!takesAmendment(quote) || amendBlock(useAppStore.getState().form, quote) !== null || heldAmendment() !== null) return
       const inQuote = ask([under(loads)])
       set({ changing: true, error: null, conflict: null, refusal: null })
       try {

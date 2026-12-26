@@ -306,6 +306,7 @@ FORM: dict[str, Any] = {
     "name": "Contractors' equipment",
     "theme": {"sheet_color": "#1E293B"},
     "cover_ends": "start_of_day",
+    "amend_days": 14,
     "schema": {"tables": [QUOTE_DETAILS, POLICY, LAYERS, PERILS, PRICING]},
     "pages": [
         {"title": "BR Coverages", "width": 1280, "sections": [COVER, PERILS_SECTION]},
@@ -778,6 +779,7 @@ def test_the_folder_holds_an_index_and_a_file_per_table_sheet_component_and_samp
         "name": "Contractors' equipment",
         "theme": {"sheet_color": "#1E293B"},
         "cover_ends": "start_of_day",
+        "amend_days": 14,
         "schema": [
             "quote_details",
             "transaction_details",
@@ -788,7 +790,15 @@ def test_the_folder_holds_an_index_and_a_file_per_table_sheet_component_and_samp
         ],
         "sheets": ["br_coverages", "quote_summary"],
     }
-    assert list(index) == ["version", "name", "theme", "cover_ends", "schema", "sheets"]
+    assert list(index) == [
+        "version",
+        "name",
+        "theme",
+        "cover_ends",
+        "amend_days",
+        "schema",
+        "sheets",
+    ]
     # A table whose sample holds no rows at all has no file.
     emptied = copy.deepcopy(FORM)
     emptied["sample"]["layers"] = []

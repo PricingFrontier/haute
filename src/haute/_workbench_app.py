@@ -56,7 +56,6 @@ from haute._workbench_change import (
     OtherRates,
     Priced,
     compare_rates,
-    details_alone,
     entry_of,
     price_entry,
     work_out,
@@ -1087,13 +1086,6 @@ def create_app(
             charge=worked.answer,
         )
 
-    async def price_details(values: WorkbenchValues) -> Mapping[str, Any]:
-        """What the details of a quote holding *values* price at for the full term, on its own
-        rating date, whatever change it is; or an HTTP error saying why not."""
-        until = asyncio.get_running_loop().time() + PRICE_TIMEOUT_SECONDS
-        request = details_alone(typed_request(values))
-        return await answered(in_a_place(lambda: price_one(request)), until)
-
     from haute._workbench_app_quotes import QuoteApp, change_priced, quote_router
 
     quote_app = QuoteApp(
@@ -1102,7 +1094,6 @@ def create_app(
         form=form,
         gate=gate,
         price=price_values,
-        price_details=price_details,
     )
 
     @app.post("/api/app/price", response_model=WorkbenchAppPriceResponse)

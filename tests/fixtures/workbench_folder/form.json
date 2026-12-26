@@ -5,6 +5,7 @@
     "sheet_color": "#1E293B"
   },
   "cover_ends": "start_of_day",
+  "amend_days": 14,
   "schema": [
     "quote_details",
     "transaction_details",

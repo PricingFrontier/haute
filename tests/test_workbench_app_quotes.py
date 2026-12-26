@@ -1002,10 +1002,11 @@ def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> 
         assert [
             (each["label"], each["kind"], each["term"], each["stage"]) for each in policy["entries"]
         ] == [(f"{reference}/1", "quote", 1, "bound"), (f"{reference}/2", "quote", 2, "draft")]
+        assert bound["locked_by"] == "ana@example.com" and bound["locked_at"]
         assert {key: policy["entries"][0][key] for key in bound} == {
-            # Who marked it final and who bound it are read as a quote is opened.
+            # Who marked it final is read as a quote is opened.
             **bound,
-            **{"final_by": None, "final_at": None, "locked_by": None, "locked_at": None},
+            **{"final_by": None, "final_at": None},
         }
         # Every step of each, the first a draft as it was last saved and the last as it stands.
         steps, [beside] = (each["steps"] for each in policy["entries"])

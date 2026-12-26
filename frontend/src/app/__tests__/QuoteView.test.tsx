@@ -231,7 +231,7 @@ describe("QuoteView", () => {
     const final = { stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", details } as const
     vi.mocked(openAppQuote).mockResolvedValue(answer(final))
     vi.mocked(changeAppQuoteOnce)
-      .mockResolvedValueOnce(changed({ ...final, stage: "bound", locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00", version: 2 }))
+      .mockResolvedValueOnce(changed({ ...final, stage: "bound", version: 2 }))
       .mockResolvedValueOnce(changed({ ...final, version: 3 }))
     await opened()
 

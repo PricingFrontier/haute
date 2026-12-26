@@ -1509,6 +1509,12 @@ export const setCoverEnds = (spec: FormSpec, coverEnds: CoverEnds): FormSpec =>
     draft.cover_ends = coverEnds
   })
 
+/** The form with for how many days after it is bound every quote can be amended. */
+export const setAmendDays = (spec: FormSpec, days: number): FormSpec =>
+  edit(spec, (draft) => {
+    draft.amend_days = days
+  })
+
 /** The form with one of the sheets' colours set, or the editor's own again for null. */
 export const setThemeColour = (spec: FormSpec, key: ThemeColour, colour: string | null): FormSpec =>
   edit(spec, (draft) => {

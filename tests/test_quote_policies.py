@@ -77,12 +77,10 @@ SAME_DAY = {"inception_date": "2027-12-31", "expiry_date": "2028-12-30"}
 NEXT_YEAR = {"inception_date": "2028-01-01", "expiry_date": "2028-12-31"}
 
 
-#: What a quote opened is given from its activity.
+#: What a quote opened alone is given from its activity.
 BY_ACTIVITY = (
     "final_by",
     "final_at",
-    "locked_by",
-    "locked_at",
     "closed_by",
     "closed_at",
     "closed_reason",
@@ -1001,7 +999,7 @@ def test_a_policy_is_every_entry_under_its_reference_and_what_it_was_renewed_to(
     policy = book.policy("A-1")
 
     for option, entry in enumerate(policy.entries, 1):
-        # As a list has it, without who marked it final or bound it, which its activity says.
+        # As a list has it, without who marked it final, closed it or archived it.
         opened = book.get("A-1", option)
         assert entry == replace(opened, **dict.fromkeys(BY_ACTIVITY))
     assert (policy.leads, policy.row.status) == (2, "bound")

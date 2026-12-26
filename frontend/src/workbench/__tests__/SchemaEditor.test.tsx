@@ -94,6 +94,7 @@ const form = (...tables: SchemaTable[]): FormSpec => ({
   ],
   sample: {},
   cover_ends: "end_of_day",
+  amend_days: 30,
   previous: null,
 })
 
@@ -1635,6 +1636,42 @@ describe("SchemaEditor", () => {
       fireEvent.click(within(tableNamed(table)).getByRole("button", { name: `Label and rules of ${name}` }))
       expect(within(tableNamed(table)).getByRole("textbox", { name: `Label of ${name}` })).toBeInTheDocument()
       expect(screen.queryByRole("combobox", { name: /^When cover ends/ })).toBeNull()
+    }
+  })
+
+  it("sets for how many days a bound quote can be amended on the transaction's type, one edit, said under that column's name", () => {
+    load(form(detailsTable(), transactionTable(), table("policy_details", { inputs: [column("transaction_type")] })))
+    const { rerender } = render(<SchemaEditor />)
+    const open = (name: string, of = "transaction_details") => fireEvent.click(within(tableNamed(of)).getByRole("button", { name: `Label and rules of ${name}` }))
+    const days = () => screen.getByRole("textbox", { name: "Days a bound quote can be amended for" })
+    const summary = () => within(tableNamed("transaction_details")).getByTestId("schema-column-transaction_type-summary").textContent
+    expect(summary()).toBe("amend for 30 days after binding")
+    open("transaction_type")
+    expect(days()).toHaveValue("30")
+
+    for (const [typed, held, said] of [
+      ["1", 1, "amend for 1 day after binding"],
+      ["0", 0, "no amending once bound"],
+    ] as const) {
+      commit(days(), typed)
+      expect([current().amend_days, summary()]).toEqual([held, said])
+    }
+    expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(2)
+    // Refused as it is typed, the days left as they were.
+    for (const typed of ["", "-1", "7.5", "36501"]) {
+      commit(days(), typed)
+      expect(screen.getByText("Enter a whole number of days from 0 to 36500.")).toBeInTheDocument()
+      expect(current().amend_days).toBe(0)
+    }
+
+    rerender(<SchemaEditor readOnly />)
+    expect(days()).toBeDisabled()
+
+    // It is on no other column, one of the same name in another table among them.
+    for (const [name, of] of [["rating_date", "transaction_details"], ["transaction_type", "policy_details"]]) {
+      open(name, of)
+      expect(within(tableNamed(of)).getByRole("textbox", { name: `Label of ${name}` })).toBeInTheDocument()
+      expect(screen.queryByRole("textbox", { name: /can be amended for$/ })).toBeNull()
     }
   })
 

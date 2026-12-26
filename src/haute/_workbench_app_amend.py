@@ -20,7 +20,7 @@ from typing import Any
 
 from haute._json_safe import to_json_safe
 from haute._workbench_checks import Check, CheckKind, check_text
-from haute._workbench_form import FormSpec, SchemaColumn, SchemaTable, TransactionType
+from haute._workbench_form import FormSpec, SchemaColumn, SchemaTable
 from haute._workbench_transaction import CHARGE_NAMES, TRANSACTION_NAME
 from haute.deploy._validators import response_changes
 
@@ -39,22 +39,21 @@ def unpriced(which: str, problem: str) -> dict[str, Any]:
 
 def price_warnings(
     form: FormSpec,
-    kind: TransactionType,
     stored: Mapping[str, Any],
     amended: Mapping[str, Any],
     tolerance: float,
 ) -> list[dict[str, Any]]:
-    """Where the document priced as a quote, an entry of *kind*, is *amended* differs from the
-    one priced as it is *stored*, in the form's order: what the pipeline fills of the premium and
-    the fee of ``transaction_details`` on such an entry, when it moves by more than *tolerance*;
-    and a validation that every row passes as stored, by each row that fails it as amended. No
-    other output is compared: a price is what the policy is charged, not what it is made of."""
+    """Where the document priced as a quote is *amended* differs from the one priced as it is
+    *stored*, in the form's order: the premium and the fee of ``transaction_details``, when it
+    moves by more than *tolerance*; and a validation that every row passes as stored, by each
+    row that fails it as amended. No other output is compared: a price is what the policy is
+    charged, not what it is made of."""
     warnings: list[dict[str, Any]] = []
     for table in form.data_schema.tables:
         if not table.has_outputs:
             continue
         before, after = _by_row(table, stored), _by_row(table, amended)
-        for column in (*table.priced_outputs, *table.priced_inputs(kind)):
+        for column in (*table.priced_outputs, *table.priced_inputs("quote")):
             if column.validation:
                 differing = _failing(column, before, after)
             elif table.name == TRANSACTION_NAME and column.name in CHARGE_NAMES:

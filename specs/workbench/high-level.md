@@ -861,7 +861,8 @@ Out of scope:
     holds and each setting's default; 2 gave each table a role and its columns in one list,
     and 1 kept each sheet's components in its own file and
     where they sat in a layout file beside it), `name`, `theme` holding the colours set (left out
-    while none is), `cover_ends` (left out at `end_of_day`), `schema`, the tables' names in their
+    while none is), `cover_ends` (left out at `end_of_day`), `amend_days` (left out at 30),
+    `schema`, the tables' names in their
     order, `quote_details` first, and `sheets`, the sheets' names in their tabs' order.
   - `schema/<table>.json` for each table the index names, named by the table's name in
     lower case (no two tables' names differ only in case; the index keeps the name as
@@ -1500,7 +1501,9 @@ Out of scope:
   whether cover ends at the End of the day or the Start of the day, and
   `validation_passed`, which the app sets, with a label, group and help and no default or
   rule, shown so a sheet can show
-  whether the saved quote passes its checks. Its field count is nine. The
+  whether the saved quote passes its checks. Its field count is nine. `transaction_type`, in
+  `transaction_details`, holds the form's other setting, as **Amend for**, the days after binding
+  a quote can be amended for, which its line in the schema view says. The
   remaining managed fields (`stage`, `assignee`, `archived`, `created_date`, `created_by`,
   `modified_date`, `modified_by`, `haute_version`) and the storage-only fields are
   hidden in Build, Preview and schema search. Existing forms, field settings, sheets,
@@ -3223,9 +3226,9 @@ Out of scope:
   New quote on the Quotes page, nothing but Read and Copy link on a policy's, and every
   quote read only, saying that changing it needs the app's edit role.
 - **Amending a quote in the app.** Amend changes a quote's details without changing its premium.
-  It is on the bar of a quote opened to edit that is final, bound or an actioned MTA, and off on
-  the last two, saying why, while a later version of the term stands. Pressed, it reads the quote
-  again and its sheets take typing. The bar then says Amending, with
+  It is on the bar of a quote opened to edit that is final or bound, and off on a bound one,
+  saying why, once a later version of the term stands or the days the project gives have passed
+  since it was bound. Pressed, it reads the quote again and its sheets take typing. The bar then says Amending, with
   Apply in Save's place, which Ctrl+S presses, and Cancel in place of Amend, Bind, Reopen and
   either Undo, and every other change of the quote is off. Nothing is priced as it is typed:
   the prices on the sheets are the stored ones throughout. What no amendment changes takes
@@ -3934,7 +3937,7 @@ Out of scope:
   | Bind | No | Yes | No | No | No | No | No |
   | Action | No | No | No | No | No | Yes | No |
   | Undo | No | No | Current | No | No | No | Current |
-  | Amend | No | Yes | Current | No | No | No | Current MTA |
+  | Amend | No | Yes | Current, for the project's days | No | No | No | No |
   | MTA, Cancel policy | No | No | Current | No | No | No | Current MTA |
   | Create alternative | Yes | Yes | No | Yes | Yes | MTA only | No |
   | Duplicate | Yes | Yes | Yes | Yes | Yes | MTA only | MTA only |
@@ -4108,9 +4111,16 @@ Out of scope:
 
   Amend changes what an entry holds and not what it costs: an address, a name, a clause. It has
   no effective date (decided 2026-12-24): it corrects what the entry has said since its own, and a
-  change of the policy from a day is an MTA. A final quote takes one (decided 2026-12-26), beside a
-  bound option too, as it takes a Reopen; so does the
-  term's current version, unless it is a cancellation; and nothing else does. The entry keeps its
+  change of the policy from a day is an MTA. Two entries take one (decided 2026-12-26). A final
+  quote does, beside a bound option too, as it takes a Reopen. So does a bound quote its term
+  still stands at, for the days the form's `amend_days` gives, 30 unless the project sets another
+  number: any later change of the policy is an MTA, which can be made before then too, as one
+  that moves the premium has to be. The days are each 24 hours by the store's clock, so no time zone
+  comes into it and 0 is no time at all, from the moment the quote was last bound, whatever
+  amended it since. They are counted as the quote is opened to amend, as the amendment is worked
+  out and as it is written, and a quote whose history does not say when it was bound, as SQL can
+  leave one, takes none. An MTA actioned takes none either: another MTA changes it, or its Undo.
+  The entry keeps its
   stage, so a final quote stays final, its
   outputs, what it charges, the release that priced it and who saved it and when. Its version
   and its `content_version` move on, so an MTA or a cancellation at quote made of it is out of date,
@@ -4136,12 +4146,13 @@ Out of scope:
     checked as a changed cell is.
   - What the sheets cannot hold is left as it is: a row the form no longer allows, and the
     columns of the store the form does not hold, which stay with their row. What the app sets
-    of the quote is taken as stored, whatever the page sends.
+    of the quote is taken as stored, whatever the page sends, and so is what no one types on a
+    quote, what a change is and what it charges.
 
   *What refuses one*, before anything is priced: a changed
   cell, or a cell of an added row, whose value is not of its column's type or breaks a rule of
-  its column, each named; a change to the quote's name, its policy dates, that one made with Renew
-  is a renewal, what says what a change is or what it charges; a typed index left blank or on two rows; in a table that holds outputs, a row added,
+  its column, each named; a change to the quote's name, its policy dates or that one made with
+  Renew is a renewal; a typed index left blank or on two rows; in a table that holds outputs, a row added,
   taken off or given another index, since the row's price would go with it, and a priced
   item added or taken off is an MTA, or of a final quote a Reopen; the entry having moved on since it was opened; and
   nothing changed. A field left alone is not checked, so one made required since stops
@@ -4149,8 +4160,8 @@ Out of scope:
 
   *What it warns of.* The entry is priced twice on the running release, as stored and as
   amended, and neither price is kept. The two differ by the list of changes alone: both have
-  the entry's own dates and its own rating date, and neither is priced as a change. The amendment warns of the full-term premium, or of the fee where the
-  pipeline fills it, that differs between them, with both values; of a validation that passes as
+  the entry's own dates and its own rating date. The amendment warns of the full-term premium, or of
+  the fee, that differs between them, with both values; of a validation that passes as
   stored and fails as amended, in how many rows and with the first of them; and of a price that cannot be made, with why, whether the sheets, the
   pipeline or its time ran out, though not of an app too busy to price, which is an error to
   try again. With no warning it is written at once. With any, nothing is written: the
@@ -4740,7 +4751,7 @@ takes none on a cancellation from inception either. `rating_date`, `premium_char
 `total_charged` take no typing on any entry and are of every one: a charge or a total is empty only
 where it is not worked out yet, or cannot be. `full_term_premium` takes none, as an output does.
 
-- **Amend** changes none of them.
+- **Amend** changes none of them, as it is of a quote alone.
 - **Import** reads none of them.
 - **A quote made from another.** An alternative of an MTA takes its rates and its fee, and no override.
   An MTA and a cancellation start with the fee's default. None takes a charge. A project's own columns
@@ -4932,7 +4943,7 @@ to. The view's copy makes the same.
 | Mark final | The outputs held, beside what it needs of any quote |
 | Bind | Refused while the quote holds no amounts from its last save: one marked final before Haute kept them, or saved since by a Haute that keeps none, which leaves the amounts of the save before. "ABC-1/1 holds no amounts from its last save: reopen it, then save it and mark it final again." The server's refusal alone says it: the page does not grey Bind for what no save leaves |
 | Action | In date and passing its checks; an MTA priced on the running release; a cancellation needs no release's price |
-| Amend | Prices what is stored and what is typed on the entry's own rating date, with no `haute_previous`. None of the amounts or choices changes |
+| Amend | Prices what is stored and what is typed, on the quote's own rating date. None of the amounts changes |
 | Undo | The amounts are kept |
 
 *What the history keeps.* A save's row of `haute_activity` holds in `charge`, JSON text, the Haute version
@@ -5372,6 +5383,13 @@ form's file is refused, naming it.
   changes: details at the same premium, or the premium. What a final quote was held to goes on
   holding of it, so an amendment that would fail a validation is refused there. On a bound quote it
   is confirmed with a reason, as the policy is sold whatever it now fails.
+- **A bound quote is amended for some days, and changed by MTA after** (decided with the owner on
+  26 December 2026). An amendment puts right what was typed wrong, which comes to light soon after
+  the policy is sold; any change after that is one of the policy, with a day of its own and an entry
+  that says it was made. How soon differs by business, so the days are a setting of the project, and
+  it is on `transaction_type`, as it says when a change is an MTA. An MTA takes no amendment: it is a
+  change of the policy already, which another changes or an Undo takes back. A change that moves the
+  premium is an MTA from the day the quote is bound, so the days hold back no MTA.
 - **An entry's steps are rows of its page, read from its history** (asked for by the owner on
   26 December 2026, to follow a quote's history). The store still holds an entry once, as it
   stands. Rows of the tables for each step would make every query of a project's data choose among

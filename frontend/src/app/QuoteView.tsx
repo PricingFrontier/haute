@@ -355,7 +355,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
   const undoTitle = !standing ? closedWhy : (undoBlock(quote) ?? (policy === null ? null : restingBlock(quote, policy)))
 
   // Only a quote read only for its stage alone is amended, and one sent before is answered first.
-  const amendTitle = quote === null || reason !== quote.stage ? closedWhy : (amendBlock(quote) ?? (offered !== null && offered.pending !== null ? "An amendment sent before has no answer yet" : null))
+  const amendTitle = quote === null || reason !== quote.stage ? closedWhy : (amendBlock(form, quote) ?? (offered !== null && offered.pending !== null ? "An amendment sent before has no answer yet" : null))
 
   // Opened from its policy's page to be amended, its sheets take that at once, where it takes it.
   const starting = useOpenQuoteStore((s) => s.status === "ready" && s.starting)
@@ -566,7 +566,7 @@ function AmendmentOffer({ quote, offered }: { quote: WorkbenchAppQuote; offered:
   const discard = useOpenQuoteStore((s) => s.discardAmendment)
   const sent = offered.pending !== null
   const moved = offered.contents !== quote.content_version
-  const blocked = amendBlock(quote)
+  const blocked = amendBlock(useAppStore((s) => s.form), quote)
   return (
     <Notice
       tone="info"

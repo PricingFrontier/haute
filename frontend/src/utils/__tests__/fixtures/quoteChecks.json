@@ -12,6 +12,7 @@
       "output_cell_color": null
     },
     "cover_ends": "end_of_day",
+    "amend_days": 30,
     "schema": {
       "tables": [
         {
@@ -3751,6 +3752,7 @@
       "output_cell_color": null
     },
     "cover_ends": "end_of_day",
+    "amend_days": 30,
     "schema": {
       "tables": [
         {

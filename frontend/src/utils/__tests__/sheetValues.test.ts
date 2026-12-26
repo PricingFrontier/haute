@@ -357,13 +357,15 @@ describe("typedIndexProblems", () => {
 
 describe("valuesBasis", () => {
   it("is what pricing the sample depends on, the schema, the columns hidden and the values, beside when cover ends and the version it changes", () => {
-    const form = { version: 1 as const, name: "x", theme: { ...BLANK_THEME }, schema: { tables: [policy] }, pages: [], cover_ends: "end_of_day" as const, previous: null, sample: { policy: [{ state: "NY" }] } }
+    const form = { version: 1 as const, name: "x", theme: { ...BLANK_THEME }, schema: { tables: [policy] }, pages: [], cover_ends: "end_of_day" as const, amend_days: 30, previous: null, sample: { policy: [{ state: "NY" }] } }
     const basis = valuesBasis(form.schema, new Set(), form.sample)
     expect(valuesBasis(form.schema, new Set(), { policy: [{ state: "CA" }] })).not.toBe(basis)
     expect(valuesBasis(form.schema, new Set(["policy:state"]), form.sample)).not.toBe(basis)
     expect(valuesBasis({ tables: [equipment] }, new Set(), form.sample)).not.toBe(basis)
     expect(pricingBasis(form)).toBe(`${basis}|end_of_day|null`)
     expect(pricingBasis({ ...form, cover_ends: "start_of_day" })).not.toBe(pricingBasis(form))
+    // For how long a bound quote is amended changes no price.
+    expect(pricingBasis({ ...form, amend_days: 0 })).toBe(pricingBasis(form))
     expect(pricingBasis({ ...form, previous: { inputs: {}, earliest: null, charges: [] } })).not.toBe(pricingBasis(form))
     // The columns hidden are a set: the order they were found in changes nothing.
     expect(valuesBasis(form.schema, new Set(["b", "a"]), {})).toBe(valuesBasis(form.schema, new Set(["a", "b"]), {}))
@@ -430,6 +432,7 @@ describe("a table of both blocks lined up by its key", () => {
     pages: [],
     sample,
     cover_ends: "end_of_day" as const,
+    amend_days: 30,
     previous: null,
   })
 

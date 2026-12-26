@@ -11097,6 +11097,13 @@
       "additionalProperties": false,
       "description": "The form: what the workbench edits and its ``workbench/`` folder stores.",
       "properties": {
+        "amend_days": {
+          "default": 30,
+          "maximum": 36500,
+          "minimum": 0,
+          "title": "Amend Days",
+          "type": "integer"
+        },
         "cover_ends": {
           "default": "end_of_day",
           "enum": [
@@ -11167,6 +11174,7 @@
         "name",
         "theme",
         "cover_ends",
+        "amend_days",
         "schema",
         "pages",
         "sample",

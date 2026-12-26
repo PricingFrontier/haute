@@ -3,11 +3,11 @@
  * the page offers it: what may be made of it at each stage, a bind, an undo and an archive, and
  * why not when it takes none.
  */
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FormSpec, WorkbenchAppQuote } from "../../api/types"
 import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
-import { archiveBlock, bindBlock, continueBlock, madeBlock, quoteKind, restoreBlock, undoBlock, underSource, type Relation } from "../quoteActions"
+import { amendBlock, archiveBlock, bindBlock, continueBlock, madeBlock, quoteKind, restoreBlock, takesAmendment, undoBlock, underSource, type Relation } from "../quoteActions"
 import { appQuote, changeQuote, policyOf } from "./fixtures"
 
 const RELATIONS: readonly Relation[] = ["duplicate", "renewal", "alternative", "mta", "cancellation"]
@@ -95,6 +95,34 @@ it("reads what a quote is, and which are made under their source's reference", (
   expect(RELATIONS.filter((relation) => underSource({ relation }))).toEqual(["alternative", "mta", "cancellation"])
   expect(underSource({ relation: "renewal", continues: true })).toBe(true)
   expect(underSource(null)).toBe(false)
+})
+
+describe("amendBlock", () => {
+  const NOW = "2026-11-11T10:00:00+00:00"
+  beforeEach(() => vi.useFakeTimers({ now: Date.parse(NOW) }))
+  afterEach(() => vi.useRealTimers())
+
+  it.each<[string, number, string | null, string | null]>([
+    ["with some of its days left", 30, "2026-10-12T10:00:01+00:00", null],
+    ["once they have passed", 30, "2026-10-12T10:00:00+00:00", "ABC-1/1 was bound more than 30 days ago: make an MTA instead"],
+    ["once its one day has", 1, "2026-11-10T10:00:00+00:00", "ABC-1/1 was bound more than 1 day ago: make an MTA instead"],
+    ["where the project gives none", 0, NOW, "ABC-1/1 is bound: make an MTA instead"],
+    ["bound no one knows when", 30, null, "ABC-1/1 is bound: make an MTA instead"],
+  ])("says whether a bound quote is amended %s", (_case, amend_days, locked_at, why) => {
+    expect(amendBlock({ amend_days }, policy({ stage: "bound", locked_at }))).toBe(why)
+  })
+
+  it("names what a bound quote's term stands at first, and rules out no final quote", () => {
+    expect(amendBlock({ amend_days: 0 }, policy({ stage: "bound", current_option: 2 }))).toBe("ABC-1/2 is actioned")
+    expect(amendBlock({ amend_days: 0 }, policy({ stage: "final", bound_option: 2, current_option: 2 }))).toBeNull()
+    // Until the form is read the server alone answers.
+    expect(amendBlock(null, policy({ stage: "bound", locked_at: null }))).toBeNull()
+  })
+
+  it("is asked of a final and a bound quote alone", () => {
+    const quotes = [policy(), policy({ stage: "final" }), policy({ stage: "bound" }), policy({ stage: "declined" }), changeQuote(), changeQuote({ stage: "actioned" })]
+    expect(quotes.map(takesAmendment)).toEqual([false, true, true, false, false, false])
+  })
 })
 
 describe("bindBlock", () => {

@@ -23,10 +23,12 @@ from pydantic import (
 )
 
 from haute._workbench_form import (
+    AMEND_DAYS,
     DEFAULT_REFERENCE,
     DETAILS_TYPED,
     PARAMETER_NAME,
     QUOTE_DETAILS_AFTER_REFERENCE,
+    AmendDays,
     Cell,
     ChartWidget,
     CollectionWidget,
@@ -595,6 +597,7 @@ class IndexFile(_File):
     name: str
     theme: Theme = Field(default_factory=Theme)
     cover_ends: CoverEnds = "end_of_day"
+    amend_days: AmendDays = AMEND_DAYS
     #: ``schema`` in the file; ``BaseModel`` already has a ``schema`` attribute.
     tables: list[Name] = Field(alias="schema")
     sheets: list[Annotated[str, Field(pattern=r"^[a-z0-9]+(?:_[a-z0-9]+)*$", max_length=64)]]

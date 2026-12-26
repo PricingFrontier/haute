@@ -74,7 +74,7 @@ The **Actions** menu holds the rest of what you do to a quote. It is the same li
 | **Mark declined** | On a draft or a final quote: records that you won't offer the risk ([A quote that won't be bound](#a-quote-that-wont-be-bound)) |
 | **Reopen** | On a final, declined or not taken up quote: takes it back to draft |
 | **Action** | On an MTA or a cancellation at **Quote**: makes the change to the policy ([MTAs and cancellations](#mtas-and-cancellations)) |
-| **Amend** | On a final or bound quote, or an actioned MTA: changes its details without changing the premium ([Amending a quote](#amending-a-quote)) |
+| **Amend** | On a final quote, or a recently bound one: changes its details without changing the premium ([Amending a quote](#amending-a-quote)) |
 | **Undo bind**, **Undo action** | Takes a bound quote back to **Final**, or an actioned change back to **Quote** |
 | **Renew** | Opens the window to [renew](#renewing-a-policy) the quote. Once an option of the term is [bound](#binding-a-quote), only the policy as it now stands can be renewed |
 | **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it. Greyed out while an option of the term is bound. An alternative of an MTA is another MTA of the same policy |
@@ -124,7 +124,7 @@ The bar holds the quote's reference and option (`ABC-1/2`), its name (its `quote
 | **Mark final** | Makes the quote the final quotation, once it is saved with a price of the running release and passes every check the analyst set: required columns, ranges, allowed values and validations ([Validation](preview.md#validation)). Until then it is greyed out, and **Validation** lists what fails |
 | **Bind** | On a final quote: makes it the policy as sold ([Binding a quote](#binding-a-quote)) |
 | **Reopen** | On a final, declined or not taken up quote, in **Mark final**'s place: takes it back to draft, giving a reason, so it can be changed and priced again |
-| **Amend** | On a final or bound quote, or an actioned MTA: changes its details without changing the premium ([Amending a quote](#amending-a-quote)) |
+| **Amend** | On a final quote, or a recently bound one: changes its details without changing the premium ([Amending a quote](#amending-a-quote)) |
 | **Action** | On an MTA or a cancellation, in **Mark final**'s place: makes the change to the policy ([MTAs and cancellations](#mtas-and-cancellations)). It is greyed out for the same reasons as **Mark final** |
 | **Validation** | Outlined green while the quote on the sheets passes every check, and red, with the number failing, while it fails any. Press it to list what fails. It reads what is on the sheets now, saved or not |
 | **History** | The handover note, the quotes it came from or that were made from it, and what was done to the quote, by whom and when, with the reasons given for reopening it, undoing it, closing it or amending it, and what each amendment changed. The handover note is what a colleague picking the quote up should know: type it under **Note** and press **Save note** |
@@ -156,7 +156,7 @@ When the insured takes a final quote up, press **Bind**. The quote becomes **Bou
 
 - It needs an inception date and an expiry date, in that order. If one is missing, **Bind** is greyed out: reopen the quote, fill the date in and mark it final again.
 - One option of a term is bound at a time. While one is, no other option of it can be bound or renewed, and no alternative of a quote can be made in it. Options already there can still be saved and marked final.
-- A bound quote can't be saved or archived. You can still assign it, write its note, run its Exports, [amend its details](#amending-a-quote), renew it and make an MTA or a cancellation of it.
+- A bound quote can't be saved or archived. You can still assign it, write its note, run its Exports, renew it and make an MTA or a cancellation of it. For the first 30 days you can also [amend its details](#amending-a-quote).
 
 If a quote was bound by mistake, **Undo bind** takes it back to **Final** and asks for a reason. It is refused while the quote has a renewal, an MTA or a cancellation that isn't archived, naming it. Undo one that is bound or actioned before you archive it.
 
@@ -203,8 +203,9 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 | What went wrong | What to do |
 |---|---|
 | A detail of a draft is wrong | Type over it |
-| A detail of a final or bound quote is wrong, and its premium is right | **[Amend](#amending-a-quote)** |
-| The premium of a final or bound quote is wrong | **Reopen** a final quote. On a bound one, make an [MTA](#mtas-and-cancellations) |
+| A detail of a final or bound quote is wrong, and its premium is right | **[Amend](#amending-a-quote)**. Once a bound quote is too old to amend, make an [MTA](#mtas-and-cancellations) |
+| The premium of a final or bound quote is wrong | **Reopen** a final quote. On a bound one, make an MTA |
+| An actioned MTA is wrong | **Undo action**, change it and action it again. If anything has been made from it since, make another MTA instead |
 | The quote's name is wrong | Press **Create alternative**, key the right name, and archive the wrong one |
 | The reference is wrong | Archive the quote, and make it again under the right one. The wrong reference is free for another quote |
 | A renewal was started with **New quote** | Tick **is_renewal**. To link it to the policy it renews as well, archive it and press **Renew** on that policy instead. You can key the same reference again |
@@ -216,9 +217,13 @@ For an underwriter to tick **is_renewal** on a quote already made, one of your s
 
 ### Amending a quote
 
-Amending changes a quote's details, such as an address or a clause, without changing its premium. You can amend a final quote, a bound quote or an actioned MTA, and its stage stays as it is: a final quote is still **Final**.
+Amending changes a quote's details, such as an address or a clause, without changing its premium. Its stage stays as it is.
 
-An amendment has no effective date: the new details stand for the whole of the quote or MTA. When the premium should change, **Reopen** a final quote instead. To charge for a change to a bound policy, or to change it from a day, make an [MTA](#mtas-and-cancellations).
+- **A final quote** can be amended at any time, and stays **Final**.
+- **A bound quote** can be amended for 30 days after it was bound, unless your project [sets another number](schema.md#how-long-a-bound-quote-can-be-amended). After that, any change to the policy is an [MTA](#mtas-and-cancellations).
+- **An actioned MTA** can't be amended. Make another MTA, or undo it if it was wrong.
+
+An amendment has no effective date: the new details stand for the whole of the quote. When the premium should change, **Reopen** a final quote, or make an MTA of a bound one. You can make an MTA at any time after binding.
 
 1. Choose **Amend** in the quote's **Actions**, or open it with **Edit** and press **Amend**. Its sheets take typing again, and the bar says **Amending**.
 2. Type what changes. The prices on the sheets stay as they are.
@@ -229,14 +234,14 @@ If your changes would move the full-term premium or the fee, the app lists what 
 Your changes could also fail a validation, or leave the quote with no premium:
 
 - **On a final quote,** the app refuses them, as a final quote passes every check. **Reopen** it to make them.
-- **On a bound quote or an actioned MTA,** the app lists what fails, and you can go ahead with a reason.
+- **On a bound quote,** the app lists what fails, and you can go ahead with a reason.
 
 What else to know about amending:
 
 - **What stays as it is.** The quote's name and its inception and expiry dates can't be amended. In a grid whose rows have prices you can change the cells, but not add or delete rows or change their index: a priced item added or taken off is an MTA. Imports and Exports are off until you apply or cancel.
 - **In History.** Who amended it, when and why, and each value before and after.
 - **What it puts out of date.** An MTA or a cancellation of the policy still at **Quote** was made from the old details, so an amendment puts it out of date. A notice names each one before you apply.
-- **Only the policy as it now stands.** Once a policy has an actioned MTA, amend that and not the quote it was made from.
+- **Once a policy has an actioned MTA,** the quote it was made from can't be amended. Make another MTA.
 - **To correct one,** amend the quote again. An amendment has no undo.
 
 ### MTAs and cancellations
@@ -259,7 +264,7 @@ A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellatio
 An MTA's sheets show the full-term premium. What the change costs the customer is above them.
 
 - **Several at once.** A policy can have any number of changes at **Quote**, such as two versions of an MTA for the insured to choose from. Once one is actioned, or the bound quote is amended, the others are out of date: they open read only, and a notice says what was done. Make the change again from the policy as it now stands, or archive it.
-- **An actioned change** can't be saved or archived. You can still assign it, write its note and run its Exports, and renew the policy from it. You can also amend an actioned MTA, or make the next change from it. A cancelled term takes no other change. A renewal of it that is already bound stays bound: cancel that on its own.
+- **An actioned change** can't be saved, amended or archived. You can still assign it, write its note and run its Exports, renew the policy from it and make the next change from it. A cancelled term takes no other change. A renewal of it that is already bound stays bound: cancel that on its own.
 - **Undo action**, in **Action**'s place, takes a change actioned by mistake back to **Quote** and asks for a reason. Changes are undone last first: it is refused while a later change, a renewal of it or anything in the next term isn't archived, naming it.
 
 #### What it charges

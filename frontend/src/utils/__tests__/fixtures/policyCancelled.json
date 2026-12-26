@@ -5,6 +5,7 @@
     "name": "x",
     "theme": {"sheet_color": null, "background_color": null, "border_color": null, "font_color": null, "input_cell_color": null, "output_cell_color": null},
     "cover_ends": "end_of_day",
+    "amend_days": 30,
     "schema": {
       "tables": [
         {

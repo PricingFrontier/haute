@@ -1,6 +1,7 @@
-"""The book's amendments (specs/workbench, Amend): the details of a bound or actioned quote
+"""The book's amendments (specs/workbench, Amend): the details of a final or a bound quote
 changed at the price it was agreed at. What one changes, writes and refuses; which row of a
-table each row of the sheets is; what it leaves out of date; and that it holds back no later change.
+table each row of the sheets is; which quotes take one, and for how long once bound; what it
+leaves out of date; and that it holds back no later change.
 Each test runs on SQLite and on each SQL Server or PostgreSQL server the
 environment names, as tests/test_quote_book.py's do."""
 
@@ -10,7 +11,7 @@ environment names, as tests/test_quote_book.py's do."""
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -194,13 +195,13 @@ DOCUMENT = {
 }
 
 
-def opened_on(store: Target, form: FormSpec) -> QuoteBook:
+def opened_on(store: Target, form: FormSpec, clock: Clock | None = None) -> QuoteBook:
     return open_book(
         store.url,
         form,
         environment=store.environment,
         haute_version=HAUTE,
-        clock=Clock(),
+        clock=clock or Clock(),
         sign_in=store.sign_in,
     )
 
@@ -236,6 +237,13 @@ def sheets(book: QuoteBook, quote: Any) -> dict[str, Any]:
     return held
 
 
+def _moved(book: QuoteBook, quote: Any) -> dict[str, Any]:
+    """The sheets *quote* opens on to amend, with another address typed."""
+    values = sheets(book, quote)
+    values["policy"][0]["address"] = "2 Low Rd"
+    return values
+
+
 def of(changes: list[dict[str, Any]], table: str) -> list[tuple[Any, ...]]:
     """*changes* of one table, each as its row and what it says."""
     kinds = ("column", "before", "after", "added", "removed")
@@ -249,16 +257,7 @@ def of(changes: list[dict[str, Any]], table: str) -> list[tuple[Any, ...]]:
 # ── What it changes ─────────────────────────────────────────────────────────
 
 
-def _mta(book: QuoteBook) -> Any:
-    made = change(book, bound(book))
-    typed = {**VALUES, **entry_rows(AS_AN_MTA)}
-    return action(book, save(book, made, values=typed, document=DOCUMENT))
-
-
-@pytest.mark.parametrize(
-    ("made", "stage"),
-    [(final, "final"), (bound, "bound"), (_mta, "actioned")],
-)
+@pytest.mark.parametrize(("made", "stage"), [(final, "final"), (bound, "bound")])
 def test_a_wording_changes_on_that_quote_alone_and_its_stage_and_price_stand(
     book: QuoteBook, store: Target, made: Any, stage: str
 ) -> None:
@@ -517,7 +516,6 @@ def test_a_priced_tables_rows_stay_and_only_their_cells_change(
     [
         ({"quote_name": "Other"}, "neither the name"),
         ({"inception_date": "2027-01-02"}, "nor its dates"),
-        ({"effective_date": MIDYEAR}, "neither what A-1/1 is nor what it charges"),
     ],
 )
 def test_the_quotes_name_and_dates_and_what_the_app_sets_stand(
@@ -536,29 +534,23 @@ def test_the_quotes_name_and_dates_and_what_the_app_sets_stand(
     assert (after.details["insured"], after.assignee, after.stage) == ("Acme Ltd", ANA, "bound")
 
 
-def test_what_a_quote_charges_is_no_amendments_to_change(book: QuoteBook, store: Target) -> None:
-    made = change(book, bound(book))
-    typed = {
-        **VALUES,
-        "quote_details": [AS_AN_MTA],
-        "transaction_details": [{"fee": "25", "override_reason": "Agreed"}],
-    }
-    quote = action(book, save(book, made, values=typed, document=DOCUMENT))
-    held = "SELECT fee, premium_override FROM transaction_details WHERE quote_option = 2"
-    for changed in ({"fee": "30"}, {"premium_override": "0"}, {"override_reason": ""}):
-        values = sheets(book, quote)
-        values["policy"][0]["address"] = "2 Low Rd"
-        values["transaction_details"][0].update(changed)
-        _refused(book, quote, values, "neither what A-1/2 is nor what it charges")
-
-    # Sent as they are, or what nobody types there, they stand.
+def test_what_a_quote_is_and_charges_is_no_amendments_to_change(
+    book: QuoteBook, store: Target
+) -> None:
+    """Nobody types any of it on a quote, so what is sent of it is not read."""
+    quote = bound(book)
+    held = sql(store, "SELECT * FROM transaction_details")
     values = sheets(book, quote)
+    values["transaction_details"][0].update(
+        transaction_type="mta", effective_date=MIDYEAR, fee="30", premium_override="0"
+    )
+    _refused(book, quote, values, "Nothing of A-1/1 has changed")
+
     values["policy"][0]["address"] = "2 Low Rd"
-    values["transaction_details"][0].update(fee="25.00", total_charged="1")
-    after = amend(book, quote, values).quote
-    assert sql(store, held) == [(25.0, None)]
-    [change_kept] = book.activity("A-1", 2).entries[-1].changes
-    assert (after.option, change_kept["column"]) == (2, "address")
+    amend(book, quote, values)
+    assert sql(store, "SELECT * FROM transaction_details") == held
+    [kept] = book.activity("A-1", 1).entries[-1].changes
+    assert (kept["table"], kept["column"]) == ("policy", "address")
 
 
 def test_rows_that_are_not_those_opened_are_refused(book: QuoteBook) -> None:
@@ -623,17 +615,103 @@ def test_a_final_quote_and_the_policys_current_version_alone_take_one(book: Quot
     take(changed, "A-1/3 still takes changes")
     typed = {**VALUES, **entry_rows(AS_AN_MTA)}
     mta = action(book, save(book, changed, values=typed, document=DOCUMENT))
-    take(book.get("A-1", 1), "amend it rather than A-1/1")
+    # An MTA is changed by another, or undone.
+    take(mta, "A-1/3 is actioned: make another MTA to change the policy, or undo this one")
+    take(book.get("A-1", 1), "A-1/3 is actioned: make an MTA of it rather than amend A-1/1")
     ends = {"effective_date": MIDYEAR, "cancellation_reason": "Sold"}
     ended = {**typed, "transaction_details": [ends]}
     over = change(book, mta, "cancellation")
     action(book, save(book, over, values=ended, document=DOCUMENT))
-    take(book.get("A-1", 3), "amend it rather than A-1/3")
+    take(book.get("A-1", 3), "A-1/3 is actioned: make another MTA")
     take(book.get("A-1", 4), "A-1/4 cancels the policy")
 
     other = final(book, "E-1")
     archived = book.archive("E-1", 1, version=other.version, actor=ANA)
     take(archived, "archived")
+
+
+@pytest.mark.parametrize(
+    ("days", "passed", "why"),
+    [
+        (30, timedelta(days=29, hours=23), None),
+        (30, timedelta(days=30), "A-1/1 was bound more than 30 days ago: make an MTA"),
+        (1, timedelta(hours=23), None),
+        (1, timedelta(days=1), "A-1/1 was bound more than 1 day ago: make an MTA"),
+        (0, timedelta(0), "A-1/1 is bound: make an MTA"),
+    ],
+)
+def test_a_bound_quote_takes_one_for_the_days_its_form_gives_since_it_was_last_bound(
+    store: Target, days: int, passed: timedelta, why: str | None
+) -> None:
+    form = FORM.model_copy(update={"amend_days": days})
+    store.make(form)
+    clock = Clock()
+    with opened_on(store, form, clock) as book:
+        # Bound long before and undone, and saved, noted and given to another since it was last.
+        first = bound(book)
+        clock.now += timedelta(days=400)
+        quote = bind(book, undo(book, first))
+        assert quote.locked_at == clock.now
+        assert book.policy("A-1").entries[0].locked_at == quote.locked_at
+        # The clock moves a second as it is read, so to the very moment that much has passed.
+        read = timedelta(seconds=1)
+        clock.now = quote.locked_at + passed - read
+
+        if why is None:
+            amended = amend(book, quote, _moved(book, quote)).quote
+            # An amendment gives it no more of them.
+            assert amended.locked_at == quote.locked_at
+            clock.now = quote.locked_at + timedelta(days=days) - read
+            quote, why = amended, "make an MTA to change it"
+        with pytest.raises(QuoteLockedError, match=why):
+            book.amending("A-1", 1)
+        # The change is an MTA then, as it can be before too.
+        assert change(book, quote).kind == "mta"
+
+        # One final has no such days.
+        waiting = final(book, "F-1")
+        clock.now += timedelta(days=400)
+        assert amend(book, waiting, _moved(book, waiting)).quote.stage == "final"
+
+
+def test_an_amendment_begun_in_time_is_refused_once_the_days_have_passed(store: Target) -> None:
+    """What is typed takes as long as it takes: the days are counted as it is worked out, and
+    again as it is written."""
+    store.make(FORM)
+    clock = Clock()
+    with opened_on(store, FORM, clock) as book:
+        quote = bound(book)
+        values = _moved(book, quote)
+        work = book.amendment("A-1", 1, version=quote.version, values=values)
+        clock.now += timedelta(days=FORM.amend_days)
+        late = "A-1/1 was bound more than 30 days ago"
+
+        with pytest.raises(QuoteLockedError, match=late):
+            book.amendment("A-1", 1, version=quote.version, values=values)
+        with pytest.raises(QuoteLockedError, match=late):
+            book.amend(
+                "A-1",
+                1,
+                operation=op(),
+                version=quote.version,
+                actor=JO,
+                values=values,
+                changes=work.changes,
+            )
+        assert sql(store, "SELECT address FROM policy") == [("1 High St",)]
+        assert book.get("A-1", 1) == quote
+
+
+def test_a_quote_no_one_knows_when_was_bound_takes_an_mta(book: QuoteBook, store: Target) -> None:
+    """As SQL can leave one, loaded without its history."""
+    bound(book)
+    store.run("DELETE FROM haute_activity WHERE action = 'bound'")
+    quote = book.get("A-1", 1)
+    assert (quote.stage, quote.locked_at) == ("bound", None)
+    assert book.policy("A-1").entries[0].locked_at is None
+    with pytest.raises(QuoteLockedError, match="A-1/1 is bound: make an MTA to change it"):
+        book.amending("A-1", 1)
+    assert change(book, quote).kind == "mta"
 
 
 def test_an_amendment_leaves_a_change_at_quote_out_of_date_and_names_it_first(

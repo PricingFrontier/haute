@@ -182,7 +182,7 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
         raise WorkbenchInputError(rating_date_problem(given, day))
     # A part of another shape is the Workbench Input's to refuse, and is left as it came.
     parts = [request.get(name, {}) for name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME)]
-    sent = details_alone(request)
+    sent = _details_alone(request)
     if QUOTE_DETAILS_NAME in request and all(isinstance(part, Mapping) for part in parts):
         said = {**details, "rating_date": day}
         sent[QUOTE_DETAILS_NAME] = {n: v for n, v in said.items() if n not in ENTRY_NAMES}
@@ -299,10 +299,9 @@ def _day(value: object) -> date | None:
         return None
 
 
-def details_alone(request: Mapping[str, Any]) -> dict[str, Any]:
+def _details_alone(request: Mapping[str, Any]) -> dict[str, Any]:
     """*request*, a quote's, as the pipeline prices its details and no change of them, without what
-    is typed of its charges: what an amendment is warned by, as it changes the details of an entry
-    and nothing it charges."""
+    is typed of its charges."""
     sent = {name: part for name, part in request.items() if name != PREVIOUS_KEY}
     held = sent.get(TRANSACTION_NAME)
     if isinstance(held, Mapping):

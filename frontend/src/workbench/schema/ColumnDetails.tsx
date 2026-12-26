@@ -3,12 +3,13 @@ import { Fragment, useId } from "react"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
 import { COMPACT_FIELD_CLASS, CommittedTextField, ConfigCheckbox, INPUT_STYLE, NumberField } from "../../components/form"
 import { takesRule, typedOn } from "../../utils/entryTyping"
-import { type CoverEnds, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns } from "../../utils/quoteIdentity"
+import { type CoverEnds, ENTRY_DETAILS, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, TRANSACTION_NAME } from "../../utils/quoteIdentity"
 import { PIVOT_DECIMAL_PLACES_MAX, PIVOT_NUMBER_FORMATS } from "../../panels/explore/pivotConfig"
 import { NUMBER_FORMAT_LABELS } from "../../panels/explore/pivotNumberFormat"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
+import { DAYS_MAX } from "../../utils/sheetVisibility"
 import { FULL_TERM_PREMIUM, isMoney } from "../../utils/transactionDetails"
-import { columnDefaults, setCoverEnds } from "../../utils/workbenchForm"
+import { columnDefaults, setAmendDays, setCoverEnds } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 import { AllowedField } from "./AllowedField"
 import { DefaultField } from "./DefaultField"
@@ -25,8 +26,9 @@ const DECIMAL_PLACES = Array.from({ length: PIVOT_DECIMAL_PLACES_MAX + 1 }, (_, 
  * default: a typed one among the inputs takes what an empty cell shows, an index of values
  * the allowed values that give its rows, and an Integer one other than numbered its format.
  * A column of Haute's shows the rules it takes alone (`takesRule`), and the format of every amount
- * of `transaction_details` is chosen on the premium. When cover ends on the policy's expiry date,
- * a setting of the whole form, is chosen on `expiry_date`.
+ * of `transaction_details` is chosen on the premium. Two settings of the whole form are chosen on
+ * the column each is of: when cover ends on the policy's `expiry_date`, and, on
+ * `transaction_type`, for how long a bound quote can be amended.
  * The boxes hold no hint text: the docs say what each is.
  */
 export function ColumnDetails({
@@ -152,6 +154,12 @@ export function ColumnDetails({
           <CoverEndsSelect />
         </>
       )}
+      {table.name === TRANSACTION_NAME && column.name === ENTRY_DETAILS.transaction_type && (
+        <>
+          <span style={{ color: "var(--text-muted)" }}>Amend for</span>
+          <AmendDaysField />
+        </>
+      )}
       {input &&
         table.rows === "one" &&
         takesRule(table, column, "default_value") &&
@@ -259,5 +267,34 @@ function CoverEndsSelect() {
       <option value="end_of_day">End of the day</option>
       <option value="start_of_day">Start of the day</option>
     </select>
+  )
+}
+
+/** For how many days after it is bound a quote can be amended (`setAmendDays`), 0 for none; the containing fieldset turns it off in Preview. */
+function AmendDaysField() {
+  const days = useWorkbenchFormStore((s) => s.form?.amend_days)
+  const change = useWorkbenchFormStore((s) => s.change)
+  return (
+    <div className="flex items-start gap-1.5">
+      <NumberField
+        aria-label="Days a bound quote can be amended for"
+        integer
+        required
+        min={0}
+        max={DAYS_MAX}
+        unit="days"
+        value={days}
+        onCommit={(next) => {
+          if (next !== null) change((f) => setAmendDays(f, next))
+        }}
+        containerClassName="w-24"
+        className={`${COMPACT_FIELD_CLASS} w-full`}
+        style={INPUT_STYLE}
+        problemClassName="mt-0.5 block text-[10px] leading-snug"
+      />
+      <span className="py-1" style={{ color: "var(--text-muted)" }}>
+        days after binding
+      </span>
+    </div>
   )
 }

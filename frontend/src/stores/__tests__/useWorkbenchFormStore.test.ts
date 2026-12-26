@@ -34,6 +34,7 @@ const blank: FormSpec = {
   ],
   sample: {},
   cover_ends: "end_of_day",
+  amend_days: 30,
   previous: null,
 }
 

@@ -43,6 +43,7 @@ const form: FormSpec = {
   pages: [sheet("p", "Sheet 1")],
   sample: {},
   cover_ends: "end_of_day",
+  amend_days: 30,
   previous: null,
 }
 const summary = (file: string, problem: string | null = null): WorkbenchTestQuoteSummary => ({

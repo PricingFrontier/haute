@@ -366,6 +366,7 @@ FORM: dict[str, Any] = {
     ],
     "sample": {"policy_details": [{"state": "NY", "exposure": "$100,000"}]},
     "cover_ends": "start_of_day",
+    "amend_days": 14,
     "previous": None,
 }
 
@@ -530,6 +531,7 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
             "output_cell_color": None,
         },
         "cover_ends": "end_of_day",
+        "amend_days": 30,
         "schema": {
             "tables": [
                 table.model_dump(mode="json")
@@ -685,6 +687,7 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
     del sparse["sample"]
     del sparse["theme"]
     del sparse["cover_ends"]
+    del sparse["amend_days"]
     for table in sparse["schema"]["tables"]:
         for col in [*table["inputs"], *table["outputs"]]:
             del col["index"]
@@ -780,7 +783,7 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
         "column_looks": [],
         "spacers": [],
     }
-    assert written["cover_ends"] == "end_of_day"
+    assert (written["cover_ends"], written["amend_days"]) == ("end_of_day", 30)
     # The sheets in the editor's own colours.
     assert written["theme"] == {
         "sheet_color": None,
@@ -935,6 +938,10 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
         (lambda f: f["theme"].update(sheet_color="#1e293b"), "sheet_color"),
         (lambda f: f["theme"].update(shadow_color="#000000"), "shadow_color"),
         (lambda f: f.update(cover_ends="noon"), "cover_ends"),
+        (lambda f: f.update(amend_days=-1), "amend_days"),
+        (lambda f: f.update(amend_days=DAYS_MAX + 1), "amend_days"),
+        (lambda f: f.update(amend_days=7.5), "amend_days"),
+        (lambda f: f.update(amend_days=None), "amend_days"),
         (lambda f: widgets(f)[3].update(density="compact"), "density"),
         (lambda f: widgets(f)[2].update(chart_type="bar"), "chart_type"),
         (lambda f: widgets(f)[2].update(legend="inside"), "legend"),

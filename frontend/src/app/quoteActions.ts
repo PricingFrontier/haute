@@ -147,13 +147,13 @@ export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | 
       if (stage === "draft") return "Still a draft: edit it instead"
       if (closed !== null) return `${closed}: reopen it instead`
       if (stage === "quote") return outOfDate(quote) ?? "Still at quote: edit it instead"
-      return kind === "cancellation" ? "The policy is cancelled" : null
+      if (kind === "cancellation") return "The policy is cancelled"
+      return kind === "mta" ? `${label} is actioned: make another MTA instead` : null
   }
 }
 
-/** Whether `quote` is amended, its price kept: final, bound, or an actioned MTA. */
-export const takesAmendment = (quote: WorkbenchAppQuote): boolean =>
-  (quote.stage === "final" || quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
+/** Whether `quote` is at a stage it can be amended at, its price kept: what `amendBlock` then answers. */
+export const takesAmendment = (quote: Pick<WorkbenchAppQuote, "stage">): boolean => quote.stage === "final" || quote.stage === "bound"
 
 type Saved = Pick<WorkbenchAppQuote, "priced_release" | "details">
 
@@ -170,8 +170,22 @@ export function savedBlock(quote: Saved, release: string | undefined): string | 
   return quote.details[QUOTE_DETAILS.validation_passed] === false ? "The quote does not pass Validation" : null
 }
 
-/** Why such a `quote` is not amended: its term stands at another version. Never so of a final one, which is reopened beside a bound option too. */
-export const amendBlock = (quote: Versions & Pick<WorkbenchAppQuote, "stage">): string | null => (quote.stage === "final" ? null : supersededBy(quote))
+const DAY_MS = 86_400_000
+
+/**
+ * Why such a `quote` is not amended (`QuoteBook._refuse_amend`): one bound, once its term stands
+ * at another version or the days `form` gives an amendment have passed since, when any change of
+ * the policy is an MTA. Never so of a final one, which is reopened beside a bound option too.
+ */
+export function amendBlock(form: Pick<FormSpec, "amend_days"> | null, quote: Versions & Pick<WorkbenchAppQuote, "label" | "stage" | "locked_at">): string | null {
+  if (quote.stage === "final") return null
+  const superseded = supersededBy(quote)
+  if (superseded !== null || form === null) return superseded
+  const days = form.amend_days
+  if (quote.locked_at === null || days === 0) return `${quote.label} is bound: make an MTA instead`
+  if (Date.now() - Date.parse(quote.locked_at) < days * DAY_MS) return null
+  return `${quote.label} was bound more than ${days} ${days === 1 ? "day" : "days"} ago: make an MTA instead`
+}
 
 /** That an option of the term after `quote`'s is bound, naming it; null while none is. */
 const nextBound = (quote: Pick<WorkbenchAppQuote, "reference" | "next_bound">): string | null =>

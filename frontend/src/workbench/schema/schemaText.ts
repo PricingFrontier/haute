@@ -3,7 +3,7 @@ import { type FocusEvent } from "react"
 import type { FormSpec, SchemaColumn, SchemaTable } from "../../api/types"
 import { INPUT_STYLE } from "../../components/form"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
-import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns } from "../../utils/quoteIdentity"
+import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, TRANSACTION_NAME } from "../../utils/quoteIdentity"
 import { formattedNumber } from "../../utils/sheetValues"
 import { FULL_TERM_PREMIUM, isChargeWorkedOut, isFee, isMoney } from "../../utils/transactionDetails"
 import { columnDefaults } from "../../utils/workbenchForm"
@@ -103,6 +103,13 @@ function rulesParts(table: SchemaTable, column: SchemaColumn): string[] {
   return parts
 }
 
+/** What of the whole form `column` settles, in a few words: where cover ends as the policy's expiry date starts, and for how long a bound quote can be amended before any change of it is an MTA. */
+function formParts(form: Pick<FormSpec, "cover_ends" | "amend_days">, table: SchemaTable, column: SchemaColumn): string[] {
+  if (table.name === QUOTE_DETAILS_NAME && column.name === QUOTE_DETAILS.expiry_date && form.cover_ends === "start_of_day") return ["cover ends at the start of the day"]
+  if (table.name !== TRANSACTION_NAME || column.name !== ENTRY_DETAILS.transaction_type) return []
+  return [form.amend_days === 0 ? "no amending once bound" : `amend for ${form.amend_days} ${form.amend_days === 1 ? "day" : "days"} after binding`]
+}
+
 /** How an amount of `transaction_details` is charged, in a few words; none for any other column. */
 function chargeParts(table: SchemaTable, { name }: SchemaColumn): string[] {
   if (!isMoney(table, name)) return []
@@ -115,14 +122,13 @@ function chargeParts(table: SchemaTable, { name }: SchemaColumn): string[] {
  * of Haute's is charged, then an input's
  * rules, or whether an output is required or a validation, an index of values' values among a table of
  * outputs alone's outputs too, then, for any column, a number column's format, which the premium
- * says for every amount. The policy's expiry date says so where cover ends as that day starts.
+ * says for every amount, and last what it settles for the whole form.
  */
-export function columnSummary(form: Pick<FormSpec, "cover_ends">, table: SchemaTable, column: SchemaColumn): string {
+export function columnSummary(form: Pick<FormSpec, "cover_ends" | "amend_days">, table: SchemaTable, column: SchemaColumn): string {
   const parts = isOutputColumn(table, column) && column.index === null ? (column.validation ? ["validation"] : column.required ? ["required"] : []) : rulesParts(table, column)
   const format = isMoney(table, column.name) && column.name !== FULL_TERM_PREMIUM ? "" : formatSummary(column)
   if (format !== "") parts.push(format)
-  if (table.name === QUOTE_DETAILS_NAME && column.name === QUOTE_DETAILS.expiry_date && form.cover_ends === "start_of_day") parts.push("cover ends at the start of the day")
-  return [...chargeParts(table, column), ...parts].join(" · ")
+  return [...chargeParts(table, column), ...parts, ...formParts(form, table, column)].join(" · ")
 }
 
 export const components = (n: number) => `${n} ${n === 1 ? "component" : "components"}`

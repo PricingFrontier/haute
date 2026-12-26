@@ -52,6 +52,7 @@ const form: FormSpec = {
   pages: [sheet("p", "Sheet 1")],
   sample: { policy_details: [{ exposure: "100000" }] },
   cover_ends: "end_of_day",
+  amend_days: 30,
   previous: null,
 }
 

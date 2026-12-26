@@ -7,7 +7,7 @@
 import type { FormSpec, SchemaTable, WorkbenchAppAmendmentCheck, WorkbenchAppAmendmentWarning, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteAmendRequest } from "../api/types"
 import type { AmendingSheets } from "../stores/useWorkbenchPreviewStore"
 import { bothTexts, cellPlace, columnLabel, columnOf, rowText, valueText } from "../utils/changeWords"
-import { typedOn, VERSION_DETAILS } from "../utils/entryTyping"
+import { VERSION_DETAILS } from "../utils/entryTyping"
 import { hasInputs, QUOTE_DETAILS_NAME, tableIndex } from "../utils/quoteIdentity"
 import { indexKey, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, valuesIndex, withPresetRows } from "../utils/sheetValues"
 import { columnKey, enteredValue, lockedColumns, quoteIndexProblems, sheetVisibility } from "../utils/sheetVisibility"
@@ -21,11 +21,8 @@ export interface Amending {
 
 // ── What its sheets take ─────────────────────────────────────────────────
 
-/** The inputs no amendment changes beside those the app sets: the quote's name and its policy's dates, and what says what a change is or what an entry charges (`typedOn`). */
-const standing = (form: FormSpec): string[] => [
-  ...[...VERSION_DETAILS].map((name) => columnKey(QUOTE_DETAILS_NAME, name)),
-  ...form.schema.tables.flatMap((table) => table.inputs.filter((column) => typedOn(table, column.name) !== null).map((column) => columnKey(table.name, column.name))),
-]
+/** The inputs no amendment changes beside those no quote takes typing in: its name and its policy's dates. */
+const STANDING = [...VERSION_DETAILS].map((name) => columnKey(QUOTE_DETAILS_NAME, name))
 
 /** Which stored row `row` of `table` is: the one a many-row table's row names, or a one-row table's one; null for one added, or a gap in its numbers. */
 const storedAs = (table: SchemaTable, row: SampleRow): string | null => (table.rows === "one" ? "" : isStoredRow(row) ? String(row[ROW_KEY]) : null)
@@ -50,7 +47,7 @@ export function amendingSheets(form: FormSpec, opened: Values, renews = false): 
   return {
     locked: new Set([
       ...lockedColumns(form, opened, renews),
-      ...standing(form),
+      ...STANDING,
       // An index numbered or of values takes no typing anywhere.
       ...priced.flatMap((table) => (tableIndex(table)?.index === "typed" ? [columnKey(table.name, tableIndex(table)?.name ?? "")] : [])),
     ]),

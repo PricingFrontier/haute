@@ -44,7 +44,8 @@ import { answer, changeQuote, release, VALUES } from "./fixtures"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
 const QUOTE: QuoteRoute = { page: "quote", reference: "Q-000001", option: 1, mode: "edit" }
-const BOUND: Partial<WorkbenchAppQuote> = { stage: "bound", locked_by: "jo", locked_at: "2026-10-12T10:00:00+00:00", earliest: "2026-01-01", details: { expiry_date: "2026-12-31" } }
+const BOUND: Partial<WorkbenchAppQuote> = { stage: "bound", locked_by: "jo", locked_at: new Date().toISOString(), earliest: "2026-01-01", details: { expiry_date: "2026-12-31" } }
+const LONG_AGO = "2026-01-01T10:00:00+00:00"
 const FINAL: Partial<WorkbenchAppQuote> = { stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00" }
 const CHECK: WorkbenchAppAmendmentCheck = {
   confirm: "signed",
@@ -102,6 +103,7 @@ describe("amending on the quote's page", () => {
   it.each([
     ["a draft", {}],
     ["a change at quote", changeQuote()],
+    ["an actioned MTA", changeQuote({ stage: "actioned", current_option: 2 })],
     ["an actioned cancellation", changeQuote({ stage: "actioned", current_option: 2 }, "cancellation")],
   ])("is not offered on %s", async (_, quote) => {
     await opened(quote)
@@ -141,6 +143,7 @@ describe("amending on the quote's page", () => {
   it.each<[string, Partial<WorkbenchAppQuote>, QuoteRoute, string]>([
     ["another option is bound", { ...BOUND, bound_option: 2, current_option: 2 }, QUOTE, "Q-000001/2 is bound"],
     ["a later version stands", { ...BOUND, current_option: 3 }, QUOTE, "Q-000001/3 is actioned"],
+    ["the days it takes one for have passed", { ...BOUND, locked_at: LONG_AGO }, QUOTE, "Q-000001/1 was bound more than 30 days ago: make an MTA instead"],
     ["it is opened to read", BOUND, { ...QUOTE, mode: "read" }, "Open this quote with Edit on its policy's page to change it"],
   ])("is off, saying why, while %s", async (_, quote, route, why) => {
     await opened(quote, route)
@@ -151,6 +154,7 @@ describe("amending on the quote's page", () => {
   it.each<[string, Partial<WorkbenchAppQuote>, number]>([
     ["at once", BOUND, 1],
     ["not at all where a later version stands since", { ...BOUND, current_option: 3 }, 0],
+    ["not at all where its days have passed since", { ...BOUND, locked_at: LONG_AGO }, 0],
   ])("starts %s when its policy's page opened it to be amended", async (_, quote, asked) => {
     await navigate("/policies/Q-000001", { force: true })
     await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, true)

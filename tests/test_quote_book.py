@@ -1145,7 +1145,7 @@ def _sent_as_the_first_was_checked(
 ) -> tuple[Any, Any]:
     """What *first* and *second* each did, its answer or its refusal, *second* sent by another
     app once *first*'s *rule* has let it go on and before it writes: finished then, unless it
-    is made to wait for *first* to end."""
+    is made to wait for *first* to end. Both on the day the tests' quotes are made."""
 
     def outcome(work: Any, book: QuoteBook) -> Any:
         try:
@@ -1159,6 +1159,7 @@ def _sent_as_the_first_was_checked(
             form,
             environment=store.environment,
             haute_version=HAUTE,
+            clock=Clock(),
             sign_in=store.sign_in,
         )
 

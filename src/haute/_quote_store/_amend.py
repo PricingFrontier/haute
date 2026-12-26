@@ -47,9 +47,8 @@ from haute._workbench_form import (
     kept_whole,
     managed_details,
     renewal_details,
-    typed_on,
 )
-from haute._workbench_tables import _typed, numbered_value, preset_rows
+from haute._workbench_tables import numbered_value, preset_rows
 from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_visibility import visibility
 
@@ -92,15 +91,15 @@ def amended(
 ) -> Amended:
     """The amendment *values*, sent back from the sheets the quote *label*, which *renews* or
     not, was opened to amend on, makes of its stored *rows*. Refused, with nothing to write,
-    when it changes the quote's name, its dates, that one that does is a renewal,
-    what says what a change is or what it charges; adds, takes off or
-    renames a row whose price is kept beside it, which is done *instead* by what prices it again;
-    holds a changed value that is not its column's or breaks a rule of it; or changes nothing."""
+    when it changes the quote's name, its dates or that one that does is a renewal; adds, takes
+    off or renames a row whose price is kept beside it, which is done *instead* by what prices
+    it again; holds a changed value that is not its column's or breaks a rule of it; or changes
+    nothing."""
     opened, _ = cells(form, rows, kept, keyed=True)
     sent = {
         **values,
         QUOTE_DETAILS_NAME: [_details(form, label, renews, opened, values)],
-        TRANSACTION_NAME: [_transaction(form, label, opened, values)],
+        TRANSACTION_NAME: [_transaction(opened, values)],
     }
     comparison = _Comparison(
         form=form,
@@ -156,28 +155,14 @@ def _details(
     }
 
 
-def _transaction(form: FormSpec, label: str, opened: Values, values: Values) -> dict[str, Any]:
-    """The ``transaction_details`` row an amendment sends, Haute's columns of it as they were
-    opened; refused when any of what is typed there, what says what a change is among it, is sent
-    otherwise."""
+def _transaction(opened: Values, values: Values) -> dict[str, Any]:
+    """The ``transaction_details`` row an amendment sends, Haute's columns of it, none of which
+    is typed on a quote, as they were opened."""
     held, sent = (next(iter(each.get(TRANSACTION_NAME) or []), {}) for each in (opened, values))
-    table = next(each for each in form.data_schema.tables if each.name == TRANSACTION_NAME)
-    if any(
-        _amount(column, sent.get(column.name)) != _amount(column, held.get(column.name))
-        for column in table.inputs
-        if typed_on(table, column.name)
-    ):
-        raise QuoteStoreError(f"An amendment changes neither what {label} is nor what it charges.")
     return {
         **{name: cell for name, cell in sent.items() if name not in HAUTE_NAMES},
         **{name: cell for name, cell in held.items() if name in HAUTE_NAMES},
     }
-
-
-def _amount(column: SchemaColumn, cell: Any) -> Any:
-    """A *cell* as entered, a number typed another way the number it was."""
-    entered = _entered(cell)
-    return _typed(column.type, entered) if isinstance(entered, str) else entered
 
 
 def _entered(cell: Any) -> str | bool | None:

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from haute._quote_store import QuoteBook, QuoteNotReadyError, QuoteStoreError, Source, open_book
+from haute._quote_store import QuoteBook, QuoteNotReadyError, Source, open_book
 from haute._workbench_charge import OldPremium
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
@@ -262,8 +262,8 @@ def test_an_amendment_changes_what_a_project_adds_and_no_amount_haute_keeps(
 ) -> None:
     quote = bind(book, _final(book, _saved(book, make(book, values=TYPED))))
     sheet = sheets(book, quote)
-    # What a page sends as worked out is not read.
-    sheet["transaction_details"][0].update(laid_up_days="45", premium_charged="9")
+    # What a page sends of what nobody types there is not read.
+    sheet["transaction_details"][0].update(laid_up_days="45", premium_charged="9", fee="9")
 
     amend(book, quote, sheet)
 
@@ -386,16 +386,13 @@ def test_an_mta_charges_the_difference_for_the_days_left_and_a_cancellation_what
 def test_a_policy_cancelled_from_inception_costs_nothing_or_the_fees_it_keeps(
     book: QuoteBook, store: Target
 ) -> None:
-    """After an MTA, which no other change goes back before, and an amendment of it."""
+    """After an MTA, which no other change goes back before."""
     quote = _change(book, _bound(book))
     mta = action(book, _price(book, quote, full_term_premium=1400.1, typed={"fee": "25"}))
-    sheet = sheets(book, mta)
-    sheet["policy"][0]["address"] = "2 Low Rd"
-    amended = amend(book, mta, sheet).quote
     held = _of(store, 2)
 
     def cancelled(**details: Any) -> Any:
-        source = Source("A-1", 2, "cancellation", amended.content_version)
+        source = Source("A-1", 2, "cancellation", mta.content_version)
         return make(book, None, source=source, values=_sheets({}, **details))  # type: ignore[arg-type]
 
     # The same day typed is refused, as is any before the MTA.
@@ -597,21 +594,6 @@ def test_a_policy_with_no_amounts_takes_an_mta_and_a_typed_refund(
     ended = save(book, book.get("A-1", 3), values=_sheets({}), priced=False)
     assert _of(store, 3)["premium"] == -round(1100.1 * BY_THE_DAY, 2)
     assert action(book, ended).stage == "actioned"
-
-
-def test_an_amendment_that_would_change_what_an_entry_charges_is_refused(
-    book: QuoteBook, store: Target
-) -> None:
-    quote = _price(book, _change(book, _bound(book)), typed={"fee": "25"})
-    mta = action(book, quote)
-    held = _of(store, 2)
-    sheet = sheets(book, mta)
-    sheet["transaction_details"][0].update(laid_up_days="45", fee="9")
-
-    with pytest.raises(QuoteStoreError, match="neither what A-1/2 is nor what it charges"):
-        amend(book, mta, sheet)
-
-    assert _of(store, 2) == held
 
 
 def test_the_docs_sql_reads_what_each_entry_charged(book: QuoteBook, store: Target) -> None:

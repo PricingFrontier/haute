@@ -235,6 +235,16 @@ You needn't put them on a sheet: the app shows the ones to fill in above the she
 
 The pipeline receives the six as `transaction_details_input`, whatever the sheets hide. **transaction_type** and **rating_date** are filled in on every quote that has an inception date. What the underwriter types of the charges is not among them, as Haute works the charges out itself.
 
+### How long a bound quote can be amended
+
+For 30 days after a quote is bound, an underwriter can [amend](underwriter-app.md#amending-a-quote) its details without changing the premium. After that, any change to the policy is an MTA.
+
+Set the number of days in the settings of **transaction_type**, under **Amend for**:
+
+- **0** means a bound quote can never be amended.
+- The days are counted from the time the quote was last bound, so 1 is 24 hours.
+- A change applies to every policy, those already bound too.
+
 ### What it charges
 
 Eight columns hold what the transaction charges, the same in every workbench:

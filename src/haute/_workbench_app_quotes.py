@@ -158,9 +158,6 @@ PRICE_TOLERANCE = 1e-9
 #: Prices a quote's values through the release's pipeline, with the version of the policy it
 #: changes as a request holds it (None for a new quote), or raises an HTTP error saying why not.
 Pricer = Callable[[WorkbenchValues, Mapping[str, Any] | None], Awaitable[Pricing]]
-#: Prices the details a quote's values hold for the full term, whatever change the quote is, and
-#: answers the document, or raises as :data:`Pricer` does.
-DetailsPricer = Callable[[WorkbenchValues], Awaitable[Mapping[str, Any]]]
 
 
 def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
@@ -184,7 +181,6 @@ class QuoteApp:
     form: FormSpec
     gate: StoreGate
     price: Pricer
-    price_details: DetailsPricer
     editing: EditLeases = field(default_factory=EditLeases)
     confirmations: Confirmations = field(default_factory=Confirmations)
 
@@ -535,7 +531,7 @@ async def _amendment_warnings(app: QuoteApp, work: Amendment) -> list[dict[str, 
     # One after the other, so an amendment takes one of the app's places to price.
     for which, values in (("stored", work.stored), ("amended", work.amended)):
         try:
-            documents[which] = await app.price_details(values)
+            documents[which] = (await app.price(values, None)).priced.document
         except RequestRefusedError as refused:
             if refused.status_code == 503:
                 raise
@@ -543,7 +539,7 @@ async def _amendment_warnings(app: QuoteApp, work: Amendment) -> list[dict[str, 
     if problems:
         return problems
     stored, amended = documents["stored"], documents["amended"]
-    return price_warnings(app.form, work.quote.kind, stored, amended, PRICE_TOLERANCE)
+    return price_warnings(app.form, stored, amended, PRICE_TOLERANCE)
 
 
 def _saved_charge(charge: EntryCharge) -> WorkbenchAppSavedCharge:

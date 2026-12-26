@@ -399,7 +399,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
     { label: "Reopen", icon: LockOpen, ...step("reopen", () => void ask("reopen"), null, "Take it back to draft, giving a reason") },
     { label: "Action", icon: CheckCheck, ...step("action", () => void ask("action"), stale ?? savedBlock(entry, release), "Make this what the policy holds") },
     // Its new details are typed on its sheets.
-    { label: "Amend", icon: PenLine, ...step("amend", () => void editQuote(entry, true), amendBlock(entry), "Change its details without changing the premium") },
+    { label: "Amend", icon: PenLine, ...step("amend", () => void editQuote(entry, true), amendBlock(form, entry), "Change its details without changing the premium") },
     { label: "MTA", icon: FilePenLine, ...derive("mta", "A mid-term adjustment of this policy") },
     { label: "Cancel policy", icon: CalendarX2, ...derive("cancellation", "A cancellation of this policy") },
     { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },

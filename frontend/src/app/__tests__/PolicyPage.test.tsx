@@ -325,7 +325,7 @@ describe("PolicyPage", () => {
     const mta = (over: Partial<WorkbenchAppQuote>) => changeQuote({ reference: "ABC-1", label: "ABC-1/2", ...over }, "mta")
     expect(await at(mta({}))).toEqual([unmarked, unbound, only, null, "Still at quote: edit it instead", unbound, "ABC-1/2 is not actioned"])
     expect(await at(mta({ out_of_date: "ABC-1/3 was actioned since" }))).toEqual([unmarked, unbound, only, "Out of date: ABC-1/3 was actioned since", "Out of date: ABC-1/3 was actioned since", unbound, "ABC-1/2 is not actioned"])
-    expect(await at(mta({ stage: "actioned", current_option: 2 }))).toEqual([unmarked, unbound, only, "ABC-1/2 is actioned already", null, unbound, null])
+    expect(await at(mta({ stage: "actioned", current_option: 2 }))).toEqual([unmarked, unbound, only, "ABC-1/2 is actioned already", "ABC-1/2 is actioned: make another MTA instead", unbound, null])
     const cancelled = changeQuote({ reference: "ABC-1", label: "ABC-1/2", stage: "actioned", current_option: 2 }, "cancellation")
     expect(await at(cancelled)).toEqual(["A cancellation is actioned, not marked final", "A cancellation is actioned, not bound", only, "ABC-1/2 is actioned already", "The policy is cancelled", "A cancellation is actioned, not bound", null])
     // What the entry says of where it stands is all in its row: the head does nothing.
@@ -386,6 +386,7 @@ describe("PolicyPage", () => {
       // One saved with a date its policy does not take fails its checks, and saved again would still.
       [saved({ transaction_type: "cancellation", validation_passed: false }, { kind: "cancellation", stage: "quote", priced_release: null }), "Action", "The quote does not pass Validation"],
       [{ ...BOUND, current_option: 2 }, "Amend", "ABC-1/2 is actioned"],
+      [{ ...BOUND, locked_at: "2026-01-01T10:00:00+00:00" }, "Amend", "ABC-1/1 was bound more than 30 days ago: make an MTA instead"],
     ] as const) {
       const view = await show(policyOf([entry]))
       expect([entry.label, item, whyOff(entry.label, item)]).toEqual([entry.label, item, why])

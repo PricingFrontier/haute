@@ -23,7 +23,6 @@ from haute._workbench_app_amend import (
     price_warnings,
 )
 from haute._workbench_form import FormSpec
-from haute._workbench_transaction import TransactionType
 from haute.errors import RequestRefusedError
 from tests._project import use_project
 from tests._workbench_helpers import form_table, tables_form
@@ -310,9 +309,7 @@ def test_rates_moved_since_warn_of_nothing(page: Page, tmp_path: Path) -> None:
         assert done["opened"]["quote"]["priced_release"] == page.release
 
 
-def test_an_mta_is_amended_on_its_own_details_at_what_it_was_charged(page: Page) -> None:
-    """Priced for the full term as it is stored and as it would be amended, not for what it
-    changes, on the rates it was priced at, whichever day the amendment is from."""
+def test_an_mta_takes_no_amendment_nor_does_the_version_it_changed(page: Page) -> None:
     bound = _bound(page)
     names = ("reference", "option", "content_version")
     source = {**{name: bound[name] for name in names}, "relation": "mta"}
@@ -328,24 +325,28 @@ def test_an_mta_is_amended_on_its_own_details_at_what_it_was_charged(page: Page)
         saved["label"]
     ]
     actioned = _ok(page.change(saved, "action", operation=page.key()))["quote"]
-    before = _opened(page, actioned)
-    assert before["charge"]["total"] == round(300 * 245 / 365, 2)
 
-    values = _to_amend(page, actioned, exposure="1700")
-    check = _ok(_amend(page, actioned, values))["check"]
+    for quote, why in ((actioned, "make another MTA"), (bound, "make an MTA of it")):
+        refused = page.client.get(f"{address(quote)}/amend", headers=ANA)
+        assert refused.status_code == 409
+        detail = refused.json()["detail"]
+        assert detail["error_code"] == "quote_locked"
+        assert why in detail["message"]
 
-    [warned] = check["warnings"]
-    assert (warned["table"], warned["column"]) == ("transaction_details", "full_term_premium")
-    assert warned["rows"] == [{"row": None, "stored": 800.0, "amended": 850.0}]
-    done = _amend(page, actioned, values, confirmed=check["confirm"], reason="Agreed")
-    opened = _ok(done)["opened"]
-    assert (opened["charge"], opened["tables"]) == (before["charge"], before["tables"])
-    [transaction] = opened["values"]["transaction_details"]
-    assert transaction["rating_date"] == YEAR["inception_date"]
-    # The version it changed takes no more amendments.
-    refused = page.client.get(f"{address(bound)}/amend", headers=ANA)
-    assert refused.status_code == 409
-    assert "amend it rather than" in refused.json()["detail"]["message"]
+
+def test_a_project_that_gives_no_days_changes_a_bound_quote_by_mta_alone(tmp_path: Path) -> None:
+    form = {**FORM, "amend_days": 0}
+    release = written_release(tmp_path / "release", form, CODE.format(part=2))
+    with client_of(release, tmp_path / "store.sqlite") as client:
+        page = Page(client)
+        final = _final(page)
+        assert _ok(client.get(f"{address(final)}/amend", headers=ANA))["leaves"] == []
+        bound = _ok(page.change(final, "bind", operation=page.key()))["quote"]
+
+        refused = client.get(f"{address(bound)}/amend", headers=ANA)
+
+        assert refused.status_code == 409
+        assert "is bound: make an MTA to change it" in refused.json()["detail"]["message"]
 
 
 def test_an_app_too_busy_to_price_warns_of_nothing_and_writes_nothing(
@@ -409,7 +410,7 @@ def test_a_validations_rows_are_compared_by_their_index_and_the_first_of_many_sh
     }
 
     # The layers' own premiums move too, and are not listed: the policy's premium says it.
-    [placed] = price_warnings(form, "quote", stored, amended, 1e-9)
+    [placed] = price_warnings(form, stored, amended, 1e-9)
 
     assert (placed["kind"], placed["column"], len(placed["rows"]), placed["more"]) == (
         "validation",
@@ -425,23 +426,23 @@ def test_a_validations_rows_are_compared_by_their_index_and_the_first_of_many_sh
     )
     # One failing already is no news.
     stored["layers"] = _layers(1.0, 2.0, placed=False)
-    assert price_warnings(form, "quote", stored, amended, 1e-9) == []
+    assert price_warnings(form, stored, amended, 1e-9) == []
 
 
-def test_a_new_quotes_fee_is_compared_as_the_pipelines_and_an_mtas_as_nobodys() -> None:
+def test_the_fee_is_compared_as_the_premium_is() -> None:
     form = _priced_form()
 
-    def warned(kind: TransactionType, fee: float) -> list[Any]:
+    def warned(fee: float) -> list[Any]:
         stored, amended = (
             {"transaction_details": {"full_term_premium": 100.0, "fee": each}}
             for each in (25.0, fee)
         )
-        found = price_warnings(form, kind, stored, amended, 1e-9)
+        found = price_warnings(form, stored, amended, 1e-9)
         return [(one["table"], one["column"], one["rows"]) for one in found]
 
     rows = [{"row": None, "stored": 25.0, "amended": 40.0}]
-    assert warned("quote", 40.0) == [("transaction_details", "fee", rows)]
-    assert warned("quote", 25.0) == warned("mta", 40.0) == []
+    assert warned(40.0) == [("transaction_details", "fee", rows)]
+    assert warned(25.0) == []
 
 
 def test_a_confirmation_is_of_one_amendment_and_one_app() -> None:

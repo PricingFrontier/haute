@@ -17,8 +17,8 @@ cancellation changes the policy from the version it is made of, its term's curre
 current version itself, which takes none until that is undone. A save writes the quote's rows
 whole in one
 transaction: a compare-and-swap on its ``quote_details`` row by its version, every other table's
-rows deleted and inserted again, and its activity row. An amendment changes what a final,
-bound or actioned quote holds and keeps its price, writing the cells changed and no others
+rows deleted and inserted again, and its activity row. An amendment changes what a final
+or a bound quote holds and keeps its price, writing the cells changed and no others
 (``_amend``). Each change names the version it was made
 on and is refused, with nothing written, when the quote has moved on; each write carries an
 operation key, bound to who sent it, the quote and what it does, so one repeated after its answer
@@ -37,7 +37,7 @@ import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, NoReturn, get_args
 
 from sqlalchemy import (
@@ -172,7 +172,7 @@ STAGES: tuple[Stage, ...] = get_args(Stage)
 #: The stages that take saves.
 EDITED_STAGES: tuple[Stage, ...] = ("draft", "quote")
 #: The stages that take an amendment, which changes details and no price.
-AMENDED_STAGES: tuple[Stage, ...] = ("final", *LOCKED_STAGES)
+AMENDED_STAGES: tuple[Stage, ...] = ("final", "bound")
 #: How a quote was made from another.
 Relation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
 #: Those of a quote always under its source's reference, as its next option.
@@ -1389,6 +1389,7 @@ class QuoteBook:
                     if entry.details.get(QUOTE_DETAILS_CHECKED) is False
                 }
                 renewed = self._renewed_to(connection, reference)
+                entries = [_locked_as(entry, steps[entry.option]) for entry in entries]
                 versions = {
                     int(held.quote_option): int(held.quote_version)
                     for held in connection.execute(
@@ -2616,21 +2617,34 @@ class QuoteBook:
         )
 
     def _refuse_amend(self, quote: AppQuote) -> None:
-        """Refuse to amend *quote* unless it is final or is what its policy stands at, bound or
-        an MTA actioned: the price of any other is not settled, or no longer stands."""
+        """Refuse to amend *quote* unless it is final, beside an option that is bound too, as one
+        reopened there is, or is bound, the policy still stands at it and the days the form gives
+        an amendment have not passed since: any other change of a policy is an MTA."""
         if quote.archived:
             raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
         _refuse_closed(quote)
-        if quote.stage not in AMENDED_STAGES:
+        if quote.stage in EDITED_STAGES:
             raise QuoteLockedError(f"{quote.label} still takes changes: save it instead.")
-        # A final option can be reopened beside one that is bound, so it can be amended there.
-        if quote.stage != "final":
-            self._refuse_not_current(quote, f"amend it rather than {quote.label}")
         if quote.kind == "cancellation":
             raise QuoteLockedError(
                 f"{quote.label} cancels the policy, which takes no other change until that is "
                 "undone."
             )
+        if quote.stage == "actioned":
+            raise QuoteLockedError(
+                f"{quote.label} is actioned: make another MTA to change the policy, or undo this "
+                "one if it is wrong."
+            )
+        if quote.stage == "final":
+            return
+        self._refuse_not_current(quote, f"make an MTA of it rather than amend {quote.label}")
+        days, bound = self._form.amend_days, quote.locked_at
+        # One bound no one knows when, as SQL can leave it, may have been bound long ago.
+        if bound is not None and self._clock() - bound < timedelta(days=days):
+            return
+        ago = f"more than {days} {'day' if days == 1 else 'days'} ago"
+        since = "is bound" if bound is None or days == 0 else f"was bound {ago}"
+        raise QuoteLockedError(f"{quote.label} {since}: make an MTA to change it.")
 
     def _refuse_amendment(self, reference: str, option: int, version: int) -> NoReturn:
         """Raise why the quote took no amendment over *version*, once nothing was written."""
@@ -3069,6 +3083,15 @@ def _resting(quote: AppQuote, why: str, label: str, stage: Stage) -> QuoteLocked
     of that first: one bound or actioned is undone before it can be archived."""
     way = "undo and archive" if stage in LOCKED_STAGES else "archive"
     return QuoteLockedError(f"{why}: {way} {label} before undoing {quote.label}.")
+
+
+def _locked_as(entry: AppQuote, steps: Sequence[EntryStep]) -> AppQuote:
+    """*entry* with who bound or actioned it and when, which the newest of its *steps* to do so
+    says; as it is at any other stage, and where none of them says."""
+    done = next((step for step in reversed(steps) if step.action == entry.stage), None)
+    if done is None or entry.stage not in LOCKED_STAGES:
+        return entry
+    return replace(entry, locked_by=done.by, locked_at=done.at)
 
 
 def _refuse_closed(quote: AppQuote) -> None:

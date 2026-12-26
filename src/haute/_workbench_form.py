@@ -1187,6 +1187,11 @@ class FormSchema(_Strict):
 #: covered, or as it starts, so that the day before it is.
 CoverEnds = Literal["end_of_day", "start_of_day"]
 
+#: For how many days after it is bound a quote can be amended, 0 for none: any later change of
+#: the policy is an MTA. What a form starts with.
+AmendDays = Annotated[int, Strict(), Field(ge=0, le=DAYS_MAX)]
+AMEND_DAYS = 30
+
 
 class Theme(_Strict):
     """The sheets' colours, wherever they show, each the editor's own while None."""
@@ -1286,6 +1291,8 @@ class FormSpec(_Strict):
     theme: Theme = Field(default_factory=Theme)
     #: When cover ends on every policy's expiry date.
     cover_ends: CoverEnds = "end_of_day"
+    #: For how many days after it is bound every quote can be amended.
+    amend_days: AmendDays = AMEND_DAYS
     #: ``schema`` in the file; ``BaseModel`` already has a ``schema`` attribute.
     data_schema: FormSchema = Field(default_factory=FormSchema, alias="schema")
     pages: list[Page] = Field(min_length=1)
