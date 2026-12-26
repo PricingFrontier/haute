@@ -2989,8 +2989,8 @@ Out of scope:
   option's inception), its full-term premium and its premium charged, under Validation **Pass** in green where its `validation_passed` is true and,
   where it is false, how many checks it fails in red, "1 Fail" or "2 Fails" (neither for one whose
   row holds none), who it is with, and
-  when and by whom the step that left it there was made. Above it, fainter, is a row for each step it has moved on from (An
-  entry's steps, below). The term's current version, its bound quote or the change actioned last, has a
+  when and by whom the step that left it there was made. Above it, fainter, is a row for each step
+  it has moved on from (An entry's steps, below). The term's current version, its bound quote or the change actioned last, has a
   border in the accent blue; a term with nothing bound has none. Each entry shows, a little apart, Copy link and Archive, or Restore once
   archived, each an icon, then Read, Edit, a filled button in the accent blue, and Actions, a
   button of that word opening a menu of what else is done to an entry, the same list for each:
@@ -3026,7 +3026,9 @@ Out of scope:
     charged up to the version it changes, with its own charge added.
 
   Beneath each is what it differs by, unless that is nothing: an option's from its row before, and
-  a change's from the version it changes, so that under its premium charged is its own charge. The
+  a change's from the version it changes, so that under its premium charged is its own charge. An
+  MTA's full-term premium differs from the one that version holds, as the rows read, and not from
+  what its details price at on the MTA's rates, which its charge is worked out from. The
   premiums are what the entry's tables hold and, on a row a save has written over since, what the
   history kept of the save it held, blank where it kept nothing. A row the entry has moved on from
   says no more, as the history holds no more of it, and opens nothing. One whose stage was changed

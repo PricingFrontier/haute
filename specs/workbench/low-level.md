@@ -3483,7 +3483,7 @@ no longer has; and `InputSource` in
 - `tests/test_quote_history.py`, on the same engines, covers an entry's steps: a row for each,
   which its saves write over and nothing else begins; a final quote reopened keeping the row it was offered at, with
   what its next price differs by; one saved unpriced; an MTA's and a cancellation's premiums over
-  the version each changes, and an MTA's undone and saved again; an amendment, an undo and a second
+  the version each changes, one on dearer rates among them, and an MTA's undone and saved again; an amendment, an undo and a second
   bind each after the row before; and one moved with SQL, with no history, or whose charge was not
   kept or cannot be read.
 - `tests/test_quote_policies.py`, on the same engines, covers what is under one reference: a

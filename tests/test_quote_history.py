@@ -177,6 +177,16 @@ def test_what_changes_a_policy_says_what_its_premium_comes_to_with_it(book: Quot
     assert said(book)[-1] == ("bound", "bound", (10_000, 0), (10_000, 0))
 
 
+def test_an_mta_on_dearer_rates_differs_from_the_premium_the_policy_stands_at(
+    book: QuoteBook,
+) -> None:
+    # What it changes stands at 10,000 and prices at 11,000 on the rates the MTA is at.
+    adjusted(book, sold(book), 12_000, 11_000, effective_date="2027-08-08")
+
+    # Up 2,000 on what the policy stands at, and charged for the 1,000 the change itself makes.
+    assert said(book, 2) == [("quote", "created", (12_000, 2_000), (10_400, 400))]
+
+
 def test_an_undo_an_amendment_and_a_bind_again_each_keep_the_row_before(book: QuoteBook) -> None:
     bound = sold(book)
     values = sheets(book, bound)

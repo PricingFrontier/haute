@@ -94,6 +94,8 @@ The two premium columns show what the policy's premium comes to at each step, wi
 
 For example, a marine policy is bound at 10,000, and an MTA with 40% of the term left takes its full-term premium to 12,000. The MTA's row shows 12,000 with +2,000 beneath, and 10,800 with +800 beneath.
 
+What an MTA charges isn't always a share of its full-term difference. It is worked out from the old details priced again on the rates you chose, which can differ from the premium the policy was sold at. The MTA's own page shows [both](#what-it-charges).
+
 ### New quote
 
 **New quote** (or `N`) on the Quotes page opens a window over the list asking for the quote's reference and the quote details your underwriters type: its name, insured, broker, inception and expiry dates, and whether it is a renewal. They are labelled and checked as on the sheets, and start with the columns' defaults.
