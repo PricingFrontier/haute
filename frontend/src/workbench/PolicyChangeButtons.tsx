@@ -29,7 +29,7 @@ export default function PolicyChangeButtons({ disabled }: { disabled: boolean })
   const context = usePricingContext()
   // The sample's own price, while it is priced as it stands: what the change is made from.
   const current = !disabled && form !== null && price !== null && isCharged(price) && price.basis === previewBasis(form, context) ? price : null
-  const dates = current === null ? null : changeDates(current)
+  const dates = current === null || form === null ? null : changeDates(form, current)
   const made = form === null ? "quote" : transactionType(form.sample)
   const [asking, setAsking] = useState<(typeof CHANGES)[number] | null>(null)
   // The sample moved on under the window: there is nothing priced to change from.

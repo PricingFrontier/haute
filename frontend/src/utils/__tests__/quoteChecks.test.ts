@@ -20,6 +20,8 @@ interface Case {
 }
 /** An MTA or a cancellation, which can take effect from `earliest` and charges `charged`. */
 interface ChangeCase extends Case {
+  /** When cover ends on the expiry date, where not as that day ends. */
+  cover_ends?: FormSpec["cover_ends"]
   charged: ChargedAmounts | null
   earliest: string | null
 }
@@ -31,8 +33,8 @@ describe("quoteChecks", () => {
     expect(quoteChecks(form, values, priced(tables), null)).toEqual(expected)
   })
 
-  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ values, tables, charged, earliest, expected }) => {
-    expect(quoteChecks(changeForm, values, priced(tables, charged), earliest)).toEqual(expected)
+  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ cover_ends = "end_of_day", values, tables, charged, earliest, expected }) => {
+    expect(quoteChecks({ ...changeForm, cover_ends }, values, priced(tables, charged), earliest)).toEqual(expected)
   })
 
   it("checks a typed index's rows by the value typed, read as the index's type", () => {
@@ -85,10 +87,11 @@ describe("checkLine", () => {
 describe("the period a change can take effect in", () => {
   const dates = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
 
-  it("runs from the later of the policy's inception and the version's own date to its expiry", () => {
-    expect(changePeriod(dates, null)).toEqual(["2026-01-01", "2026-12-31"])
-    expect(changePeriod(dates, "2026-08-08")).toEqual(["2026-08-08", "2026-12-31"])
-    expect(changePeriod({ inception_date: " ", expiry_date: "" }, null)).toEqual([null, null])
+  it("runs from the later of the policy's inception and the version's own date to the last day covered", () => {
+    expect(changePeriod(changeForm, dates, null)).toEqual(["2026-01-01", "2026-12-31"])
+    expect(changePeriod(changeForm, dates, "2026-08-08")).toEqual(["2026-08-08", "2026-12-31"])
+    expect(changePeriod({ cover_ends: "start_of_day" }, dates, null)).toEqual(["2026-01-01", "2026-12-30"])
+    expect(changePeriod({ cover_ends: "start_of_day" }, { inception_date: " ", expiry_date: "" }, null)).toEqual([null, null])
   })
 
   it("holds both its days, and no day at all, which Required asks for", () => {

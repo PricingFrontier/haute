@@ -2537,8 +2537,8 @@ class QuoteBook:
     def _refuse_bind(self, connection: Connection, quote: AppQuote) -> None:
         """Refuse to bind *quote*, final and its reference held, with the one it was renewed
         from, when another option of its term is bound or none of the term before is, when what it
-        was renewed from was undone since, when it has not both policy dates, the first no later
-        than the second and no earlier than the day the term before ends, or when it holds no
+        was renewed from was undone since, when it has not both policy dates, covering a day at
+        least and the first no earlier than the day the term before ends, or when it holds no
         amounts from its last save: every refund of the policy is worked out from them. A save
         that passes its checks always leaves them, so only a quote an earlier Haute saved last,
         or SQL brought in, is without."""
@@ -2564,11 +2564,12 @@ class QuoteBook:
                 f"{quote.label} cannot be bound without a value in {' and '.join(missing)}: "
                 "reopen it."
             )
-        # Both ISO dates, which sort as the days they are.
-        if str(inception) > str(expiry):
+        # ISO dates, which sort as the days they are.
+        if str(inception) > self._form.last_day(date.fromisoformat(str(expiry))).isoformat():
             first, last = (labels[name] for name in POLICY_DATES)
+            said = "after" if str(inception) > str(expiry) else "on"
             raise QuoteNotReadyError(
-                f"{quote.label} cannot be bound with its {first} after its {last}: reopen it."
+                f"{quote.label} cannot be bound with its {first} {said} its {last}: reopen it."
             )
         if quote.previous_ends is not None and str(inception) < quote.previous_ends:
             raise QuoteNotReadyError(

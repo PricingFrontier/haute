@@ -84,7 +84,8 @@ JOIN transaction_details AS t ON t.quote_reference = d.quote_reference
                              AND t.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
   AND t.transaction_type <> 'cancellation'
-  AND '2026-08-08' BETWEEN d.inception_date AND d.expiry_date
+  AND d.inception_date <= '2026-08-08'
+  AND d.expiry_date >= '2026-08-08'
   AND COALESCE(t.effective_date, d.inception_date) <= '2026-08-08'
   AND NOT EXISTS (
     SELECT 1
@@ -100,7 +101,7 @@ WHERE d.stage IN ('bound', 'actioned')
   );
 ```
 
-A term's changes are made in the order of their dates, so the one in force is the highest option to have started in the newest term to have begun. A policy is not in force on the day its cancellation takes effect. Join your other tables on the reference and **quote_option** to read what the policy covered that day.
+A term's changes are made in the order of their dates, so the one in force is the highest option to have started in the newest term to have begun. A policy is not in force on the day its cancellation takes effect. If your project's [**Cover ends**](../../building-the-workbench/schema.md#when-cover-ends) is **Start of the day**, it is not in force on its expiry date either: write `d.expiry_date > '2026-08-08'` in place of `d.expiry_date >= '2026-08-08'`. Join your other tables on the reference and **quote_option** to read what the policy covered that day.
 
 What each term of a policy has cost in all is the sum of what its bound quote and its actioned changes each charged:
 

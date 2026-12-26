@@ -180,7 +180,8 @@ def quote_checks(
     details = entry_details(rows)
     entry = entry_type(details.get(TRANSACTION_TYPE)) or "quote"
     locked = locked_inputs(form.data_schema, entry)
-    first, last = (_iso(details.get(name)) for name in POLICY_DATES)
+    first, expiry = (_iso(details.get(name)) for name in POLICY_DATES)
+    last = None if expiry is None else form.last_day(date.fromisoformat(expiry)).isoformat()
     period = (max((day for day in (first, earliest) if day), default=None), last)
     # From inception, the date is the app's to set, and before any change made since.
     undated = from_inception(details)

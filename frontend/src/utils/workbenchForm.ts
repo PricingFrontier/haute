@@ -51,6 +51,7 @@ import {
   TRANSACTION_NAME,
   blankColumn,
   type Block,
+  type CoverEnds,
   ENTRY_DETAILS,
   hasInputs,
   hasOutputs,
@@ -1502,6 +1503,12 @@ export const BLANK_THEME: Readonly<Theme> = {
   output_cell_color: null,
 }
 
+/** The form with when cover ends on every policy's expiry date set. */
+export const setCoverEnds = (spec: FormSpec, coverEnds: CoverEnds): FormSpec =>
+  edit(spec, (draft) => {
+    draft.cover_ends = coverEnds
+  })
+
 /** The form with one of the sheets' colours set, or the editor's own again for null. */
 export const setThemeColour = (spec: FormSpec, key: ThemeColour, colour: string | null): FormSpec =>
   edit(spec, (draft) => {
@@ -2669,13 +2676,14 @@ const bases = new WeakMap<FormSpec, string>()
 
 /**
  * What pricing the sample depends on, as one string to compare (`basisOf`): the schema,
- * the columns the sheets hide as the sample sets them, the sample, and the version it changes. A sheet laid out
- * differently prices the same, while a condition that hides or shows a column does not.
+ * the columns the sheets hide as the sample sets them, the sample, when cover ends, and the version
+ * the sample changes. A sheet laid out differently prices the same, while a condition that hides or
+ * shows a column does not.
  */
 export function pricingBasis(spec: FormSpec): string {
   let basis = bases.get(spec)
   if (basis === undefined) {
-    basis = `${basisOf(spec, spec.sample)}|${canonicalJson(spec.previous)}`
+    basis = `${basisOf(spec, spec.sample)}|${spec.cover_ends}|${canonicalJson(spec.previous)}`
     bases.set(spec, basis)
   }
   return basis

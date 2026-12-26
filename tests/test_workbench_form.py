@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -364,6 +365,7 @@ FORM: dict[str, Any] = {
         }
     ],
     "sample": {"policy_details": [{"state": "NY", "exposure": "$100,000"}]},
+    "cover_ends": "start_of_day",
     "previous": None,
 }
 
@@ -490,6 +492,24 @@ def test_the_editor_mirrors_the_forms_limits_and_words() -> None:
     assert int(constant("utils/sheetVisibility.ts", "DAYS_MAX")) == DAYS_MAX
 
 
+@pytest.mark.parametrize(
+    ("cover_ends", "expiry", "last"),
+    [
+        ("end_of_day", "2026-12-31", "2026-12-31"),
+        ("start_of_day", "2027-01-01", "2026-12-31"),
+        ("start_of_day", "2028-03-01", "2028-02-29"),
+        # The first day there is has none before it.
+        ("start_of_day", "0001-01-01", "0001-01-01"),
+    ],
+)
+def test_the_last_day_covered_is_the_expiry_date_or_the_day_before_it(
+    cover_ends: str, expiry: str, last: str
+) -> None:
+    form = blank_form("marine").model_copy(update={"cover_ends": cover_ends})
+
+    assert form.last_day(date.fromisoformat(expiry)).isoformat() == last
+
+
 def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
     text = render_form(blank_form("motor"))
 
@@ -509,6 +529,7 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
             "input_cell_color": None,
             "output_cell_color": None,
         },
+        "cover_ends": "end_of_day",
         "schema": {
             "tables": [
                 table.model_dump(mode="json")
@@ -663,6 +684,7 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
     sparse = json.loads(json.dumps(FORM))
     del sparse["sample"]
     del sparse["theme"]
+    del sparse["cover_ends"]
     for table in sparse["schema"]["tables"]:
         for col in [*table["inputs"], *table["outputs"]]:
             del col["index"]
@@ -758,6 +780,7 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
         "column_looks": [],
         "spacers": [],
     }
+    assert written["cover_ends"] == "end_of_day"
     # The sheets in the editor's own colours.
     assert written["theme"] == {
         "sheet_color": None,
@@ -911,6 +934,7 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
         (lambda f: f["theme"].update(input_cell_color="#ABC"), "input_cell_color"),
         (lambda f: f["theme"].update(sheet_color="#1e293b"), "sheet_color"),
         (lambda f: f["theme"].update(shadow_color="#000000"), "shadow_color"),
+        (lambda f: f.update(cover_ends="noon"), "cover_ends"),
         (lambda f: widgets(f)[3].update(density="compact"), "density"),
         (lambda f: widgets(f)[2].update(chart_type="bar"), "chart_type"),
         (lambda f: widgets(f)[2].update(legend="inside"), "legend"),

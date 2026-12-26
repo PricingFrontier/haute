@@ -78,6 +78,8 @@ FORM = _with_own(
         },
     ]
 )
+#: The same, its cover ending as the expiry date starts.
+ENDS_AT_START = FORM.model_copy(update={"cover_ends": "start_of_day"})
 FERRY, TUG = {"vessel": "Ferry", "worth": 8000.0}, {"vessel": "Tug", "worth": 4000.0}
 SECOND_TUG = {"vessel": "Second tug", "worth": 3000.0}
 YEAR = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
@@ -173,9 +175,10 @@ def worked(
     request: Mapping[str, Any],
     price: Callable[[Mapping[str, Any]], Mapping[str, Any]] = rated,
     *,
+    form: FormSpec = FORM,
     compared: bool = True,
 ) -> Worked:
-    entry = entry_of(FORM, request)
+    entry = entry_of(form, request)
     priced = price_entry(entry, price, said)
     return work_out(entry, priced, compare_rates(entry, price, said) if compared else None)
 
@@ -431,6 +434,22 @@ class TestTheExamples:
         assert change["transaction_details"]["premium_override"] == -101
         assert change["transaction_details"]["fee"] == 10
 
+    @pytest.mark.parametrize(
+        ("form", "days", "left", "refund"),
+        [(ENDS_AT_START, 365, 184, -6049.32), (FORM, 366, 185, -6065.57)],
+        ids=["the start of the expiry date", "the end of the expiry date"],
+    )
+    def test_a_year_to_the_same_date_is_365_days_where_cover_ends_as_the_last_one_starts(
+        self, form: FormSpec, days: int, left: int, refund: float
+    ) -> None:
+        made = cancellation([BOUND], on="2026-07-01", amounts={"fee": 0})
+        made["haute_previous"]["inputs"]["quote_details"]["expiry_date"] = "2027-01-01"
+
+        answer = worked(made, form=form).answer
+
+        assert (answer.days, answer.days_left) == (days, left)
+        assert answer.premium.charged == refund
+
     def test_cancelled_from_inception_the_policy_costs_the_fees_or_nothing(self) -> None:
         """Dated by the tick, whatever date came with it, and before the MTA it cancels."""
         change = worked(mta(FERRY, TUG, SECOND_TUG))
@@ -536,6 +555,23 @@ class TestWhatCannotBeWorkedOut:
         premium = answer.premium
         assert (premium.after is not None, premium.charged, premium.why) == (True, None, why)
         assert (answer.days, answer.other) == (None, None)
+
+    def test_a_change_is_dated_to_the_last_day_covered(self) -> None:
+        def why(form: FormSpec, on: str, **dates: str) -> str | None:
+            request = mta(FERRY, on=on)
+            request["haute_previous"]["inputs"]["quote_details"].update(dates)
+            return worked(request, form=form).answer.premium.why
+
+        held = "its effective date must be from 1 January 2026 to 30 December 2026"
+        assert why(FORM, "2026-12-31") is None
+        assert why(ENDS_AT_START, "2026-12-31") == held
+        assert why(ENDS_AT_START, "2026-12-30") is None
+
+        # A policy covering no day at all takes no change on any.
+        assert why(FORM, "2026-01-01", expiry_date="2026-01-01") is None
+        none = "the policy covers no days"
+        assert why(ENDS_AT_START, "2026-01-01", expiry_date="2026-01-01") == none
+        assert why(FORM, "2026-01-01", expiry_date="2025-12-31") == none
 
     def test_an_entry_whose_amounts_do_not_count_leaves_each_refund_to_be_typed(self) -> None:
         answer = worked(cancellation([{"option": 1, "from": "2026-01-01"}])).answer

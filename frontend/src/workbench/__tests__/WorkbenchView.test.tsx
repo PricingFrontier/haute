@@ -289,6 +289,7 @@ describe("WorkbenchView", () => {
         },
       ],
       sample: {},
+      cover_ends: "end_of_day" as const,
       previous: null,
     }
     useWorkbenchFormStore.setState({ form })

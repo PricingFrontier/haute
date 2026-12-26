@@ -34,6 +34,7 @@ from haute._workbench_form import (
     ColumnName,
     ConditionTest,
     CountTest,
+    CoverEnds,
     CsvExport,
     CsvImport,
     Days,
@@ -593,6 +594,7 @@ class IndexFile(_File):
     version: Literal[3]
     name: str
     theme: Theme = Field(default_factory=Theme)
+    cover_ends: CoverEnds = "end_of_day"
     #: ``schema`` in the file; ``BaseModel`` already has a ``schema`` attribute.
     tables: list[Name] = Field(alias="schema")
     sheets: list[Annotated[str, Field(pattern=r"^[a-z0-9]+(?:_[a-z0-9]+)*$", max_length=64)]]

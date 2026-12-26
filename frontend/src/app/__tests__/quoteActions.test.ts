@@ -4,7 +4,7 @@
  * why not when it takes none.
  */
 import { describe, expect, it } from "vitest"
-import type { WorkbenchAppQuote } from "../../api/types"
+import type { FormSpec, WorkbenchAppQuote } from "../../api/types"
 import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
 import { archiveBlock, bindBlock, madeBlock, quoteKind, restoreBlock, undoBlock, underSource, type Relation } from "../quoteActions"
@@ -103,6 +103,13 @@ describe("bindBlock", () => {
     ["the term before ending after it", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-02" }), `The quote's Inception date is before the term before it ends, on ${dayText("2026-11-02")}: reopen it first`],
   ])("reads whether a final quote can be bound: %s", (_case, quote, why) => {
     expect(bindBlock(null, quote)).toBe(why)
+  })
+
+  it("binds no policy from a day to itself where cover ends as the expiry date starts", () => {
+    const form: FormSpec = { ...sheetForm(), cover_ends: "start_of_day" }
+
+    expect(bindBlock(form, dated("2026-11-01", "2026-11-01"))).toBe("The quote's Inception date is on its Expiry date: reopen it first")
+    expect(bindBlock(form, dated("2026-11-01", "2026-11-02"))).toBeNull()
   })
 
   it("names each date as the form labels it", () => {

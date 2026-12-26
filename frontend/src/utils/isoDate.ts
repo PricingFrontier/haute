@@ -17,6 +17,10 @@ export function isDay(text: string): boolean {
   return day <= days
 }
 
+/** The day before the day `text`; any other text as it is. */
+export const dayBefore = (text: string): string =>
+  isDay(text) ? new Date(Date.parse(`${text}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10) : text
+
 /** A day as the browser's language writes one, `8 Aug 2026`; any other text as it is. */
 export const dayText = (text: string): string =>
   isDay(text) ? new Date(`${text}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : text

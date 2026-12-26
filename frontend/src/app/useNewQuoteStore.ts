@@ -175,8 +175,8 @@ export const asksReference = (shown: Pick<NewQuoteWindow, "source" | "continues"
 export const windowInception = (shown: Pick<NewQuoteWindow, "kind" | "transaction">): boolean => fromInception({ ...shown.transaction, [ENTRY_DETAILS.transaction_type]: shown.kind })
 
 /** The days the window's change can take effect on; null for a quote of its own, and for a cancellation from inception. */
-const windowPeriod = (shown: Pick<NewQuoteWindow, "kind" | "earliest" | "details" | "transaction">): Period | null =>
-  shown.kind === "quote" || windowInception(shown) ? null : changePeriod(shown.details, shown.earliest)
+const windowPeriod = (form: FormSpec, shown: Pick<NewQuoteWindow, "kind" | "earliest" | "details" | "transaction">): Period | null =>
+  shown.kind === "quote" || windowInception(shown) ? null : changePeriod(form, shown.details, shown.earliest)
 
 /**
  * What stops each of the `fields` of the window `shown` fitting, by `cellKey`: the reference's
@@ -188,7 +188,7 @@ const windowPeriod = (shown: Pick<NewQuoteWindow, "kind" | "earliest" | "details
 export function windowProblems(form: FormSpec, fields: readonly ShownField[], shown: Pick<NewQuoteWindow, "kind" | "earliest" | "reference" | "details" | "transaction">): Record<string, string> {
   const problems: Record<string, string> = {}
   const named = referenceName(form)
-  const period = windowPeriod(shown)
+  const period = windowPeriod(form, shown)
   for (const { found } of fields) {
     if (found === null) continue
     const { table, column } = found

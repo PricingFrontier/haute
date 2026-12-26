@@ -33,6 +33,7 @@ const blank: FormSpec = {
     },
   ],
   sample: {},
+  cover_ends: "end_of_day",
   previous: null,
 }
 

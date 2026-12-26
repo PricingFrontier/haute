@@ -815,6 +815,18 @@ describe("NewQuoteWindow", () => {
     expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], { kind: "quote", earliest: null, reference: "", details: { quote_name: "Fleet" }, transaction: {} })).toEqual({})
   })
 
+  it("holds a change's date to the last day its policy covers", () => {
+    const sheets = sheetForm()
+    const released = { ...sheets, schema: { tables: [detailsTable(), transactionTable(), ...sheets.schema.tables] } }
+    const policy = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
+    const problem = (cover_ends: FormSpec["cover_ends"], effective_date: string) =>
+      windowProblems({ ...released, cover_ends }, windowFields(released, "mta"), { kind: "mta", earliest: "2026-01-01", reference: "", details: policy, transaction: { effective_date, rates_basis: "Inception" } })
+
+    expect(problem("end_of_day", "2026-12-31")).toEqual({})
+    expect(problem("start_of_day", "2026-12-31")).toEqual({ "transaction_details:0:effective_date": `${dayText("2026-01-01")} to ${dayText("2026-12-30")}` })
+    expect(problem("start_of_day", "2026-12-30")).toEqual({})
+  })
+
   it("asks for the reference under the name the release's form gives it, and makes the quote's values under it", async () => {
     const sheets = sheetForm()
     form = { ...sheets, schema: { tables: [detailsTable({}, "policy_number"), ...sheets.schema.tables] } }

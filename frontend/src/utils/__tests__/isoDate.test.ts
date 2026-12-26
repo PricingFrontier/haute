@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 
-import { dayText, isDateTime, isDay, isTime } from "../isoDate"
+import { dayBefore, dayText, isDateTime, isDay, isTime } from "../isoDate"
 
 describe("isoDate", () => {
   it("accepts a real calendar day from year 1, years before 100 included", () => {
@@ -13,6 +13,32 @@ describe("isoDate", () => {
     "refuses %s",
     (text) => expect(isDay(text)).toBe(false),
   )
+
+  describe("the day before", () => {
+    const zone = process.env.TZ
+    afterEach(() => {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    })
+
+    it.each(["America/Los_Angeles", "Europe/London", "Pacific/Auckland"])("is the calendar's, wherever the browser is: %s", (place) => {
+      process.env.TZ = place
+      // Over a year's end, a leap day, and both days the clocks change in New York and in London.
+      expect(["2027-01-01", "2028-03-01", "2026-03-09", "2026-11-02", "2026-03-30", "2026-10-26", "0100-01-01"].map(dayBefore)).toEqual([
+        "2026-12-31",
+        "2028-02-29",
+        "2026-03-08",
+        "2026-11-01",
+        "2026-03-29",
+        "2026-10-25",
+        "0099-12-31",
+      ])
+    })
+
+    it("leaves what is no day as it is", () => {
+      expect(["", "soon", "2026-02-30"].map(dayBefore)).toEqual(["", "soon", "2026-02-30"])
+    })
+  })
 
   it("shows a day in the browser's language, and what is no day as it is", () => {
     const shown = dayText("2026-08-09")

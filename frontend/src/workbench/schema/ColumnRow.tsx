@@ -102,7 +102,7 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
   // building, and every table's head follows. Every other fixed column's name stays as well.
   const reference = locked && column.name === tableReference(table)
   const nameFixed = fixed && !(reference && !readOnly)
-  const summary = columnSummary(table, column)
+  const summary = columnSummary(form, table, column)
   // The index is an Integer or Text alone.
   const typeOptions = column.index === null ? COLUMN_TYPE_OPTIONS : INDEX_TYPE_OPTIONS
   const set = (patch: Partial<SchemaColumn>) => change((f) => updateSchemaColumn(f, table.name, column.name, patch))

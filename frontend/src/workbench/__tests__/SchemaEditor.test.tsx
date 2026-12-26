@@ -93,6 +93,7 @@ const form = (...tables: SchemaTable[]): FormSpec => ({
     },
   ],
   sample: {},
+  cover_ends: "end_of_day",
   previous: null,
 })
 
@@ -1611,6 +1612,31 @@ describe("SchemaEditor", () => {
     expect(current().schema.tables[1].outputs[1].name).toBe("limit_gbp")
   })
 
+
+  it("sets when cover ends on the policy's expiry date, one edit, said under that column's name", () => {
+    load(form(detailsTable(), table("policy_details", { inputs: [column("expiry_date", { type: "date" })] })))
+    const { rerender } = render(<SchemaEditor />)
+    const details = within(tableNamed("quote_details"))
+    const summary = () => details.queryByTestId("schema-column-expiry_date-summary")?.textContent ?? ""
+    fireEvent.click(details.getByRole("button", { name: "Label and rules of expiry_date" }))
+    const ends = details.getByRole("combobox", { name: "When cover ends on expiry_date" })
+    expect(within(ends).getAllByRole("option").map((option) => option.textContent)).toEqual(["End of the day", "Start of the day"])
+    expect([(ends as HTMLSelectElement).value, summary()]).toEqual(["end_of_day", ""])
+
+    fireEvent.change(ends, { target: { value: "start_of_day" } })
+    expect([current().cover_ends, summary()]).toEqual(["start_of_day", "cover ends at the start of the day"])
+    expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
+
+    rerender(<SchemaEditor readOnly />)
+    expect(within(tableNamed("quote_details")).getByRole("combobox", { name: "When cover ends on expiry_date" })).toBeDisabled()
+
+    // It is the policy's own date's alone: no other column has it, one of the same name in another table among them.
+    for (const [table, name] of [["quote_details", "inception_date"], ["policy_details", "expiry_date"]]) {
+      fireEvent.click(within(tableNamed(table)).getByRole("button", { name: `Label and rules of ${name}` }))
+      expect(within(tableNamed(table)).getByRole("textbox", { name: `Label of ${name}` })).toBeInTheDocument()
+      expect(screen.queryByRole("combobox", { name: /^When cover ends/ })).toBeNull()
+    }
+  })
 
   it("shows the schema read only, as Preview does: a table collapses and a column's details open, but nothing in it changes", () => {
     render(<SchemaEditor readOnly />)

@@ -30,7 +30,7 @@ from haute._quote_store import (
 from haute._workbench_form import FormSpec, PreviousVersion, with_own_tables
 from haute._workbench_tables import quote_request
 from tests._store_servers import Target
-from tests._workbench_helpers import documented_sql
+from tests._workbench_helpers import documented_sql, reading_quotes
 from tests.test_quote_book import (
     ANA,
     FORM,
@@ -1177,7 +1177,7 @@ def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_
     in_force, cost = documented_sql("Policies and their changes")
 
     def on(day: str) -> list[tuple[Any, ...]]:
-        assert in_force.count("2026-08-08") == 3
+        assert in_force.count("2026-08-08") == 4
         return sorted(sql(store, in_force.replace("2026-08-08", day)))
 
     mta = action(book, save_change(book, change(book, bound)))
@@ -1188,6 +1188,12 @@ def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_
     days = [("2026-12-31", []), ("2027-01-01", [1]), ("2027-02-28", [1]), (MIDYEAR, [2])]
     for day, options in [*days, ("2027-12-31", [2]), ("2028-01-01", [])]:
         assert on(day) == [("A-1", option) for option in options], day
+
+    # The page's way for a project whose cover ends as the expiry date starts.
+    [(whole, part)] = re.findall(r"write `(.*?)` in place of `(.*?)`", reading_quotes(), re.S)
+    assert in_force.count(part) == 1
+    in_force = in_force.replace(part, whole)
+    assert (on("2027-12-30"), on("2027-12-31")) == ([("A-1", 2)], [])
 
     ended = change(book, mta, "cancellation", effective_date="2027-06-01")
     cancellation = save_change(

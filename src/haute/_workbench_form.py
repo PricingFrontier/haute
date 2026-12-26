@@ -29,7 +29,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -1183,6 +1183,11 @@ class FormSchema(_Strict):
         return DEFAULT_REFERENCE
 
 
+#: When cover ends on a policy's expiry date: as that day ends, so that it is the last one
+#: covered, or as it starts, so that the day before it is.
+CoverEnds = Literal["end_of_day", "start_of_day"]
+
+
 class Theme(_Strict):
     """The sheets' colours, wherever they show, each the editor's own while None."""
 
@@ -1279,6 +1284,8 @@ class FormSpec(_Strict):
     version: Literal[1] = 1
     name: str
     theme: Theme = Field(default_factory=Theme)
+    #: When cover ends on every policy's expiry date.
+    cover_ends: CoverEnds = "end_of_day"
     #: ``schema`` in the file; ``BaseModel`` already has a ``schema`` attribute.
     data_schema: FormSchema = Field(default_factory=FormSchema, alias="schema")
     pages: list[Page] = Field(min_length=1)
@@ -1288,6 +1295,14 @@ class FormSpec(_Strict):
     sample: dict[str, list[dict[str, Cell]]] = Field(default_factory=dict)
     #: The version of the policy the sample changes, while it is an MTA or a cancellation.
     previous: PreviousVersion | None = None
+
+    def last_day(self, expiry: date) -> date:
+        """The last day covered by a policy that expires on *expiry*, by :attr:`cover_ends`: that
+        day, or the one before it. The view holds the same: ``lastDay`` in
+        ``frontend/src/utils/quoteIdentity.ts``, held to one set of examples with this."""
+        if self.cover_ends == "end_of_day" or expiry == date.min:
+            return expiry
+        return expiry - timedelta(days=1)
 
     @model_validator(mode="before")
     @classmethod
@@ -1665,7 +1680,8 @@ def managed_details(reference: str) -> frozenset[str]:
     return _MANAGED_AFTER_REFERENCE | {reference}
 
 
-#: The two days of ``quote_details`` a policy runs from and to, by name.
+#: The two days of ``quote_details`` a policy runs from and to, by name; whether the second is
+#: covered itself the form says (:meth:`FormSpec.last_day`).
 POLICY_DATES = ("inception_date", "expiry_date")
 #: The columns of ``quote_details`` every change of a policy takes from the version it changes.
 VERSION_DETAILS = ("quote_name", *POLICY_DATES)

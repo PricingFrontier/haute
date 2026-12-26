@@ -42,6 +42,7 @@ const form: FormSpec = {
   schema: { tables: [] },
   pages: [sheet("p", "Sheet 1")],
   sample: {},
+  cover_ends: "end_of_day",
   previous: null,
 }
 const summary = (file: string, problem: string | null = null): WorkbenchTestQuoteSummary => ({

@@ -3,11 +3,12 @@ import { Fragment, useId } from "react"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
 import { COMPACT_FIELD_CLASS, CommittedTextField, ConfigCheckbox, INPUT_STYLE, NumberField } from "../../components/form"
 import { takesRule, typedOn } from "../../utils/entryTyping"
-import { isOutputColumn, tableColumns } from "../../utils/quoteIdentity"
+import { type CoverEnds, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns } from "../../utils/quoteIdentity"
 import { PIVOT_DECIMAL_PLACES_MAX, PIVOT_NUMBER_FORMATS } from "../../panels/explore/pivotConfig"
 import { NUMBER_FORMAT_LABELS } from "../../panels/explore/pivotNumberFormat"
+import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import { FULL_TERM_PREMIUM, isMoney } from "../../utils/transactionDetails"
-import { columnDefaults } from "../../utils/workbenchForm"
+import { columnDefaults, setCoverEnds } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 import { AllowedField } from "./AllowedField"
 import { DefaultField } from "./DefaultField"
@@ -24,7 +25,8 @@ const DECIMAL_PLACES = Array.from({ length: PIVOT_DECIMAL_PLACES_MAX + 1 }, (_, 
  * default: a typed one among the inputs takes what an empty cell shows, an index of values
  * the allowed values that give its rows, and an Integer one other than numbered its format.
  * A column of Haute's shows the rules it takes alone (`takesRule`), and the format of every amount
- * of `transaction_details` is chosen on the premium.
+ * of `transaction_details` is chosen on the premium. When cover ends on the policy's expiry date,
+ * a setting of the whole form, is chosen on `expiry_date`.
  * The boxes hold no hint text: the docs say what each is.
  */
 export function ColumnDetails({
@@ -144,6 +146,12 @@ export function ColumnDetails({
           </div>
         </>
       )}
+      {table.name === QUOTE_DETAILS_NAME && column.name === QUOTE_DETAILS.expiry_date && (
+        <>
+          <span style={{ color: "var(--text-muted)" }}>Cover ends</span>
+          <CoverEndsSelect />
+        </>
+      )}
       {input &&
         table.rows === "one" &&
         takesRule(table, column, "default_value") &&
@@ -230,5 +238,26 @@ export function ColumnDetails({
         </>
       )}
     </fieldset>
+  )
+}
+
+/** When cover ends on a policy's expiry date (`setCoverEnds`), each choice one edit; the containing fieldset turns it off in Preview. */
+function CoverEndsSelect() {
+  const coverEnds = useWorkbenchFormStore((s) => s.form?.cover_ends)
+  const change = useWorkbenchFormStore((s) => s.change)
+  return (
+    <select
+      aria-label="When cover ends on expiry_date"
+      value={coverEnds}
+      onChange={(e) => {
+        const chosen = e.target.value as CoverEnds
+        change((f) => setCoverEnds(f, chosen))
+      }}
+      className={`${COMPACT_FIELD_CLASS} w-full`}
+      style={INPUT_STYLE}
+    >
+      <option value="end_of_day">End of the day</option>
+      <option value="start_of_day">Start of the day</option>
+    </select>
   )
 }

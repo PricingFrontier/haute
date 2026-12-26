@@ -150,7 +150,7 @@ def test_a_fee_below_nothing_on_an_mta_gives_money_back_and_a_refund_takes_that_
 
 
 def test_each_charge_is_refunded_by_its_own_days_left() -> None:
-    last, before = YEAR.expiry, YEAR.expiry - timedelta(days=1)
+    last, before = YEAR.last, YEAR.last - timedelta(days=1)
     typed = mta(365, 365, on=before, override=10)
     small = mta(730, 365, on=last)
     assert small.total == 1
@@ -165,10 +165,20 @@ def test_each_charge_is_refunded_by_its_own_days_left() -> None:
     entry = term_charge(new_quote(6000), half.inception)
     assert cancellation(entry, on=date(2026, 4, 2), period=half).total == -2983.43
 
-    six, three = (YEAR.expiry - timedelta(days=left - 1) for left in (6, 3))
+    six, three = (YEAR.last - timedelta(days=left - 1) for left in (6, 3))
     typed = mta(3650, 3650, on=six, override=1.01)
     term = [term_charge(new_quote(3650), YEAR.inception), term_charge(typed, six)]
     assert cancellation(*term, on=three).total == -30.51
+
+
+def test_a_charge_dated_the_expiry_date_goes_back_whole_once_that_day_is_no_longer_covered() -> (
+    None
+):
+    """Charged while cover ran to the end of the expiry date, and cancelled from inception by a
+    release where it ends as that day starts."""
+    term = term_charge(new_quote(365), YEAR.inception)
+    late = TermCharge("ABC-1/2", YEAR.last + timedelta(days=1), Amounts(10, 0))
+    assert cancellation(term, late, on=YEAR.inception).total == -375
 
 
 class TestRounding:
@@ -204,7 +214,7 @@ class TestRounding:
         period = Period(date(2026, 1, 1), date(2026, 1, 2))
 
         def last(new: float, old: float, places: int = 2) -> float | None:
-            return mta(new, old, period=period, on=period.expiry, places=places).total
+            return mta(new, old, period=period, on=period.last, places=places).total
 
         assert last(10.01, 10) == 0.01
         assert last(10, 10.01) == -0.01

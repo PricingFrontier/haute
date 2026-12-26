@@ -54,6 +54,7 @@ const form: FormSpec = {
     },
   ],
   sample: { policy_details: [{ exposure: "100000" }] },
+  cover_ends: "end_of_day",
   previous: null,
 }
 

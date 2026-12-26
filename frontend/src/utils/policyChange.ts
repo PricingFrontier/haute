@@ -14,6 +14,7 @@ import {
   entryDetails,
   entryType,
   hasInputs,
+  lastDay,
   managedDetails,
   QUOTE_DETAILS,
   referenceName,
@@ -55,17 +56,17 @@ export interface AskedOfChange {
 }
 
 /**
- * The dates an MTA or a cancellation of the priced sample may take effect on: from the
- * earliest a change of it can (`earliestChange`) to its expiry. Null for a sample without
- * both of its policy's dates, and for a cancellation, which nothing changes.
+ * The dates an MTA or a cancellation of `form`'s priced sample may take effect on: from the
+ * earliest a change of it can (`earliestChange`) to the last day it covers. Null for a sample
+ * without both of its policy's dates, and for a cancellation, which nothing changes.
  */
-export function changeDates(price: Pick<PricedSample, "sample">): ChangeDates | null {
+export function changeDates(form: Pick<FormSpec, "cover_ends">, price: Pick<PricedSample, "sample">): ChangeDates | null {
   if (transactionType(price.sample) === "cancellation") return null
   const details = entryDetails(price.sample)
   const min = earliestChange(details)
-  const max = details[QUOTE_DETAILS.expiry_date]
+  const expiry = details[QUOTE_DETAILS.expiry_date]
   const inception = details[QUOTE_DETAILS.inception_date]
-  return typeof inception === "string" && min !== null && typeof max === "string" ? { min, max, inception } : null
+  return typeof inception === "string" && min !== null && typeof expiry === "string" ? { min, max: lastDay(form, expiry), inception } : null
 }
 
 /** The earliest day the change `form`'s sample is can take effect on; null for a new quote's. */

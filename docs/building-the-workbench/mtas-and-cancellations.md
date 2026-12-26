@@ -32,7 +32,7 @@ The underwriter types the fee of an MTA or a cancellation. Your pipeline can go 
 | **MTA** | The change in the full-term premium, pro rata for the days left: an additional premium, or a return premium where it goes down | Its own fee, typed by the underwriter |
 | **Cancellation** | A return premium: the unused part of everything charged so far, pro rata | Its own fee, typed by the underwriter. Fees already charged are kept unless the underwriter chooses to refund them |
 
-- The first and last days of the policy both count.
+- The first and last days of cover both count. Whether the last is the expiry date or the day before it is set by [**Cover ends**](schema.md#when-cover-ends).
 - For an MTA, Haute runs your pipeline twice on the same day's rates: once on the policy as it was, and once as it is now. The two differ only by what the underwriter changed.
 - For a cancellation it doesn't run your pipeline. The refund comes from what the policy was charged.
 - The underwriter can type over the premium, giving a reason.

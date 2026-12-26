@@ -35,7 +35,8 @@ FORM = FormSpec.model_validate(CASES["form"])
 CHANGE_FORM = FormSpec.model_validate(CASES["change_form"])
 #: Each shared case with the form it is on.
 SHARED = [(FORM, case) for case in CASES["cases"]] + [
-    (CHANGE_FORM, case) for case in CASES["change_cases"]
+    (CHANGE_FORM.model_copy(update={"cover_ends": case.get("cover_ends", "end_of_day")}), case)
+    for case in CASES["change_cases"]
 ]
 NAMED = [case["name"] for _, case in SHARED]
 IDENTITY = ("Q-1", 1)
@@ -140,7 +141,7 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
     form = FormSpec.model_validate(document)
     priced = to_json_safe(previewed_quote(with_own_tables(form)))
     # A form without Haute's transaction_details is given it, and so its pipeline's answer.
-    own = {} if on is CHANGE_FORM else {TRANSACTION_NAME: [AMOUNTS]}
+    own = {TRANSACTION_NAME: [AMOUNTS]} if on is FORM else {}
 
     _, data = preview_export(
         form,

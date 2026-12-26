@@ -605,6 +605,7 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
                     "version": FOLDER_VERSION,
                     "name": spec.name,
                     "theme": spec.theme.model_dump(mode="json"),
+                    "cover_ends": spec.cover_ends,
                     "schema": [table.name for table in tables],
                     "sheets": [sheet_name(page.title) for page in spec.pages],
                 }
@@ -1208,6 +1209,7 @@ def form_from_files(
         "version": 1,
         "name": index.name,
         "theme": index.theme.model_dump(mode="json"),
+        "cover_ends": index.cover_ends,
         "schema": {"tables": tables},
         "pages": pages,
         "sample": sample,

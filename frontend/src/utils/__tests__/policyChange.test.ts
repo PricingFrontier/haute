@@ -157,6 +157,10 @@ describe("changeDates", () => {
     ["none without an inception date", { expiry_date: "2026-12-31" }, {}, null],
     ["none without an expiry date", { inception_date: "2026-01-01" }, {}, null],
   ])("are %s", (_what, details, entry, expected) => {
-    expect(changeDates(dated(details, entry))).toEqual(expected)
+    expect(changeDates(form, dated(details, entry))).toEqual(expected)
+  })
+
+  it("end the day before the expiry date where cover ends as that day starts", () => {
+    expect(changeDates({ cover_ends: "start_of_day" }, dated(dates, {}))).toEqual({ min: "2026-01-01", max: "2026-12-30", inception: "2026-01-01" })
   })
 })

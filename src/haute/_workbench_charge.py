@@ -82,18 +82,20 @@ def refund_places(places: int, term: Iterable[Amounts]) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Period:
-    """The days a policy runs, the first and the last both counted."""
+    """The days a policy covers, the first and the last both counted."""
 
     inception: date
-    expiry: date
+    #: The last day covered, which is not always the expiry date
+    #: (:meth:`haute._workbench_form.FormSpec.last_day`).
+    last: date
 
     @property
     def days(self) -> int:
         return self.left(self.inception)
 
     def left(self, day: date) -> int:
-        """The days from *day* to the expiry."""
-        return (self.expiry - day).days + 1
+        """The days covered from *day* on."""
+        return (self.last - day).days + 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,5 +259,7 @@ def _difference(
 
 def _unused(effective: date, dates: Dates) -> Fraction:
     """The share of a premium charged from *effective* that is unused when a change of *dates*
-    takes effect: the days left then over the days left on *effective*, never more than 1."""
-    return min(Fraction(1), Fraction(dates.left, dates.period.left(effective)))
+    takes effect: the days left then over the days left on *effective*, never more than 1. A
+    charge dated on the expiry date while that day was covered has none left once it is not, and
+    a change before it leaves all of it unused."""
+    return min(Fraction(1), Fraction(dates.left, max(1, dates.period.left(effective))))

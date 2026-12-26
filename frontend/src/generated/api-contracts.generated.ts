@@ -5883,6 +5883,7 @@ export interface WorkbenchFormResponse {
  * The form: what the workbench edits and its ``workbench/`` folder stores.
  */
 export interface FormSpec {
+  cover_ends: 'end_of_day' | 'start_of_day';
   name: string;
   /**
    * @minItems 1

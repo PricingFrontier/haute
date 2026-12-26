@@ -10,6 +10,7 @@
       "input_cell_color": null,
       "output_cell_color": null
     },
+    "cover_ends": "end_of_day",
     "schema": {
       "tables": [
         {

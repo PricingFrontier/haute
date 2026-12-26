@@ -651,6 +651,13 @@ Out of scope:
   the underwriter types; the sheets show its columns, and the pipeline receives it, as any
   other input table's.
 
+  **When cover ends.** The form says of every policy whether cover ends as its `expiry_date` ends,
+  `end_of_day`, as a new form does, or as that day starts, `start_of_day`. A policy's *last day
+  covered* is so its expiry date or the day before it, and from 1 January to the next is 366 days or
+  365. Whatever counts a policy's days, or holds a date within them, goes by the last day covered. The
+  pipeline receives the dates as they are typed. The setting is the running form's, for policies bound
+  before it was changed as for any other.
+
   **What change an entry is.** Six columns lead `transaction_details`, in this order:
   `transaction_type`, `effective_date`, `rates_basis`, `rating_date`, `cancelled_from_inception` and
   `cancellation_reason`. `transaction_type` says what a quote is: `quote` for an option, a renewal's
@@ -854,8 +861,8 @@ Out of scope:
     holds and each setting's default; 2 gave each table a role and its columns in one list,
     and 1 kept each sheet's components in its own file and
     where they sat in a layout file beside it), `name`, `theme` holding the colours set (left out
-    while none is), `schema`, the tables' names in their order, `quote_details` first, and
-    `sheets`, the sheets' names in their tabs' order.
+    while none is), `cover_ends` (left out at `end_of_day`), `schema`, the tables' names in their
+    order, `quote_details` first, and `sheets`, the sheets' names in their tabs' order.
   - `schema/<table>.json` for each table the index names, named by the table's name in
     lower case (no two tables' names differ only in case; the index keeps the name as
     spelled): its `rows`, then its `inputs` and its `outputs`, each a list of columns, a
@@ -1489,7 +1496,8 @@ Out of scope:
   under Keys, without configuration buttons, `quote_option` locked and the reference's
   name cell taking typing while building, and `quote_name`, `insured`, `broker`,
   `inception_date`, `expiry_date` and `is_renewal` under Inputs, with labels, groups, help,
-  defaults, placeholders and rules where applicable, and
+  defaults, placeholders and rules where applicable, `expiry_date`'s holding too, as **Cover ends**,
+  whether cover ends at the End of the day or the Start of the day, and
   `validation_passed`, which the app sets, with a label, group and help and no default or
   rule, shown so a sheet can show
   whether the saved quote passes its checks. Its field count is nine. The
@@ -2202,7 +2210,7 @@ Out of scope:
   sample a change to the quote it holds. MTA asks for the effective date and the rates, Inception
   chosen, and Cancel policy for the effective date or **Cancelled from inception**; the date is no
   earlier than the inception date, or than the effective date of the MTA the sample already is, and no
-  later than the expiry date. It then takes the sample as it was priced as the version changed, and
+  later than the last day covered. It then takes the sample as it was priced as the version changed, and
   makes the sample an MTA or a cancellation from that date, starting with the defaults of what is typed
   of its charges, all in one undo step; the analyst types the change on the sheets, and what it
   charges in the charge panel (below). The version is what was priced: its inputs, its
@@ -3042,7 +3050,7 @@ Out of scope:
   Bind, and why the quote has no price. Bind asks first, and is off, saying why, while
   another option of its term is bound, while the term before it has none bound or ends after
   the quote's inception, or while the quote's inception and expiry dates are
-  missing or the wrong way round. Action asks first, and is off for what Mark final is off
+  missing or cover no day. Action asks first, and is off for what Mark final is off
   for. Undo bind and Undo action are off, naming it, while a later version of the term
   stands or anything else in the policy rests on it, as on the policy's page. The server's answer is the one that counts. Validation
   is outlined green while the quote on the sheets passes every check marking it final, or
@@ -3933,7 +3941,7 @@ Out of scope:
   either way, but on a cancellation, which no pipeline fills. An MTA and a cancellation have checks of their own, made whatever the sheets
   hide: that `effective_date` holds a value, and a cancellation's `cancellation_reason` one
   too; and the period, that the `effective_date` held is no earlier than the earliest day a
-  change of its source can take effect on and no later than `expiry_date`. The rules of an
+  change of its source can take effect on and no later than the last day covered. The rules of an
   input the entry takes from its source, which nobody can put right on it, are not checked.
   The earliest day is the later of the source's inception and, when it is an MTA, its own
   effective date, so changes are dated in the order they are made. An amendment has no date
@@ -3950,7 +3958,7 @@ Out of scope:
   Bind makes a final quote `bound`: the policy as it was sold. It changes the stage and
   nothing the quote holds, pricing nothing and making no check again, whichever release is
   running, as the price and wording bound are the ones offered. It needs the quote's
-  inception and expiry dates, the first no later than the second, and amounts that count, which
+  inception and expiry dates, the first no later than the last day covered, and amounts that count, which
   one marked final by a Haute without them has not, and is refused without them, saying to
   reopen the quote. A bound quote takes no save, is not taken back to draft and is not archived. It
   is still assigned, noted, exported, duplicated and renewed, and says who marked it final
@@ -3989,8 +3997,8 @@ Out of scope:
   still takes MTAs once the next is bound. Terms are bound in order: an option of a later
   one can be drafted and marked final, but is not bound until the term before it has a bound
   option, nor when its inception is before the day that term ends, its expiry or its
-  actioned cancellation's date. The same day is taken, as some policies run to the day the
-  next begins and some to the day before.
+  actioned cancellation's date. The same day is taken whenever cover ends, as some policies run
+  to the day the next begins and some to the day before.
 
   An MTA and a cancellation each change a policy, and each is an entry of its own under the
   policy's reference, its next option, charged against the version of the policy it was made
@@ -4597,8 +4605,8 @@ A charge is signed: a refund is a negative one.
 
 | Name | What it is |
 |---|---|
-| days | Expiry date − inception date + 1: the first and last days both count |
-| days left | Expiry date − effective date + 1; on a new quote or a renewal, days |
+| days | Last day covered − inception date + 1: the first and last days both count |
+| days left | Last day covered − effective date + 1; on a new quote or a renewal, days |
 | old, new | What the pipeline prices the version being changed, and the MTA, at for the full term |
 | the term's charges | What each bound and actioned entry of the term charged, to the version being changed |
 
@@ -4610,7 +4618,8 @@ A charge is signed: a refund is a negative one.
 | Either change, overridden | `premium_override` | It takes no override |
 
 A charge's **unused share** is the days left on the cancellation ÷ the days left when that charge took
-effect, and never more than 1.
+effect, and never more than 1. A charge dated after the last day covered, as one on the expiry date is
+once cover ends as that day starts, had a day left: all of it is unused.
 
 - **Why each charge by its own days.** 12,000 charged for 365 days and 1,200 charged for the last 146
   are both part used. With 146 left, 4,800 of the first is unused and all 1,200 of the second: 6,000,
@@ -5285,6 +5294,13 @@ form's file is refused, naming it.
   same arithmetic, and a slip in it mis-prices without saying so. Decided with the owner on 23 December
   2026, who wanted an MTA to be a transaction as any other is, in a table of the schema with standard
   fields a project adds to.
+- **When cover ends is one setting of the form** (decided with the owner on 26 December 2026). Practice
+  differs by market: an American policy runs from 12:01 a.m. to 12:01 a.m., so its expiry date is the
+  first day not covered, while a London one is written with both days inclusive. A year typed as each
+  market types it is 365 days only where the count follows it. A project sells on one basis, so it is a
+  setting of the project and not a detail of each quote, which every underwriter would have to get
+  right. It is not kept with each policy: a project chooses it before its first is bound, and the days
+  a charge was made on stay in the history.
 - **One premium and one fee, and no more** (decided 24 December 2026). A project could first add amounts
   of its own, each saying how it was charged, on which entries and whether the total counted it. Haute
   then made two columns for each, held rules on their names, kept which fields each total was made of,

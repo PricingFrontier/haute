@@ -21,7 +21,7 @@
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import type { ChargedAmounts } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
-import { earliestChange, ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { earliestChange, ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, lastDay, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
 import { amountCharged, chargedAmounts, FEE_CHARGED, FULL_TERM_PREMIUM, isMoney, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES, roundedAmount } from "./transactionDetails"
 import { dayText } from "./isoDate"
@@ -131,10 +131,11 @@ const cellText = (row: SampleRow, name: string): string | null => {
 /**
  * The days a change whose quote_details are `details` can take effect on: from the later of its
  * policy's inception and `earliest`, the earliest day a change of the version it is made from
- * can (`earliestChange`), to its policy's expiry.
+ * can (`earliestChange`), to the last day its policy covers.
  */
-export function changePeriod(details: SampleRow, earliest: string | null): Period {
-  return [earliestChange({ inception_date: cellText(details, QUOTE_DETAILS.inception_date), effective_date: earliest }), cellText(details, QUOTE_DETAILS.expiry_date)]
+export function changePeriod(form: Pick<FormSpec, "cover_ends">, details: SampleRow, earliest: string | null): Period {
+  const expiry = cellText(details, QUOTE_DETAILS.expiry_date)
+  return [earliestChange({ inception_date: cellText(details, QUOTE_DETAILS.inception_date), effective_date: earliest }), expiry === null ? null : lastDay(form, expiry)]
 }
 
 /** Whether `day` is within the period, an end that is null holding it to nothing; no day at all is, as Required asks for one. */
@@ -158,7 +159,7 @@ export const checkedPrice = (price: Pick<PricedQuote, "tables" | "charge"> | nul
 export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedPrice | null, earliest: string | null): QuoteCheck[] {
   const hidden = sheetVisibility(form, values).hidden
   const type = transactionType(values)
-  const period = changePeriod(values[QUOTE_DETAILS_NAME]?.[0] ?? {}, earliest)
+  const period = changePeriod(form, values[QUOTE_DETAILS_NAME]?.[0] ?? {}, earliest)
   // From inception, the date is the app's to set, and before any change made since.
   const undated = fromInception(entryDetails(values))
   const rows = withPresetRows(form.schema, values)

@@ -3,7 +3,7 @@ import { type FocusEvent } from "react"
 import type { FormSpec, SchemaColumn, SchemaTable } from "../../api/types"
 import { INPUT_STYLE } from "../../components/form"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
-import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, tableColumns } from "../../utils/quoteIdentity"
+import { ENTRY_DETAILS, isManagedDetail, isOutputColumn, isQuoteKey, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns } from "../../utils/quoteIdentity"
 import { formattedNumber } from "../../utils/sheetValues"
 import { FULL_TERM_PREMIUM, isChargeWorkedOut, isFee, isMoney } from "../../utils/transactionDetails"
 import { columnDefaults } from "../../utils/workbenchForm"
@@ -115,12 +115,13 @@ function chargeParts(table: SchemaTable, { name }: SchemaColumn): string[] {
  * of Haute's is charged, then an input's
  * rules, or whether an output is required or a validation, an index of values' values among a table of
  * outputs alone's outputs too, then, for any column, a number column's format, which the premium
- * says for every amount.
+ * says for every amount. The policy's expiry date says so where cover ends as that day starts.
  */
-export function columnSummary(table: SchemaTable, column: SchemaColumn): string {
+export function columnSummary(form: Pick<FormSpec, "cover_ends">, table: SchemaTable, column: SchemaColumn): string {
   const parts = isOutputColumn(table, column) && column.index === null ? (column.validation ? ["validation"] : column.required ? ["required"] : []) : rulesParts(table, column)
   const format = isMoney(table, column.name) && column.name !== FULL_TERM_PREMIUM ? "" : formatSummary(column)
   if (format !== "") parts.push(format)
+  if (table.name === QUOTE_DETAILS_NAME && column.name === QUOTE_DETAILS.expiry_date && form.cover_ends === "start_of_day") parts.push("cover ends at the start of the day")
   return [...chargeParts(table, column), ...parts].join(" · ")
 }
 

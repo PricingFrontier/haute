@@ -182,6 +182,7 @@ const formOf = (pages: Page[], tables: SchemaTable[] = [policy, items, premium])
   schema: { tables },
   pages,
   sample: {},
+  cover_ends: "end_of_day",
   previous: null,
 })
 

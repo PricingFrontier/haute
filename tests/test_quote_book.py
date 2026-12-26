@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -937,6 +937,25 @@ def test_a_policy_of_one_day_is_bound(book: QuoteBook) -> None:
     final = final_quote(book, expiry_date=POLICY_YEAR["inception_date"])
 
     assert bind(book, final).stage == "bound"
+
+
+def test_a_policy_covering_no_day_is_not_bound(store: Target, book: QuoteBook) -> None:
+    """Where cover ends as the expiry date starts, one from a day to itself covers none."""
+    day = date.fromisoformat(POLICY_YEAR["inception_date"])
+    same, next_day = day.isoformat(), (day + timedelta(days=1)).isoformat()
+    final = final_quote(book, expiry_date=same)
+    with open_book(
+        store.url,
+        FORM.model_copy(update={"cover_ends": "start_of_day"}),
+        environment=store.environment,
+        haute_version=HAUTE,
+        clock=Clock(),
+        sign_in=store.sign_in,
+    ) as other:
+        why = "A-1/1 cannot be bound with its Inception date on its Expiry date: reopen it"
+        with pytest.raises(QuoteNotReadyError, match=why):
+            bind(other, final)
+        assert bind(other, final_quote(other, "B-1", expiry_date=next_day)).stage == "bound"
 
 
 def test_a_bound_quote_takes_no_save_amendment_or_archiving(book: QuoteBook) -> None:

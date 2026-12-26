@@ -210,7 +210,7 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
         refund_fees=own.get(REFUND_FEES) is True,
         reason=own.get(OVERRIDE_REASON),
         version=version,
-        dates="" if version is None else _dates(details, version),
+        dates="" if version is None else _dates(form, details, version),
     )
 
 
@@ -262,7 +262,7 @@ def _typed_charge(
     }
 
 
-def _dates(details: Mapping[str, Any], version: PreviousVersion) -> Dates | str:
+def _dates(form: FormSpec, details: Mapping[str, Any], version: PreviousVersion) -> Dates | str:
     """The days a change of *version* whose details are *details* is worked out by, or
     why there are none: a day missing, or one the change cannot take effect on."""
     days: dict[str, date] = {}
@@ -275,14 +275,14 @@ def _dates(details: Mapping[str, Any], version: PreviousVersion) -> Dates | str:
         if day is None:
             return said
         days[name] = day
-    period = Period(days["inception_date"], days["expiry_date"])
+    period = Period(days["inception_date"], form.last_day(days["expiry_date"]))
     effective = days["effective_date"]
     if period.days < 1:
-        return "the policy expires before it begins"
+        return "the policy covers no days"
     # Cancelled from inception it goes back before every change made since, as no other does.
     earliest = None if from_inception(details) else version.earliest
     first = max(period.inception, earliest or period.inception)
-    held = (first.isoformat(), period.expiry.isoformat())
+    held = (first.isoformat(), period.last.isoformat())
     if not in_period(effective.isoformat(), held):
         return f"its effective date {period_text(held)}"
     return Dates(period, effective)

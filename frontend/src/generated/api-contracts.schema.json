@@ -11097,6 +11097,15 @@
       "additionalProperties": false,
       "description": "The form: what the workbench edits and its ``workbench/`` folder stores.",
       "properties": {
+        "cover_ends": {
+          "default": "end_of_day",
+          "enum": [
+            "end_of_day",
+            "start_of_day"
+          ],
+          "title": "Cover Ends",
+          "type": "string"
+        },
         "name": {
           "title": "Name",
           "type": "string"
@@ -11157,6 +11166,7 @@
         "version",
         "name",
         "theme",
+        "cover_ends",
         "schema",
         "pages",
         "sample",

@@ -172,6 +172,7 @@ export const sheetForm = (): FormSpec => ({
     sheet("p2", "Sheet 2"),
   ],
   sample: {},
+  cover_ends: "end_of_day",
   previous: null,
 })
 

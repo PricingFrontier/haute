@@ -172,7 +172,7 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 - You can make several options of a renewal, by renewing again or with **Create alternative**. Once one of them is bound, renew that one.
 - A renewal starts from the policy as it stands when you press **Renew**. An MTA actioned after that isn't in it, and the app doesn't say so: before you bind the renewal, type the change into it too, or renew again from the MTA.
 - The Quotes page lists the policy by the term it is in, and moves on to the renewal the day it begins.
-- **To extend a policy,** renew it under its own reference from the day after it expires, for the extra days, and check that the premium is for those days alone. A bound policy's own dates can't be changed.
+- **To extend a policy,** renew it under its own reference from the day after its [last day of cover](schema.md#when-cover-ends), for the extra days, and check that the premium is for those days alone. A bound policy's own dates can't be changed.
 - A renewal under a new reference is linked both ways: **Renewed to** on the old policy's page and **Renewed from** on the new one's.
 
 ### Amending a bound quote
@@ -196,7 +196,7 @@ If your changes would move the full-term premium or the fee, or fail a validatio
 A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellation ends it on a day. Haute works out what each one charges or refunds ([MTAs and Cancellations](mtas-and-cancellations.md)).
 
 1. On the policy's page, choose **MTA** or **Cancel policy** in **Actions** on the row the policy now stands at: the bound quote or, once it has been changed, its latest actioned MTA.
-2. Key the **Effective date**, any day from the policy's inception to its expiry. After an MTA, the next change can't be dated before it.
+2. Key the **Effective date**, any day from the policy's inception to its [last day of cover](schema.md#when-cover-ends). After an MTA, the next change can't be dated before it.
     - An MTA also asks for its **Rates basis**, which day's rates to price it on.
     - A cancellation needs its **Cancellation reason**, and can take a **Fee**. Tick **Cancelled from inception** for a policy that should never have begun: it needs no date.
 3. **Create** makes the change the policy's next option (`ABC-1/2` from `ABC-1/1`), at the stage **Quote**, and opens it.

@@ -173,6 +173,19 @@ The created and modified dates are in UTC, so near midnight they can differ by a
 
     A field on a column taken out shows **Missing column** while you build, for you to remove or move to a column of your own. It isn't shown in Preview or the app.
 
+### When cover ends
+
+A policy's last day of cover is either its expiry date or the day before. Choose which in the settings of **expiry_date**, under **Cover ends**:
+
+| Cover ends | Last day of cover | 1 January to the next 1 January |
+|---|---|---|
+| **End of the day** | The expiry date. Every project starts with this | 366 days |
+| **Start of the day** | The day before the expiry date, for cover that ends at 12:01 a.m. | 365 days |
+
+Haute counts the days of every [MTA and cancellation](mtas-and-cancellations.md) this way, and neither can be dated after the last day of cover. If your pipeline counts a policy's days, count them the same way.
+
+Choose it before the first policy is bound. A change applies to every policy, those already bound too.
+
 ### Naming the quote's reference
 
 If your quotes are already known by another key, such as a policy number or a submission number, name the reference after it:

@@ -215,6 +215,7 @@ const blank = (): FormSpec => ({
   schema: { tables: [] },
   pages: [{ id: "p", title: "Sheet 1", width: 1280, show_when: { match: "all", conditions: [] }, sections: [section("s", "Section 1", 560)] }],
   sample: {},
+  cover_ends: "end_of_day",
   previous: null,
 })
 

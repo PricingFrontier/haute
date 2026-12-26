@@ -4,6 +4,7 @@
   "theme": {
     "sheet_color": "#1E293B"
   },
+  "cover_ends": "start_of_day",
   "schema": [
     "quote_details",
     "transaction_details",

@@ -13,6 +13,7 @@
  * `sheetVisibility` alike, which import each other, so it imports neither.
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
+import { dayBefore } from "./isoDate"
 
 /**
  * The name of Haute's own input table of a quote's details, first in every form
@@ -171,6 +172,15 @@ export function earliestChange(details: Readonly<Record<string, unknown>>): stri
   // ISO dates sort as the days they are.
   return days.length === 0 ? null : days.reduce((latest, day) => (day > latest ? day : latest))
 }
+
+/** When cover ends on a policy's expiry date: as that day ends, or as it starts (`CoverEnds`). */
+export type CoverEnds = FormSpec["cover_ends"]
+
+/**
+ * The last day, as ISO text, covered by a policy of `form` that expires on `expiry`: that day, or
+ * the one before it where cover ends as it starts (`FormSpec.last_day`).
+ */
+export const lastDay = (form: Pick<FormSpec, "cover_ends">, expiry: string): string => (form.cover_ends === "end_of_day" ? expiry : dayBefore(expiry))
 
 /** Which day's rates an MTA is priced at, as `rates_basis` says it: its policy's inception's, or its own effective date's (`RATES_BASES`). */
 export const RATES_BASES = ["Inception", "Effective date"] as const

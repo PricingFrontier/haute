@@ -51,6 +51,7 @@ const form: FormSpec = {
   schema: { tables: [policy, pricing] },
   pages: [sheet("p", "Sheet 1")],
   sample: { policy_details: [{ exposure: "100000" }] },
+  cover_ends: "end_of_day",
   previous: null,
 }
 
