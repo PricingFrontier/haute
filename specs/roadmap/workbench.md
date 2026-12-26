@@ -46,6 +46,9 @@ without stopping Mark final.
 `WB-82` was found on 22 December 2026, as binding, amending and changing policies were
 designed, and is separate from them.
 
+`WB-84` comes from the owner's question of 25 December 2026, whether what each entry charges
+suits credit and political risk, where the premium is on a loan.
+
 ## Priorities
 
 **Start with:** `WB-50`
@@ -72,6 +75,7 @@ designed, and is separate from them.
 | WB-78 | Planned | P3 | A validation can be a warning: shown failing, without stopping Mark final. |
 | WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
 | WB-82 | Planned | P3 | The SQL exported for a renamed field carries its saved values into the new column. |
+| WB-84 | Planned | P3 | A premium that isn't even over the policy, such as one on a loan being repaid, is charged and refunded right by an MTA and a cancellation. |
 
 ## Planned improvements
 
@@ -719,3 +723,44 @@ and SQLite, a quote saved between the two included.
 **Evidence:** `src/haute/_quote_store/_migrate.py::render_sql` (the exported SQL);
 `frontend/src/workbench/ColumnDatabaseDetails.tsx` (**Renamed from**);
 `docs/workbench-deployment/database/changes.md` (moving the values is manual work).
+
+### WB-84 — A premium charged period by period
+**Why:** Haute charges and refunds a premium evenly over the policy's days. That is right while
+the risk is the same from day to day. It isn't where the risk changes on dates known when the
+policy is bound: a loan repaid on a schedule, a building going up, property in a storm season, a
+deal whose price steps each year. A loan of 10m from 1 January 2027, repaid 2m a year and insured
+at 1%, costs 300,000 for its five years: 100,000 for the first, down to 20,000 for the last.
+Repaid in full after two years, a cancellation refunds 179,901, where the three years left cost
+120,000. With 3m repaid early then, an MTA refunds 47,974, where 80,000 is right. The underwriter
+can type the right figure over Haute's, but nothing says that they need to. A loan insured a year
+at a time, each renewal priced on that year's balance, is charged right already.
+
+**Plan:**
+- *The table.* A project can add another table of Haute's, `premium_by_period`, which its pipeline
+  fills with a row for each period: the day it starts and the premium for its own days. The first
+  starts on the inception date, each runs to the day before the next starts, and the last runs to
+  the last day covered. They come to `full_term_premium`. A quote whose periods don't, or don't
+  cover the term, fails a check and isn't marked final.
+- *The sums.* A period's premium is spread evenly over its own days. An MTA charges the new less the
+  old for the days left of each period, whether or not the two versions' periods start on the same
+  days. A cancellation refunds the unused part of what was charged for each. An entry keeps what it
+  charged for each period, which is what a later cancellation refunds from. The total is rounded
+  once, as now.
+- *An override* is shared over the periods in proportion to what Haute worked out for each, or by
+  their days where that comes to nothing.
+- *A project without the table* has one period, the full term, and charges what it does now. So does
+  a policy bound before its project added the table.
+- *The charge panel* keeps its lines, and lists the periods under the premium where there is more
+  than one.
+
+**Acceptance:** The cancellation above refunds 120,000 and the MTA 80,000. A project without the table
+charges what it does today for every kind of entry, to the penny. A policy cancelled from inception
+after any number of MTAs gets back all it was charged. SQL reads what each entry charged for each
+period. All of it holds on SQLite, SQL Server and PostgreSQL.
+
+**Dependencies:** None. It adds to what a quote holds, so it can be built after policies are bound.
+
+**Evidence:** `src/haute/_workbench_charge.py::mta_charges` and `cancellation_charges` (one premium
+over the days left). On 26 December 2026 both figures above came from those functions. The plan's
+sums were tried on 20,000 random policies of up to three MTAs and a cancellation, and each cost
+exactly what the days it ran came to, worked out a day at a time.
