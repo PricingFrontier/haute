@@ -22,7 +22,7 @@ The underwriter types the fee of an MTA or a cancellation. Your pipeline can go 
 - **Price the policy's own dates**, from its inception to its expiry. If your rates are for a year, allow for a term that is shorter or longer.
 - **Never cut the premium down for the days an MTA has left.** Haute does that. If the pipeline does it too, the charge is cut twice.
 - **Never put a fee in the premium.** Part of it would be refunded with the premium. A fee for making an MTA would also be missed, as Haute charges only what the MTA changes.
-- **Take a premium agreed with the client as a percentage** on or off the one you work out, so that cover an MTA adds is charged for. If it is typed as an amount instead, the underwriter has to type the new amount for the full term on each MTA, or the MTA charges nothing.
+- **Take a premium agreed with the insured as a percentage** on or off the one you work out, so that cover an MTA adds is charged for. If it is typed as an amount instead, the underwriter has to type the new amount for the full term on each MTA, or the MTA charges nothing.
 
 ## What Haute works out
 

@@ -60,7 +60,7 @@ from haute._workbench_form import (
 #: Haute's own table: what was done to each quote.
 ACTIVITY_TABLE = "haute_activity"
 
-#: How a quote that is never bound ends: the insurer will not offer the risk, or the client did
+#: How a quote that is never bound ends: the insurer will not offer the risk, or the insured did
 #: not take what was offered.
 Outcome = Literal["declined", "not_taken_up"]
 #: A quote's stage: draft, final, bound or closed, at its outcome; or, an MTA's or a

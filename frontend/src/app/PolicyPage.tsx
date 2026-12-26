@@ -317,7 +317,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
   const items: MenuItem[] = [
     { label: "Mark final", icon: BadgeCheck, ...step("final", () => void ask("final"), savedBlock(entry, release), "Pin the quote as the final quotation") },
     { label: "Bind", icon: Lock, ...step("bind", () => void ask("bind"), bindBlock(form, entry), "Make this the bound quote of its term") },
-    { label: "Mark not taken up", icon: UserX, ...step("not_taken_up", () => void ask("not_taken_up"), null, "The client did not take what was offered") },
+    { label: "Mark not taken up", icon: UserX, ...step("not_taken_up", () => void ask("not_taken_up"), null, "The insured did not take what was offered") },
     { label: "Mark declined", icon: CircleX, ...step("declined", () => void ask("declined"), null, "The insurer will not offer this risk") },
     { label: "Reopen", icon: LockOpen, ...step("reopen", () => void ask("reopen"), null, "Take it back to draft, giving a reason") },
     { label: "Action", icon: CheckCheck, ...step("action", () => void ask("action"), stale ?? savedBlock(entry, release), "Make this what the policy holds") },
@@ -331,7 +331,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
     { label: "Undo action", icon: Undo2, ...step("undo action", () => void ask("undo"), undoWhy, "Take it back to quote, giving a reason") },
   ]
   const current = entry.option === entry.current_option
-  // One that had the reference before can be of another client than the head names.
+  // One that had the reference before can be for another insured than the head names.
   const title = titleOf(entry)
   const other = entry.archived && title !== titleOf(leadingOf(policy)) ? title : ""
   return (

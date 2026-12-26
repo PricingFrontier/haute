@@ -4996,7 +4996,7 @@ no longer has; and `InputSource` in
   `frontend/src/app/__tests__/PolicyPage.test.tsx` the policy's page: its head and each term's
   entries, dated by one still open before one closed, the policies they were
   renewed from and to linked, an archived quote and one made under its reference since each said of on
-  its own screen, the archived one naming its own client, a row's Read and Edit, one someone
+  its own screen, the archived one naming its own insured, a row's Read and Edit, one someone
   else is editing said, a row's actions, the same for every entry, asked and made on the page
   and off saying why, by the keyboard too, Amend of a bound quote opening it to edit, its link
   copied, one menu open at a time, a question dropped once the page leaves its policy, archiving

@@ -30,7 +30,7 @@ Every row holds the quote's reference (**quote_reference**, or the name your sch
 
 ## Example queries
 
-Say which quotes you mean in every query. The tables hold drafts, offers, policies and archived quotes alike, and an MTA holds the whole policy again, so a sum over every row counts the same cover more than once. A reference can be [used again](../../building-the-workbench/underwriter-app.md#new-quote) once its quotes are archived, so an archived quote may be for a different client from the one now under that reference.
+Say which quotes you mean in every query. The tables hold drafts, offers, policies and archived quotes alike, and an MTA holds the whole policy again, so a sum over every row counts the same cover more than once. A reference can be [used again](../../building-the-workbench/underwriter-app.md#new-quote) once its quotes are archived, so an archived quote may be for a different insured from the one now under that reference.
 
 The premium written with each broker, refunds taken off. Join tables on the reference and **quote_option**:
 
@@ -236,7 +236,7 @@ The query goes by those links and not by **is_renewal**: a renewal started with 
 
 ## How quotes ended
 
-How many quotes each broker's clients took up, and how many were declined or [not taken up](../../building-the-workbench/underwriter-app.md#a-quote-that-wont-be-bound), counting each option:
+How many of each broker's quotes were taken up, and how many were declined or [not taken up](../../building-the-workbench/underwriter-app.md#a-quote-that-wont-be-bound), counting each option:
 
 ```sql
 SELECT d.broker, d.stage, COUNT(*) AS quotes

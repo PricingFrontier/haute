@@ -62,7 +62,7 @@ The **Actions** menu holds the rest of what you do to a quote. It is the same li
 |---|---|
 | **Mark final** | On a draft: makes it the final quotation |
 | **Bind** | On a final quote: makes it the policy as sold ([Binding a quote](#binding-a-quote)) |
-| **Mark not taken up** | On a final quote: records that the client didn't take it ([A quote that won't be bound](#a-quote-that-wont-be-bound)) |
+| **Mark not taken up** | On a final quote: records that the insured didn't take it ([A quote that won't be bound](#a-quote-that-wont-be-bound)) |
 | **Mark declined** | On a draft or a final quote: records that you won't offer the risk ([A quote that won't be bound](#a-quote-that-wont-be-bound)) |
 | **Reopen** | On a final, declined or not taken up quote: takes it back to draft |
 | **Action** | On an MTA or a cancellation at **Quote**: makes the change to the policy ([MTAs and cancellations](#mtas-and-cancellations)) |
@@ -145,14 +145,14 @@ Record how a quote ended from **Actions** on its policy's page:
 | | When | On |
 |---|---|---|
 | **Mark declined** | You won't offer the risk | A draft or a final quote |
-| **Mark not taken up** | The client didn't take what you offered | A final quote |
+| **Mark not taken up** | The insured didn't take what you offered | A final quote |
 
 Each asks for a reason, which the quote and its **History** show. The quote leaves **My work** and keeps its values and price.
 
 - **To carry on with it,** use **Reopen**, giving a reason. It goes back to **Draft**, and can be marked final and bound again.
 - **Until then** it can't be saved, marked final or bound. You can still make an alternative or a renewal of it, archive it, assign it and write its note. The Exports of a quote not taken up still run.
 - **Each option is marked on its own,** whether or not another option of the quote is bound.
-- **An MTA or a cancellation** the client doesn't go ahead with is archived instead. A bound policy is [cancelled](#mtas-and-cancellations).
+- **An MTA or a cancellation** the insured doesn't go ahead with is archived instead. A bound policy is [cancelled](#mtas-and-cancellations).
 
 ### Renewing a policy
 

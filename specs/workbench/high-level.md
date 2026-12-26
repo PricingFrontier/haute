@@ -2981,7 +2981,7 @@ Out of scope:
   them in the order they were made. The dates are the current version's or, on a screen without it,
   those of the option saved last, one still open before any closed. So each screen says what its own
   entries say, as the archived may be of another policy than the rest (References, below); and as the
-  head names the leading entry's client on both, an archived one for another says whose it was beneath
+  head names the leading entry's insured on both, an archived one for another says whose it was beneath
   its type, by its insured or, holding none, its quote name. The table
   holds each one's option, its transaction type (Quote, MTA or Cancellation, under the
   form's label for the column) and how many amendments it has had, its stage, Archived when it is, and, for an MTA or a
@@ -3974,7 +3974,7 @@ Out of scope:
 
   *Closed.* A quote that will not be bound says how it ended, each option on its own and with a
   reason: declined, the insurer will not offer the risk, from draft or final; or not taken up,
-  the client did not take what was offered, from final alone, as a draft was never offered. It
+  the insured did not take what was offered, from final alone, as a draft was never offered. It
   keeps its values, its prices, the release that priced it and what `validation_passed` said, and
   closing it prices nothing and makes no check, so a draft is declined with fields empty,
   unpriced or priced on an earlier release. It holds until Reopen takes it back to draft, giving a
@@ -4230,7 +4230,7 @@ Out of scope:
   A reference is in use while any entry under it is not archived, a declined or a not taken up one
   among them, and one in use is refused, naming the first. Once every entry is archived the
   reference can be keyed again. What takes it is its next option, in term 1, and has nothing to do
-  with what was there before: it can be another client's. So whatever is not archived under a
+  with what was there before: it can be another insured's. So whatever is not archived under a
   reference was made from one quote, the one that took it. A bound quote and an actioned change take
   no archiving, so a policy keeps its reference.
 
