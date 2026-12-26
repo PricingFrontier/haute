@@ -5120,8 +5120,9 @@ no longer has; and `InputSource` in
   `frontend/src/utils/__tests__/chargeRows.test.ts` which lines it shows and that every amount that
   could not be worked out has a box to type it in;
   `frontend/src/workbench/__tests__/useSheetValues.test.ts` the cells an MTA and a
-  cancellation lock; `frontend/src/utils/__tests__/workbenchForm.test.ts` a rename, a removal
-  and a move followed by the version, and Reset clearing it;
+  cancellation lock, and that the app's sheets lock whether a quote of a later term is a renewal;
+  `frontend/src/utils/__tests__/workbenchForm.test.ts` a rename, a removal and a move followed by
+  the version, and Reset clearing it;
   `frontend/src/utils/__tests__/nodeUpdatePlan.test.ts` a Workbench Input's connections kept
   through an update of the node.
 - In the frontend, `frontend/src/utils/__tests__/requestInputTypes.test.ts` runs the editor's

@@ -174,6 +174,17 @@ describe("validation_passed on the sheets", () => {
     expect(result.current.rows.quote_details[0].validation_passed).toBe(false)
   })
 
+  it("takes no typing in whether a quote of a term after its reference's first is a renewal, on the app's sheets", () => {
+    useWorkbenchFormStore.setState({ form, status: "ready" })
+    useWorkbenchPreviewStore.setState({ quote: values("40", true) })
+    const { result } = renderHook(() => useQuoteValues())
+    const locked = () => result.current.locked.has(columnKey("quote_details", "is_renewal"))
+    expect(locked()).toBe(false)
+
+    act(() => useWorkbenchPreviewStore.getState().setStanding({ earliest: null, laterTerm: true }))
+    expect(locked()).toBe(true)
+  })
+
   it("is worked out in the app from the quote and its price, whatever the quote's cell holds", () => {
     useWorkbenchFormStore.setState({ form, status: "ready" })
     useWorkbenchPreviewStore.setState({ quote: values("40", false), price: price(true) })

@@ -218,6 +218,8 @@ ORDER BY p.quote_reference, p.term;
 
 A renewal that keeps the reference is its next term. One under a new reference is linked from that reference's first option, whichever option was bound.
 
+The query goes by that link and not by **is_renewal**. A quote made with **Renew** counts even if the underwriter unticked it, and a renewal started with **New quote** doesn't count, as it names no policy it renews.
+
 ## How quotes ended
 
 How many quotes each broker's clients took up, and how many were declined or [not taken up](../../building-the-workbench/underwriter-app.md#a-quote-that-wont-be-bound), counting each option:

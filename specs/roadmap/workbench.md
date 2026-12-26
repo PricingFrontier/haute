@@ -762,5 +762,6 @@ period. All of it holds on SQLite, SQL Server and PostgreSQL.
 
 **Evidence:** `src/haute/_workbench_charge.py::mta_charges` and `cancellation_charges` (one premium
 over the days left). On 26 December 2026 both figures above came from those functions. The plan's
-sums were tried on 20,000 random policies of up to three MTAs and a cancellation, and each cost
-exactly what the days it ran came to, worked out a day at a time.
+sums, but for its rounding and its overrides, were tried on 20,000 random policies of up to three
+MTAs and a cancellation, and each cost exactly what the days it ran came to, worked out a day at a
+time.

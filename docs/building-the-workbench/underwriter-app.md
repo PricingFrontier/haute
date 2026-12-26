@@ -181,8 +181,9 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 | What went wrong | What to do |
 |---|---|
 | A detail of a draft is wrong | Type over it |
-| The reference or the quote's name is wrong | Archive the quote and make it again. Neither can be changed, and an archived quote keeps its reference |
-| A renewal was started with **New quote** | Archive it, and press **Renew** on the policy. If the old policy isn't in the app, keep the quote and tick **is_renewal** |
+| The quote's name is wrong | Press **Create alternative**, key the right name, and archive the wrong one |
+| The reference is wrong | Archive the quote, and make it again under the right one. An archived quote keeps its reference, so no new quote can take it |
+| A renewal was started with **New quote** | Tick **is_renewal**. To link it to the policy it renews as well, archive it and press **Renew** on that policy, under the policy's reference or one no quote has had |
 | New business was started with **Renew**, under **Continue** | Archive it, and start again with **New quote** |
 | New business was started with **Renew**, under a new reference | Untick **is_renewal**. The quote keeps the reference you keyed, and still says which policy it was renewed from |
 | A quote was marked final, declined or not taken up by mistake | **Reopen** |
