@@ -1628,7 +1628,7 @@ def test_a_quote_of_its_own_says_it_is_new_and_has_no_change_to_date(
 ) -> None:
     save(book, make(book))
     assert sql(store, "SELECT transaction_type, effective_date FROM transaction_details") == [
-        ("new", None)
+        ("quote", None)
     ]
     assert sql(store, "SELECT change_date, change_from_inception FROM quote_details") == [
         (None, None)
@@ -1636,10 +1636,10 @@ def test_a_quote_of_its_own_says_it_is_new_and_has_no_change_to_date(
 
     opened = book.read("A-1", 1)
 
-    assert opened.quote.details["transaction_type"] == "new"
-    assert opened.values["transaction_details"][0]["transaction_type"] == "new"
+    assert opened.quote.details["transaction_type"] == "quote"
+    assert opened.values["transaction_details"][0]["transaction_type"] == "quote"
     [listed] = book.page().quotes
-    assert listed.details["transaction_type"] == "new"
+    assert listed.details["transaction_type"] == "quote"
 
 
 def test_a_quotes_outputs_open_as_the_pricing_rendered_them(book: QuoteBook) -> None:

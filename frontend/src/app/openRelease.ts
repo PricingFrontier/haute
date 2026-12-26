@@ -13,7 +13,7 @@ import useAppStore from "./useAppStore"
 
 /** The quote `values` are of when it is an MTA or a cancellation, by the identity the app set on them; null for any other. */
 function changeEntry(form: FormSpec, values: Values): WorkbenchAppQuoteEntry | null {
-  if (transactionType(values) === "new") return null
+  if (transactionType(values) === "quote") return null
   const [details = {}] = values[QUOTE_DETAILS_NAME] ?? []
   return { reference: String(details[referenceName(form)]), option: Number(details[QUOTE_DETAILS.quote_option]) }
 }

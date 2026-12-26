@@ -69,7 +69,7 @@ CheckKind = Literal["required", "range", "allowed", "validation", "period", "cha
 #: The checks an entry has of its own by what it is, each column of ``transaction_details`` with its
 #: checks, which come before those of the column's rules.
 CHANGE_CHECKS: Mapping[TransactionType, Mapping[str, tuple[CheckKind, ...]]] = {
-    "new": {},
+    "quote": {},
     "mta": {
         "effective_date": ("required", "period"),
         "rates_basis": ("required",),
@@ -178,7 +178,7 @@ def quote_checks(
     *earliest*, on an MTA or a cancellation, the earliest day a change of the version it is
     made from can take effect on (``earliest_change``), None when it is not known."""
     details = entry_details(rows)
-    entry = entry_type(details.get(TRANSACTION_TYPE)) or "new"
+    entry = entry_type(details.get(TRANSACTION_TYPE)) or "quote"
     locked = locked_inputs(form.data_schema, entry)
     first, last = (_iso(details.get(name)) for name in POLICY_DATES)
     period = (max((day for day in (first, earliest) if day), default=None), last)
@@ -193,7 +193,7 @@ def quote_checks(
         index = table.index
         own: Mapping[str, tuple[CheckKind, ...]] = {}
         unpriced = table.name == TRANSACTION_NAME and _blank(tested[0].get(FULL_TERM_PREMIUM))
-        if table.name == TRANSACTION_NAME and entry != "new":
+        if table.name == TRANSACTION_NAME and entry != "quote":
             own = CHANGE_CHECKS[entry]
             if tested[0].get(PREMIUM_OVERRIDE) is not None:
                 own = {**own, OVERRIDE_REASON: ("required",)}

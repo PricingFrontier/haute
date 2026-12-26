@@ -157,7 +157,7 @@ export function managedDetails(reference: string): ReadonlySet<string> {
 }
 
 /** What an entry of the quotes is: an option of its own, or a mid-term adjustment or a cancellation of one (`TransactionType`). */
-export const TRANSACTION_TYPES = ["new", "mta", "cancellation"] as const
+export const TRANSACTION_TYPES = ["quote", "mta", "cancellation"] as const
 export type TransactionType = (typeof TRANSACTION_TYPES)[number]
 
 /**
@@ -188,18 +188,18 @@ export function ratingDate(details: Readonly<Record<string, unknown>>): string |
 }
 
 /**
- * What `value`, a transaction_type cell, says an entry is: `new` when there is none, and null
+ * What `value`, a transaction_type cell, says an entry is: `quote` when there is none, and null
  * for anything that is none of the three (`entry_type`).
  */
 export const entryType = (value: unknown): TransactionType | null =>
-  value === undefined || value === null ? "new" : (TRANSACTION_TYPES.find((type) => type === value) ?? null)
+  value === undefined || value === null ? "quote" : (TRANSACTION_TYPES.find((type) => type === value) ?? null)
 
 /** Whether the entry whose details are `details` cancels its policy from inception, as though it had never begun: the one change dated before those already made (`from_inception`). */
 export const fromInception = (details: Readonly<Record<string, unknown>>): boolean =>
   entryType(details[ENTRY_DETAILS.transaction_type]) === "cancellation" && details[ENTRY_DETAILS.cancelled_from_inception] === true
 
-/** What change `values`, a quote's rows by table, say it is; `new` where the cell says none of the three. */
-export const transactionType = (values: Cells): TransactionType => entryType(entryDetails(values)[ENTRY_DETAILS.transaction_type]) ?? "new"
+/** What change `values`, a quote's rows by table, say it is; `quote` where the cell says none of the three. */
+export const transactionType = (values: Cells): TransactionType => entryType(entryDetails(values)[ENTRY_DETAILS.transaction_type]) ?? "quote"
 
 /**
  * The quote's identity at the head of every table but quote_details, as name and type: the

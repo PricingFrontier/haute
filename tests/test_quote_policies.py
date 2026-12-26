@@ -107,7 +107,7 @@ def test_a_renewal_that_continues_is_the_next_option_in_the_term_after(
     assert (renewal.label, renewal.stage, renewal.kind, renewal.term) == (
         "A-1/2",
         "draft",
-        "new",
+        "quote",
         2,
     )
     assert renewal.source == Source("A-1", 1, "renewal", bound.content_version)
@@ -714,9 +714,9 @@ def test_a_policy_is_every_entry_under_its_reference_and_what_it_was_renewed_to(
         ("R-1", 2, False),
     ]
     assert policy.row.in_progress == [
-        PolicyEntry(3, 2, "new", "draft", ANA),
+        PolicyEntry(3, 2, "quote", "draft", ANA),
         PolicyEntry(4, 1, "mta", "quote", ANA),
-        PolicyEntry(5, 2, "new", "draft", ANA),
+        PolicyEntry(5, 2, "quote", "draft", ANA),
     ]
     assert policy.row.term == 1
     assert (renewal.term, second.term, beside.term) == (2, 1, 2)
@@ -965,7 +965,7 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
         return entry["term"] or 1
 
     def kind(entry: dict[str, Any]) -> Any:
-        return entry["source_relation"] if entry["stage"] in ("quote", "actioned") else "new"
+        return entry["source_relation"] if entry["stage"] in ("quote", "actioned") else "quote"
 
     closed = ("declined", "not_taken_up")
     versions: dict[int, list[dict[str, Any]]] = {}

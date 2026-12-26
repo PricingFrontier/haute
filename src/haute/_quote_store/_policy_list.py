@@ -144,7 +144,7 @@ def _entries(
             held[reference].label("reference"),
             held.quote_option.label("option"),
             term_of(details).label("term"),
-            case((changes, held.source_relation), else_="new").label("kind"),
+            case((changes, held.source_relation), else_="quote").label("kind"),
             held.stage,
             held.archived,
             held.assignee,
@@ -182,7 +182,7 @@ def _entries(
                 # one still open before any declined or not taken up.
                 case((begun, 0), (current, 1), else_=2),
                 case((begun, -one.term), (current, one.term), else_=0),
-                case((one.kind == "new", 0), else_=1),
+                case((one.kind == "quote", 0), else_=1),
                 case((one.archived == true(), 1), else_=0),
                 case((one.stage.in_(CLOSED_STAGES), 1), else_=0),
                 one.saved_at.desc(),

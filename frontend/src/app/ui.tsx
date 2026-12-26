@@ -103,7 +103,7 @@ export function PolicyStatusChip({ policy }: { policy: Pick<WorkbenchAppPolicyRo
 /** That `quote` is an MTA or a cancellation, as a small label beside its stage; nothing for any other. */
 export function ChangeLabel({ quote }: { quote: WorkbenchAppQuote }) {
   const kind = quoteKind(quote)
-  if (kind === "new") return null
+  if (kind === "quote") return null
   return (
     <span data-testid={`change-${kind}`} className="shrink-0 text-[10px] font-semibold tracking-wide uppercase" style={{ color: "var(--text-secondary)" }}>
       {CHANGE_LABEL[kind]}

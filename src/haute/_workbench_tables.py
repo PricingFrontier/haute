@@ -1183,7 +1183,7 @@ def _record(
 
 
 def starting_value(
-    table: SchemaTable, column: SchemaColumn, kind: TransactionType = "new"
+    table: SchemaTable, column: SchemaColumn, kind: TransactionType = "quote"
 ) -> str | bool | None:
     """What a new entry of *kind* starts *column* with: its default, in a one-row input table,
     as if typed, a cancellation's own for the fee. None for none, for any other

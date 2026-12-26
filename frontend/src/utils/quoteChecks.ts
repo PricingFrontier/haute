@@ -43,7 +43,7 @@ export type Period = readonly [first: string | null, last: string | null]
  * typed, so it is always known.
  */
 export const CHANGE_CHECKS: Readonly<Record<TransactionType, Readonly<Record<string, readonly CheckKind[]>>>> = {
-  new: {},
+  quote: {},
   mta: { [ENTRY_DETAILS.effective_date]: ["required", "period"], [ENTRY_DETAILS.rates_basis]: ["required"], [PREMIUM_CHARGED]: ["charged"] },
   cancellation: {
     [ENTRY_DETAILS.effective_date]: ["required", "period"],
@@ -192,7 +192,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
     }
     const row = typed[0] ?? {}
     // The reason is asked for once a change's premium is typed over.
-    const reason: Record<string, readonly CheckKind[]> = type !== "new" && cellText(row, PREMIUM_OVERRIDE) !== null ? { [OVERRIDE_REASON]: ["required"] } : {}
+    const reason: Record<string, readonly CheckKind[]> = type !== "quote" && cellText(row, PREMIUM_OVERRIDE) !== null ? { [OVERRIDE_REASON]: ["required"] } : {}
     const own: Readonly<Record<string, readonly CheckKind[]>> = isTransaction(table) ? { ...CHANGE_CHECKS[type], ...reason } : {}
     // What an MTA without its premium charges is not worked out for want of it, which is asked for alone.
     const unpriced = type === "mta" && !pricedPasses("required", held[0]?.priced?.[FULL_TERM_PREMIUM])

@@ -686,7 +686,7 @@ def test_the_docs_sql_reads_what_was_booked_by_whom_and_what_was_taken_back(
     _saved(book, make(book, "B-1", values=TYPED))
 
     entries = [(row[1], row[3], row[4], row[5]) for row in sql(store, made)]
-    assert entries == [("jo@example.com", 1, "new", 900.1), (ANA, 2, "mta", added)]
+    assert entries == [("jo@example.com", 1, "quote", 900.1), (ANA, 2, "mta", added)]
     assert [(row[4], row[5]) for row in sql(store, ledger)] == [
         ("bound", 1075.6),
         ("undone", -1075.6),

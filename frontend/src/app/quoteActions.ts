@@ -21,7 +21,7 @@ export const underSource = (source: Pick<QuoteSource, "relation" | "continues"> 
   source !== null && (source.continues === true || source.relation === "alternative" || source.relation === "mta" || source.relation === "cancellation")
 
 /** What `quote` is: a quote of its own, or an MTA or a cancellation of one. */
-export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): TransactionType => entryType(quote.details[ENTRY_DETAILS.transaction_type]) ?? "new"
+export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): TransactionType => entryType(quote.details[ENTRY_DETAILS.transaction_type]) ?? "quote"
 
 /** An MTA and a cancellation as the app names each. */
 export const CHANGE_LABEL: Readonly<Record<PolicyChange, string>> = { mta: "MTA", cancellation: "Cancellation" }
@@ -29,7 +29,7 @@ const A_CHANGE: Readonly<Record<PolicyChange, string>> = { mta: "An MTA", cancel
 
 /** An entry by its option, as its reference numbers it, and what it is if no quote: `Option 2`, `MTA, option 3`. */
 export const entryName = (entry: Pick<WorkbenchAppPolicyEntry, "kind" | "option">): string =>
-  entry.kind === "new" ? `Option ${entry.option}` : `${CHANGE_LABEL[entry.kind]}, option ${entry.option}`
+  entry.kind === "quote" ? `Option ${entry.option}` : `${CHANGE_LABEL[entry.kind]}, option ${entry.option}`
 
 type Versions = Pick<WorkbenchAppQuote, "reference" | "option" | "bound_option" | "current_option">
 
@@ -77,11 +77,11 @@ export function restoreBlock(entry: Entry, policy: { reference: string; entries:
   const under = (option: number | null | undefined) => policy.entries.find((one) => one.option === option)
   let at: Entry | undefined = entry
   while (at?.relation === "alternative") at = under(at.source_option)
-  if (at === undefined || (at.kind === "new" && (at.relation !== "renewal" || at.source_reference !== policy.reference))) return null
+  if (at === undefined || (at.kind === "quote" && (at.relation !== "renewal" || at.source_reference !== policy.reference))) return null
   const source = under(at.source_option)
   // A renewal is made of any quote but a change that is not actioned; a change, of a version alone.
-  const stands = source === undefined || (at.kind === "new" ? source.stage !== "quote" : source.stage === "bound" || source.stage === "actioned")
-  return stands ? null : `${source.label} was undone: ${source.kind === "new" ? "bind" : "action"} it first`
+  const stands = source === undefined || (at.kind === "quote" ? source.stage !== "quote" : source.stage === "bound" || source.stage === "actioned")
+  return stands ? null : `${source.label} was undone: ${source.kind === "quote" ? "bind" : "action"} it first`
 }
 
 /** Why a reference is not archived whole from its row of the Quotes page: something under it, not closed, is past Draft, or all of it is archived. */
@@ -108,32 +108,32 @@ export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | 
   const closed = closedAs(quote)
   switch (step) {
     case "final":
-      if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not marked final`
+      if (kind !== "quote") return `${A_CHANGE[kind]} is actioned, not marked final`
       if (closed !== null) return `${closed}: reopen it first`
       return stage === "draft" ? null : `${label} is ${stage} already`
     case "bind":
-      if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not bound`
+      if (kind !== "quote") return `${A_CHANGE[kind]} is actioned, not bound`
       // With an option of its term bound, that is why (`bindBlock`), whatever its stage.
       if (quote.bound_option !== null) return null
       if (closed !== null) return `${closed}: reopen it first`
       return stage === "draft" ? "Mark it final first" : null
     case "declined":
     case "not_taken_up":
-      if (kind !== "new") return step === "declined" ? "Only a quote is declined" : "Only a quote is marked not taken up"
+      if (kind !== "quote") return step === "declined" ? "Only a quote is declined" : "Only a quote is marked not taken up"
       if (stage === "bound") return `${label} is bound`
       if (closed !== null) return stage === step ? `${closed} already` : `${closed}: reopen it first`
       return step === "not_taken_up" && stage === "draft" ? "Mark it final first" : null
     case "undo bind":
-      if (kind !== "new") return `${A_CHANGE[kind]} is actioned, not bound`
+      if (kind !== "quote") return `${A_CHANGE[kind]} is actioned, not bound`
       return stage === "bound" ? null : `${label} is not bound`
     case "action":
-      if (kind === "new") return "Only an MTA or a cancellation is actioned"
+      if (kind === "quote") return "Only an MTA or a cancellation is actioned"
       return stage === "actioned" ? `${label} is actioned already` : null
     case "undo action":
-      if (kind === "new") return "Only an MTA or a cancellation is actioned"
+      if (kind === "quote") return "Only an MTA or a cancellation is actioned"
       return stage === "actioned" ? null : `${label} is not actioned`
     case "reopen":
-      if (kind !== "new") return "Only a quote is reopened"
+      if (kind !== "quote") return "Only a quote is reopened"
       if (stage === "draft") return `${label} is a draft already`
       return stage === "bound" ? `${label} is bound: undo the bind first` : null
     case "amend":
@@ -179,7 +179,7 @@ export const undoBlock = (quote: Versions & Pick<WorkbenchAppQuote, "next_bound"
  * which is archived first, or a reference it was renewed to, bound or not; null while nothing does.
  */
 export function restingBlock(quote: Pick<WorkbenchAppQuote, "option" | "term">, policy: Pick<WorkbenchAppPolicyResponse, "entries" | "renewed_to">): string | null {
-  const resting = policy.entries.find((entry) => !entry.archived && (entry.term === quote.term + 1 || (entry.kind !== "new" && entry.source_option === quote.option)))
+  const resting = policy.entries.find((entry) => !entry.archived && (entry.term === quote.term + 1 || (entry.kind !== "quote" && entry.source_option === quote.option)))
   if (resting !== undefined) return `Archive ${resting.label} first`
   const renewal = policy.renewed_to.find((each) => !each.archived && each.source_option === quote.option)
   return renewal === undefined ? null : `Renewed to ${renewal.reference}`

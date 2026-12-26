@@ -174,7 +174,7 @@ def charge_of(premium: float | None, fee: float | None = 0.0) -> EntryCharge:
         return ChargeLine(before=None, after=amount, worked_out=amount, why=None, charged=amount)
 
     return EntryCharge(
-        kind="new",
+        kind="quote",
         rates_basis=None,
         rating_date=None,
         days=None,

@@ -33,7 +33,7 @@ import usePolicyStore from "./usePolicyStore"
 const MUTED = { color: "var(--text-secondary)" }
 
 /** The day an entry takes effect on: a change's own, an option's inception. */
-const startOf = (entry: WorkbenchAppPolicyQuote): unknown => entry.details[quoteKind(entry) === "new" ? QUOTE_DETAILS.inception_date : ENTRY_DETAILS.effective_date]
+const startOf = (entry: WorkbenchAppPolicyQuote): unknown => entry.details[quoteKind(entry) === "quote" ? QUOTE_DETAILS.inception_date : ENTRY_DETAILS.effective_date]
 
 /** The border round the version its term stands at. */
 const CURRENT = { outline: "2px solid var(--accent)", outlineOffset: -2 }
@@ -328,7 +328,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
         {entry.option}
       </td>
       <td className="px-2 font-medium whitespace-nowrap" style={{ color: "var(--text-primary)" }}>
-        {entry.kind === "new" ? "Quote" : CHANGE_LABEL[entry.kind]}
+        {entry.kind === "quote" ? "Quote" : CHANGE_LABEL[entry.kind]}
         {entry.amendments > 0 && (
           <span className="font-normal" style={MUTED}>
             {" · "}

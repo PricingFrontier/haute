@@ -838,7 +838,7 @@ WorkbenchAppQuoteStage = Literal[
     "draft", "final", "bound", "quote", "actioned", "declined", "not_taken_up"
 ]
 WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
-WorkbenchAppTransactionType = Literal["new", "mta", "cancellation"]
+WorkbenchAppTransactionType = Literal["quote", "mta", "cancellation"]
 WorkbenchAppPolicyStatus = Literal[
     "draft", "final", "bound", "cancelled", "declined", "not_taken_up"
 ]

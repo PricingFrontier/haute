@@ -211,7 +211,7 @@ The table starts with six columns:
 
 | Column | What it holds |
 |---|---|
-| **transaction_type** | Set by the app: `new` for a quote, `mta` for an MTA of a policy, `cancellation` for a cancellation of one |
+| **transaction_type** | Set by the app: `quote` for a quote, a renewal among them, `mta` for an MTA of a policy, `cancellation` for a cancellation of one |
 | **effective_date** | The day an MTA or a cancellation takes effect. Empty on a quote |
 | **rates_basis** | The rates an MTA is priced on: **Inception** or **Effective date**. Empty on anything else |
 | **rating_date** | Set by the app: the day whose rates price the quote. The effective date for an MTA on **Effective date**, and the inception date for everything else. [Look rates up by it](mtas-and-cancellations.md#which-days-rates) |

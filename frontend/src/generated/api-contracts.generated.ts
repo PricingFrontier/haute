@@ -6530,7 +6530,7 @@ export interface EntryCharge {
   days: number | null;
   days_left: number | null;
   fee: ChargeLine;
-  kind: 'new' | 'mta' | 'cancellation';
+  kind: 'quote' | 'mta' | 'cancellation';
   notices: string[];
   other: OtherRates | null;
   premium: ChargeLine;
@@ -6909,7 +6909,7 @@ export interface WorkbenchAppPolicyRow {
  */
 export interface WorkbenchAppPolicyEntry {
   assignee: string;
-  kind: 'new' | 'mta' | 'cancellation';
+  kind: 'quote' | 'mta' | 'cancellation';
   option: number;
   stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
   term: number;
@@ -6958,7 +6958,7 @@ export interface WorkbenchAppPolicyQuote {
   failing: number | null;
   final_at: string | null;
   final_by: string | null;
-  kind: 'new' | 'mta' | 'cancellation';
+  kind: 'quote' | 'mta' | 'cancellation';
   label: string;
   locked_at: string | null;
   locked_by: string | null;

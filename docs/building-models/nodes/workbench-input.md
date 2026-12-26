@@ -52,7 +52,7 @@ The node reads one quote, whatever change it is part of. Haute prices a mid-term
 
 The `transaction_details_input` output says what a pipeline may need to know:
 
-- **transaction_type** is `new` or `mta`.
+- **transaction_type** is `quote`, on a renewal too, or `mta`.
 - **rating_date** is the day whose rates price the quote. Use it, not today's date, to choose the rates.
 
 [MTAs and Cancellations](../../building-the-workbench/mtas-and-cancellations.md) covers what Haute charges.

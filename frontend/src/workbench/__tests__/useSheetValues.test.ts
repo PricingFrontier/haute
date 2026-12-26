@@ -47,16 +47,16 @@ describe("validation_passed on the sheets", () => {
     const { result } = renderHook(() => useSampleValues())
 
     expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "PREVIEW", quote_option: "1" })
-    expect(result.current.rows.transaction_details[0]).toMatchObject({ transaction_type: "new", rating_date: "" })
+    expect(result.current.rows.transaction_details[0]).toMatchObject({ transaction_type: "quote", rating_date: "" })
     expect(result.current.locked.has(KEY)).toBe(true)
   })
 
   it.each([
-    ["the pipeline's on a new quote, empty until it is priced", { transaction_type: "new", fee: "9" }, "40", ""],
+    ["the pipeline's on a new quote, empty until it is priced", { transaction_type: "quote", fee: "9" }, "40", ""],
     ["what is typed on an MTA, whatever the pipeline gives", { transaction_type: "mta", fee: "9" }, "9", "9"],
   ])("shows the fee as %s", (_what, entry, priced, unpriced) => {
     const sample = { ...values("40", true), transaction_details: [entry] }
-    const tables = { ...price(true).tables, transaction_details: [{ full_term_premium: 250, ...(entry.transaction_type === "new" ? { fee: 40 } : {}) }] }
+    const tables = { ...price(true).tables, transaction_details: [{ full_term_premium: 250, ...(entry.transaction_type === "quote" ? { fee: 40 } : {}) }] }
     useWorkbenchFormStore.setState({ form: { ...form, sample }, status: "ready" })
     const { result } = renderHook(() => useSampleValues())
     const fee = () => result.current.rows.transaction_details[0].fee
@@ -64,7 +64,7 @@ describe("validation_passed on the sheets", () => {
 
     act(() => useWorkbenchPricingStore.setState({ price: { ...price(true), tables } }))
     expect(fee()).toBe(priced)
-    expect(result.current.locked.has(columnKey("transaction_details", "fee"))).toBe(entry.transaction_type === "new")
+    expect(result.current.locked.has(columnKey("transaction_details", "fee"))).toBe(entry.transaction_type === "quote")
   })
 
   it("locks in Preview every column the app locks, typing into one changing nothing", () => {
@@ -73,7 +73,7 @@ describe("validation_passed on the sheets", () => {
 
     const { result } = renderHook(() => useSampleValues())
 
-    const locked = appSetColumns(form, "new")
+    const locked = appSetColumns(form, "quote")
     expect(result.current.locked).toBe(locked)
     for (const name of ["quote_reference", "quote_option", "quote_name", "stage", "assignee", "archived", "created_date", "created_by", "modified_date", "modified_by", "haute_version", "validation_passed"]) {
       expect(locked.has(columnKey("quote_details", name))).toBe(true)
@@ -103,7 +103,7 @@ describe("validation_passed on the sheets", () => {
     const { result } = renderHook(() => useSampleValues())
 
     // One set while the form names the reference so, and another form's name is no column of this one's.
-    expect(result.current.locked).toBe(appSetColumns(named, "new"))
+    expect(result.current.locked).toBe(appSetColumns(named, "quote"))
     expect(result.current.locked.has(columnKey("quote_details", "policy_number"))).toBe(true)
     expect(result.current.locked.has(columnKey("quote_details", "quote_reference"))).toBe(false)
     act(() => result.current.setCell("quote_details", 0, "policy_number", "typed"))

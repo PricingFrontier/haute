@@ -229,7 +229,7 @@
       "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100}]
     },
     "charge": {
-      "kind": "new",
+      "kind": "quote",
       "rates_basis": null,
       "rating_date": "2026-01-01",
       "days": null,

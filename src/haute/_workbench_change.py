@@ -170,7 +170,7 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     for the Workbench Input to refuse."""
     details: Mapping[str, Any] = entry_details(request)
     # Anything that is none of the three is the Workbench Input's to refuse.
-    kind = entry_type(details.get(TRANSACTION_TYPE)) or "new"
+    kind = entry_type(details.get(TRANSACTION_TYPE)) or "quote"
     version = _version_of(form, kind, request.get(PREVIOUS_KEY))
     if version is not None:
         # Every change takes these from the version it changes.
@@ -217,10 +217,10 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
 def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> PreviousVersion | None:
     """The version an entry of *kind* changes, read from *given*, what its request holds."""
     said = f"{TRANSACTION_NAME}.{TRANSACTION_TYPE}"
-    if kind == "new":
+    if kind == "quote":
         if given is not None:
             raise WorkbenchInputError(
-                f"{PREVIOUS_KEY} is given and {said} is 'new': a new quote changes no version"
+                f"{PREVIOUS_KEY} is given and {said} is 'quote': a new quote changes no version"
             )
         return None
     if given is None:
@@ -330,7 +330,7 @@ def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
     if entry.kind == "cancellation":
         return Priced({})
     document = filled_on(entry.kind, price(entry.request))
-    if entry.kind == "new" or isinstance(entry.dates, str):
+    if entry.kind == "quote" or isinstance(entry.dates, str):
         return Priced(document)
     try:
         answered = price(entry.request_of_old())
@@ -511,13 +511,13 @@ def _own_amounts(entry: Entry, priced: Priced) -> Amounts:
     """The premium and the fee *entry* has of its own: what the pipeline gave each it fills on
     such an entry, and what the underwriter typed as the fee of any other."""
     answered = _priced(priced.document)
-    return answered if entry.kind == "new" else Amounts(answered.premium, entry.fee)
+    return answered if entry.kind == "quote" else Amounts(answered.premium, entry.fee)
 
 
 def _charges(entry: Entry, priced: Priced) -> Charges:
     places = amount_places(entry.form)
     own = _own_amounts(entry, priced)
-    if entry.kind == "new":
+    if entry.kind == "quote":
         return quote_charges(own, places)
     if entry.kind == "mta":
         old = priced.old or OldPremium()

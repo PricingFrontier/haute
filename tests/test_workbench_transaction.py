@@ -243,7 +243,7 @@ def test_a_cancellations_reason_takes_a_label_and_allowed_values(tmp_path: Path)
     [
         (
             "transaction_type",
-            {"options": ["new"]},
+            {"options": ["quote"]},
             "transaction_type is set by the underwriter app and takes no rules or default",
         ),
         (
@@ -301,7 +301,7 @@ def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
     # project's own on every one.
     ordinary = {name for name, on in TABLE["typed_on"].items() if on is None}
     outputs = set(TABLE["outputs"])
-    for kind in ("new", "mta", "cancellation"):
+    for kind in ("quote", "mta", "cancellation"):
         locked = {
             name
             for table, name in locked_inputs(EXAMPLE.data_schema, kind)
@@ -394,7 +394,7 @@ def test_a_request_holds_nothing_typed_on_another_entry() -> None:
         "cancelled_from_inception": False,
     }
     sent = {**typed, **says, "override_reason": "Agreed", "refund_fees": False}
-    for kind in ("new", "mta", "cancellation"):
+    for kind in ("quote", "mta", "cancellation"):
         values = {
             QUOTE_DETAILS_NAME: [{"insured": "Acme"}],
             TRANSACTION_NAME: [{"transaction_type": kind, **sent}],
@@ -412,7 +412,7 @@ def test_a_projects_own_box_left_unticked_is_false_on_every_entry() -> None:
     form = form_with(
         {"inputs": [box]}, {"name": "policy", "inputs": [LEVY, {**box, "name": "alarm"}]}
     )
-    for kind in ("new", "mta", "cancellation"):
+    for kind in ("quote", "mta", "cancellation"):
         values = {TRANSACTION_NAME: [{"transaction_type": kind}], "policy": [{"levy": "1"}]}
         request = quote_request(form, values)
         assert request[TRANSACTION_NAME]["surveyed"] is False
@@ -427,7 +427,7 @@ def test_each_entry_starts_with_the_defaults_of_what_is_typed_on_it() -> None:
         held = {column.name: starting_value(table, column, kind) for column in table.columns}
         return {name: start for name, start in held.items() if start is not None}
 
-    assert starts("new") == {"survey_charged": "40"}
+    assert starts("quote") == {"survey_charged": "40"}
     assert starts("mta") == {"survey_charged": "40", "fee": "25"}
     assert starts("cancellation") == {"survey_charged": "40", "fee": "50"}
 
@@ -435,9 +435,9 @@ def test_each_entry_starts_with_the_defaults_of_what_is_typed_on_it() -> None:
 def test_the_pipeline_fills_the_fee_on_a_new_quote_and_no_other_input() -> None:
     table = transaction_of(EXAMPLE)
     assert [column.name for column in table.priced_inputs()] == ["fee"]
-    assert [column.name for column in table.priced_inputs("new")] == ["fee"]
+    assert [column.name for column in table.priced_inputs("quote")] == ["fee"]
     assert table.priced_inputs("mta") == table.priced_inputs("cancellation") == []
-    assert (unread_on("new"), unread_on("mta")) == (frozenset(), {"fee"})
+    assert (unread_on("quote"), unread_on("mta")) == (frozenset(), {"fee"})
     assert (priced_on("mta"), priced_on("cancellation")) == ({"full_term_premium"}, frozenset())
 
 

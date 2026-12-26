@@ -116,7 +116,7 @@ describe("UnderwriterApp", () => {
       reference: "ABC-1",
       values: { quote_details: [{ insured: "Acme" }] },
       source: null,
-      kind: "new",
+      kind: "quote",
       earliest: null,
       title: "New quote",
     })

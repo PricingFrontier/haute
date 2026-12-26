@@ -486,7 +486,7 @@ def _named_for(values: Mapping[str, Any], baseline: Side, candidate: Side) -> Ma
 
 def _changes(values: Mapping[str, Any]) -> bool:
     """Whether a quote whose *values* these are is an MTA or a cancellation."""
-    return entry_type(entry_details(values).get(TRANSACTION_TYPE)) != "new"
+    return entry_type(entry_details(values).get(TRANSACTION_TYPE)) != "quote"
 
 
 def _quote(

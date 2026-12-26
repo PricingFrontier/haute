@@ -205,7 +205,7 @@ def _charge(
     keys = {"quote_reference": "ABC-1", "quote_option": 1, "quote_name": "Harbour fleet"}
     request: dict[str, Any] = {
         "quote_details": {**keys, **YEAR},
-        "transaction_details": {"transaction_type": "new", **entry, **(typed or {})},
+        "transaction_details": {"transaction_type": "quote", **entry, **(typed or {})},
         "vessels": vessels,
     }
     if previous is not None:

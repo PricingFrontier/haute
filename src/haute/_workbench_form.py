@@ -1054,7 +1054,7 @@ class SchemaTable(_Strict):
         """Its inputs that pricing fills all the same on an entry of *kind*, or on any while None,
         which its answer holds beside the outputs: the fee of Haute's ``transaction_details``, on
         a new quote (:func:`haute._workbench_transaction.priced_on`)."""
-        if self.name != TRANSACTION_NAME or FEE not in priced_on(kind or "new"):
+        if self.name != TRANSACTION_NAME or FEE not in priced_on(kind or "quote"):
             return []
         return [column for column in self.inputs if column.name == FEE]
 
@@ -1822,10 +1822,10 @@ def as_dated(details: Mapping[str, Any]) -> dict[str, Any]:
 
 def entry_type(value: object) -> TransactionType | None:
     """What *value*, a ``transaction_type`` as a request, a sheet or the store holds it, says
-    an entry is: ``new`` when there is none, as a request may leave it out, and None for
+    an entry is: ``quote`` when there is none, as a request may leave it out, and None for
     anything that is none of the three."""
     if value is None:
-        return "new"
+        return "quote"
     return next((kind for kind in TRANSACTION_TYPES if kind == value), None)
 
 

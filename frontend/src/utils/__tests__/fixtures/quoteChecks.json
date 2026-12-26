@@ -6213,7 +6213,7 @@
         ],
         "transaction_details": [
           {
-            "transaction_type": "new"
+            "transaction_type": "quote"
           }
         ],
         "policy": [
@@ -6328,7 +6328,7 @@
         ],
         "transaction_details": [
           {
-            "transaction_type": "new"
+            "transaction_type": "quote"
           }
         ],
         "policy": [
@@ -6443,7 +6443,7 @@
         ],
         "transaction_details": [
           {
-            "transaction_type": "new"
+            "transaction_type": "quote"
           }
         ],
         "policy": [
@@ -6558,7 +6558,7 @@
         ],
         "transaction_details": [
           {
-            "transaction_type": "new",
+            "transaction_type": "quote",
             "fee": "900"
           }
         ],

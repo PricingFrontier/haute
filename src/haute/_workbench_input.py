@@ -107,7 +107,7 @@ def read_quote(
     With ``quote_details`` among the tables, the quote names its reference and option there
     and nowhere else, and every row of every table leading with them takes them
     (:func:`haute._workbench_tables.carries_identity`). ``transaction_details`` says what change it
-    is, ``new`` when it says nothing, and the day whose rates price it is worked out where it does
+    is, ``quote`` when it says nothing, and the day whose rates price it is worked out where it does
     not say it (:func:`_rated`). A many-row table's rows are in the order the quote gives them.
     """
     if not isinstance(quote, dict):
@@ -239,7 +239,7 @@ def _identified(
 
 
 def _saying_its_type(table: WorkbenchTable, row: Mapping[str, Any]) -> Mapping[str, Any]:
-    """*row*, a quote's ``transaction_details``, saying what change the quote is, ``new`` when it
+    """*row*, a quote's ``transaction_details``, saying what change the quote is, ``quote`` when it
     does not; refused when it says anything but one of the three."""
     given = row.get(TRANSACTION_TYPE)
     kind = entry_type(given)

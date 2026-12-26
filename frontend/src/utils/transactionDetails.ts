@@ -62,7 +62,7 @@ export const chargeTypedOn = (table: Named, name: string): readonly TransactionT
 
 /** Whether the pipeline fills the column `name` of `table`, one that holds what an entry charges, on an entry of `type`: the premium but on a cancellation, which none runs on, and the fee on a new quote (`priced_on`). */
 export const isPricedOn = (table: Named, name: string, type: TransactionType): boolean =>
-  isTransaction(table) && ((name === FULL_TERM_PREMIUM && type !== "cancellation") || (name === FEE && type === "new"))
+  isTransaction(table) && ((name === FULL_TERM_PREMIUM && type !== "cancellation") || (name === FEE && type === "quote"))
 
 /** Whether the column `name` of `table` is the fee, an input the pipeline fills on a new quote and an underwriter types on every other entry. */
 export const isFee = (table: Named, name: string): boolean => isTransaction(table) && name === FEE

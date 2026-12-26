@@ -54,7 +54,7 @@ export default function ValidationButton({ form, values, price, earliest, disabl
   // Disabled, it says nothing of the quote: the same button in Build as before the form is read.
   const off = disabled || form === null
   // What passing lets the quote be: an MTA or a cancellation is actioned, never marked final.
-  const next = transactionType(values) === "new" ? "marked final" : "actioned"
+  const next = transactionType(values) === "quote" ? "marked final" : "actioned"
   const colour = passes ? "var(--success)" : "var(--danger)"
 
   return (

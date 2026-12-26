@@ -338,7 +338,7 @@ class AppQuote:
     @property
     def kind(self) -> TransactionType:
         """What it is: an option of its own, an MTA or a cancellation."""
-        return entry_type(self.details.get(TRANSACTION_TYPE)) or "new"
+        return entry_type(self.details.get(TRANSACTION_TYPE)) or "quote"
 
     @property
     def priced(self) -> bool:
@@ -779,7 +779,7 @@ class QuoteBook:
         its type is not typed in empty, when it was made and by whom, its name as it was made,
         an MTA's or a cancellation's policy dates as the version it changes has them, when it was
         changed and by whom, and the Haute version the app runs."""
-        kept = VERSION_DETAILS if quote.kind != "new" else ("quote_name",)
+        kept = VERSION_DETAILS if quote.kind != "quote" else ("quote_name",)
         return {
             self._reference: quote.reference,
             QUOTE_OPTION: quote.option,
@@ -801,7 +801,8 @@ class QuoteBook:
         return {
             "assignee": actor,
             "archived": False,
-            "stage": "draft" if made.kind == "new" else "quote",
+            # The type quote starts at draft; an MTA or a cancellation, at the stage quote.
+            "stage": "draft" if made.kind == "quote" else "quote",
             **self._stamped(made.kind, at, actor),
             "created_date": _day(at),
             "created_by": actor,
@@ -827,7 +828,7 @@ class QuoteBook:
         ``transaction_details`` (:func:`as_cancelled`) as it holds it, which is as the
         version it cancels does. Refused for a change of a version holding a row the form no
         longer allows, as making one is."""
-        if quote.kind != "new":
+        if quote.kind != "quote":
             assert quote.source is not None
             with self._engine.connect() as connection:
                 self._refuse_unplaced(connection, quote.kind, quote.source)
@@ -869,7 +870,7 @@ class QuoteBook:
             with self._engine.begin() as connection:
                 quote = self._get(connection, reference, option)
                 source = quote.source
-                if quote.kind == "new" or source is None:
+                if quote.kind == "quote" or source is None:
                     raise QuoteStoreError(
                         f"{quote.label} changes no policy, so it has no previous version."
                     )
@@ -960,7 +961,7 @@ class QuoteBook:
         if priced is None:
             return None
         request = quote_request(self._form, written)
-        if kind != "new":
+        if kind != "quote":
             assert source is not None
             request[PREVIOUS_KEY] = self._version_held(connection, source, term)
         return work_out(entry_of(self._form, request), priced)
@@ -1137,7 +1138,7 @@ class QuoteBook:
         said = {
             **{name: mapping[name] for name, _ in details_columns(self._reference)},
             # What its transaction_details says of it, from what this row holds of that.
-            TRANSACTION_TYPE: relation if relation in CHANGE_NAMES else "new",
+            TRANSACTION_TYPE: relation if relation in CHANGE_NAMES else "quote",
             "effective_date": mapping["change_date"],
             "cancelled_from_inception": mapping["change_from_inception"],
         }
@@ -1576,7 +1577,7 @@ class QuoteBook:
         reference and the next option. A change of a policy is refused, naming each, when a check
         of its date, its reason or its fee fails."""
         self._check_tables(connection)
-        made = _Made("new", None, 1) if source is None else self._made_of(connection, source)
+        made = _Made("quote", None, 1) if source is None else self._made_of(connection, source)
         relation = None if source is None else source.relation
         source = made.source
         if keyed is None:
@@ -1662,7 +1663,7 @@ class QuoteBook:
             with self._changing(reference, option) as connection:
                 # The rows are made for the tables as they are now, which a kept value names.
                 self._check_tables(connection)
-                if current.kind != "new":
+                if current.kind != "quote":
                     # As its policy stands now its reference is held.
                     current = self._get(connection, reference, option)
                     if current.version != version or current.archived:
@@ -1676,7 +1677,7 @@ class QuoteBook:
                     },
                     document,
                 )
-                earliest = None if current.kind == "new" else current.earliest
+                earliest = None if current.kind == "quote" else current.earliest
                 worked = self._worked(
                     connection,
                     current.kind,
@@ -1984,7 +1985,7 @@ class QuoteBook:
                 raise QuoteLockedError(
                     f"{bound} is bound for the next term: renew it rather than {quote.label}."
                 )
-        return _Made("new", replace(source, content_version=quote.content_version), term)
+        return _Made("quote", replace(source, content_version=quote.content_version), term)
 
     def _change_of(self, connection: Connection, quote: AppQuote, source: Source) -> _Made:
         """The MTA or the cancellation *source* asks for of *quote*: refused unless *quote* is its
@@ -2214,7 +2215,7 @@ class QuoteBook:
         or a cancellation while the version it changes is neither bound nor actioned, and an option
         renewed from a change undone since. Undo leaves nothing resting on what it
         undoes, and this brings nothing back to."""
-        if quote.kind == "new":
+        if quote.kind == "quote":
             self._refuse_undone(connection, quote)
             return
         source = quote.source
@@ -2345,7 +2346,7 @@ class QuoteBook:
         reason = reason.strip()
         if not reason:
             raise QuoteStoreError("Give a reason for undoing it.")
-        option_of_its_own = self.get(reference, option).kind == "new"
+        option_of_its_own = self.get(reference, option).kind == "quote"
         return self._change(
             reference,
             option,
@@ -2875,10 +2876,10 @@ class QuoteBook:
         if action in CLOSED_STAGES:
             raise QuoteLockedError(
                 f"Mark {quote.label} final before marking it not taken up."
-                if quote.kind == "new"
+                if quote.kind == "quote"
                 else f"{quote.label} is {CHANGE_NAMES[quote.kind]}: archive it instead."
             )
-        if action in ("finalised", "bound") and quote.kind != "new":
+        if action in ("finalised", "bound") and quote.kind != "quote":
             raise QuoteLockedError(
                 f"{quote.label} is {CHANGE_NAMES[quote.kind]}, which is actioned, never marked "
                 "final or bound."
@@ -2898,7 +2899,7 @@ class QuoteBook:
                 else f"{quote.label} is no MTA or cancellation, which alone are actioned."
             )
         if action == "undone":
-            stands = "bound" if quote.kind == "new" else "actioned"
+            stands = "bound" if quote.kind == "quote" else "actioned"
             raise QuoteLockedError(f"{quote.label} is not {stands}.")
         raise QuoteLockedError(f"{quote.label} does not take this change as it stands.")
 

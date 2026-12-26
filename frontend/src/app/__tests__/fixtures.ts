@@ -59,12 +59,12 @@ export const VALUES = { policy: [{ state: "NY" }] }
 export const TABLES = { premiums: [{ item: "Crane", premium: 120 }], transaction_details: [{ full_term_premium: 120, fee: 0 }] }
 
 /** What an entry of `kind` charges, a premium alone, as the server answers it. */
-export const charging = (premium: number | null, kind: EntryCharge["kind"] = "new", overrides: Partial<EntryCharge> = {}): EntryCharge => ({
+export const charging = (premium: number | null, kind: EntryCharge["kind"] = "quote", overrides: Partial<EntryCharge> = {}): EntryCharge => ({
   kind,
   rates_basis: kind === "mta" ? "Inception" : null,
   rating_date: "2026-01-01",
-  days: kind === "new" ? null : 365,
-  days_left: kind === "new" ? null : 146,
+  days: kind === "quote" ? null : 365,
+  days_left: kind === "quote" ? null : 146,
   premium: { before: null, after: premium, worked_out: premium, why: null, charged: premium },
   premium_override: null,
   fee: { before: null, after: 0, worked_out: 0, why: null, charged: 0 },
@@ -159,7 +159,7 @@ export function policyRow(overrides: Partial<WorkbenchAppPolicyRow> = {}): Workb
     cancelled_from_inception: false,
     renews_on: null,
     archived: false,
-    in_progress: [{ option: 1, term: 1, kind: "new", stage: "draft", assignee: "ana@example.com" }],
+    in_progress: [{ option: 1, term: 1, kind: "quote", stage: "draft", assignee: "ana@example.com" }],
     saved_at: "2026-10-12T09:00:00+00:00",
     ...overrides,
   }
@@ -169,7 +169,7 @@ export function policyRow(overrides: Partial<WorkbenchAppPolicyRow> = {}): Workb
 export function policyOf(quotes: WorkbenchAppQuote[], overrides: Partial<WorkbenchAppPolicyResponse> = {}): WorkbenchAppPolicyResponse {
   const seen = new Map<string, number>()
   const entries: WorkbenchAppPolicyQuote[] = quotes.map((quote) => {
-    const kind = quote.relation === "mta" || quote.relation === "cancellation" ? quote.relation : "new"
+    const kind = quote.relation === "mta" || quote.relation === "cancellation" ? quote.relation : "quote"
     const number = (seen.get(`${quote.term} ${kind}`) ?? 0) + 1
     seen.set(`${quote.term} ${kind}`, number)
     return { ...quote, kind, number, failing: quote.details.validation_passed === false ? 1 : null }

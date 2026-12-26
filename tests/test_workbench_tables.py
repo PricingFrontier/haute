@@ -1734,9 +1734,9 @@ def test_a_request_without_the_quotes_identity_or_giving_it_twice_is_refused(
         {"transaction_details": None},
         {"transaction_details": {}},
         {"transaction_details": {"transaction_type": None}},
-        {"transaction_details": {"transaction_type": "new"}},
+        {"transaction_details": {"transaction_type": "quote"}},
     ],
-    ids=["no-table", "null-table", "left-out", "null", "new"],
+    ids=["no-table", "null-table", "left-out", "null", "quote"],
 )
 def test_a_quote_that_says_no_transaction_type_is_a_new_one(given: dict[str, Any]) -> None:
     tables = pipeline_tables(with_own_tables(form()))
@@ -1745,7 +1745,7 @@ def test_a_quote_that_says_no_transaction_type_is_a_new_one(given: dict[str, Any
     frame = read_quote(tables, {"quote_details": details, **given})["transaction_details_input"]
 
     assert frame.select("quote_reference", "transaction_type", "rating_date").rows() == [
-        ("Q-1", "new", date(2026, 1, 1))
+        ("Q-1", "quote", date(2026, 1, 1))
     ]
 
 
@@ -1757,7 +1757,7 @@ def test_a_transaction_type_that_is_none_of_the_three_is_refused_naming_them(giv
         "transaction_details": {"transaction_type": given},
     }
 
-    with pytest.raises(WorkbenchInputError, match="it is new, mta or cancellation$"):
+    with pytest.raises(WorkbenchInputError, match="it is quote, mta or cancellation$"):
         read_quote(tables, quote)
 
 

@@ -396,7 +396,7 @@ def _unread(rows: Mapping[str, Rows]) -> frozenset[str]:
     """The columns of ``transaction_details`` the pipeline fills on some entries and not on the
     one *rows* are (:func:`haute._workbench_transaction.unread_on`)."""
     transaction = next(iter(rows.get(TRANSACTION_NAME) or ()), {})
-    return unread_on(entry_type(transaction.get(TRANSACTION_TYPE)) or "new")
+    return unread_on(entry_type(transaction.get(TRANSACTION_TYPE)) or "quote")
 
 
 def with_charges(rows: Mapping[str, Rows], charges: Charges | None) -> dict[str, Rows]:
@@ -479,7 +479,7 @@ def _row_cells(
     details = table.name == QUOTE_DETAILS_NAME
     # The identity a table of the form's leads with is no cell of its sheet.
     identity = {column.name for column in table.inputs[: len(table.inputs) - len(table.own_inputs)]}
-    kind = entry_type(row.get(TRANSACTION_TYPE)) or "new"
+    kind = entry_type(row.get(TRANSACTION_TYPE)) or "quote"
     priced = {column.name for column in table.priced_inputs(kind)}
     cells: dict[str, Cell] = {}
     for column in table.inputs:

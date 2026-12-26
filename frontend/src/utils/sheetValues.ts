@@ -115,7 +115,7 @@ const quotedRows = (table: SchemaTable, rows: RowsByTable): readonly SampleRow[]
  * input of a one-row table, as if typed, a cancellation's own for the fee; null for none, for any other column, which takes none, and for one typed on other entries alone
  * (`typedOn`), as the fee is (`starting_value`).
  */
-export function startingValue(table: SchemaTable, column: SchemaColumn, type: TransactionType = "new"): SampleValue | null {
+export function startingValue(table: SchemaTable, column: SchemaColumn, type: TransactionType = "quote"): SampleValue | null {
   const start = type === "cancellation" && isFee(table, column.name) ? column.cancellation_default : column.default_value
   return !isOutputColumn(table, column) && table.rows === "one" && !column.index && filled(start) && (typedOn(table, column.name)?.includes(type) ?? true) ? start : null
 }

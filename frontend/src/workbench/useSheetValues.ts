@@ -133,7 +133,7 @@ function useSteadyVisibility(next: SheetVisibility): SheetVisibility {
 const STAND_IN_REFERENCE = "PREVIEW"
 const STAND_IN_OPTION = "1"
 
-/** `rows` with quote_details' identity as `form`'s sample is priced under it, the reference under the form's name for it, and in `transaction_details` what change it is priced as, `new` for a cell left empty. */
+/** `rows` with quote_details' identity as `form`'s sample is priced under it, the reference under the form's name for it, and in `transaction_details` what change it is priced as, `quote` for a cell left empty. */
 function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
   const standIn = { [referenceName(form)]: STAND_IN_REFERENCE, [QUOTE_DETAILS.quote_option]: STAND_IN_OPTION }

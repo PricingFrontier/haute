@@ -70,9 +70,9 @@ A bound quote is a policy. Each [MTA and cancellation](../../building-the-workbe
 
 | Column | Table | Holds |
 |---|---|---|
-| **transaction_type** | `transaction_details` | `new` on a quote, a renewal among them, or `mta` or `cancellation` |
+| **transaction_type** | `transaction_details` | `quote` on a quote, a renewal among them, or `mta` or `cancellation`. The app ticks **is_renewal** as it makes a renewal |
 | **effective_date** | `transaction_details` | The day the change takes effect. Empty on a quote |
-| **stage** | `quote_details` | `draft`, `final`, `bound`, `declined` or `not_taken_up` for a quote, and `quote` or `actioned` for an MTA or a cancellation |
+| **stage** | `quote_details` | `draft`, `final`, `bound`, `declined` or `not_taken_up` for a quote. An MTA or a cancellation is at `quote` until it is actioned, then `actioned` |
 | **term** | `quote_details` | Which of the reference's terms it is in, from 1. A [renewal](../../building-the-workbench/underwriter-app.md#renewing-a-policy) that keeps the policy's reference is in the next. A term keeps its number whatever happens to the one before, so it isn't a count of years. It can be empty on a quote saved before Haute had the column, which is in term 1 |
 
 The option of each policy in force on a day, here 8 August 2026:

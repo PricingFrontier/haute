@@ -81,7 +81,7 @@ it("undoes the current version alone, and archives none that a policy stands by"
 })
 
 it("reads what a quote is, and which are made under their source's reference", () => {
-  expect([quoteKind(appQuote()), quoteKind(changeQuote()), quoteKind(changeQuote({}, "cancellation"))]).toEqual(["new", "mta", "cancellation"])
+  expect([quoteKind(appQuote()), quoteKind(changeQuote()), quoteKind(changeQuote({}, "cancellation"))]).toEqual(["quote", "mta", "cancellation"])
   expect(RELATIONS.filter((relation) => underSource({ relation }))).toEqual(["alternative", "mta", "cancellation"])
   expect(underSource({ relation: "renewal", continues: true })).toBe(true)
   expect(underSource(null)).toBe(false)

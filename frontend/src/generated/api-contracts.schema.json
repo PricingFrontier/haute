@@ -5263,7 +5263,7 @@
         },
         "kind": {
           "enum": [
-            "new",
+            "quote",
             "mta",
             "cancellation"
           ],
@@ -29862,7 +29862,7 @@
         },
         "kind": {
           "enum": [
-            "new",
+            "quote",
             "mta",
             "cancellation"
           ],
@@ -30077,7 +30077,7 @@
         },
         "kind": {
           "enum": [
-            "new",
+            "quote",
             "mta",
             "cancellation"
           ],

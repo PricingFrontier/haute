@@ -154,7 +154,7 @@ export function windowFields(form: FormSpec, kind: TransactionType): ShownField[
   const named = referenceName(form)
   const managed = managedDetails(named)
   const reference = table.inputs.find((column) => column.name === named)
-  const typed = kind === "new" ? table.inputs.filter((column) => !managed.has(column.name) && !isLockedInput(table, column, kind)) : []
+  const typed = kind === "quote" ? table.inputs.filter((column) => !managed.has(column.name) && !isLockedInput(table, column, kind)) : []
   const fields = (of: SchemaTable, columns: SchemaColumn[]): ShownField[] =>
     columns.map((column) => ({ key: columnKey(of.name, column.name), found: { table: of, column: askedFor(column.name, kind) ? { ...column, required: true } : column } }))
   const transaction = form.schema.tables.find(isTransaction)
@@ -162,7 +162,7 @@ export function windowFields(form: FormSpec, kind: TransactionType): ShownField[
   const inception = ({ name }: SchemaColumn) => name === ENTRY_DETAILS.cancelled_from_inception
   const charged = kind === "cancellation" ? (transaction?.inputs.filter((column) => column.name === FEE || column.name === REFUND_FEES) ?? []) : []
   return [
-    ...fields(table, reference === undefined || kind !== "new" ? [] : [{ ...reference, required: true }]),
+    ...fields(table, reference === undefined || kind !== "quote" ? [] : [{ ...reference, required: true }]),
     ...(transaction === undefined ? [] : fields(transaction, [...says.filter(inception), ...says.filter((column) => !inception(column)), ...charged])),
     ...fields(table, typed),
   ]
@@ -176,7 +176,7 @@ export const windowInception = (shown: Pick<NewQuoteWindow, "kind" | "transactio
 
 /** The days the window's change can take effect on; null for a quote of its own, and for a cancellation from inception. */
 const windowPeriod = (shown: Pick<NewQuoteWindow, "kind" | "earliest" | "details" | "transaction">): Period | null =>
-  shown.kind === "new" || windowInception(shown) ? null : changePeriod(shown.details, shown.earliest)
+  shown.kind === "quote" || windowInception(shown) ? null : changePeriod(shown.details, shown.earliest)
 
 /**
  * What stops each of the `fields` of the window `shown` fitting, by `cellKey`: the reference's
@@ -261,7 +261,7 @@ function opened(title: string, base: Values, source: QuoteSource | null, address
     title,
     status: "editing",
     reference: "",
-    kind: "new",
+    kind: "quote",
     earliest: null,
     details: typedDetails(base),
     transaction: {},
@@ -415,13 +415,13 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         ok: ({ quote, values: held, dropped }) => {
           const values = withoutAppDetails(held as Values, heldReference())
           // An alternative of an MTA is another, holding what it holds; a change says what it is afresh.
-          const kind = change ?? (relation === "alternative" ? quoteKind(quote) : "new")
+          const kind = change ?? (relation === "alternative" ? quoteKind(quote) : "quote")
           const base = relation === "renewal" ? asRenewal(values) : values
           update({
             status: "editing",
             source: change === null ? source : { ...source, content_version: quote.content_version },
             kind,
-            earliest: kind === "new" ? null : quote.earliest,
+            earliest: kind === "quote" ? null : quote.earliest,
             continueBlock: nextBound(quote),
             base,
             details: typedDetails(base),

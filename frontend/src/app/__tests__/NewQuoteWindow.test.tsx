@@ -172,7 +172,7 @@ describe("NewQuoteWindow", () => {
     const labels = () => within(windowShown()).getAllByTestId(/^label-(?:quote_details|transaction_details):/).map((label) => label.dataset.testid?.split(":")[1])
     /** What a cancellation's fee is until another is typed. */
     const FEE = { fee: { default_value: "25", cancellation_default: "35" } }
-    const policy = (details: Record<string, string | boolean> = HELD, quote: Parameters<typeof answer>[0] = {}, dropped: string[] = [], transaction: Record<string, string> = { transaction_type: "new" }) =>
+    const policy = (details: Record<string, string | boolean> = HELD, quote: Parameters<typeof answer>[0] = {}, dropped: string[] = [], transaction: Record<string, string> = { transaction_type: "quote" }) =>
       vi.mocked(openAppQuote).mockResolvedValue(
         answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01", content_version: 3, version: 7, ...quote }, { values: { policy: [{ state: "NY" }], quote_details: [details], transaction_details: [transaction] }, dropped }),
       )
@@ -300,8 +300,8 @@ describe("NewQuoteWindow", () => {
       ["it to a cancellation's alternative, with the fee typed in the window", "alternative", { transaction_type: "cancellation", cancellation_reason: "Sold", fee: "20" }, { effective_date: "2026-08-08", cancellation_reason: "Sold", fee: "40", laid_up_days: "30" }],
     ] as const)("gives what the project adds to its entry, and %s", async (_what, relation, held, made_of) => {
       form.schema.tables.splice(1, 1, transactionTable({ inputs: [column("laid_up_days", { type: "int" })] }))
-      const kind = "transaction_type" in held ? held.transaction_type : "new"
-      policy(HELD, { stage: kind === "new" ? "bound" : "quote", details: { ...changeQuote().details, transaction_type: kind } }, [], { transaction_type: kind, effective_date: "2026-08-08", laid_up_days: "30", ...held })
+      const kind = "transaction_type" in held ? held.transaction_type : "quote"
+      policy(HELD, { stage: kind === "quote" ? "bound" : "quote", details: { ...changeQuote().details, transaction_type: kind } }, [], { transaction_type: kind, effective_date: "2026-08-08", laid_up_days: "30", ...held })
       vi.mocked(createAppQuote).mockResolvedValue(made({ option: 3, stage: "quote" }))
       shown()
       await open(relation)
@@ -804,15 +804,15 @@ describe("NewQuoteWindow", () => {
   })
 
   it("asks for nothing on a form without quote_details, and the reference alone as its table holds it", () => {
-    expect(windowFields(sheetForm(), "new")).toEqual([])
+    expect(windowFields(sheetForm(), "quote")).toEqual([])
 
     const details = detailsTable()
     details.inputs = details.inputs.filter((column) => column.name !== "quote_reference")
     const bare = { ...sheetForm(), schema: { tables: [details] } }
-    const fields = windowFields(bare, "new")
+    const fields = windowFields(bare, "quote")
     // quote_option, now first, is Haute's own and no reference.
     expect(fields.map((field) => field.found?.column.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
-    expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], { kind: "new", earliest: null, reference: "", details: { quote_name: "Fleet" }, transaction: {} })).toEqual({})
+    expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], { kind: "quote", earliest: null, reference: "", details: { quote_name: "Fleet" }, transaction: {} })).toEqual({})
   })
 
   it("asks for the reference under the name the release's form gives it, and makes the quote's values under it", async () => {

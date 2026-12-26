@@ -128,7 +128,7 @@ def _line(answer: dict[str, Any], field: str) -> dict[str, Any]:
 BOUND = {
     "inputs": {
         "quote_details": {**YEAR, "is_renewal": False},
-        "transaction_details": {"transaction_type": "new", "rating_date": "2026-01-01"},
+        "transaction_details": {"transaction_type": "quote", "rating_date": "2026-01-01"},
         "fleet": {"port": "Leith", "worth": 1000},
         "voyages": [{"row_number": 1, "days": 10}, {"row_number": 3, "days": 30}],
     },
@@ -169,7 +169,7 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
     assert answer["tables"]["transaction_details"] == [
         {**stand_in, "full_term_premium": 1200.0, "fee": 25.0}
     ]
-    assert (answer["charge"]["kind"], answer["charge"]["total"]) == ("new", 1225.0)
+    assert (answer["charge"]["kind"], answer["charge"]["total"]) == ("quote", 1225.0)
 
 
 @pytest.mark.usefixtures("project")

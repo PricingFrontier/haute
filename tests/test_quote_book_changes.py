@@ -152,7 +152,7 @@ def test_an_mta_takes_its_policys_dates_and_name_whatever_a_page_sends(
         "quote_name": "Another",
         "inception_date": "2020-01-01",
         "expiry_date": "2040-01-01",
-        "transaction_type": "new",
+        "transaction_type": "quote",
     }
     reason = {"cancellation_reason": "None of these"}
     made = change(book, bound, **sent, **reason)
@@ -468,7 +468,7 @@ def test_an_alternative_of_an_mta_is_another_of_the_same_version(
     # A duplicate of one is a new quote, saying nothing of a change.
     copied = make(book, "D-1", source=Source("A-1", 2, "duplicate"), values=change_values())
     assert (copied.kind, copied.stage, "effective_date" in copied.details) == (
-        "new",
+        "quote",
         "draft",
         False,
     )

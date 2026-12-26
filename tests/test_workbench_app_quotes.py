@@ -319,7 +319,7 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
         # An unticked box in a filled row is false, as the request priced it.
         "is_renewal": False,
         # A quote is new whatever the page says, and holds nothing saying when it changes one.
-        "transaction_type": "new",
+        "transaction_type": "quote",
         "stage": "draft",
         "assignee": "ana@example.com",
         "archived": False,
@@ -343,7 +343,7 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
     assert (request["created_date"], request["created_by"]) == (today, "ana@example.com")
     # What it is, and whose rates price it, its first day's; nothing of a change.
     assert answered["request"]["transaction_details"] == {
-        "transaction_type": "new",
+        "transaction_type": "quote",
         "rating_date": "2026-11-01",
     }
     assert not {"stage", "modified_date", "modified_by", "haute_version"} & request.keys()
@@ -917,7 +917,7 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
         "cancelled_from_inception": False,
         "in_progress": [
             {
-                **{"option": 1, "term": 1, "kind": "new", "stage": "draft"},
+                **{"option": 1, "term": 1, "kind": "quote", "stage": "draft"},
                 "assignee": "ana@example.com",
             }
         ],
@@ -968,7 +968,7 @@ def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> 
         assert (policy["reference"], policy["status"], policy["leads"]) == (reference, "bound", 1)
         assert [
             (each["label"], each["kind"], each["term"], each["stage"]) for each in policy["entries"]
-        ] == [(f"{reference}/1", "new", 1, "bound"), (f"{reference}/2", "new", 2, "draft")]
+        ] == [(f"{reference}/1", "quote", 1, "bound"), (f"{reference}/2", "quote", 2, "draft")]
         assert {key: policy["entries"][0][key] for key in bound} == {
             # Who marked it final and who bound it are read as a quote is opened.
             **bound,

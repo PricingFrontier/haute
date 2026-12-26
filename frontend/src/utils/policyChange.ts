@@ -33,7 +33,7 @@ type PreviousVersion = NonNullable<FormSpec["previous"]>
 const PREVIOUS_KEY = "haute_previous"
 
 /** What a quote already made is changed to. */
-export type PolicyChange = Exclude<TransactionType, "new">
+export type PolicyChange = Exclude<TransactionType, "quote">
 
 type Row = Readonly<Record<string, unknown>>
 
@@ -89,7 +89,7 @@ function pricedVersion({ sample, charge }: PricedSample): PreviousVersion {
 
 /** The priced sample as an entry of its term: its place in it, the day it took effect, and what it charged, unless its premium or its fee is not known. */
 function ownEntry({ premium, fee, total, term }: EntryCharge, details: Row): EntryCharge["term"][number] {
-  const day = details[entryType(details[ENTRY_DETAILS.transaction_type]) === "new" ? QUOTE_DETAILS.inception_date : ENTRY_DETAILS.effective_date]
+  const day = details[entryType(details[ENTRY_DETAILS.transaction_type]) === "quote" ? QUOTE_DETAILS.inception_date : ENTRY_DETAILS.effective_date]
   const known = total !== null
   return { option: term.length + 1, from: String(day), premium_charged: known ? premium.charged : null, fee_charged: known ? fee.charged : null }
 }

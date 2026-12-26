@@ -120,7 +120,7 @@ def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = 
     return {
         "inputs": {
             "quote_details": {**YEAR},
-            "transaction_details": {"transaction_type": "new", "rating_date": "2026-01-01"},
+            "transaction_details": {"transaction_type": "quote", "rating_date": "2026-01-01"},
             "vessels": [dict(vessel) for vessel in vessels],
         },
         "earliest": "2026-01-01",
@@ -549,7 +549,7 @@ class TestWhatIsRefused:
     @pytest.mark.parametrize(
         ("change", "refusal"),
         [
-            ({"transaction_details": {"transaction_type": "new"}}, "is given and .* is 'new'"),
+            ({"transaction_details": {"transaction_type": "quote"}}, "is given and .* is 'quote'"),
             ({"haute_previous": None}, "'mta' and haute_previous is not given"),
             ({"haute_previous": 5}, "haute_previous: "),
             ({"haute_previous": {"inputs": {}}}, "haute_previous.charges: Field required"),

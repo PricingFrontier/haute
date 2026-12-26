@@ -14,7 +14,7 @@ const DETAILS: SchemaTable = { name: QUOTE_DETAILS_NAME, rows: "one", inputs: de
 const POLICY: SchemaTable = { name: "policy", rows: "one", inputs: ["state", "expiry_date", "effective_date"].map((name) => blankColumn(name, "str")), outputs: [] }
 /** Haute's transaction_details with a column of the project's own among its inputs. */
 const TRANSACTION: SchemaTable = transactionTable({ inputs: [column("laid_up_days", { type: "int" })] })
-const ENTRIES: readonly TransactionType[] = ["new", "mta", "cancellation"]
+const ENTRIES: readonly TransactionType[] = ["quote", "mta", "cancellation"]
 const held = (table: SchemaTable, test: (name: string) => boolean) => table.inputs.map((column) => column.name).filter(test)
 
 describe("typedOn", () => {
@@ -44,7 +44,7 @@ describe("isLockedInput", () => {
 
   it("leaves what an entry is and charges to be typed on that entry, and what Haute works out on none", () => {
     const typed = (type: TransactionType) => held(TRANSACTION, (name) => typedOn(TRANSACTION, name) !== null && !isLockedInput(TRANSACTION, { name }, type))
-    expect(typed("new")).toEqual([])
+    expect(typed("quote")).toEqual([])
     expect(typed("mta")).toEqual(["effective_date", "rates_basis", "fee", "premium_override", "override_reason"])
     expect(typed("cancellation")).toEqual(["effective_date", "cancelled_from_inception", "cancellation_reason", "fee", "premium_override", "override_reason", "refund_fees"])
   })

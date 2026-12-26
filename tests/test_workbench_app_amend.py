@@ -352,7 +352,7 @@ def test_a_validations_rows_are_compared_by_their_index_and_the_first_of_many_sh
     }
 
     # The layers' own premiums move too, and are not listed: the policy's premium says it.
-    [placed] = price_warnings(form, "new", stored, amended, 1e-9)
+    [placed] = price_warnings(form, "quote", stored, amended, 1e-9)
 
     assert (placed["kind"], placed["column"], len(placed["rows"]), placed["more"]) == (
         "validation",
@@ -363,7 +363,7 @@ def test_a_validations_rows_are_compared_by_their_index_and_the_first_of_many_sh
     assert placed["rows"][0] == {"row": "3", "stored": None, "amended": False}
     # One failing already is no news.
     stored["layers"] = _layers(1.0, 2.0, placed=False)
-    assert price_warnings(form, "new", stored, amended, 1e-9) == []
+    assert price_warnings(form, "quote", stored, amended, 1e-9) == []
 
 
 def test_a_new_quotes_fee_is_compared_as_the_pipelines_and_an_mtas_as_nobodys() -> None:
@@ -378,8 +378,8 @@ def test_a_new_quotes_fee_is_compared_as_the_pipelines_and_an_mtas_as_nobodys() 
         return [(one["table"], one["column"], one["rows"]) for one in found]
 
     rows = [{"row": None, "stored": 25.0, "amended": 40.0}]
-    assert warned("new", 40.0) == [("transaction_details", "fee", rows)]
-    assert warned("new", 25.0) == warned("mta", 40.0) == []
+    assert warned("quote", 40.0) == [("transaction_details", "fee", rows)]
+    assert warned("quote", 25.0) == warned("mta", 40.0) == []
 
 
 def test_a_confirmation_is_of_one_amendment_and_one_app() -> None:

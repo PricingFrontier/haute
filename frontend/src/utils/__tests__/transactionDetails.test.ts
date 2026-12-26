@@ -57,13 +57,13 @@ describe("the columns of transaction_details", () => {
   })
 
   it("are filled by the pipeline in the premium but on a cancellation, and in the fee on a new quote", () => {
-    const priced = (["new", "mta", "cancellation"] as const).map((type) => names(tableColumns(table).filter((each) => isPricedOn(table, each.name, type))))
+    const priced = (["quote", "mta", "cancellation"] as const).map((type) => names(tableColumns(table).filter((each) => isPricedOn(table, each.name, type))))
     expect(priced).toEqual([["fee", "full_term_premium"], ["full_term_premium"], []])
   })
 
   it("are a project's own where another table holds columns of their names", () => {
     const other = { ...table, name: "premiums" }
-    expect([isTransaction(other), isHauteColumn(other, "full_term_premium"), isMoney(other, "fee"), isPricedOn(other, "fee", "new"), chargeTypedOn(other, "fee")]).toEqual([false, false, false, false, null])
+    expect([isTransaction(other), isHauteColumn(other, "full_term_premium"), isMoney(other, "fee"), isPricedOn(other, "fee", "quote"), chargeTypedOn(other, "fee")]).toEqual([false, false, false, false, null])
   })
 })
 

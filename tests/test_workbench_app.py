@@ -495,7 +495,7 @@ def test_a_quote_is_priced_through_the_releases_pipeline(release: Any) -> None:
         "quote_details": {"quote_reference": "A-1", "quote_option": 1, "is_renewal": False},
     }
     # Its pipeline fills no transaction_details, so what it charges is not known.
-    assert (answered["charge"]["kind"], answered["charge"]["total"]) == ("new", None)
+    assert (answered["charge"]["kind"], answered["charge"]["total"]) == ("quote", None)
     assert answered["charge"]["premium"]["why"]
 
 

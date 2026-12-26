@@ -290,7 +290,7 @@ def cells_exports(form: FormSpec) -> list[ExportWidget]:
 def _is_a_change(request: Mapping[str, Any]) -> bool:
     """Whether *request* says it is anything but a new quote: the app sets the type of a quote
     it makes, so one run as a new quote would be priced as what it does not say it is."""
-    return entry_type(entry_details(request).get(TRANSACTION_TYPE)) != "new"
+    return entry_type(entry_details(request).get(TRANSACTION_TYPE)) != "quote"
 
 
 def _change_run(

@@ -76,7 +76,7 @@ afterEach(() => {
 
 describe("ChargePanel", () => {
   it("shows none on a new quote, nor while building", () => {
-    const { container } = opened({ transaction_type: "new" }, null)
+    const { container } = opened({ transaction_type: "quote" }, null)
     expect(container).toBeEmptyDOMElement()
     act(() => useWorkbenchPreviewStore.getState().open({ quote_details: [MTA] }, null, false))
     expect(screen.getByTestId("charge-panel")).toBeInTheDocument()

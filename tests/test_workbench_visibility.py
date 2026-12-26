@@ -280,8 +280,8 @@ def test_a_condition_fits_while_its_table_has_the_rows_it_tests(
 
 @pytest.mark.parametrize(
     ("held", "shows"),
-    [({}, False), ({"transaction_type": "new"}, False), ({"transaction_type": "mta"}, True)],
-    ids=["none", "new", "mta"],
+    [({}, False), ({"transaction_type": "quote"}, False), ({"transaction_type": "mta"}, True)],
+    ids=["none", "quote", "mta"],
 )
 def test_a_condition_reads_an_entry_that_says_no_transaction_type_as_new(
     held: dict[str, str], shows: bool
@@ -290,7 +290,7 @@ def test_a_condition_reads_an_entry_that_says_no_transaction_type_as_new(
         "table": "transaction_details",
         "column": "transaction_type",
         "op": "not_equals",
-        "values": ["new"],
+        "values": ["quote"],
     }
     spec = with_own_tables(every_type_form(match="all", conditions=[adjusted]))
     spec.pages[0].sections[0].widgets[0].fields.append(

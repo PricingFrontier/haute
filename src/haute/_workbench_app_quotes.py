@@ -167,7 +167,7 @@ def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
     (:meth:`QuoteBook.managed`), and those saying what a change is or what one charges, empty on
     a new quote (:func:`haute._workbench_form.locked_inputs`)."""
     managed = (*managed_details(form.reference), "quote_name")
-    return locked_inputs(form.data_schema, "new") | {
+    return locked_inputs(form.data_schema, "quote") | {
         (details_home(column_name), column_name) for column_name in managed
     }
 
@@ -772,7 +772,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
             )
             # The details the app sets show on the sheets as any value does, but are no typing; a
             # change of a policy always holds what the version it changes does.
-            if current.kind == "new" and not quote_request(
+            if current.kind == "quote" and not quote_request(
                 app.form, values, untyped=_app_set_cells(app.form)
             ):
                 raise UnprocessableError("Type the quote first")
@@ -784,7 +784,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 await _call(app, lambda _book: input_rows(app.form, values, identity))
                 previous = (
                     None
-                    if current.kind == "new"
+                    if current.kind == "quote"
                     else await _call(app, lambda book: book.previous(reference, option), identity)
                 )
                 pricing = await app.price(values, previous)

@@ -72,9 +72,9 @@ describe("QuotesPage", () => {
 
   it("lists each reference under its details' columns, with each status's count and My work's", async () => {
     const work = [
-      { option: 2, term: 1, kind: "new", stage: "final", assignee: "ana@example.com" },
+      { option: 2, term: 1, kind: "quote", stage: "final", assignee: "ana@example.com" },
       { option: 3, term: 1, kind: "mta", stage: "quote", assignee: "jo@example.com" },
-      { option: 4, term: 2, kind: "new", stage: "draft", assignee: "jo@example.com" },
+      { option: 4, term: 2, kind: "quote", stage: "draft", assignee: "jo@example.com" },
     ] as const
     vi.mocked(fetchAppPolicies).mockResolvedValue(
       page([policyRow({ broker: "Marsh", inception_date: "2026-11-01", status: "final", in_progress: [...work] }), policyRow({ reference: "Q-000002", title: "CA", status: "bound", in_progress: [] })]),
@@ -326,7 +326,7 @@ describe("QuotesPage", () => {
   })
 
   it("archives no reference past Draft, saying why, as it was listed or as it has moved on since", async () => {
-    const entry = { option: 2, term: 1, kind: "new", stage: "final", assignee: "jo@example.com" } as const
+    const entry = { option: 2, term: 1, kind: "quote", stage: "final", assignee: "jo@example.com" } as const
     vi.mocked(fetchAppPolicies).mockResolvedValue(
       page([policyRow(), policyRow({ reference: "beside", in_progress: [entry] }), policyRow({ reference: "bound", status: "bound", in_progress: [] }), policyRow({ reference: "put-by", archived: true, in_progress: [] })]),
     )

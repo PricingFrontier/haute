@@ -37,7 +37,7 @@ export default function ChargePanel() {
   const opened = useWorkbenchPreviewStore((s) => s.opened)
   if (form === null || !previewing) return null
   const change = transactionType(underwriterApp ? quote : form.sample)
-  if (change === "new") return null
+  if (change === "quote") return null
   return underwriterApp ? <QuotePanel key={`${change} ${opened}`} form={form} change={change} /> : <SamplePanel key={change} form={form} change={change} />
 }
 

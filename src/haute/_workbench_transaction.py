@@ -22,7 +22,7 @@ from typing import Any, Literal, get_args
 
 #: What an entry of the quotes is: an option of its own, or a mid-term adjustment or a
 #: cancellation of one.
-TransactionType = Literal["new", "mta", "cancellation"]
+TransactionType = Literal["quote", "mta", "cancellation"]
 TRANSACTION_TYPES: tuple[TransactionType, ...] = get_args(TransactionType)
 
 #: Haute's table of what each entry is and what it charges, by its name, which identifies it.
@@ -110,7 +110,7 @@ def priced_on(kind: TransactionType) -> frozenset[str]:
     the fee on a new quote or a renewal."""
     if kind == "cancellation":
         return frozenset()
-    return frozenset({FULL_TERM_PREMIUM, FEE} if kind == "new" else {FULL_TERM_PREMIUM})
+    return frozenset({FULL_TERM_PREMIUM, FEE} if kind == "quote" else {FULL_TERM_PREMIUM})
 
 
 def unread_on(kind: TransactionType) -> frozenset[str]:

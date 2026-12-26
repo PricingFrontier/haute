@@ -539,7 +539,7 @@ function totalOf(table: SchemaTable, condition: RowTotal, rows: readonly Row[]):
 
 /**
  * The value of a one-row table's column, its first row's; an entry's transaction type left empty
- * is `new`, as the pipeline is sent it, and the day whose rates price it, which nobody types, is
+ * is `quote`, as the pipeline is sent it, and the day whose rates price it, which nobody types, is
  * the day its dates and its rates come to (`_first_cell` on the server).
  */
 function firstCell(rows: RowsByTable, tableId: string, columnId: string) {
@@ -930,7 +930,7 @@ const lockedBySchema = new WeakMap<FormSchema, Partial<Record<TransactionType | 
 export function lockedColumns(form: Pick<FormSpec, "schema"> | null, values: RowsByTable): ReadonlySet<string> {
   const type = transactionType(values)
   const appSet = appSetColumns(form, type)
-  if (form === null || type === "new") return appSet
+  if (form === null || type === "quote") return appSet
   const undated = fromInception(entryDetails(values))
   const kind = undated ? "inception" : type
   const held = lockedBySchema.get(form.schema) ?? {}

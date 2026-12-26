@@ -653,9 +653,10 @@ Out of scope:
 
   **What change an entry is.** Six columns lead `transaction_details`, in this order:
   `transaction_type`, `effective_date`, `rates_basis`, `rating_date`, `cancelled_from_inception` and
-  `cancellation_reason`. `transaction_type` says what a quote is: `new` for an option,
-  `mta` for a mid-term adjustment of one and `cancellation` for a cancellation of one, set by
-  the app as the entry is made. `effective_date`, the day a change takes effect, is typed on
+  `cancellation_reason`. `transaction_type` says what a quote is: `quote` for an option, a renewal's
+  among them, which Renew makes with `is_renewal` ticked, `mta` for a mid-term adjustment of one and `cancellation`
+  for a cancellation of one, set by the app as the entry is made. It is no stage: an MTA not yet
+  actioned is an `mta` at the stage `quote`. `effective_date`, the day a change takes effect, is typed on
   an MTA and a cancellation, `rates_basis`, the day whose rates it is at, `Inception` or `Effective
   date`, on an MTA, and `cancellation_reason` and `cancelled_from_inception` on a cancellation; each is
   empty, taking no typing, on any other entry (Which columns take typing, below). `rating_date`, the day
@@ -664,7 +665,7 @@ Out of scope:
   the sheets hide, and reach the pipeline. Their labels, groups, help and placeholders are the project's.
   None takes a default, and none a rule but `cancellation_reason`, which takes allowed values;
   `rates_basis`' two are Haute's. None of `quote_details`' columns, its reference among them, nor any
-  column the project adds to the table, takes one of their names. A `transaction_type` left out or null, in the store as in a request, reads as `new`,
+  column the project adds to the table, takes one of their names. A `transaction_type` left out or null, in the store as in a request, reads as `quote`,
   so no frame, sheet or condition finds it empty; any other text is refused, naming the
   three. Whatever a page sends, a save writes the type the entry was made with, and empties
   what that type does not hold.
@@ -3497,7 +3498,7 @@ Out of scope:
     quote is: what is typed of its charges and the version it changes are Haute's to read (What each
     entry charges, below), and none of either reaches a node. What the transaction is does, in
     `transaction_details_input`: one row, holding the quote's identity, the six columns that say it and
-    the project's own inputs, `new` and the inception date's rates for a request that says nothing of it. Its `rating_date` is given a request that
+    the project's own inputs, `quote` and the inception date's rates for a request that says nothing of it. Its `rating_date` is given a request that
     leaves it out, and one that gives another day than Haute works out is refused.
   - **No data file; the sample.** A Workbench Input reads no data file. Without a request, in editor
     runs and previews and in generated code's `run()`, it reads its sample as it reads a
@@ -4702,7 +4703,7 @@ reads and no node does:
   "policy": {"sum_insured": 500000},
   "haute_previous": {
     "inputs": {"quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"},
-               "transaction_details": {"transaction_type": "new", "rating_date": "2026-01-01"},
+               "transaction_details": {"transaction_type": "quote", "rating_date": "2026-01-01"},
                "policy": {"sum_insured": 400000}},
     "earliest": "2026-01-01",
     "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 12000, "fee_charged": 100}]
@@ -5844,7 +5845,7 @@ form's file is refused, naming it.
   fails the editor's previews alike, before it is saved.
 - A quote whose type and version changed do not go together (Pricing an MTA) is refused by whatever
   prices it: "transaction_details.transaction_type is 'mta' and haute_previous is not given: an MTA charges for
-  what it changes", or "haute_previous is given and transaction_details.transaction_type is 'new': a new quote
+  what it changes", or "haute_previous is given and transaction_details.transaction_type is 'quote': a new quote
   changes no version". A part of the version that does not fit is refused naming the spot. A deployed
   endpoint refuses each of these requests whole: "transaction_details.transaction_type is 'mta', and this
   endpoint prices new quotes; an MTA or a cancellation is priced by the underwriter app".
