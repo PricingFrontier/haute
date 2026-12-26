@@ -1,8 +1,9 @@
 """What the underwriter app warns of before an amendment (specs/workbench, Amend).
 
-An amendment keeps the price that was agreed, so the quote is priced twice on the running
+An amendment keeps the price the quote has, so the quote is priced twice on the running
 release, as it is stored and as it would be amended, and neither price is kept.
-:func:`price_warnings` says where the two differ. Confirming does not price again, so
+:func:`price_warnings` says where the two differ, and :func:`final_refusal` which of that a
+final quote is not left with. Confirming does not price again, so
 :class:`Confirmations` signs what was warned of for the page to send back: nothing is written, or
 remembered as warned of, but what was priced.
 """
@@ -13,11 +14,12 @@ import hashlib
 import hmac
 import json
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from haute._json_safe import to_json_safe
+from haute._workbench_checks import Check, CheckKind, check_text
 from haute._workbench_form import FormSpec, SchemaColumn, SchemaTable, TransactionType
 from haute._workbench_transaction import CHARGE_NAMES, TRANSACTION_NAME
 from haute.deploy._validators import response_changes
@@ -77,6 +79,31 @@ def price_warnings(
                     }
                 )
     return warnings
+
+
+def final_refusal(form: FormSpec, label: str, warnings: Sequence[Mapping[str, Any]]) -> str | None:
+    """Why the final quote *label* takes no amendment with these *warnings*: marking it final
+    would refuse what they say, a validation failed or no premium at all, or it has no price to
+    tell by. None where it stays fit to bind, as nothing checks it again before it is bound."""
+    failing = []
+    for warning in warnings:
+        if warning["kind"] == "unpriced":
+            return f"{label} could not be priced to check these changes: {warning['problem']}"
+        validation = warning["kind"] == "validation"
+        # An amount that moves is confirmed with a reason, and the one stored kept.
+        if not validation and all(each["amended"] is not None for each in warning["rows"]):
+            continue
+        kind: CheckKind = "validation" if validation else "required"
+        rows = tuple(each["row"] for each in warning["rows"] if each["row"] is not None)
+        more = f" (and {warning['more']} more)" if warning["more"] else ""
+        check = Check(kind, warning["table"], warning["column"], False, rows)
+        failing.append(check_text(form, check) + more)
+    if not failing:
+        return None
+    return (
+        f"{label} is final, and with these changes would not pass: {'; '.join(failing)}. "
+        "Reopen it to make them."
+    )
 
 
 def _by_row(table: SchemaTable, document: Mapping[str, Any]) -> _ByRow:

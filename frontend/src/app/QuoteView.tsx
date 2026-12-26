@@ -2,7 +2,7 @@
  * A quote in the underwriter app (specs/workbench): the sheets under the quote's bar (back
  * to its policy, its reference and option, name, the change it is and its stage, Save over
  * History, Validation over Mark final, Reopen, Undo bind, Action or Undo action, a final quote's
- * Bind or a bound one's Amend, the zoom, and why it has no
+ * Bind, a final or bound one's Amend, the zoom, and why it has no
  * price; while it is amended, Apply and Cancel), a line of who saved it,
  * where it came from and who it is with, and the notices of
  * anything that stands in the way. The quote is priced as it is typed. Values not saved are
@@ -73,11 +73,11 @@ async function applyOpen(confirmed?: ConfirmedAmendment): Promise<void> {
       const { quote } = useOpenQuoteStore.getState()
       if (form === null || quote === null) return
       const given = await useQuestionStore.getState().ask({
-        title: `Amend ${quote.label} at its agreed price?`,
+        title: `Amend ${quote.label} at the same premium?`,
         text: "Priced again with these changes, it differs.",
         list: answered.check.warnings.flatMap((warning) => warningTexts(form, warning)),
         confirm: "Apply",
-        reason: { label: "Why the agreed price stands" },
+        reason: { label: "Why the premium stays the same" },
       })
       if (given !== null) await applyOpen({ sent: answered.sent, confirm: answered.check.confirm, reason: given.reason })
     },
@@ -423,7 +423,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
       </div>
       <ToolbarColumn role="group" aria-label="Save">
         {amending !== null ? (
-          <button type="button" className="toolbar-fill toolbar-fill-save" onClick={() => void applyOpen()} disabled={!ready || working || applyTitle !== null} title={applyTitle ?? "Change the quote at its agreed price (Ctrl+S)"} data-testid="apply-amendment">
+          <button type="button" className="toolbar-fill toolbar-fill-save" onClick={() => void applyOpen()} disabled={!ready || working || applyTitle !== null} title={applyTitle ?? "Change the quote without changing the premium (Ctrl+S)"} data-testid="apply-amendment">
             {saving ? "Applying…" : "Apply"}
           </button>
         ) : (
@@ -472,7 +472,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
       )}
       {amending === null && quote !== null && takesAmendment(quote) && (
         <ToolbarColumn role="group" aria-label="Amend">
-          <ToolbarButton icon={PenLine} onClick={() => void useOpenQuoteStore.getState().startAmending()} disabled={working || amendTitle !== null} title={amendTitle ?? "Change the quote's details at its agreed price"}>
+          <ToolbarButton icon={PenLine} onClick={() => void useOpenQuoteStore.getState().startAmending()} disabled={working || amendTitle !== null} title={amendTitle ?? "Change the quote's details without changing the premium"}>
             Amend
           </ToolbarButton>
         </ToolbarColumn>
@@ -758,7 +758,7 @@ function QuoteNotices({ unkept, dirty }: { unkept: boolean; dirty: boolean }) {
       )}
       {quote !== null && !quote.archived && amending === null && quote.stage === "final" && quote.final_at !== null && (
         <Notice tone="info" testId="notice-final">
-          Marked final by {quote.final_by} {relativeTime(new Date(quote.final_at))}. Reopen it, giving a reason, to change it.
+          Marked final by {quote.final_by} {relativeTime(new Date(quote.final_at))}.
         </Notice>
       )}
       {quote !== null && amending === null && (quote.stage === "bound" || quote.stage === "actioned") && quote.locked_at !== null && (

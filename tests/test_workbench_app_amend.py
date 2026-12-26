@@ -16,7 +16,12 @@ import haute._workbench_app
 from haute._project_context import current_project
 from haute._quote_store import StoreLocation, store_url
 from haute._workbench_app import create_app
-from haute._workbench_app_amend import WARNED_ROWS, Confirmations, price_warnings
+from haute._workbench_app_amend import (
+    WARNED_ROWS,
+    Confirmations,
+    final_refusal,
+    price_warnings,
+)
 from haute._workbench_form import FormSpec
 from haute._workbench_transaction import TransactionType
 from haute.errors import RequestRefusedError
@@ -234,6 +239,58 @@ def test_a_validation_that_starts_to_fail_and_a_price_that_cannot_be_made_are_wa
     assert [one["which"] for one in warnings] == ["stored", "amended"]
 
 
+def test_a_final_quote_keeps_its_premium_for_a_reason_and_is_bound_as_amended(page: Page) -> None:
+    final = _final(page)
+    before = _opened(page, final)
+    values = _to_amend(page, final, exposure="1200")
+
+    check = _ok(_amend(page, final, values))["check"]
+    assert [(one["kind"], one["column"]) for one in check["warnings"]] == [
+        ("output", "full_term_premium")
+    ]
+    confirm = {"confirmed": check["confirm"], "reason": "Agreed with the broker"}
+    amended = _ok(_amend(page, final, values, **confirm))["opened"]
+
+    assert (amended["quote"]["stage"], amended["quote"]["final_by"]) == ("final", final["final_by"])
+    assert (amended["tables"], amended["charge"]) == (before["tables"], before["charge"])
+    bound = _ok(page.change(amended["quote"], "bind", operation=page.key()))["quote"]
+    held = _opened(page, bound)
+    assert (held["quote"]["stage"], held["tables"]) == ("bound", before["tables"])
+    assert held["values"]["policy_details"][0]["exposure"] == "1200"
+
+
+@pytest.mark.parametrize(
+    ("typed", "why"),
+    [
+        (
+            {"wording": "With fireworks"},
+            "is final, and with these changes would not pass: pricing_output.insurable does not "
+            "pass. Reopen it to make them.",
+        ),
+        (
+            {"exposure": ""},
+            "is final, and with these changes would not pass: "
+            "transaction_details.Full-term premium needs a value. Reopen it to make them.",
+        ),
+        ({"state": "ZZ"}, "could not be priced to check these changes: "),
+    ],
+    ids=["a validation fails", "no premium", "no price"],
+)
+def test_a_final_quote_is_not_amended_to_what_marking_it_final_refuses(
+    page: Page, typed: dict[str, str], why: str
+) -> None:
+    final = _final(page)
+    before = _opened(page, final)
+
+    refused = _amend(page, final, _to_amend(page, final, **typed))
+
+    assert refused.status_code == 409, refused.text
+    detail = refused.json()["detail"]
+    assert detail["error_code"] == "quote_locked"
+    assert detail["message"].startswith(f"{final['label']} {why}")
+    assert _opened(page, final) == before
+
+
 def test_rates_moved_since_warn_of_nothing(page: Page, tmp_path: Path) -> None:
     bound = _bound(page)
     before = _opened(page, bound)
@@ -361,6 +418,11 @@ def test_a_validations_rows_are_compared_by_their_index_and_the_first_of_many_sh
         30 - WARNED_ROWS,
     )
     assert placed["rows"][0] == {"row": "3", "stored": None, "amended": False}
+    listed = ", ".join(str(row) for row in range(3, 3 + WARNED_ROWS))
+    assert final_refusal(form, "A-1/1", [placed]) == (
+        f"A-1/1 is final, and with these changes would not pass: layers rows {listed}.placed "
+        f"does not pass (and {30 - WARNED_ROWS} more). Reopen it to make them."
+    )
     # One failing already is no news.
     stored["layers"] = _layers(1.0, 2.0, placed=False)
     assert price_warnings(form, "quote", stored, amended, 1e-9) == []

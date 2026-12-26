@@ -1,5 +1,5 @@
 /**
- * A bound quote amended on its page, which amends it (specs/workbench, Amend): Amend on the bar of a quote that
+ * A final or bound quote amended on its page (specs/workbench, Amend): Amend on the bar of a quote that
  * takes one, off saying why; Apply and Cancel in place of what else changes it; the question asked of what is
  * warned of; the notices of changes it leaves out of date, of one with no answer and of one this browser kept;
  * leaving with one not applied; and History.
@@ -45,6 +45,7 @@ import { answer, changeQuote, release, VALUES } from "./fixtures"
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
 const QUOTE: QuoteRoute = { page: "quote", reference: "Q-000001", option: 1, mode: "edit" }
 const BOUND: Partial<WorkbenchAppQuote> = { stage: "bound", locked_by: "jo", locked_at: "2026-10-12T10:00:00+00:00", earliest: "2026-01-01", details: { expiry_date: "2026-12-31" } }
+const FINAL: Partial<WorkbenchAppQuote> = { stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00" }
 const CHECK: WorkbenchAppAmendmentCheck = {
   confirm: "signed",
   warnings: [{ kind: "output", table: "premiums", column: "premium", rows: [{ row: "1", stored: 120, amended: 130 }], more: 0, which: null, problem: null }],
@@ -107,6 +108,36 @@ describe("amending on the quote's page", () => {
     expect(absent("Amend")).toEqual([])
   })
 
+  it.each([
+    ["", FINAL],
+    [" beside a bound option", { ...FINAL, bound_option: 2, current_option: 2 }],
+  ])("is offered on a final quote%s, which can be reopened instead", async (_, quote) => {
+    await opened(quote)
+    expect(button("Amend")).toBeEnabled()
+    expect(button("Reopen")).toBeEnabled()
+    expect(screen.getByTestId("notice-final")).toHaveTextContent(/^Marked final by ana@example\.com [^.]+\.$/)
+
+    fireEvent.click(button("Amend"))
+
+    await screen.findByTestId("quote-amending")
+    expect(screen.getByTestId("stage-final")).toBeInTheDocument()
+    expect(absent("Save", "Amend", "Bind", "Reopen")).toEqual([])
+  })
+
+  it("says whole why a final quote takes no such amendment, what was typed still on the sheets", async () => {
+    await amending(FINAL)
+    type("CA")
+    const why = "Q-000001/1 is final, and with these changes would not pass: policy.State does not pass. Reopen it to make them."
+    vi.mocked(amendAppQuote).mockRejectedValueOnce(new ApiError("HTTP 409", 409, why, {}, { message: why, error_code: "quote_locked" }))
+
+    fireEvent.click(screen.getByTestId("apply-amendment"))
+
+    expect(await screen.findByTestId("notice-error")).toHaveTextContent(why)
+    expect(screen.queryByTestId("question")).toBeNull()
+    expect(screen.getByTestId("quote-amending")).toBeInTheDocument()
+    expect(useWorkbenchPreviewStore.getState().quote.policy).toEqual([{ state: "CA" }])
+  })
+
   it.each<[string, Partial<WorkbenchAppQuote>, QuoteRoute, string]>([
     ["another option is bound", { ...BOUND, bound_option: 2, current_option: 2 }, QUOTE, "Q-000001/2 is bound"],
     ["a later version stands", { ...BOUND, current_option: 3 }, QUOTE, "Q-000001/3 is actioned"],
@@ -163,7 +194,7 @@ describe("amending on the quote's page", () => {
     fireEvent.click(screen.getByTestId("apply-amendment"))
 
     const question = await screen.findByTestId("question")
-    expect(question).toHaveTextContent("Amend Q-000001/1 at its agreed price?")
+    expect(question).toHaveTextContent("Amend Q-000001/1 at the same premium?")
     expect(within(question).getByTestId("question-list")).toHaveTextContent(/premiums row 1 · premium: 120 as stored, 130 as amended/i)
     confirmQuestion("Cancel")
     await waitFor(() => expect(screen.queryByTestId("question")).toBeNull())
@@ -171,7 +202,7 @@ describe("amending on the quote's page", () => {
     expect(screen.getByTestId("quote-amending")).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId("apply-amendment"))
-    fireEvent.change(within(await screen.findByTestId("question")).getByLabelText("Why the agreed price stands"), { target: { value: "Broker asked" } })
+    fireEvent.change(within(await screen.findByTestId("question")).getByLabelText("Why the premium stays the same"), { target: { value: "Broker asked" } })
     vi.mocked(amendAppQuote).mockResolvedValue({ opened: answer({ ...BOUND, version: 2 }), check: null })
     confirmQuestion("Apply")
 

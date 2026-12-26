@@ -257,9 +257,9 @@ def _mta(book: QuoteBook) -> Any:
 
 @pytest.mark.parametrize(
     ("made", "stage"),
-    [(bound, "bound"), (_mta, "actioned")],
+    [(final, "final"), (bound, "bound"), (_mta, "actioned")],
 )
-def test_a_wording_changes_on_that_quote_alone_at_the_price_it_was_agreed_at(
+def test_a_wording_changes_on_that_quote_alone_and_its_stage_and_price_stand(
     book: QuoteBook, store: Target, made: Any, stage: str
 ) -> None:
     quote = made(book)
@@ -500,17 +500,16 @@ def test_a_priced_tables_rows_stay_and_only_their_cells_change(
     book: QuoteBook, store: Target, edit: Any
 ) -> None:
     quote = bound(book)
-    values = sheets(book, quote)
-    edit(values["items"])
-    _refused(book, quote, values, "The rows of items are priced")
+    for held, instead in ((final(book, "F-1"), "reopen it"), (quote, "make an MTA")):
+        values = sheets(book, held)
+        edit(values["items"])
+        _refused(book, held, values, f"The rows of items are priced.*: {instead} instead")
 
     values = sheets(book, quote)
     values["items"][1]["described"] = "Lorry"
     amend(book, quote, values)
-    assert sql(store, "SELECT item, described, item_premium FROM items ORDER BY item") == [
-        (1, "Crane", 200.0),
-        (2, "Lorry", 312.4),
-    ]
+    held = "SELECT item, described, item_premium FROM items WHERE quote_reference = 'A-1'"
+    assert sql(store, f"{held} ORDER BY item") == [(1, "Crane", 200.0), (2, "Lorry", 312.4)]
 
 
 @pytest.mark.parametrize(
@@ -601,7 +600,7 @@ def _alternative(book: QuoteBook) -> Any:
     return first, second
 
 
-def test_the_policys_current_version_alone_takes_one(book: QuoteBook) -> None:
+def test_a_final_quote_and_the_policys_current_version_alone_take_one(book: QuoteBook) -> None:
     def take(quote: Any, why: str) -> None:
         with pytest.raises(QuoteLockedError, match=why):
             book.amending(quote.reference, quote.option)
@@ -609,11 +608,17 @@ def test_the_policys_current_version_alone_takes_one(book: QuoteBook) -> None:
     draft = make(book, "D-1", values=VALUES)
     take(draft, "D-1/1 still takes changes: save it instead")
     first, second = _alternative(book)
-    # The price of one that is final is agreed by no one yet.
-    take(second, "A-1/2 is final: reopen it, giving a reason, to change it")
+    assert book.amending("A-1", 2).opened.quote == second
     sold = bind(book, first)
     assert book.amending("A-1", 1).opened.quote == sold
-    take(second, "A-1/2 is final: reopen it, giving a reason, to change it")
+    # A final option takes one beside the one bound, as it takes a Reopen, until it is closed.
+    values = sheets(book, second)
+    values["policy"][0]["address"] = "2 Low Rd"
+    beside = amend(book, second, values).quote
+    assert (beside.stage, beside.bound_option) == ("final", 1)
+    given = {"version": beside.version, "actor": ANA, "reason": "Went elsewhere"}
+    closed = book.record_outcome("A-1", 2, outcome="not_taken_up", **given)
+    take(closed, "A-1/2 is not taken up: reopen it, giving a reason, to change it")
     changed = change(book, sold)
     take(changed, "A-1/3 still takes changes")
     typed = {**VALUES, **entry_rows(AS_AN_MTA)}

@@ -1,7 +1,7 @@
 """What an amendment changes of a quote (specs/workbench, Amend).
 
 An amendment sends the sheets back as they were opened, with its details changed, and keeps
-the price that was agreed. :func:`amended` compares them with the rows stored, once, and gives
+the price the quote has. :func:`amended` compares them with the rows stored, once, and gives
 the one list of changes that the amendment is checked by, priced as, written from and
 remembered by. A row of a many-row table is told by its stored index, which the sheets carry with
 it (:data:`haute._quote_store._rows.ROW_KEY`), so one taken off the top of a numbered table is
@@ -87,13 +87,15 @@ def amended(
     rows: Mapping[str, Rows],
     values: Values,
     kept: KeptColumns,
+    *,
+    instead: str,
 ) -> Amended:
     """The amendment *values*, sent back from the sheets the quote *label*, which *renews* or
     not, was opened to amend on, makes of its stored *rows*. Refused, with nothing to write,
     when it changes the quote's name, its dates, that one that does is a renewal,
     what says what a change is or what it charges; adds, takes off or
-    renames a row whose price is kept beside it; holds a changed value that is not its column's
-    or breaks a rule of it; or changes nothing."""
+    renames a row whose price is kept beside it, which is done *instead* by what prices it again;
+    holds a changed value that is not its column's or breaks a rule of it; or changes nothing."""
     opened, _ = cells(form, rows, kept, keyed=True)
     sent = {
         **values,
@@ -103,6 +105,7 @@ def amended(
     comparison = _Comparison(
         form=form,
         label=label,
+        instead=instead,
         was_hidden=visibility(form, opened).hidden,
         hidden=visibility(form, sent).hidden,
         cancelled=cancels(sent),
@@ -208,6 +211,8 @@ class _Comparison:
 
     form: FormSpec
     label: str
+    #: What prices the quote again, where a change would move the price of a row.
+    instead: str
     #: The input columns the sheets hide for the values stored, and for those sent.
     was_hidden: Collection[tuple[str, str]]
     hidden: Collection[tuple[str, str]]
@@ -304,7 +309,7 @@ class _Comparison:
             raise QuoteNotReadyError(
                 f"The rows of {table.name} are priced, so an amendment of {self.label} adds "
                 "none, takes none off and changes no row's "
-                f"{column_label(index)}: make an MTA instead."
+                f"{column_label(index)}: {self.instead} instead."
             )
         keys = {row[index.name] for row in (*held, *after)}
         written.moved = list(_in_order(moved, keys))

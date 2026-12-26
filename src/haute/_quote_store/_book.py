@@ -17,8 +17,8 @@ cancellation changes the policy from the version it is made of, its term's curre
 current version itself, which takes none until that is undone. A save writes the quote's rows
 whole in one
 transaction: a compare-and-swap on its ``quote_details`` row by its version, every other table's
-rows deleted and inserted again, and its activity row. An amendment changes what a bound or
-actioned quote holds at the price it was agreed at, writing the cells changed and no others
+rows deleted and inserted again, and its activity row. An amendment changes what a final,
+bound or actioned quote holds and keeps its price, writing the cells changed and no others
 (``_amend``). Each change names the version it was made
 on and is refused, with nothing written, when the quote has moved on; each write carries an
 operation key, bound to who sent it, the quote and what it does, so one repeated after its answer
@@ -171,6 +171,8 @@ logger = get_logger(component="quote_store")
 STAGES: tuple[Stage, ...] = get_args(Stage)
 #: The stages that take saves.
 EDITED_STAGES: tuple[Stage, ...] = ("draft", "quote")
+#: The stages that take an amendment, which changes details and no price.
+AMENDED_STAGES: tuple[Stage, ...] = ("final", *LOCKED_STAGES)
 #: How a quote was made from another.
 Relation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
 #: Those of a quote always under its source's reference, as its next option.
@@ -2545,7 +2547,7 @@ class QuoteBook:
                         *self._is(reference, option),
                         details.c.quote_version == version,
                         details.c.archived == false(),
-                        details.c.stage.in_(LOCKED_STAGES),
+                        details.c.stage.in_(AMENDED_STAGES),
                     )
                     .values(
                         **(own[0][1] if own else {}),
@@ -2603,7 +2605,8 @@ class QuoteBook:
         self._refuse_amend(quote)
         rows = self._rows(connection, reference, option)
         kept = self._schema.kept
-        done = amended(self._form, quote.label, _renews(quote), rows, values, kept)
+        instead = "reopen it" if quote.stage == "final" else "make an MTA"
+        done = amended(self._form, quote.label, _renews(quote), rows, values, kept, instead=instead)
         return Amendment(
             quote=quote,
             changes=done.changes,
@@ -2613,18 +2616,16 @@ class QuoteBook:
         )
 
     def _refuse_amend(self, quote: AppQuote) -> None:
-        """Refuse to amend *quote* unless it is what its policy stands at, bound or an MTA
-        actioned: no price but theirs has been agreed."""
+        """Refuse to amend *quote* unless it is final or is what its policy stands at, bound or
+        an MTA actioned: the price of any other is not settled, or no longer stands."""
         if quote.archived:
             raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
         _refuse_closed(quote)
-        if quote.stage == "final":
-            raise QuoteLockedError(
-                f"{quote.label} is final: reopen it, giving a reason, to change it."
-            )
-        if quote.stage not in LOCKED_STAGES:
+        if quote.stage not in AMENDED_STAGES:
             raise QuoteLockedError(f"{quote.label} still takes changes: save it instead.")
-        self._refuse_not_current(quote, f"amend it rather than {quote.label}")
+        # A final option can be reopened beside one that is bound, so it can be amended there.
+        if quote.stage != "final":
+            self._refuse_not_current(quote, f"amend it rather than {quote.label}")
         if quote.kind == "cancellation":
             raise QuoteLockedError(
                 f"{quote.label} cancels the policy, which takes no other change until that is "

@@ -145,15 +145,15 @@ export function stageBlock(quote: WorkbenchAppQuote, step: EntryStep): string | 
       return stage === "bound" ? `${label} is bound: undo the bind first` : null
     case "amend":
       if (stage === "draft") return "Still a draft: edit it instead"
-      if (stage === "final") return `${label} is final: reopen it instead`
       if (closed !== null) return `${closed}: reopen it instead`
       if (stage === "quote") return outOfDate(quote) ?? "Still at quote: edit it instead"
       return kind === "cancellation" ? "The policy is cancelled" : null
   }
 }
 
-/** Whether `quote` is amended, its price kept: bound, or an actioned MTA. */
-export const takesAmendment = (quote: WorkbenchAppQuote): boolean => (quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
+/** Whether `quote` is amended, its price kept: final, bound, or an actioned MTA. */
+export const takesAmendment = (quote: WorkbenchAppQuote): boolean =>
+  (quote.stage === "final" || quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
 
 type Saved = Pick<WorkbenchAppQuote, "priced_release" | "details">
 
@@ -170,8 +170,8 @@ export function savedBlock(quote: Saved, release: string | undefined): string | 
   return quote.details[QUOTE_DETAILS.validation_passed] === false ? "The quote does not pass Validation" : null
 }
 
-/** Why such a `quote` is not amended: another option of its term is bound, or a later version of it stands. */
-export const amendBlock = (quote: Versions): string | null => supersededBy(quote)
+/** Why such a `quote` is not amended: its term stands at another version. Never so of a final one, which is reopened beside a bound option too. */
+export const amendBlock = (quote: Versions & Pick<WorkbenchAppQuote, "stage">): string | null => (quote.stage === "final" ? null : supersededBy(quote))
 
 /** That an option of the term after `quote`'s is bound, naming it; null while none is. */
 const nextBound = (quote: Pick<WorkbenchAppQuote, "reference" | "next_bound">): string | null =>

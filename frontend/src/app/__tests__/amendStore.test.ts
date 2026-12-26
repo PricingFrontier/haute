@@ -20,7 +20,7 @@ vi.mock("../../api/app", () => ({
   saveAppQuote: vi.fn(),
 }))
 
-import { changeAppQuoteOnce, editAppQuote, amendAppQuote, openAppQuote, openToAmend, saveAppQuote } from "../../api/app"
+import { changeAppQuote, changeAppQuoteOnce, editAppQuote, amendAppQuote, openAppQuote, openToAmend, saveAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
 import { ServerUnreachableError } from "../../api/transportErrors"
 import type { WorkbenchAppAmendmentCheck, WorkbenchAppQuote, WorkbenchAppQuoteAmending } from "../../api/types"
@@ -103,7 +103,7 @@ describe("amending the open quote", () => {
 
   it.each([
     ["a draft", answer()],
-    ["a final one", answer({ stage: "final" })],
+    ["one declined", answer({ stage: "declined" })],
     ["one a later version stands over", bound({ ...BOUND, current_option: 2 })],
     ["a cancellation", answer(changeQuote({ stage: "actioned", current_option: 2 }, "cancellation"))],
     ["one archived", answer({ stage: "final", archived: true })],
@@ -271,12 +271,16 @@ describe("amending the open quote", () => {
     expect([store().offered, kept()]).toEqual([null, null])
   })
 
-  it("offers one back only while the quote is bound, an undone bind making it a final one", async () => {
+  it("offers one back while the quote takes one: once its bind is undone too, and not once it is reopened", async () => {
     await typed()
     store().close()
     await store().openQuote("Q-000001", 1, "edit")
     vi.mocked(changeAppQuoteOnce).mockResolvedValue(changed({ ...BOUND, stage: "final", bound_option: null, current_option: null, version: 4 }))
     await store().change("undo", { reason: "A slip" })
+    expect(store().offered).toMatchObject({ contents: 2 })
+
+    vi.mocked(changeAppQuote).mockResolvedValue(changed({ ...BOUND, stage: "draft", bound_option: null, current_option: null, version: 5 }))
+    await store().change("reopen", { reason: "The premium moves" })
     expect(store().offered).toBeNull()
     expect(kept()).toMatchObject({ contents: 2 })
   })

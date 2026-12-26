@@ -238,9 +238,23 @@ test.describe("the underwriter app's quotes", () => {
       ])
     })
 
-    await test.step("bound again and renewed under its own reference, one row of the Quotes page and two terms of its policy's page", async () => {
+    await test.step("marked final again and its details amended, final still and at the same premium", async () => {
       await page.getByRole("button", { name: "Mark final" }).click()
       await question.getByRole("button", { name: "Mark final" }).click()
+      await page.getByRole("button", { name: "Amend" }).click()
+      await expect(page.getByTestId("quote-amending")).toBeVisible()
+      await page.getByRole("combobox", { name: "Region" }).selectOption("south")
+      await page.screenshot({ path: testInfo.outputPath("app-amend-final.png") })
+      await page.getByTestId("apply-amendment").click()
+      await expect(page.getByText(`Amended ${LABEL}`)).toBeVisible()
+      await expect(page.getByTestId("stage-final")).toBeVisible()
+      const amended = quoteRows()
+      expect(amended.policy).toEqual([{ quote_reference: REFERENCE, quote_option: 1, limit: 2500, region: "south" }])
+      expect(amended.amounts).toEqual([{ premium_charged: 250, fee_charged: 0, total_charged: 250 }])
+      expect(amended.activity.at(-1)).toEqual({ action: "amended", reason: null })
+    })
+
+    await test.step("bound again and renewed under its own reference, one row of the Quotes page and two terms of its policy's page", async () => {
       await page.getByRole("button", { name: "Bind", exact: true }).click()
       await question.getByRole("button", { name: "Bind" }).click()
       await expect(page.getByTestId("stage-bound")).toBeVisible()
@@ -287,7 +301,7 @@ test.describe("the underwriter app's quotes", () => {
       await limit.fill("2600")
       await limit.press("Enter")
       await apply.click()
-      await expect(question).toContainText(`Amend ${LABEL} at its agreed price?`)
+      await expect(question).toContainText(`Amend ${LABEL} at the same premium?`)
       await expect(question).toContainText("260")
       await page.screenshot({ path: testInfo.outputPath("app-amend-question.png") })
       await question.getByRole("button", { name: "Cancel" }).click()
@@ -295,14 +309,14 @@ test.describe("the underwriter app's quotes", () => {
 
       await limit.fill("2500")
       await limit.press("Enter")
-      await page.getByRole("combobox", { name: "Region" }).selectOption("south")
+      await page.getByRole("combobox", { name: "Region" }).selectOption("north")
       await apply.click()
       await expect(page.getByText(`Amended ${LABEL}`)).toBeVisible()
       await expect(page.getByTestId("quote-amending")).toHaveCount(0)
       await expect(page.getByTestId("stage-bound")).toBeVisible()
 
       const amended = quoteRows()
-      expect(amended.policy).toEqual([{ quote_reference: REFERENCE, quote_option: 1, limit: 2500, region: "south" }])
+      expect(amended.policy).toEqual([{ quote_reference: REFERENCE, quote_option: 1, limit: 2500, region: "north" }])
       expect(amended.amounts).toEqual([{ premium_charged: 250, fee_charged: 0, total_charged: 250 }])
       expect(amended.activity.at(-1)).toEqual({ action: "amended", reason: null })
     })
@@ -372,8 +386,9 @@ test.describe("the underwriter app's quotes", () => {
       await page.goto(`${app.url}/policies/${REFERENCE}`)
       await expect(page.getByTestId("term-1")).toContainText("Cancelled from inception")
       // Each step of each is a row, with what the premium came to and what that differs by.
-      await expect(page.getByTestId(`step-${LABEL}`)).toHaveCount(7)
+      await expect(page.getByTestId(`step-${LABEL}`)).toHaveCount(8)
       await expect(page.getByTestId(`step-${LABEL}`).nth(4)).toContainText(`Reopened: ${REOPENED_BECAUSE}250.00+150.00250.00+150.00`)
+      await expect(page.getByTestId(`step-${LABEL}`).nth(6)).toContainText(/Final.*Amended.*250\.00250\.00/)
       await expect(page.getByTestId(`entry-${REFERENCE}/3`)).toContainText("350.00+100.00290.00+40.00")
       await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("0.00-290.00")
       await page.getByTestId(`entry-${REFERENCE}/4`).scrollIntoViewIfNeeded()

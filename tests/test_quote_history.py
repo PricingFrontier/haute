@@ -187,6 +187,31 @@ def test_an_mta_on_dearer_rates_differs_from_the_premium_the_policy_stands_at(
     assert said(book, 2) == [("quote", "created", (12_000, 2_000), (10_400, 400))]
 
 
+def test_a_final_quote_amended_stays_final_and_is_bound_and_changed_at_its_premium(
+    book: QuoteBook, store: Target
+) -> None:
+    final = finalised(book, priced(book, make(book, values=policy_values()), 10_000))
+    values = sheets(book, final)
+    values["policy"][0]["region"] = "south"
+    amended = amend(book, final, values).quote
+    nothing = (10_000, 0)
+    held = [
+        ("draft", "created", (10_000, None), (10_000, None)),
+        ("final", "finalised", nothing, nothing),
+        ("final", "amended", nothing, nothing),
+    ]
+    assert said(book) == held
+
+    bound = bind(book, amended)
+    assert said(book) == [*held, ("bound", "bound", nothing, nothing)]
+    adjusted(book, bound, 12_000, 10_000, effective_date="2027-08-08")
+    assert said(book, 2) == [("quote", "created", (12_000, 2_000), (10_800, 800))]
+
+    # With no row before it, it is at the stage the quote is.
+    store.run("DELETE FROM haute_activity WHERE action <> 'amended'")
+    assert [step[:2] for step in said(book)] == [("bound", "amended")]
+
+
 def test_an_undo_an_amendment_and_a_bind_again_each_keep_the_row_before(book: QuoteBook) -> None:
     bound = sold(book)
     values = sheets(book, bound)

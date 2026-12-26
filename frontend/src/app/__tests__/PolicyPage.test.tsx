@@ -318,7 +318,8 @@ describe("PolicyPage", () => {
     expect(await at(option())).toEqual([null, "Mark it final first", draft, never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
     expect(await at(option({ bound_option: 2, current_option: 2 }))).toEqual([null, "ABC-1/2 is bound already", draft, never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
     expect(await at(option({ archived: true }))).toEqual(["Restore it first", "Mark it final first", draft, never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
-    expect(await at(option({ stage: "final" }))).toEqual(["ABC-1/1 is final already", null, null, never, "ABC-1/1 is final: reopen it instead", "ABC-1/1 is not bound", never])
+    expect(await at(option({ stage: "final" }))).toEqual(["ABC-1/1 is final already", null, null, never, null, "ABC-1/1 is not bound", never])
+    expect(await at(option({ stage: "final", bound_option: 2, current_option: 2 }))).toEqual(["ABC-1/1 is final already", "ABC-1/2 is bound already", null, never, null, "ABC-1/1 is not bound", never])
     expect(await at(BOUND)).toEqual(["ABC-1/1 is bound already", "ABC-1/1 is bound already", "ABC-1/1 is bound: undo the bind first", never, null, null, never])
     const [unmarked, unbound] = ["An MTA is actioned, not marked final", "An MTA is actioned, not bound"]
     const mta = (over: Partial<WorkbenchAppQuote>) => changeQuote({ reference: "ABC-1", label: "ABC-1/2", ...over }, "mta")

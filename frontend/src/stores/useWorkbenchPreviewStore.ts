@@ -7,7 +7,7 @@
  * defaults a new quote starts with aside, is not priced. The app opens a saved quote into it, with its price, and holds it read only while
  * the quote may not change. What takes no typing follows from what the quote is, its
  * transaction_type (`lockedColumns`), or, for a quote being amended, from what the app gives
- * (`amend`): such a quote is never priced, its price the one it was agreed at.
+ * (`amend`): such a quote is never priced, its price the one it was saved at.
  */
 import { create } from "zustand"
 import { apiErrorMessage } from "../api/errors"

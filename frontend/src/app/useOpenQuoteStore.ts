@@ -7,7 +7,7 @@
  * quote's alone, dropped when another was opened meanwhile; the values kept in this browser
  * while they are not saved; what a save or change that could not be made offers instead; and
  * its amendment, opened over the quote's stored rows, typed on the sheets beside the price
- * agreed, kept in this browser apart from values to save, and applied (`amending.ts`).
+ * stored, kept in this browser apart from values to save, and applied (`amending.ts`).
  * A quote under a new reference is made in the New quote window (`useNewQuoteStore`).
  */
 import { create } from "zustand"
@@ -258,8 +258,8 @@ export const takesChanges = (reason: ReadOnlyReason): boolean => reason !== "rea
 
 /**
  * Open `quote` to edit when no one else is editing it, held as the asker's; else say who is,
- * the page staying where it is. One that is bound or actioned opened as it `amends` has its
- * details amended at once.
+ * the page staying where it is. One that takes an amendment (`takesAmendment`), opened as it
+ * `amends`, has its details amended at once.
  */
 export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "option" | "label">, amends = false): Promise<void> {
   const { reference, option } = quote

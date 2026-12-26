@@ -42,8 +42,9 @@ StepAction = Literal[
     "declined",
     "not_taken_up",
 ]
-#: The stage each step leaves an option of its own at, and an MTA or a cancellation.
-_LEFT_AT: dict[StepAction, tuple[Stage, Stage]] = {
+#: The stage each step leaves an option of its own at, and an MTA or a cancellation; None for
+#: one that leaves either where it was.
+_LEFT_AT: dict[StepAction, tuple[Stage, Stage] | None] = {
     "created": ("draft", "quote"),
     "saved": ("draft", "quote"),
     "finalised": ("final", "final"),
@@ -51,7 +52,7 @@ _LEFT_AT: dict[StepAction, tuple[Stage, Stage]] = {
     "bound": ("bound", "bound"),
     "actioned": ("actioned", "actioned"),
     "undone": ("final", "quote"),
-    "amended": ("bound", "actioned"),
+    "amended": None,
     "declined": ("declined", "declined"),
     "not_taken_up": ("not_taken_up", "not_taken_up"),
 }
@@ -167,6 +168,7 @@ def _steps(
     it stands."""
     begun: list[_Begun] = []
     saved: Row[Any] | None = None
+    stage = entry.stage
     for row in done:
         if row.action in ("created", "saved"):
             saved = row
@@ -174,7 +176,8 @@ def _steps(
             last = begun[-1]
             last.at, last.by, last.saved = row.occurred_at, row.actor, saved
             continue
-        stage = _LEFT_AT[row.action][changes is not None]
+        left = _LEFT_AT[row.action]
+        stage = stage if left is None else left[changes is not None]
         begun.append(_Begun(stage, row.action, row.occurred_at, row.actor, row.reason, saved))
     if not begun or begun[-1].stage != entry.stage:
         begun.append(_Begun(entry.stage, None, entry.saved_at, entry.saved_by, None, saved))

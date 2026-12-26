@@ -23,7 +23,7 @@ In Preview and the underwriter app, press the Import. An Import of a file asks f
 - A value the source leaves empty clears the cell it lands on. A column the source doesn't have leaves its cells as they are.
 - In Preview the Import is one step of Undo. In the app it fills the open quote, which you then save.
 - An Import reads at most 10,000 rows.
-- It is greyed out while it has a problem, and while a quote in the app may not change or is being [amended](underwriter-app.md#amending-a-bound-quote).
+- It is greyed out while it has a problem, and while a quote in the app may not change or is being [amended](underwriter-app.md#amending-a-quote).
 
 An Import runs on the server and signs in as the server does:
 

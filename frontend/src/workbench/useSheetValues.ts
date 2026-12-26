@@ -319,7 +319,7 @@ export function useQuoteValues(active = true): SheetValues {
   const typed = useMemo(() => !readOnly && form !== null && quoteEligible(form, quote, appSet), [readOnly, form, quote, appSet])
   const problems = useMemo(() => (typed && form !== null ? cellProblems(form, quoted, rows, amending?.held) : NO_PROBLEMS), [typed, form, quoted, rows, amending])
   const typedBasis = useMemo(() => (form === null ? "" : basisOf(form, quote, visibility.hidden)), [form, visibility, quote])
-  // The agreed price is current whatever an amendment types.
+  // The quote's price stands whatever an amendment types.
   const basis = amending !== null && price !== null ? price.basis : typedBasis
   const importRows = useMemo<RowsImporter | null>(
     () => (importer === null || readOnly || amending !== null || type === "cancellation" ? null : (componentId, file) => importer(componentId, quote, file)),

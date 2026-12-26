@@ -67,7 +67,7 @@ from haute._quote_store import (
 from haute._quote_store._book import MAX_PAGE_SIZE, PAGE_SIZE, Action
 from haute._quote_store._store import run_again
 from haute._workbench_app import Pricing
-from haute._workbench_app_amend import Confirmations, price_warnings, unpriced
+from haute._workbench_app_amend import Confirmations, final_refusal, price_warnings, unpriced
 from haute._workbench_app_editing import EDIT_LEASE_SECONDS, EditHeldError, EditLeases
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate
 from haute._workbench_change import ChargedAmounts, EntryCharge, charged_amounts
@@ -866,6 +866,10 @@ def quote_router(app: QuoteApp) -> APIRouter:
             asked = [*identity, body.version, work.changes]
             if body.confirmed is None:
                 warnings = await _amendment_warnings(app, work)
+                if work.quote.stage == "final":
+                    refused = final_refusal(app.form, work.quote.label, warnings)
+                    if refused is not None:
+                        raise _refusal(409, QuoteLockedError(refused))
                 if warnings:
                     return WorkbenchAppQuoteAmendResponse(
                         check=WorkbenchAppAmendmentCheck(

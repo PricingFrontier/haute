@@ -296,7 +296,7 @@ Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 | **quote_version** | The quote's **quote_version** after it, or the one exported |
 | **reason** | Why, where the app asked |
 | **charge** | On a save, what was worked out, as JSON text: the premium and the fee, the premium typed over and why, the total, and the Haute version that worked it out |
-| **changes** | On an [amendment of a bound quote](../../building-the-workbench/underwriter-app.md#amending-a-bound-quote), `amended`: what it changed and was warned of, as JSON text. On `undone`: every row the quote or the change held, by table, as JSON text |
+| **changes** | On an [amendment](../../building-the-workbench/underwriter-app.md#amending-a-quote), `amended`: what it changed and was warned of, as JSON text. On `undone`: every row the quote or the change held, by table, as JSON text |
 
 In your tables a quote is one row of `quote_details`, whatever steps it has been through. The [row for each step](../../building-the-workbench/underwriter-app.md#the-policys-page) on the policy's page comes from `haute_activity`. On an MTA or a cancellation, the page's **Premium charged** is what the policy has been charged in all. The `premium_charged` column holds that one transaction's charge, which the page shows beneath it.
 
