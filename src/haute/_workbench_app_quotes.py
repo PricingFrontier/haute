@@ -42,6 +42,7 @@ from haute._logging import get_logger
 from haute._quote_store import (
     Amendment,
     AppQuote,
+    EntryStep,
     OpenQuote,
     PolicyFilter,
     PolicyRow,
@@ -118,6 +119,7 @@ from haute.schemas import (
     WorkbenchAppPolicyRenewal,
     WorkbenchAppPolicyResponse,
     WorkbenchAppPolicyRow,
+    WorkbenchAppPolicyStep,
     WorkbenchAppPreviousVersion,
     WorkbenchAppQuote,
     WorkbenchAppQuoteActivityEntry,
@@ -218,7 +220,6 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         previous_ends=quote.previous_ends,
         next_bound=quote.next_bound,
         earliest=quote.earliest,
-        amendments=quote.amendments,
         out_of_date=quote.out_of_date,
         final_by=quote.final_by,
         final_at=_iso(quote.final_at),
@@ -236,6 +237,21 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         source_option=None if source is None else source.option,
         source_label=None if source is None else identity_label(source.reference, source.option),
         relation=None if source is None else source.relation,
+    )
+
+
+def _step_model(step: EntryStep) -> WorkbenchAppPolicyStep:
+    """A step of an entry as its policy's page's route answers it."""
+    return WorkbenchAppPolicyStep(
+        stage=step.stage,
+        action=step.action,
+        at=step.at.isoformat(),
+        by=step.by,
+        reason=step.reason,
+        full_term_premium=step.premium.full_term,
+        premium_charged=step.premium.charged,
+        full_term_difference=step.differs.full_term,
+        charged_difference=step.differs.charged,
     )
 
 
@@ -638,6 +654,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 WorkbenchAppPolicyQuote(
                     **quote_model(entry).model_dump(),
                     kind=entry.kind,
+                    steps=[_step_model(step) for step in policy.steps[entry.option]],
                     failing=policy.failing.get(entry.option),
                 )
                 for entry in policy.entries

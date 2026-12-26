@@ -2984,13 +2984,14 @@ Out of scope:
   head names the leading entry's insured on both, an archived one for another says whose it was beneath
   its type, by its insured or, holding none, its quote name. The table
   holds each one's option, its transaction type (Quote, MTA or Cancellation, under the
-  form's label for the column) and how many amendments it has had, its stage, Archived when it is, and, for an MTA or a
+  form's label for the column), its stage, Archived when it is, and, for an MTA or a
   cancellation out of date, that it is and what was done since; its effective date (an
-  option's inception), under Validation **Pass** in green where its `validation_passed` is true and,
+  option's inception), its full-term premium and its premium charged, under Validation **Pass** in green where its `validation_passed` is true and,
   where it is false, how many checks it fails in red, "1 Fail" or "2 Fails" (neither for one whose
   row holds none), who it is with, and
-  when it was saved. The term's current version, its bound quote or the change actioned last, has a
-  border in the accent blue; a term with nothing bound has none. Each row shows, a little apart, Copy link and Archive, or Restore once
+  when and by whom the step that left it there was made. Above it, fainter, is a row for each step it has moved on from (An
+  entry's steps, below). The term's current version, its bound quote or the change actioned last, has a
+  border in the accent blue; a term with nothing bound has none. Each entry shows, a little apart, Copy link and Archive, or Restore once
   archived, each an icon, then Read, Edit, a filled button in the accent blue, and Actions, a
   button of that word opening a menu of what else is done to an entry, the same list for each:
   Mark final, Bind, Mark not taken up, Mark declined, Reopen, Action, Amend, MTA, Cancel policy,
@@ -3013,6 +3014,23 @@ Out of scope:
   Quotes returns to the list as it was last shown. Loading shows placeholder rows, a failure
   says why with Retry, a refusal of the quote store asked again as the list's is, and a
   reference the app keeps nothing under says so.
+- **An entry's steps.** An entry of a policy has a row on its page for each step of its life, the
+  oldest first: made, marked final, reopened, bound, actioned, undone, amended, declined and marked
+  not taken up. The last is the entry as it stands. Whatever else is done to it, as assigning it or archiving it, begins no row, and a
+  save writes over the one it finds, which says when it was last saved and by whom. Each row says
+  the stage the step left the entry at and, where that doesn't, what was done, "Reopened",
+  "Amended", "Bind undone" or "Action undone", with any reason given; when, and by whom; and what the
+  policy's premium comes to with it, without fees, as the form shows its amounts:
+  - its full-term premium, which a cancellation has none of;
+  - its premium charged: an option's own and, for an MTA or a cancellation, what the policy was
+    charged up to the version it changes, with its own charge added.
+
+  Beneath each is what it differs by, unless that is nothing: an option's from its row before, and
+  a change's from the version it changes, so that under its premium charged is its own charge. The
+  premiums are what the entry's tables hold and, on a row a save has written over since, what the
+  history kept of the save it held, blank where it kept nothing. A row the entry has moved on from
+  says no more, as the history holds no more of it, and opens nothing. One whose stage was changed
+  with SQL, or whose history says nothing of it, still has its row as it stands.
 - **A quote in the app.** A quote opens to read at `/quotes/{reference}/{option}`, the
   address Copy link copies, and to edit at `/quotes/{reference}/{option}/edit`, a new quote
   opening to edit once it is made. Read shows the quote as saved, its price as saved, taking
@@ -5341,6 +5359,13 @@ form's file is refused, naming it.
   policy it renews, so unticking `is_renewal` on it would contradict the link beside it. New business
   opened with Renew by mistake is archived and made again with New quote, under the same reference.
   A renewal of a policy the app doesn't hold is a new quote, which the underwriter ticks.
+- **An entry's steps are rows of its page, read from its history** (asked for by the owner on
+  26 December 2026, to follow a quote's history). The store still holds an entry once, as it
+  stands. Rows of the tables for each step would make every query of a project's data choose among
+  them, and an option made at each would move a quote's own address and what an MTA of it was made
+  from. The history already keeps each step, and what each save charged, so the rows need nothing
+  more kept, and a quote made before they were shown has them too. What it doesn't keep is the rest
+  of what an entry held at each, so a row it has moved on from can't be opened.
 - **One premium and one fee, and no more** (decided 24 December 2026). A project could first add amounts
   of its own, each saying how it was charged, on which entries and whether the total counted it. Haute
   then made two columns for each, held rules on their names, kept which fields each total was made of,

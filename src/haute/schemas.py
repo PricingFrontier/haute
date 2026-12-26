@@ -893,8 +893,6 @@ class WorkbenchAppQuote(BaseModel):
     #: The earliest day a change can take effect on: this one's own, at quote, and otherwise one
     #: made of it; null when it is not known.
     earliest: str | None = None
-    #: How many amendments it has had, whatever was saved since.
-    amendments: int
     #: What was done since an MTA or a cancellation at quote was made that it would undo, said
     #: as a clause; null while it can still be priced, saved and actioned, and for any other.
     out_of_date: str | None = None
@@ -971,10 +969,46 @@ class WorkbenchAppPoliciesResponse(BaseModel):
     counts: dict[str, int]
 
 
+class WorkbenchAppPolicyStep(BaseModel):
+    """An entry of a policy from one step of its life to the next."""
+
+    stage: WorkbenchAppQuoteStage
+    #: What was done to it; null where its history does not say.
+    action: (
+        Literal[
+            "created",
+            "saved",
+            "finalised",
+            "reopened",
+            "bound",
+            "actioned",
+            "undone",
+            "amended",
+            "declined",
+            "not_taken_up",
+        ]
+        | None
+    )
+    #: When, and by whom: its last save's, while it took them.
+    at: str
+    by: str
+    reason: str | None = None
+    #: The policy's premium with it, without fees: for the full term, which a cancellation has
+    #: none of, and what is charged of the whole term so far. Null where it is not known.
+    full_term_premium: float | None = None
+    premium_charged: float | None = None
+    #: What each differs by: an MTA's and a cancellation's from the version it changes, so what
+    #: is charged is its own charge, and an option's from the step before.
+    full_term_difference: float | None = None
+    charged_difference: float | None = None
+
+
 class WorkbenchAppPolicyQuote(WorkbenchAppQuote):
     """An entry of a policy, as the policy's page shows it."""
 
     kind: WorkbenchAppTransactionType
+    #: Every step of its life, in order, the last as it stands.
+    steps: list[WorkbenchAppPolicyStep]
     #: How many of the form's checks it fails, null for one not saved as failing any.
     failing: int | None
 

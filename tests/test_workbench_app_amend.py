@@ -146,7 +146,7 @@ def test_a_wording_no_output_reads_is_amended_at_once(page: Page, pricings: list
     assert opened == {**_opened(page, bound), "moved": False}
     assert opened["values"]["policy_details"] == [{**POLICY, "wording": "All risks but war"}]
     assert (opened["tables"], opened["quote"]["stage"]) == (before["tables"], "bound")
-    assert (opened["quote"]["amendments"], opened["quote"]["earliest"]) == (1, bound["earliest"])
+    assert opened["quote"]["earliest"] == bound["earliest"]
     entry = page.activity(bound)["entries"][-1]
     assert (entry["action"], entry["actor"]) == ("amended", "jo@example.com")
     assert (entry["reason"], entry["warnings"]) == (None, [])

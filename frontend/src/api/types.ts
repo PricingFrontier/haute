@@ -228,6 +228,7 @@ export type {
   WorkbenchAppPolicyEntries,
   WorkbenchAppPolicyEntry,
   WorkbenchAppPolicyQuote,
+  WorkbenchAppPolicyStep,
   WorkbenchAppPolicyResponse,
   WorkbenchAppPolicyRow,
   WorkbenchAppPriceResponse,

@@ -5,6 +5,7 @@ import type {
   WorkbenchAppPolicyQuote,
   WorkbenchAppPolicyResponse,
   WorkbenchAppPolicyRow,
+  WorkbenchAppPolicyStep,
   WorkbenchAppQuote,
   WorkbenchAppQuoteChangeResponse,
   WorkbenchAppQuoteResponse,
@@ -107,7 +108,6 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     previous_ends: null,
     next_bound: null,
     earliest: null,
-    amendments: 0,
     out_of_date: null,
     final_by: null,
     final_at: null,
@@ -169,14 +169,28 @@ export function policyRow(overrides: Partial<WorkbenchAppPolicyRow> = {}): Workb
   }
 }
 
-/** `quotes`, all of one reference, as its policy's page's route answers them, led by the first unless the test names another. */
+/** A step of an entry's life, made by Ana with no premium, unless the test says more. */
+export const step = (stage: WorkbenchAppPolicyStep["stage"], overrides: Partial<WorkbenchAppPolicyStep> = {}): WorkbenchAppPolicyStep => ({
+  stage,
+  action: "created",
+  at: "2026-10-12T09:00:00+00:00",
+  by: "ana@example.com",
+  reason: null,
+  full_term_premium: null,
+  premium_charged: null,
+  full_term_difference: null,
+  charged_difference: null,
+  ...overrides,
+})
+
+/** `quotes`, all of one reference, as its policy's page's route answers them, each with a step as it stands, led by the first unless the test names another. */
 export function policyOf(quotes: WorkbenchAppQuote[], overrides: Partial<WorkbenchAppPolicyResponse> = {}): WorkbenchAppPolicyResponse {
   const seen = new Map<string, number>()
   const entries: WorkbenchAppPolicyQuote[] = quotes.map((quote) => {
     const kind = quote.relation === "mta" || quote.relation === "cancellation" ? quote.relation : "quote"
     const number = (seen.get(`${quote.term} ${kind}`) ?? 0) + 1
     seen.set(`${quote.term} ${kind}`, number)
-    return { ...quote, kind, number, failing: quote.details.validation_passed === false ? 1 : null }
+    return { ...quote, kind, number, steps: [step(quote.stage)], failing: quote.details.validation_passed === false ? 1 : null }
   })
   return { ...policyRow({ reference: quotes[0].reference, term: quotes[0].term }), entries, leads: quotes[0].option, renewed_to: [], ...overrides }
 }

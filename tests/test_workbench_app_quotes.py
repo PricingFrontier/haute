@@ -984,7 +984,8 @@ def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> 
         dates = {**DETAILS, "expiry_date": "2027-10-31"}
         values = {**VALUES, "quote_details": [dates]}
         quote = page.create(reference=reference, values=values).json()["quote"]
-        saved = page.save(quote, values=values).json()["quote"]
+        answer = page.save(quote, values=values).json()
+        saved = answer["quote"]
         final = page.change(saved, "final").json()["quote"]
         bound = page.change(final, "bind", operation=page.key()).json()["quote"]
         source = {"reference": reference, "option": 1, "relation": "renewal"}
@@ -1006,6 +1007,23 @@ def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> 
             **bound,
             **{"final_by": None, "final_at": None, "locked_by": None, "locked_at": None},
         }
+        # Every step of each, the first a draft as it was last saved and the last as it stands.
+        steps, [beside] = (each["steps"] for each in policy["entries"])
+        assert [(step["stage"], step["action"]) for step in steps] == [
+            ("draft", "created"),
+            ("final", "finalised"),
+            ("bound", "bound"),
+        ]
+        premium = answer["charge"]["premium"]["charged"]
+        assert premium is not None
+        assert steps[0] == {
+            **{"stage": "draft", "action": "created", "reason": None},
+            **{"at": saved["saved_at"], "by": "ana@example.com"},
+            **{"full_term_premium": premium, "premium_charged": premium},
+            **{"full_term_difference": None, "charged_difference": None},
+        }
+        assert [step["charged_difference"] for step in steps[1:]] == [0, 0]
+        assert (beside["stage"], beside["premium_charged"]) == ("draft", None)
         other = elsewhere.json()["quote"]["reference"]
         assert policy["renewed_to"] == [{"reference": other, "source_option": 1}]
         renewals = (renewed.json()["quote"], elsewhere.json()["quote"], policy["entries"][1])

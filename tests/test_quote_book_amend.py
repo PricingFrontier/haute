@@ -590,19 +590,6 @@ def test_an_amendment_holds_back_no_later_change(book: QuoteBook) -> None:
     assert (made.earliest, made.out_of_date) == (first.earliest, None)
 
 
-def test_a_quote_undone_and_saved_again_keeps_its_count_of_amendments(book: QuoteBook) -> None:
-    quote = bound(book)
-    values = sheets(book, quote)
-    values["policy"][0]["address"] = "2 Low Rd"
-    amended = amend(book, quote, values).quote
-
-    back = undo(book, amended)
-    draft = book.reopen("A-1", 1, version=back.version, actor=ANA, reason="Dates")
-    saved = save(book, draft, values=VALUES, document=DOCUMENT)
-
-    assert (quote.amendments, amended.amendments, saved.amendments) == (0, 1, 1)
-
-
 # ── Which quotes take one ───────────────────────────────────────────────────
 
 
@@ -731,7 +718,7 @@ def _an_amendment_and_an_action_at_once_never_lose_the_wording(target: Target) -
         lambda app: action(app, policies[0][2]),
         FORM,
     )
-    assert done.amendments == 1
+    assert done.version == policies[0][1]["version"] + 1
     assert isinstance(refused, QuoteOutOfDateError), refused
     # The MTA first: the version amended is then the policy no longer.
     done, refused = _sent_as_the_first_was_checked(

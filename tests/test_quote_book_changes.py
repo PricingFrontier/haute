@@ -1190,7 +1190,9 @@ def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_
         assert on(day) == [("A-1", option) for option in options], day
 
     # The page's way for a project whose cover ends as the expiry date starts.
-    [(whole, part)] = re.findall(r"write `(.*?)` in place of `(.*?)`", reading_quotes(), re.S)
+    [(whole, part)] = re.findall(
+        r"\*\*Start of the day\*\*[^`]*write `([^`]*)` in place of `([^`]*)`", reading_quotes()
+    )
     assert in_force.count(part) == 1
     in_force = in_force.replace(part, whole)
     assert (on("2027-12-30"), on("2027-12-31")) == ([("A-1", 2)], [])

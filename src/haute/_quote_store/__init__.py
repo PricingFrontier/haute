@@ -31,6 +31,7 @@ from haute._quote_store._book import (
     without_app_details,
 )
 from haute._quote_store._environment import StoreLocation, connected_store, resolve_store
+from haute._quote_store._history import EntryStep, Premium
 from haute._quote_store._migrate import Plan, Step, offline_plan, render_sql
 from haute._quote_store._policy_list import (
     PolicyEntry,
@@ -104,6 +105,7 @@ __all__ = [
     "ActivityEntry",
     "AppQuote",
     "Amendment",
+    "EntryStep",
     "MisfitCell",
     "OpenQuote",
     "Plan",
@@ -114,6 +116,7 @@ __all__ = [
     "PolicyRow",
     "PolicySort",
     "PolicyStatus",
+    "Premium",
     "PricedOutputs",
     "QuoteActivity",
     "QuoteBook",

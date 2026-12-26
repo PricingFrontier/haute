@@ -25,7 +25,7 @@ import ToastContainer from "../../components/Toast"
 import useQuestionStore from "../../stores/useQuestionStore"
 import useToastStore from "../../stores/useToastStore"
 import { dayText } from "../../utils/isoDate"
-import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
+import { detailsTable, sheetForm, transactionTable } from "../../workbench/__tests__/fixtures"
 import NewQuoteWindow from "../NewQuoteWindow"
 import PolicyPage from "../PolicyPage"
 import { draftKey, QUOTES_RECHECK_MS, writeDraft } from "../quoteValues"
@@ -33,7 +33,7 @@ import { navigate, routeOf, setLeaveGuard } from "../route"
 import useAppStore from "../useAppStore"
 import useNewQuoteStore from "../useNewQuoteStore"
 import usePolicyStore from "../usePolicyStore"
-import { answer, appQuote, changeQuote, changed, MISFIT, policyOf, release, storeRefusal } from "./fixtures"
+import { answer, appQuote, changeQuote, changed, MISFIT, policyOf, release, step, storeRefusal } from "./fixtures"
 
 const YEAR = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
 /** An option of `ABC-1`, dated for its year unless the test says. */
@@ -56,8 +56,9 @@ const Shown = ({ reference }: { reference: string }) => (
   </>
 )
 const row = (label: string) => screen.getByTestId(`entry-${label}`)
-/** What each cell of the entry labelled `label` says, but for its buttons. */
-const cells = (label: string) => [...row(label).querySelectorAll("td")].slice(0, 6).map((cell) => cell.textContent)
+/** What each cell of the entry labelled `label` says, but for when it was done and its buttons. */
+const cells = (label: string) => said(row(label)).slice(0, 8)
+const said = (shown: HTMLElement) => [...shown.querySelectorAll("td")].map((cell) => cell.textContent)
 /** Each term's table shown, by its name, with how many entries it holds. */
 const tables = () => screen.getAllByRole("table").map((table) => [table.getAttribute("aria-label"), within(table).getAllByTestId(/^entry-/).length])
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }))
@@ -81,7 +82,7 @@ const whyOff = (label: string, item: string) => menu(label).find(([name]) => nam
 describe("PolicyPage", () => {
   beforeEach(async () => {
     const sheets = sheetForm()
-    useAppStore.setState({ release, form: { ...sheets, schema: { tables: [detailsTable(), ...sheets.schema.tables] } }, revision: "rev-9", people: [] })
+    useAppStore.setState({ release, form: { ...sheets, schema: { tables: [detailsTable(), transactionTable(), ...sheets.schema.tables] } }, revision: "rev-9", people: [] })
     usePolicyStore.setState({ reference: null, policy: null, status: "idle", error: null, refusals: 0 })
     useNewQuoteStore.setState({ shown: null })
     useQuestionStore.setState({ question: null })
@@ -100,8 +101,8 @@ describe("PolicyPage", () => {
 
   it("shows who a policy is for, where it stands and every entry of each term", async () => {
     const other = option({ option: 2, bound_option: 1, current_option: 3, assignee: "jo@example.com" }, { validation_passed: false })
-    const mta = changeQuote({ option: 3, stage: "actioned", current_option: 3, amendments: 2 })
-    const stale = changeQuote({ option: 4, current_option: 3, out_of_date: "ABC-1/3 was actioned since", amendments: 1 })
+    const mta = changeQuote({ option: 3, stage: "actioned", current_option: 3 })
+    const stale = changeQuote({ option: 4, current_option: 3, out_of_date: "ABC-1/3 was actioned since" })
     const renewal = option({ option: 5, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 3, archived: true }, { inception_date: "2027-01-01", expiry_date: null })
     const policy = policyOf([{ ...BOUND, current_option: 3 }, other, mta, stale, renewal], { status: "bound", leads: 3, cancelled_from: null, renews_on: null })
     await show({ ...policy, entries: policy.entries.map((entry) => (entry.option === 3 ? { ...entry, details: { ...entry.details, insured: "Acme", broker: "Marsh" } } : entry)) })
@@ -115,10 +116,10 @@ describe("PolicyPage", () => {
 
     // Each term's entries in the order they were made, the archived one on a screen of its own.
     expect(tables()).toEqual([["Term 1", 4]])
-    expect(cells("ABC-1/1")).toEqual(["1", "Quote", "Bound", dayText("2026-01-01"), "", "You"])
-    expect(cells("ABC-1/2")).toEqual(["2", "Quote", "Draft", dayText("2026-01-01"), "1 Fail", "jo@example.com"])
-    expect(cells("ABC-1/3")).toEqual(["3", "MTA · 2 amendments", "Actioned", dayText("2026-08-08"), "Pass", "You"])
-    expect(cells("ABC-1/4")).toEqual(["4", "MTA · 1 amendment", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "Pass", "You"])
+    expect(cells("ABC-1/1")).toEqual(["1", "Quote", "Bound", dayText("2026-01-01"), "", "", "", "You"])
+    expect(cells("ABC-1/2")).toEqual(["2", "Quote", "Draft", dayText("2026-01-01"), "", "", "1 Fail", "jo@example.com"])
+    expect(cells("ABC-1/3")).toEqual(["3", "MTA", "Actioned", dayText("2026-08-08"), "", "", "Pass", "You"])
+    expect(cells("ABC-1/4")).toEqual(["4", "MTA", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "", "", "Pass", "You"])
     // The version the term stands at has a border: the MTA actioned, not the quote it changed, and none in a term with nothing bound.
     expect(screen.getAllByTestId(/^entry-/).filter((each) => each.style.outline !== "").map((each) => each.getAttribute("data-testid"))).toEqual(["entry-ABC-1/3"])
     expect(row("ABC-1/3")).toHaveAttribute("aria-current", "true")
@@ -129,9 +130,50 @@ describe("PolicyPage", () => {
     press("Archive (1)")
     expect(tables()).toEqual([["Term 2", 1]])
     expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dayText("2027-01-01")} to —`)
-    expect(cells("ABC-1/5")).toEqual(["5", "Quote", "DraftArchived", dayText("2027-01-01"), "", "You"])
+    expect(cells("ABC-1/5")).toEqual(["5", "Quote", "DraftArchived", dayText("2027-01-01"), "", "", "", "You"])
     press("Back")
     expect(tables()).toEqual([["Term 1", 4]])
+  })
+
+  it("shows each step of an entry's life in a row above it, with its premiums and what each differs by", async () => {
+    const jo = { by: "jo@example.com" }
+    const premiums = (full: number | null, by: number | null, charged: number | null, own: number | null) => ({ full_term_premium: full, full_term_difference: by, premium_charged: charged, charged_difference: own })
+    const policy = policyOf([{ ...BOUND, current_option: 2 }, changeQuote({ option: 2, stage: "actioned", current_option: 2 }), changeQuote({ option: 3, stage: "quote", current_option: 2 }, "cancellation")])
+    const steps = [
+      [
+        step("draft", premiums(10_000, null, 10_000, null)),
+        step("final", { action: "finalised", ...premiums(10_000, 0, 10_000, 0) }),
+        step("draft", { action: "reopened", reason: "A higher limit", ...jo, ...premiums(null, null, null, null) }),
+        step("final", { action: "finalised", ...premiums(10_500, 500, 10_500, 500) }),
+        step("bound", { action: "bound", ...premiums(10_500, 0, 10_500, 0) }),
+        step("bound", { action: "amended", ...premiums(10_500, 0, 10_500, 0) }),
+      ],
+      [step("quote", { action: "undone", reason: "Wrong day", ...premiums(12_000, 1_500, 11_250, 750) }), step("actioned", { action: "actioned", ...premiums(12_000, 1_500, 11_250, 750) })],
+      [step("quote", premiums(null, null, 5_625.5, -5_624.5))],
+    ]
+    await show({ ...policy, entries: policy.entries.map((entry, place) => ({ ...entry, steps: steps[place] })) })
+
+    const heads = within(screen.getByRole("table")).getAllByRole("columnheader").map((head) => head.textContent)
+    expect(heads.slice(4, 6)).toEqual(["Full-term premium", "Premium charged"])
+    // What it was takes no action, and says nothing of what only the entry as it stands does.
+    const past = screen.getAllByTestId("step-ABC-1/1")
+    expect(past.map((each) => within(each).queryAllByRole("button"))).toEqual([[], [], [], [], []])
+    expect(past.map((each) => said(each).slice(0, 6))).toEqual([
+      ["1", "Quote", "Draft", "", "10,000.00", "10,000.00"],
+      ["1", "Quote", "Final", "", "10,000.00", "10,000.00"],
+      ["1", "Quote", "DraftReopened: A higher limit", "", "", ""],
+      ["1", "Quote", "Final", "", "10,500.00+500.00", "10,500.00+500.00"],
+      ["1", "Quote", "Bound", "", "10,500.00", "10,500.00"],
+    ])
+    expect(past[2]).toHaveTextContent(/jo@example.com$/)
+    expect(past[3]).toHaveTextContent(/You$/)
+    expect(cells("ABC-1/1").slice(2, 6)).toEqual(["BoundAmended", dayText("2026-01-01"), "10,500.00", "10,500.00"])
+    // A change says what the policy's premium comes to with it, over what it charges itself.
+    expect(said(screen.getByTestId("step-ABC-1/2")).slice(1, 6)).toEqual(["MTA", "QuoteAction undone: Wrong day", "", "12,000.00+1,500.00", "11,250.00+750.00"])
+    expect(cells("ABC-1/2").slice(4, 6)).toEqual(["12,000.00+1,500.00", "11,250.00+750.00"])
+    expect(cells("ABC-1/3").slice(4, 6)).toEqual(["", "5,625.50-5,624.50"])
+    // An entry's steps are read down to it, the oldest first.
+    expect(screen.getAllByTestId(/^(step|entry)-/).map((each) => each.getAttribute("data-testid"))).toEqual([...Array<string>(5).fill("step-ABC-1/1"), "entry-ABC-1/1", "step-ABC-1/2", "entry-ABC-1/2", "entry-ABC-1/3"])
   })
 
   it("moves an entry to the archive's screen as it is archived and back as it is restored, opening on the archive where all are", async () => {

@@ -1,0 +1,236 @@
+"""The history of a policy's entries (specs/workbench): each as a row for every step of its life, in
+order, the last of them the entry as it stands, with the premium at each and what that differs by.
+
+The rows are read from what was done to an entry, ``haute_activity``, and kept nowhere: the tables
+hold it once, as it stands. So a row says no more of an entry as it was than the history does, which
+of all it held then is what its last save charged.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from itertools import groupby
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import ValidationError
+from sqlalchemy import Connection, Row, Table, func, or_, select
+
+from haute._logging import get_logger
+from haute._quote_store._schema import QUOTE_OPTION, Stage
+from haute._workbench_change import EntryCharge, Worked
+from haute._workbench_charge import summed
+from haute._workbench_transaction import FULL_TERM_PREMIUM, PREMIUM_CHARGED
+
+if TYPE_CHECKING:
+    from haute._quote_store._book import AppQuote
+
+logger = get_logger(component="quote_store")
+
+#: What is done to an entry that is a step of its life: the rest, as assigning it, is none.
+StepAction = Literal[
+    "created",
+    "saved",
+    "finalised",
+    "reopened",
+    "bound",
+    "actioned",
+    "undone",
+    "amended",
+    "declined",
+    "not_taken_up",
+]
+#: The stage each step leaves an option of its own at, and an MTA or a cancellation.
+_LEFT_AT: dict[StepAction, tuple[Stage, Stage]] = {
+    "created": ("draft", "quote"),
+    "saved": ("draft", "quote"),
+    "finalised": ("final", "final"),
+    "reopened": ("draft", "draft"),
+    "bound": ("bound", "bound"),
+    "actioned": ("actioned", "actioned"),
+    "undone": ("final", "quote"),
+    "amended": ("bound", "actioned"),
+    "declined": ("declined", "declined"),
+    "not_taken_up": ("not_taken_up", "not_taken_up"),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Premium:
+    """A policy's premium, without fees: for its full term, which a cancellation has none of, and
+    what is charged. Each is None where it is not known."""
+
+    full_term: float | None = None
+    charged: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EntryStep:
+    """An entry from one step of its life to the next."""
+
+    stage: Stage
+    #: What was done to it; None where the history does not say, as of one SQL brought in.
+    action: StepAction | None
+    #: When, and by whom: its last save's, while it took them.
+    at: datetime
+    by: str
+    reason: str | None
+    #: What its policy's premium is with it, charged that of the whole term so far.
+    premium: Premium
+    #: What that differs by: an MTA's and a cancellation's from the version it changes, so what is
+    #: charged is what it charges itself, and an option's from the step before.
+    differs: Premium
+
+
+@dataclass(slots=True)
+class _Begun:
+    """A step as it is read: the one that began it, and the save whose contents it holds."""
+
+    stage: Stage
+    action: StepAction | None
+    at: datetime
+    by: str
+    reason: str | None
+    saved: Row[Any] | None
+
+
+def policy_steps(
+    connection: Connection,
+    activity: Table,
+    amounts: Table,
+    reference_name: str,
+    reference: str,
+    entries: Iterable[AppQuote],
+) -> dict[int, list[EntryStep]]:
+    """The steps of each of *entries*, every one under *reference* in the order they were made, by
+    its option: from what *activity* says was done to it and what *amounts*, the store's
+    ``transaction_details``, holds that it charges."""
+    held = {
+        int(row[0]): Premium(row[1], row[2])
+        for row in connection.execute(
+            select(
+                amounts.c[QUOTE_OPTION], amounts.c[FULL_TERM_PREMIUM], amounts.c[PREMIUM_CHARGED]
+            ).where(amounts.c[reference_name] == reference)
+        )
+    }
+    done = {
+        int(option): list(rows)
+        for option, rows in groupby(
+            _done(connection, activity, reference_name, reference), key=lambda row: row.quote_option
+        )
+    }
+    steps: dict[int, list[EntryStep]] = {}
+    stands: dict[int, Premium] = {}
+    for entry in entries:
+        option, changes = entry.option, None
+        if entry.kind != "quote":
+            # Always made after the version it changes, so read after it.
+            changes = stands.get(0 if entry.source is None else entry.source.option, Premium())
+        steps[option] = _steps(entry, done.get(option, ()), held.get(option, Premium()), changes)
+        stands[option] = steps[option][-1].premium
+    return steps
+
+
+def _done(
+    connection: Connection, activity: Table, reference_name: str, reference: str
+) -> list[Row[Any]]:
+    """What was done to each entry under *reference*, an entry at a time, in order: its steps, but
+    a save that another follows before anything else, which says nothing of how it stands now."""
+    columns = ("activity_id", QUOTE_OPTION, "action", "actor", "occurred_at", "reason", "charge")
+    after = func.lead(activity.c.action).over(
+        partition_by=activity.c[QUOTE_OPTION], order_by=activity.c.activity_id
+    )
+    every = (
+        select(*(activity.c[name] for name in columns), after.label("after"))
+        .where(activity.c[reference_name] == reference, activity.c.action.in_(tuple(_LEFT_AT)))
+        .subquery()
+    )
+    query = (
+        select(every)
+        .where(or_(every.c.action != "saved", every.c.after.is_(None), every.c.after != "saved"))
+        .order_by(every.c[QUOTE_OPTION], every.c.activity_id)
+    )
+    return list(connection.execute(query))
+
+
+def _steps(
+    entry: AppQuote,
+    done: Iterable[Row[Any]],
+    holds: Premium,
+    changes: Premium | None,
+) -> list[EntryStep]:
+    """The steps of *entry* from what was *done* to it, *holds* what its tables hold that it
+    charges, and *changes* what the version it changes stands at, None for an option of its own.
+    One at another stage than its history leaves it at, or with none, has a last step of its own as
+    it stands."""
+    begun: list[_Begun] = []
+    saved: Row[Any] | None = None
+    for row in done:
+        if row.action in ("created", "saved"):
+            saved = row
+        if row.action == "saved" and begun:
+            last = begun[-1]
+            last.at, last.by, last.saved = row.occurred_at, row.actor, saved
+            continue
+        stage = _LEFT_AT[row.action][changes is not None]
+        begun.append(_Begun(stage, row.action, row.occurred_at, row.actor, row.reason, saved))
+    if not begun or begun[-1].stage != entry.stage:
+        begun.append(_Begun(entry.stage, None, entry.saved_at, entry.saved_by, None, saved))
+    steps: list[EntryStep] = []
+    before = changes or Premium()
+    for each in begun:
+        own = holds if each.saved is saved else _worked_out(each.saved, entry.label)
+        full_term = _less(own.full_term, before.full_term)
+        if changes is None:
+            premium, differs = own, Premium(full_term, _less(own.charged, before.charged))
+            before = own
+        else:
+            premium = Premium(own.full_term, _more(changes.charged, own.charged))
+            differs = Premium(full_term, own.charged)
+        steps.append(
+            EntryStep(each.stage, each.action, each.at, each.by, each.reason, premium, differs)
+        )
+    return steps
+
+
+def _worked_out(saved: Row[Any] | None, quote: str) -> Premium:
+    """The premium the save *saved* of *quote*, its label, worked out."""
+    charge = None if saved is None else read_charge(saved.charge, quote)
+    if charge is None:
+        return Premium()
+    return Premium(charge.premium.after, charge.premium.charged)
+
+
+def _more(amount: float | None, by: float | None) -> float | None:
+    return None if amount is None or by is None else summed((amount, by))
+
+
+def _less(amount: float | None, by: float | None) -> float | None:
+    return None if amount is None or by is None else summed((amount, -by))
+
+
+def kept_charge(worked: Worked | None, haute_version: str | None) -> str | None:
+    """What was *worked* out as the history keeps it, beside the Haute that did the sums: a quote's
+    own ``haute_version`` is that of its latest change, and nothing prices a cancellation."""
+    if worked is None:
+        return None
+    return json.dumps(
+        {"haute_version": haute_version, **worked.answer.model_dump(mode="json")},
+        ensure_ascii=False,
+    )
+
+
+def read_charge(kept: str | None, quote: str) -> EntryCharge | None:
+    """What the history *kept* of what a save of *quote*, its label, charged (:func:`kept_charge`).
+    The history outlives the release that wrote it: what this one does not know of it is passed
+    over, and text it cannot read, which none should meet, is logged and is None, as nothing kept
+    is."""
+    if kept is None:
+        return None
+    try:
+        return EntryCharge.model_validate_json(kept, extra="ignore")
+    except ValidationError as exc:
+        logger.warning("quote_charge_unreadable", quote=quote, problems=exc.error_count())
+        return None

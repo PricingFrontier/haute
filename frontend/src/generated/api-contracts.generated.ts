@@ -6941,7 +6941,6 @@ export interface WorkbenchAppPolicyResponse {
  * An entry of a policy, as the policy's page shows it.
  */
 export interface WorkbenchAppPolicyQuote {
-  amendments: number;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;
@@ -6982,9 +6981,35 @@ export interface WorkbenchAppPolicyQuote {
   source_option: number | null;
   source_reference: string | null;
   stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
+  steps: WorkbenchAppPolicyStep[];
   taken_by: number | null;
   term: number;
   version: number;
+}
+/**
+ * An entry of a policy from one step of its life to the next.
+ */
+export interface WorkbenchAppPolicyStep {
+  action:
+    | 'created'
+    | 'saved'
+    | 'finalised'
+    | 'reopened'
+    | 'bound'
+    | 'actioned'
+    | 'undone'
+    | 'amended'
+    | 'declined'
+    | 'not_taken_up'
+    | null;
+  at: string;
+  by: string;
+  charged_difference: number | null;
+  full_term_difference: number | null;
+  full_term_premium: number | null;
+  premium_charged: number | null;
+  reason: string | null;
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
 }
 /**
  * A reference a policy was renewed to, in use as that renewal, and which of the policy's
@@ -7044,7 +7069,6 @@ export interface WorkbenchAppQuoteResponse {
  * archived it and when. Times are ISO 8601, in UTC.
  */
 export interface WorkbenchAppQuote {
-  amendments: number;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;

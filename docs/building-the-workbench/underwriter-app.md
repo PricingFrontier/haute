@@ -38,18 +38,26 @@ To find a policy:
 
 ## The policy's page
 
-A policy's page shows everything under one reference, before it is bound and after. At the top are its reference, its status, and its insured and broker. Beneath is a table for each term, the newest first, headed by the term's dates. It lists the term's options, MTAs and cancellations in the order they were made, each with:
+A policy's page shows everything under one reference, before it is bound and after. At the top are its reference, its status, and its insured and broker. Beneath is a table for each term, the newest first, headed by the term's dates. It lists the term's options, MTAs and cancellations in the order they were made.
 
-- its option number;
-- its transaction type, **Quote**, **MTA** or **Cancellation**, and how many times it has been [amended](#amending-a-bound-quote) once bound;
-- its stage, and whether it is out of date;
-- the day it takes effect;
+Each one has a row for every step it has been through, such as **Draft**, **Final** and **Bound**, so you can follow its history down the page. The last of its rows is how it stands now, with its buttons. The fainter rows above it are how it stood before.
+
+Every row shows:
+
+- its option number, and its transaction type: **Quote**, **MTA** or **Cancellation**;
+- its stage. If it was reopened, amended, undone or closed, that and the reason are beside it;
+- its [full-term premium and premium charged](#premiums-at-each-step);
+- when the step was taken, and by whom. While it is still being worked on, that is its last save.
+
+The last row also shows:
+
+- whether it is out of date, and the day it takes effect;
 - under **Validation**, **Pass** in green when it passes every check as last saved, or how many it fails in red, such as **2 Fails**;
-- who it is with, and when it was saved.
+- who it is with.
 
 A blue border marks the row the policy now stands at: the bound quote or, once it has been changed, its latest actioned MTA or cancellation. Nothing has one until a quote is bound.
 
-Each has these buttons and an **Actions** menu:
+The last row of each has these buttons and an **Actions** menu:
 
 - **Copy link**, the chain, copies the quote's address.
 - **Archive**, the box, moves the quote off this screen and into the policy's archive; it opens read only until restored. To get it back, undo it from the message it shows, or press **Archive** at the top of the page and then **Restore** on its row. **Back** returns to the quotes in use. A bound quote and an actioned change can't be archived. If a new quote has used the reference since, archive that one before you restore this one.
@@ -73,6 +81,18 @@ The **Actions** menu holds the rest of what you do to a quote. It is the same li
 | **MTA**, **Cancel policy** | Make a [mid-term adjustment or a cancellation](#mtas-and-cancellations) of a bound policy |
 
 A quote made from another is linked to it.
+
+### Premiums at each step
+
+The two premium columns show what the policy's premium comes to at each step, without fees. Where it changed, the difference is beneath.
+
+| | Full-term premium | Premium charged |
+|---|---|---|
+| **Quote** | The quote's. The difference is from the row above it | The same |
+| **MTA** | The policy's with the MTA. The difference is from the quote or MTA it changes | What the policy is charged in all with the MTA. The difference is what the MTA itself charges |
+| **Cancellation** | Empty | What is left of the premium charged. The difference is what the cancellation gives back |
+
+For example, a marine policy is bound at 10,000, and an MTA with 40% of the term left takes its full-term premium to 12,000. The MTA's row shows 12,000 with +2,000 beneath, and 10,800 with +800 beneath.
 
 ### New quote
 

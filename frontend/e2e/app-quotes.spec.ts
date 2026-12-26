@@ -92,6 +92,13 @@ async function makeQuote(page: Page, reference: string, name: string): Promise<v
   await newQuote.getByRole("button", { name: "Create" }).click()
 }
 
+/** The Actions menu of the entry labelled `label` opened once its button is in view: a page that scrolls closes the menu open on it. */
+async function openActions(page: Page, label: string): Promise<void> {
+  const actions = page.getByRole("button", { name: `Actions for ${label}` })
+  await actions.scrollIntoViewIfNeeded()
+  await actions.click()
+}
+
 /** Every app started, each stopped once the test ends, however it ends. */
 const started: AppServe[] = []
 
@@ -241,7 +248,7 @@ test.describe("the underwriter app's quotes", () => {
       await page.getByTestId("back-to-policy").click()
       await expect(page).toHaveURL(`${app.url}/policies/${REFERENCE}`)
       await expect(page.getByTestId("status-bound")).toBeVisible()
-      await page.getByRole("button", { name: `Actions for ${LABEL}` }).click()
+      await openActions(page, LABEL)
       await page.getByRole("menuitem", { name: "Renew" }).click()
       const renew = page.getByRole("dialog", { name: `Renew ${LABEL}` })
       await expect(renew.getByRole("button", { name: "Create" })).toBeDisabled()
@@ -272,7 +279,7 @@ test.describe("the underwriter app's quotes", () => {
     })
 
     await test.step("the bound quote's details amended from its policy's page, the price as agreed, and what would change that price asked about first", async () => {
-      await page.getByRole("button", { name: `Actions for ${LABEL}` }).click()
+      await openActions(page, LABEL)
       await page.getByRole("menuitem", { name: "Amend" }).click()
       await expect(page.getByTestId("quote-amending")).toBeVisible()
       const apply = page.getByTestId("apply-amendment")
@@ -305,7 +312,7 @@ test.describe("the underwriter app's quotes", () => {
       const total = panel.getByTestId("charge-total")
       const change = async (option: number, name: string) => {
         await page.goto(`${app.url}/policies/${REFERENCE}`)
-        await page.getByRole("button", { name: `Actions for ${REFERENCE}/${option}` }).click()
+        await openActions(page, `${REFERENCE}/${option}`)
         await page.getByRole("menuitem", { name }).click()
         return page.getByTestId("new-quote-window")
       }
@@ -364,6 +371,12 @@ test.describe("the underwriter app's quotes", () => {
       ])
       await page.goto(`${app.url}/policies/${REFERENCE}`)
       await expect(page.getByTestId("term-1")).toContainText("Cancelled from inception")
+      // Each step of each is a row, with what the premium came to and what that differs by.
+      await expect(page.getByTestId(`step-${LABEL}`)).toHaveCount(7)
+      await expect(page.getByTestId(`step-${LABEL}`).nth(4)).toContainText(`Reopened: ${REOPENED_BECAUSE}250.00+150.00250.00+150.00`)
+      await expect(page.getByTestId(`entry-${REFERENCE}/3`)).toContainText("350.00+100.00290.00+40.00")
+      await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("0.00-290.00")
+      await page.getByTestId(`entry-${REFERENCE}/4`).scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath("app-policy.png") })
 
       // Archived, the renewal leaves the page for the archive's screen, until it is restored there.

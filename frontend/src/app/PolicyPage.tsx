@@ -1,24 +1,26 @@
 /**
  * The policy's page (specs/workbench): everything under one reference. Its head says who it is
  * for and where it stands; beneath, a table for each term, newest first, under its dates, of its
- * entries, each with Copy link and Read and, for one who may
- * change quotes, Archive, Edit and Actions, a menu of what is done to the entry, each off saying
- * why while the entry does not take it (`quoteActions`). What is archived is on a screen of its
- * own, opened from the head.
+ * entries, each a row for every step of its life with the premium at it. The last is the entry as
+ * it stands, with Copy link and Read and, for one who may change quotes, Archive, Edit and
+ * Actions, a menu of what is done to the entry, each off saying why while the entry does not take
+ * it (`quoteActions`). What is archived is on a screen of its own, opened from the head.
  */
 import { Archive, ArrowLeft, BadgeCheck, CalendarX2, CheckCheck, ChevronDown, CircleX, FilePenLine, GitBranchPlus, Link2, Lock, LockOpen, PenLine, RefreshCcw, RotateCw, Undo2, UserX } from "lucide-react"
-import { useEffect, useState } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 import type { QuoteChange, QuoteChangeFields } from "../api/app"
 import { apiErrorStatus } from "../api/errors"
-import type { WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../api/types"
+import type { FormSpec, WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse, WorkbenchAppPolicyStep, WorkbenchAppQuote } from "../api/types"
 import { useRequestKind } from "../hooks/useRequestKind"
 import useQuestionStore from "../stores/useQuestionStore"
 import useToastStore from "../stores/useToastStore"
 import { answer, requestKind, under } from "../utils/answers"
+import { columnOf, valueText } from "../utils/changeWords"
 import { dayText } from "../utils/isoDate"
-import { fromInception } from "../utils/quoteIdentity"
+import { ENTRY_DETAILS, fromInception, QUOTE_DETAILS, type QuoteDetailName, TRANSACTION_NAME } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
-import { ENTRY_DETAILS, QUOTE_DETAILS, type QuoteDetailName } from "../utils/quoteIdentity"
+import { FULL_TERM_PREMIUM, PREMIUM_CHARGED } from "../utils/transactionDetails"
+import { readableName } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
 import { archiveBlock, bindBlock, CHANGE_LABEL, amendBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, restoreBlock, savedBlock, stageBlock, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
@@ -190,10 +192,16 @@ function useDerive(quote: WorkbenchAppPolicyQuote) {
   }
 }
 
-/** A column's title, wrapped in its fixed width: the form names the option and the dates, at any length. */
+/** A column's title, wrapped in its fixed width: the form names the option, the dates and the amounts, at any length. */
 const HEAD = "h-7 px-2 py-1 font-semibold wrap-anywhere"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [80, 190, null, 92, 86, 90, 72, 285] as const
+const WIDTHS = [80, 120, null, 92, 112, 112, 86, 90, 84, 285] as const
+/** The premiums a step shows, as `transaction_details` names them, each with what it differs by. */
+const PREMIUMS = [
+  [FULL_TERM_PREMIUM, "full_term_difference"],
+  [PREMIUM_CHARGED, "charged_difference"],
+] as const
+const amountColumn = (form: FormSpec | null, name: string) => (form === null ? null : columnOf(form, TRANSACTION_NAME, name))
 
 /** A term of the policy as its `entries` on the screen are of it: its dates, the policies they were renewed from and to, and each, in the order they were made; nothing while there are none. */
 function Term({ term, policy, entries }: { term: number; policy: WorkbenchAppPolicyResponse; entries: WorkbenchAppPolicyQuote[] }) {
@@ -225,7 +233,7 @@ function Term({ term, policy, entries }: { term: number; policy: WorkbenchAppPol
         {renewals("Renewed from", from)}
         {renewals("Renewed to", to)}
       </div>
-      <table className="w-full min-w-[1045px] table-fixed border-collapse text-[13px]" aria-label={`Term ${term}`}>
+      <table className="w-full min-w-[1210px] table-fixed border-collapse text-[13px]" aria-label={`Term ${term}`}>
         <colgroup>
           {WIDTHS.map((width, column) => (
             <col key={column} style={width === null ? undefined : { width }} />
@@ -237,9 +245,14 @@ function Term({ term, policy, entries }: { term: number; policy: WorkbenchAppPol
             <th className={HEAD}>{detailLabel(form, ENTRY_DETAILS.transaction_type)}</th>
             <th className={HEAD}>Stage</th>
             <th className={HEAD}>{detailLabel(form, ENTRY_DETAILS.effective_date)}</th>
+            {PREMIUMS.map(([name]) => (
+              <th key={name} className={`${HEAD} text-right`}>
+                {amountColumn(form, name)?.label || readableName(name)}
+              </th>
+            ))}
             <th className={HEAD}>Validation</th>
             <th className={HEAD}>With</th>
-            <th className={HEAD}>Saved</th>
+            <th className={HEAD}>When</th>
             <th className="h-7 px-2" aria-label="Actions" />
           </tr>
         </thead>
@@ -253,10 +266,74 @@ function Term({ term, policy, entries }: { term: number; policy: WorkbenchAppPol
   )
 }
 
+/** What was done to `entry` at `step`, where the stage that left it at does not say, and the reason given. */
+function doneText({ kind }: WorkbenchAppPolicyQuote, { action, reason }: WorkbenchAppPolicyStep): string {
+  const done = action === "undone" ? `${kind === "quote" ? "Bind" : "Action"} undone` : action === "reopened" ? "Reopened" : action === "amended" ? "Amended" : ""
+  return [done, reason].filter(Boolean).join(": ")
+}
+
+/** What `entry` is, in a cell with `children` beneath. */
+const KindCell = ({ entry, children }: { entry: WorkbenchAppPolicyQuote; children?: ReactNode }) => (
+  <td className="px-2 whitespace-nowrap">
+    {entry.kind === "quote" ? "Quote" : CHANGE_LABEL[entry.kind]}
+    {children}
+  </td>
+)
+
+/** The stage `entry` was at from `step`, faint once it is `past`, with `children` beside it and what was done beneath. */
+function StageCell({ entry, step, past, children }: { entry: WorkbenchAppPolicyQuote; step: WorkbenchAppPolicyStep; past?: boolean; children?: ReactNode }) {
+  const done = doneText(entry, step)
+  return (
+    <td className="px-2 py-1">
+      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <span className={past ? "opacity-60" : undefined}>
+          <StageChip stage={step.stage} />
+        </span>
+        {children}
+        {done !== "" && (
+          <span className="line-clamp-2 text-[11px]" style={MUTED} title={done}>
+            {done}
+          </span>
+        )}
+      </span>
+    </td>
+  )
+}
+
+/** What the policy's premium comes to at `step`, as the form shows its amounts, each with what it differs by beneath, unless that is nothing. */
+function PremiumCells({ step }: { step: WorkbenchAppPolicyStep }) {
+  const form = useAppStore((s) => s.form)
+  const text = (amount: number) => valueText(amountColumn(form, FULL_TERM_PREMIUM), amount)
+  return PREMIUMS.map(([name, difference]) => {
+    const [amount, by] = [step[name], step[difference]]
+    return (
+      <td key={name} className="px-2 text-right whitespace-nowrap tabular-nums">
+        {amount !== null && text(amount)}
+        {by !== null && by !== 0 && (
+          <div className="text-[11px]" style={MUTED}>
+            {by > 0 ? `+${text(by)}` : text(by)}
+          </div>
+        )}
+      </td>
+    )
+  })
+}
+
+/** When `step` was done, and by whom. */
+function WhenCell({ step }: { step: WorkbenchAppPolicyStep }) {
+  const principal = useAppStore((s) => s.release?.principal ?? "")
+  return (
+    <td className="px-2 whitespace-nowrap" style={MUTED} title={`${fullTime(step.at)} by ${step.by}`}>
+      {relativeTime(new Date(step.at))}
+      <div className="truncate text-[11px]">{step.by === principal ? "You" : step.by}</div>
+    </td>
+  )
+}
+
 /** An Undo pressed on what said an entry was archived, which outlives the page it was archived on, so what came of it is said there too. */
 const undone = requestKind()
 
-/** An entry's row, with what is done to it as a whole. */
+/** An entry's rows: one for each step it has moved on from, and the entry as it stands, with what is done to it as a whole. */
 function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: WorkbenchAppPolicyResponse }) {
   const form = useAppStore((s) => s.form)
   const principal = useAppStore((s) => s.release?.principal ?? "")
@@ -330,79 +407,83 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
     { label: "Undo bind", icon: Undo2, ...step("undo bind", () => void ask("undo"), undoWhy, "Take it back to final, giving a reason") },
     { label: "Undo action", icon: Undo2, ...step("undo action", () => void ask("undo"), undoWhy, "Take it back to quote, giving a reason") },
   ]
+  const now = entry.steps[entry.steps.length - 1]
   const current = entry.option === entry.current_option
   // One that had the reference before can be for another insured than the head names.
   const title = titleOf(entry)
   const other = entry.archived && title !== titleOf(leadingOf(policy)) ? title : ""
   return (
-    <tr data-testid={`entry-${label}`} className={ROW} aria-current={current ? "true" : undefined} style={{ borderBottom: "1px solid var(--border-subtle)", ...(current ? CURRENT : {}) }}>
-      <td className="px-2 font-mono" style={{ color: "var(--text-accent)" }} title={label}>
-        {entry.option}
-      </td>
-      <td className="px-2 font-medium whitespace-nowrap" style={{ color: "var(--text-primary)" }}>
-        {entry.kind === "quote" ? "Quote" : CHANGE_LABEL[entry.kind]}
-        {entry.amendments > 0 && (
-          <span className="font-normal" style={MUTED}>
-            {" · "}
-            {entry.amendments === 1 ? "1 amendment" : `${entry.amendments} amendments`}
-          </span>
-        )}
-        {other !== "" && (
-          <div className="truncate text-[11px] font-normal" style={MUTED} title={other}>
-            {other}
-          </div>
-        )}
-      </td>
-      <td className="px-2">
-        <span className="inline-flex items-center gap-1.5">
-          <StageChip stage={entry.stage} />
+    <>
+      {entry.steps.slice(0, -1).map((was, place) => (
+        <tr key={place} data-testid={`step-${label}`} className={ROW} style={MUTED}>
+          <td className="px-2 font-mono">{entry.option}</td>
+          <KindCell entry={entry} />
+          <StageCell entry={entry} step={was} past />
+          <td />
+          <PremiumCells step={was} />
+          <td colSpan={2} />
+          <WhenCell step={was} />
+          <td />
+        </tr>
+      ))}
+      <tr data-testid={`entry-${label}`} className={ROW} aria-current={current ? "true" : undefined} style={{ color: "var(--text-primary)", borderBottom: "1px solid var(--border-subtle)", ...(current ? CURRENT : {}) }}>
+        <td className="px-2 font-mono" style={{ color: "var(--text-accent)" }} title={label}>
+          {entry.option}
+        </td>
+        <KindCell entry={entry}>
+          {other !== "" && (
+            <div className="truncate text-[11px]" style={MUTED} title={other}>
+              {other}
+            </div>
+          )}
+        </KindCell>
+        <StageCell entry={entry} step={now}>
           {entry.archived && <StageChip stage="archived" />}
           {stale !== null && (
             <span className="text-[11px]" style={{ color: "var(--warning)" }}>
               {stale}
             </span>
           )}
-        </span>
-      </td>
-      <td className="px-2 whitespace-nowrap" style={MUTED}>
-        {day(startOf(entry))}
-      </td>
-      <td className="px-2">
-        {/* A quote saved before the store held the column says neither. */}
-        {passed === true && <span style={{ color: "var(--success)" }}>Pass</span>}
-        {passed === false && <span style={{ color: "var(--danger-text)" }}>{failsText(entry.failing)}</span>}
-      </td>
-      <td className="truncate px-2" style={MUTED} title={entry.assignee}>
-        {entry.assignee === principal ? "You" : entry.assignee}
-      </td>
-      <td className="px-2 whitespace-nowrap" style={MUTED} title={`${fullTime(entry.saved_at)} by ${entry.saved_by}`}>
-        {relativeTime(new Date(entry.saved_at))}
-      </td>
-      <td className="px-2">
-        <span className="flex items-center justify-end gap-1.5">
-          <button type="button" className={ROW_ICON_BUTTON} onClick={() => void copyLink()} title="Copy link" aria-label={`Copy link to ${label}`}>
-            <Link2 size={14} aria-hidden="true" />
-          </button>
-          {editor && (
-            <ArchiveRowButton
-              of={label}
-              restores={entry.archived}
-              title={archiveWhy === null ? putBack : `${putBack}: ${archiveWhy}`}
-              disabled={archiveWhy !== null}
-              onPress={() => void (entry.archived ? restore() : archive())}
-            />
-          )}
-          <button type="button" className={ROW_BUTTON} onClick={() => void navigate(quotePath(entry.reference, entry.option))} title={`Read ${label}, changing nothing`} aria-label={`Read ${label}`}>
-            Read
-          </button>
-          {editor && (
-            <button type="button" className={ROW_FILL_BUTTON} style={FILL_STYLE} onClick={() => void editQuote(entry)} title={`Edit ${label}, held as yours while you do`} aria-label={`Edit ${label}`}>
-              Edit
+        </StageCell>
+        <td className="px-2 whitespace-nowrap" style={MUTED}>
+          {day(startOf(entry))}
+        </td>
+        <PremiumCells step={now} />
+        <td className="px-2">
+          {/* A quote saved before the store held the column says neither. */}
+          {passed === true && <span style={{ color: "var(--success)" }}>Pass</span>}
+          {passed === false && <span style={{ color: "var(--danger-text)" }}>{failsText(entry.failing)}</span>}
+        </td>
+        <td className="truncate px-2" style={MUTED} title={entry.assignee}>
+          {entry.assignee === principal ? "You" : entry.assignee}
+        </td>
+        <WhenCell step={now} />
+        <td className="px-2">
+          <span className="flex items-center justify-end gap-1.5">
+            <button type="button" className={ROW_ICON_BUTTON} onClick={() => void copyLink()} title="Copy link" aria-label={`Copy link to ${label}`}>
+              <Link2 size={14} aria-hidden="true" />
             </button>
-          )}
-          {editor && <Menu label={`Actions for ${label}`} text="Actions" icon={ChevronDown} items={items} testId={`quote-actions-${label}`} />}
-        </span>
-      </td>
-    </tr>
+            {editor && (
+              <ArchiveRowButton
+                of={label}
+                restores={entry.archived}
+                title={archiveWhy === null ? putBack : `${putBack}: ${archiveWhy}`}
+                disabled={archiveWhy !== null}
+                onPress={() => void (entry.archived ? restore() : archive())}
+              />
+            )}
+            <button type="button" className={ROW_BUTTON} onClick={() => void navigate(quotePath(entry.reference, entry.option))} title={`Read ${label}, changing nothing`} aria-label={`Read ${label}`}>
+              Read
+            </button>
+            {editor && (
+              <button type="button" className={ROW_FILL_BUTTON} style={FILL_STYLE} onClick={() => void editQuote(entry)} title={`Edit ${label}, held as yours while you do`} aria-label={`Edit ${label}`}>
+                Edit
+              </button>
+            )}
+            {editor && <Menu label={`Actions for ${label}`} text="Actions" icon={ChevronDown} items={items} testId={`quote-actions-${label}`} />}
+          </span>
+        </td>
+      </tr>
+    </>
   )
 }

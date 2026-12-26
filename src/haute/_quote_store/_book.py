@@ -40,7 +40,6 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any, Literal, NoReturn, get_args
 
-from pydantic import ValidationError
 from sqlalchemy import (
     ColumnElement,
     Connection,
@@ -63,6 +62,7 @@ from sqlalchemy.exc import IntegrityError
 from haute._json_safe import to_json_safe
 from haute._logging import get_logger
 from haute._quote_store._amend import Change, TableWrites, amended, write
+from haute._quote_store._history import EntryStep, kept_charge, policy_steps, read_charge
 from haute._quote_store._policy_list import (
     POLICY_STATUSES,
     PolicyFilter,
@@ -326,8 +326,6 @@ class AppQuote:
     #: The earliest day, as ISO text, a change can take effect on: this one's own, at quote, and
     #: otherwise one made of it. None when it is not known.
     earliest: str | None
-    #: How many amendments it has had, whatever was saved since.
-    amendments: int
     #: What was done since an MTA or a cancellation at quote was made that it would undo; None
     #: while it can still be actioned, and for any other quote.
     out_of_date: str | None
@@ -412,12 +410,11 @@ def _first_in_use(entries: Iterable[Row[Any]]) -> Row[Any] | None:
 class _Policies:
     """What a quote's own row does not say of it: by reference and term, the versions of the
     policy in that term, in the order they came to be, which is their options', each made of the one
-    before it, so the newest is the one no other was made of; by reference and option how
-    many amendments it has had; by reference where each entry under it comes from; and by
-    reference the first option not archived, each of which goes back to the one start."""
+    before it, so the newest is the one no other was made of; by reference where each entry
+    under it comes from; and by reference the first option not archived, each of which goes
+    back to the one start."""
 
     versions: Mapping[tuple[str, int], Sequence[_Version]]
-    amended: Mapping[tuple[str, int], int]
     origins: Mapping[str, Mapping[int, _Origin]]
     in_use: Mapping[str, int]
 
@@ -490,11 +487,12 @@ class RenewedTo:
 @dataclass(frozen=True, slots=True)
 class Policy:
     """A reference with everything under it: its *row* on the Quotes page, its *entries* in the
-    order they were made, how many checks each saved as failing them is *failing*, by its option,
-    the option that *leads* it, and what it was renewed to."""
+    order they were made, the *steps* of each and how many checks each saved as failing them is
+    *failing*, both by its option, the option that *leads* it, and what it was renewed to."""
 
     row: PolicyRow
     entries: list[AppQuote]
+    steps: Mapping[int, list[EntryStep]]
     failing: Mapping[int, int]
     leads: int
     renewed_to: list[RenewedTo]
@@ -1047,7 +1045,7 @@ class QuoteBook:
         """What the quote's last save worked out that it charges, which an amendment leaves as it
         is; None when it was saved unpriced."""
         kept = self._charge_of_last_save(connection, reference, option)
-        return _charge_kept(kept, identity_label(reference, option))
+        return read_charge(kept, identity_label(reference, option))
 
     def _charge_of_last_save(
         self, connection: Connection, reference: str, option: int
@@ -1120,18 +1118,9 @@ class QuoteBook:
         return _replaced(quote, extras)
 
     def _policies(self, connection: Connection, references: Collection[str]) -> _Policies:
-        """What the entries under each of *references* say of each other, and how many
-        amendments each of them has had. Each read by a statement of its own, never
-        beside a quote's row: a SQL Server whose reads lock would hold the row as it waited for
-        its sibling, and a write of the reference wait the other way round."""
-        activity = self._activity
-        quote = (activity.c[self._reference], activity.c.quote_option)
-        counted = connection.execute(
-            select(*quote, func.count())
-            .where(quote[0].in_(sorted(references)), activity.c.action == "amended")
-            .group_by(*quote)
-        )
-        amended = {(row[0], int(row[1])): int(row[2]) for row in counted}
+        """What the entries under each of *references* say of each other. Read by a statement of
+        its own, never beside a quote's row: a SQL Server whose reads lock would hold the row as
+        it waited for its sibling, and a write of the reference wait the other way round."""
         details = self._details
         reference = details.c[self._reference]
         held = connection.execute(
@@ -1166,7 +1155,6 @@ class QuoteBook:
         entries = {of: list(rows) for of, rows in itertools.groupby(held, key=lambda row: row[0])}
         return _Policies(
             versions,
-            amended,
             {of: _origins(rows) for of, rows in entries.items()},
             {
                 of: int(used.quote_option)
@@ -1262,7 +1250,6 @@ class QuoteBook:
                 if changed is None
                 else next((v.earliest for v in held if v.option == changed.option), None)
             ),
-            amendments=policies.amended.get((reference, option), 0),
             out_of_date=None if changed is None else _out_of_date(changed, held),
         )
 
@@ -1381,6 +1368,14 @@ class QuoteBook:
             with self._engine.connect() as connection:
                 found = policy_standings(connection, details, self._reference, reference, today)
                 entries = self._entries(connection, reference)
+                steps = policy_steps(
+                    connection,
+                    self._activity,
+                    self._schema.by_name(TRANSACTION_NAME).table,
+                    self._reference,
+                    reference,
+                    entries,
+                )
                 # Counted for those alone, by the rules of the form running.
                 failing = {
                     entry.option: len(
@@ -1405,6 +1400,7 @@ class QuoteBook:
                 return Policy(
                     row=row,
                     entries=entries,
+                    steps=steps,
                     failing=failing,
                     leads=next(option for option, stands in standings.items() if stands.leads),
                     renewed_to=[RenewedTo(used[0], option) for option, used in renewed],
@@ -1428,7 +1424,7 @@ class QuoteBook:
                     note=row.note,
                     reason=row.reason,
                     priced_release=row.priced_release,
-                    charge=_charge_kept(row.charge, quote.label),
+                    charge=read_charge(row.charge, quote.label),
                     **_changes_kept(row.changes),
                 )
                 for row in connection.execute(
@@ -1693,7 +1689,7 @@ class QuoteBook:
             at,
             actor,
             "created",
-            charge=_kept_charge(worked, self.haute_version),
+            charge=kept_charge(worked, self.haute_version),
         )
         return self._open(connection, reference, option, checked=True)
 
@@ -1788,7 +1784,7 @@ class QuoteBook:
                     actor,
                     "saved",
                     priced_release=None if priced is None else priced.release,
-                    charge=_kept_charge(worked, self.haute_version),
+                    charge=kept_charge(worked, self.haute_version),
                 )
                 return self._open(connection, reference, option, checked=True)
         except IntegrityError:
@@ -3111,31 +3107,6 @@ def _changes_kept(kept: str | None) -> dict[str, Any]:
     a quote undone held (:func:`_as_held`), which is for whoever reads the database."""
     held = {} if kept is None else json.loads(kept)
     return {name: held[name] for name in ("changes", "warnings") if name in held}
-
-
-def _kept_charge(worked: Worked | None, haute_version: str | None) -> str | None:
-    """What was *worked* out as the history keeps it, beside the Haute that did the sums: a quote's
-    own ``haute_version`` is that of its latest change, and nothing prices a cancellation."""
-    if worked is None:
-        return None
-    return json.dumps(
-        {"haute_version": haute_version, **worked.answer.model_dump(mode="json")},
-        ensure_ascii=False,
-    )
-
-
-def _charge_kept(kept: str | None, quote: str) -> EntryCharge | None:
-    """What the history *kept* of what a save of *quote*, its label, charged
-    (:func:`_kept_charge`). The history outlives the release that wrote it: what this one does not
-    know of it is passed over, and text it cannot read, which none should meet, is logged and is
-    None, as nothing kept is."""
-    if kept is None:
-        return None
-    try:
-        return EntryCharge.model_validate_json(kept, extra="ignore")
-    except ValidationError as exc:
-        logger.warning("quote_charge_unreadable", quote=quote, problems=exc.error_count())
-        return None
 
 
 class _NotMovedError(Exception):
