@@ -3218,7 +3218,8 @@ no longer has; and `InputSource` in
   case another quote, a taken reference answered 409 with the quote holding it, an
   alternative taking its source's and refused naming one, a reference missing, holding `/`,
   too long or `..` refused 422 with nothing made, and a required detail left empty made and
-  saved, and a reference keyed again once the quote that had it is archived;
+  saved, and a reference keyed again once the quote that had it is archived, though not by that
+  quote's own creation repeated, which answers it;
   `frontend/src/app/__tests__/NewQuoteWindow.test.tsx` covers the window's fields in
   the table's order, Create off until the reference fits while a required detail may stay
   empty, the reference marked once Create is pressed, the quote made over a new quote's

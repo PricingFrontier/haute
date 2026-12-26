@@ -389,14 +389,18 @@ def test_a_creation_repeated_under_its_key_makes_one_quote(book: QuoteBook, stor
     assert sql(store, "SELECT COUNT(*) FROM quote_details") == [(2,)]
 
 
+@pytest.mark.parametrize("archived", [False, True], ids=["in-use", "archived-since"])
 def test_a_creation_whose_first_copy_lands_while_it_is_made_answers_that_quote(
-    book: QuoteBook, store: Target, monkeypatch: pytest.MonkeyPatch
+    book: QuoteBook, store: Target, monkeypatch: pytest.MonkeyPatch, archived: bool
 ) -> None:
     """WB-70: two copies of one creation sent at once. The second checks the reference and its
     key before the first has committed, then finds the first's row in its way: it is answered
-    with the quote its key made, never told the reference is someone else's."""
+    with the quote its key made, never told the reference is someone else's, nor, that quote
+    archived by then and its reference free, made another."""
     key = op()
     made = book.create(operation=key, actor=ANA, values=values(), at=book.now(), reference="A-1")
+    if archived:
+        book.archive("A-1", 1, version=made.quote.version, actor=ANA)
 
     def before_the_first_landed(check: str) -> None:
         looked_up, checks = getattr(QuoteBook, check), []
@@ -414,10 +418,14 @@ def test_a_creation_whose_first_copy_lands_while_it_is_made_answers_that_quote(
     again = book.create(operation=key, actor=ANA, values=values(), at=book.now(), reference="A-1")
 
     assert (again.quote.reference, again.quote.option) == (made.quote.reference, 1)
+    assert again.quote.archived is archived
     assert sql(store, "SELECT COUNT(*) FROM quote_details") == [(1,)]
+    if archived:
+        assert make(book).label == "A-1/2"
+        return
     # Another key's creation of that reference is still told it is taken.
     with pytest.raises(ReferenceTakenError, match="already holds the reference A-1"):
-        book.create(operation=op(), actor=ANA, values=values(), at=book.now(), reference="A-1")
+        make(book)
 
 
 def _created_by_two_apps_at_once(store: Target, rounds: int = 30) -> None:

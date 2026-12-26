@@ -885,6 +885,20 @@ def test_a_creation_repeated_with_its_key_makes_one_quote_and_one_option(page: P
     assert len(page.listed()) == 2
 
 
+def test_a_creation_repeated_once_its_quote_is_archived_makes_no_other(page: Page) -> None:
+    key = page.key()
+    made = page.create(operation=key, reference="ABC-1").json()["quote"]
+    page.change(made, "archive")
+
+    again = page.create(operation=key, reference="ABC-1")
+
+    assert again.status_code == 200, again.text
+    answered = again.json()["quote"]
+    assert (answered["label"], answered["archived"]) == ("ABC-1/1", True)
+    # Under a key of its own, a new quote takes the next option, which the repeat did not.
+    assert page.create(reference="ABC-1").json()["quote"]["label"] == "ABC-1/2"
+
+
 def test_a_key_reused_for_another_quote_is_refused(page: Page) -> None:
     quote = page.create().json()["quote"]
     other = page.create().json()["quote"]
