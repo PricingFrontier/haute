@@ -333,6 +333,8 @@ def test_a_wording_changes_on_that_quote_alone_and_its_stage_and_price_stand(
     assert (entry.action, entry.actor) == ("amended", JO)
     assert (entry.version, entry.reason) == (after.version, None)
     assert (entry.kept, entry.fails, entry.problem) == ([], [], None)
+    # Priced again, to the premium it had, it is written whole, so what it held is kept too.
+    assert (entry.charge is None, "held" in remembered(store)) == (bool(rates), not rates)
     assert entry.changes == [
         {
             "table": "policy",

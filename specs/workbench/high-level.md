@@ -4130,7 +4130,7 @@ Out of scope:
   out and as it is written, and a quote whose history does not say when it was bound, as SQL can
   leave one, takes none. An MTA actioned takes none either: another MTA changes it, or its Undo.
   The entry keeps its stage, so a final quote stays final, and who saved it and when. It is given a
-  new price or keeps the one it has, below. Its version
+  new price, which can come to the premium it has, or keeps the one it has, below. Its version
   and its `content_version` move on, so an MTA or a cancellation at quote made of it is out of date,
   which the app says before the amendment is made, naming them.
 

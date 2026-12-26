@@ -295,12 +295,12 @@ Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 | **occurred_at**, **actor** | When, and by whom |
 | **quote_version** | The quote's **quote_version** after it, or the one exported |
 | **reason** | Why, where the app asked |
-| **charge** | On a save, and on an amendment that changed the price, what was worked out, as JSON text: the premium and the fee, the premium typed over and why, the total, and the Haute version that worked it out |
-| **changes** | On an [amendment](../../building-the-workbench/underwriter-app.md#amending-a-quote), `amended`: what it changed, a premium it kept and what then failed, as JSON text. On `undone`, and on an amendment that changed the price: every row the quote or the change held before it, by table, as JSON text |
+| **charge** | On a save, and on an amendment that priced the quote again, even to the same premium, what was worked out, as JSON text: the premium and the fee, the premium typed over and why, the total, and the Haute version that worked it out |
+| **changes** | On an [amendment](../../building-the-workbench/underwriter-app.md#amending-a-quote), `amended`: what it changed, a premium it kept and what then failed, as JSON text. On `undone`, and on an amendment that priced the quote again: every row the quote or the change held before it, by table, as JSON text |
 
 In your tables a quote is one row of `quote_details`, whatever steps it has been through. The [row for each step](../../building-the-workbench/underwriter-app.md#the-policys-page) on the policy's page comes from `haute_activity`. On an MTA or a cancellation, the page's **Premium charged** is what the policy has been charged in all. The `premium_charged` column holds that one transaction's charge, which the page shows beneath it.
 
-Your tables hold what a quote says now. What it said before is in **changes**: each value an amendment changed, everything a quote held before an amendment changed its price, and everything a bound quote or an actioned change held when its bind or its action was undone, however it is saved afterwards:
+Your tables hold what a quote says now. What it said before is in **changes**: each value an amendment changed, everything a quote held before an amendment priced it again, and everything a bound quote or an actioned change held when its bind or its action was undone, however it is saved afterwards:
 
 ```sql
 SELECT quote_reference, quote_option, occurred_at, actor, reason, changes
