@@ -129,7 +129,7 @@ Its columns are fixed, in this order:
 | **quote_option** | The option under the reference, set by the app |
 | **quote_name** | The quote's name, keyed in the New quote window and never changed after |
 | **insured**, **broker**, **inception_date**, **expiry_date** | Typed by the underwriter |
-| **is_renewal** | A tick box: ticked for a quote made with the app's **Renew**, and ticked by the underwriter for a renewal started any other way. It can be unticked, except on a renewal that [keeps the policy's reference](underwriter-app.md#renewing-a-policy) |
+| **is_renewal** | A tick box: always ticked on a quote made with the app's [**Renew**](underwriter-app.md#renewing-a-policy), and ticked by the underwriter for a renewal started any other way |
 | **stage**, **assignee**, **archived** | Set by the app |
 | **created_date**, **created_by** | Set by the app: when the quote was made, and by whom |
 | **modified_date**, **modified_by** | Set by the app: when the quote was last saved or changed, and by whom |

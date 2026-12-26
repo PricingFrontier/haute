@@ -23,7 +23,7 @@ import { NO_VISIBILITY, SheetValuesContext, type SheetValues } from "../workbenc
 import { underSource } from "./quoteActions"
 import { navigate, quotePath, useAppRoute } from "./route"
 import useAppStore from "./useAppStore"
-import useNewQuoteStore, { asksReference, windowBlock, windowFields, windowInception, windowProblems, windowRenews, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
+import useNewQuoteStore, { asksReference, windowBlock, windowFields, windowInception, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
 
 const BUTTON = "px-3 py-1.5 text-[12px] font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 const QUIET_STYLE = { color: "var(--text-secondary)" }
@@ -55,8 +55,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   const close = useNewQuoteStore((s) => s.close)
   const leave = useNewQuoteStore((s) => s.leave)
   const discard = useNewQuoteStore((s) => s.discard)
-  const renews = windowRenews(shown)
-  const fields = useMemo(() => windowFields(form, shown.kind, renews), [form, shown.kind, renews])
+  const fields = useMemo(() => windowFields(form, shown.kind, shown.renews), [form, shown.kind, shown.renews])
   // The quote_details column of the reference, as the release's form names it.
   const referenceColumn = referenceName(form)
   const problems = windowProblems(form, fields, shown)

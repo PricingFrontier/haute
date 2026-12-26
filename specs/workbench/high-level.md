@@ -2884,8 +2884,8 @@ Out of scope:
   (`reference`), every creation but an alternative's, an MTA's, a cancellation's or that of a
   renewal which says it `continues` its source's, each of which
   takes its source's and names none (422 otherwise); a reference
-  missing or breaking its rules is refused (422), and a reference another quote holds is
-  refused (409, `reference_taken`) naming that quote. A save keeps the quote unpriced, or,
+  missing or breaking its rules is refused (422), and a reference holding a quote not
+  archived is refused (409, `reference_taken`) naming that quote. A save keeps the quote unpriced, or,
   given the prices the page showed, checks its values' types, prices it again on the server
   and keeps that pricing, saying whether it moved from what the page showed, so a price kept
   is always the release's own. Each change but a note names the quote's version and is
@@ -2976,11 +2976,14 @@ Out of scope:
   screen and no other. The button is off while nothing is archived, and the page opens on the
   archive where everything is.
 
-  Beneath, for each term, newest first, are its number and dates, its current version's or,
-  while none is bound, those of the option that would lead the reference, saved last of those
-  neither archived nor closed where there is one, a link to the policy it was renewed from or
-  to under another reference, and a table of its entries in the order they were made: each
-  one's option, its transaction type (Quote, MTA or Cancellation, under the
+  Beneath, for each term with an entry on the screen, newest first, are its number and dates, a
+  link to each policy those entries were renewed from or to under another reference, and a table of
+  them in the order they were made. The dates are the current version's or, on a screen without it,
+  those of the option saved last, one still open before any closed. So each screen says what its own
+  entries say, as the archived may be of another policy than the rest (References, below); and as the
+  head names the leading entry's client on both, an archived one for another says whose it was beneath
+  its type, by its insured or, holding none, its quote name. The table
+  holds each one's option, its transaction type (Quote, MTA or Cancellation, under the
   form's label for the column) and how many amendments it has had, its stage, Archived when it is, and, for an MTA or a
   cancellation out of date, that it is and what was done since; its effective date (an
   option's inception), under Validation **Pass** in green where its `validation_passed` is true and,
@@ -3139,24 +3142,24 @@ Out of scope:
   reference, with neither picked, and Create waits for one: continued, it is the next option
   of its source's reference, in the term after its source's, and the reference takes no
   typing; under a new one it is a policy of its own, its reference keyed. Continue is off,
-  naming it, once that next term has a bound option, which is the one to renew. New quote's
-  starts as a new quote's defaults;
+  naming it, once that next term has a bound option, which is the one to renew, or another quote
+  has the reference now. New quote's starts as a new quote's defaults;
   a duplicate's, Renew's and Create alternative's are filled from the source as it is kept,
   without the details the app set for it, its name kept, its reference blank, but
   for an alternative, or a renewal that continues it, whose reference is the source's and
   takes no typing (an MTA's, which
-  is another MTA, has an MTA's window, its date filled in), a renewal with `is_renewal` ticked, which the
-  underwriter can untick under a new reference, as one not made by Renew can be ticked by hand, and
-  which the window has no box for once it continues, nor for an alternative in a term after the first,
-  and its inception and expiry
+  is another MTA, has an MTA's window, its date filled in), a renewal's inception and expiry
   dates empty, since the old term's are never its own and one bound for them would insure the same days
   twice; Save as new's from
-  the values on the sheets. A reference is trimmed and kept as keyed, in Unicode's composed
+  the values on the sheets. Renew's window has no box for `is_renewal`, nor has that of an alternative
+  of a renewal, as the app ticks it on both (Terms, below); on any other quote the underwriter says it.
+  A reference is trimmed and kept as keyed, in Unicode's composed
   form, 1 to 40 characters, no `/`, which the app puts before the option, no control
   character, and not `.` or `..`; two are one reference only when they are the same, case
   included, so `ABC-1` and `abc-1` are two. Create makes the quote from what the window holds
   over a new quote's defaults, the source's values or the sheets' values, under the reference
-  keyed as option 1, an alternative or a renewal that continues under its source's as its
+  keyed as option 1, or, where every quote under it is archived, the option after them, an
+  alternative or a renewal that continues under its source's as its
   next option, and moves to its own address; a reference in use is refused naming the
   quote holding it, with Open it. The whole creation is kept in the tab before it is sent:
   while unanswered the window takes no typing; a refusal lets it go and opens the window for
@@ -3996,9 +3999,11 @@ Out of scope:
   renewal that continues its source's reference is in the term after its source's, a draft,
   another option of it where it has others, and refused, naming it, where it has one bound,
   which is the one to renew. The terms before it are left as they are, and an earlier term
-  still takes MTAs once the next is bound. Nothing but a renewal begins a term after the first, so
-  the app keeps `is_renewal` ticked on every entry of one, whatever a page sends, and it takes no
-  typing there. In a first term it is the underwriter's to say. Terms are bound in order: an option of a later
+  still takes MTAs once the next is bound. A term that Renew made, continuing the reference or
+  taking one of its own, is a renewal: the app keeps `is_renewal` ticked on every entry of it, its
+  alternatives, MTAs and cancellations among them, whatever a page sends, and it takes no typing
+  there. On any other quote, a duplicate of a renewal included, it is the underwriter's to say.
+  Terms are bound in order: an option of a later
   one can be drafted and marked final, but is not bound until the term before it has a bound
   option, nor when its inception is before the day that term ends, its expiry or its
   actioned cancellation's date. The same day is taken whenever cover ends, as some policies run
@@ -4065,14 +4070,15 @@ Out of scope:
   dropped output's value stays only until the next save. While it is bound or actioned nothing changes it but an amendment, which keeps
   what it changed, so from the two what was agreed on any day can be told. The page shows none of
   it: it is for whoever reads the database. It is refused, naming the entry, while one not archived rests on it: an MTA or a
-  cancellation made from it, any entry of the next term, or any option of a reference whose
-  option 1 is a renewal of it, so an alternative of a renewal counts though the renewal
-  itself is archived. Of one that is bound or actioned it says to undo it and then archive it, as
+  cancellation made from it, any entry of the next term, or any entry of a reference that a
+  renewal of it took, so an alternative of that renewal counts though the renewal
+  itself is archived, and a quote that has taken the reference since does not. Of one that is
+  bound or actioned it says to undo it and then archive it, as
   it takes no archiving until it is undone. Duplicates rest on nothing. Nothing not archived comes to rest on an
   entry undone, either: an MTA or a
   cancellation is not restored while the version it was made from is neither bound nor
-  actioned, and no option renewed from an entry at quote, itself or through the option it is
-  an alternative of, nor any of a reference whose option 1 was, is made, bound, restored or
+  actioned, and no option of a term renewed from an entry at quote, nor any later term under a
+  reference taken by such a renewal, is made, bound, restored or
   renewed, as that entry could not be renewed. An
   option beside it, renewed from an earlier version, is another matter: one MTA undone does
   not stop a policy being renewed. A final option can be renewed too, so a
@@ -4111,8 +4117,8 @@ Out of scope:
 
   *What refuses one*, before anything is priced: a changed
   cell, or a cell of an added row, whose value is not of its column's type or breaks a rule of
-  its column, each named; a change to the quote's name, its policy dates, `is_renewal` in a term
-  after the first, what says what a change is or what it charges; a typed index left blank or on two rows; in a table that holds outputs, a row added,
+  its column, each named; a change to the quote's name, its policy dates, that one made with Renew
+  is a renewal, what says what a change is or what it charges; a typed index left blank or on two rows; in a table that holds outputs, a row added,
   taken off or given another index, since the row's agreed price would go with it, and a priced
   item added or taken off is an MTA; the entry having moved on since it was opened; and
   nothing changed. A field left alone is not checked, so one made required since stops
@@ -4154,11 +4160,14 @@ Out of scope:
   and only then writes, or reads what it could be refused for. So the second reads what the
   first wrote, and no two of them each hold a row the other waits for, as a save that held
   its own option and then read which is bound would against a Bind. Across references, one
-  held waits only for those made from it, never the other way: a reference already taken is
+  held waits only for those made from it: a reference in use is
   refused before the source is held, Undo reads the rows of the references made from its
   quote and no others, and making, binding, restoring or renewing an option of a reference that was
-  renewed from another holds that other first, which was always made before it; which it is
-  is read before either is held, as nothing changes what a quote was made from. For that the app's
+  renewed from another holds that other first; which it is
+  is read before either is held, as nothing changes what a quote was made from. A creation that
+  takes a reference again holds it after its source's, so two at once, each under the reference of
+  the other's source, each hold what the other waits for: the database ends one, which is run again
+  (below). For that the app's
   connections to a server database read what is committed (`READ COMMITTED`), which the app
   sets on each whatever the database's own default, as one reading a snapshot from before it
   waited would miss it. Which option is bound is read by a statement of its own, so that on
@@ -4209,15 +4218,31 @@ Out of scope:
   it may be its own. The key of another person, another quote or another kind of write is
   refused.
 
-  A new quote, a duplicate and a renewal take the reference the underwriter keys, and option
-  1; an alternative, an MTA, a cancellation and a renewal that continues take their source's
+  *References.* A new quote, a duplicate and a renewal take the reference the underwriter keys, and
+  option 1; an alternative, an MTA, a cancellation and a renewal that continues take their source's
   reference and the next option, its option 1 held while the highest option is read, so two
   made at once take two. A reference is
   trimmed, 1 to 40 characters, holds no `/` or control or format character, and is not `.`
   or `..`; it is kept in Unicode's composed form (NFC), and two references are one only when
-  they are the same, case included, so `ABC-1` and `abc-1` are two quotes. A reference
-  another quote holds is refused naming it. A quote is made unpriced, and priced as it
-  opens.
+  they are the same, case included, so `ABC-1` and `abc-1` are two quotes. A quote is made unpriced,
+  and priced as it opens.
+
+  A reference is in use while any entry under it is not archived, a declined or a not taken up one
+  among them, and one in use is refused, naming the first. Once every entry is archived the
+  reference can be keyed again. What takes it is its next option, in term 1, and has nothing to do
+  with what was there before: it can be another client's. So whatever is not archived under a
+  reference was made from one quote, the one that took it. A bound quote and an actioned change take
+  no archiving, so a policy keeps its reference.
+
+  While another quote has the reference, an archived one stays as it is. It is not restored, and no
+  alternative of it and no renewal that continues it is made, each refused naming the quote that has
+  the reference now: archiving that one frees the reference for either. It can still be duplicated,
+  and renewed under a reference of its own. Where a page restores a whole reference it restores what
+  it archived; entries that had the reference one after the other are refused together.
+
+  Where an entry comes from is worked out from the relation and source each holds, not kept: one made
+  as an alternative, an MTA, a cancellation or a renewal that continues goes back through its source
+  to the quote that took the reference, and any other took it itself.
 
   A quote opens from its rows, read together and read again when the quote moved on while
   they were read: each typed value as the cell text it reads as (one of its column's allowed
@@ -5305,10 +5330,17 @@ form's file is refused, naming it.
   setting of the project and not a detail of each quote, which every underwriter would have to get
   right. It is not kept with each policy: a project chooses it before its first is bound, and the days
   a charge was made on stay in the history.
-- **A renewal is locked as one only where it can be nothing else** (decided with the owner on
-  26 December 2026). An archived quote keeps its reference for good, so new business opened with Renew
-  under a reference of its own could not be made again under that reference: there the underwriter
-  unticks it. One that continues a policy's reference has taken none, so it is archived and made again.
+- **Archiving a quote frees its reference** (decided with the owner on 26 December 2026). What a
+  reference must not do is stand for two quotes in use. A quote keyed wrongly, or opened the wrong
+  way, is archived and made again under the reference the business knows it by, so nothing has to edit
+  a reference, which links, exports and other systems hold. The new quote takes the next option, never
+  an archived one's, so an option names one quote for good and the archived one's rows and history
+  stay as they were. A declined or a not taken up quote was offered or considered, and keeps its
+  reference until someone archives it.
+- **What is made with Renew is a renewal** (decided with the owner on 26 December 2026). It names the
+  policy it renews, so unticking `is_renewal` on it would contradict the link beside it. New business
+  opened with Renew by mistake is archived and made again with New quote, under the same reference.
+  A renewal of a policy the app doesn't hold is a new quote, which the underwriter ticks.
 - **One premium and one fee, and no more** (decided 24 December 2026). A project could first add amounts
   of its own, each saying how it was charged, on which entries and whether the total counted it. Haute
   then made two columns for each, held rules on their names, kept which fields each total was made of,

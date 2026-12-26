@@ -194,6 +194,7 @@ def _iso(moment: Any) -> str | None:
 def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
     """An app quote as the routes answer it."""
     source = quote.source
+    renewed_from, renewed_option = quote.renewed_from or (None, None)
     return WorkbenchAppQuote(
         reference=quote.reference,
         option=quote.option,
@@ -211,6 +212,9 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         term=quote.term,
         bound_option=quote.bound_option,
         current_option=quote.current_option,
+        taken_by=quote.taken_by,
+        renewed_from_reference=renewed_from,
+        renewed_from_option=renewed_option,
         previous_ends=quote.previous_ends,
         next_bound=quote.next_bound,
         earliest=quote.earliest,
@@ -643,7 +647,6 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 WorkbenchAppPolicyRenewal(
                     reference=renewal.reference,
                     source_option=renewal.source_option,
-                    archived=renewal.archived,
                 )
                 for renewal in policy.renewed_to
             ],

@@ -6974,21 +6974,23 @@ export interface WorkbenchAppPolicyQuote {
   priced_release: string | null;
   reference: string;
   relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation' | null;
+  renewed_from_option: number | null;
+  renewed_from_reference: string | null;
   saved_at: string;
   saved_by: string;
   source_label: string | null;
   source_option: number | null;
   source_reference: string | null;
   stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
+  taken_by: number | null;
   term: number;
   version: number;
 }
 /**
- * A reference a policy was renewed to, which of its entries was, by its option, and whether
- * every entry under it is archived.
+ * A reference a policy was renewed to, in use as that renewal, and which of the policy's
+ * entries was, by its option.
  */
 export interface WorkbenchAppPolicyRenewal {
-  archived: boolean;
   reference: string;
   source_option: number;
 }
@@ -7073,12 +7075,15 @@ export interface WorkbenchAppQuote {
   priced_release: string | null;
   reference: string;
   relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation' | null;
+  renewed_from_option: number | null;
+  renewed_from_reference: string | null;
   saved_at: string;
   saved_by: string;
   source_label: string | null;
   source_option: number | null;
   source_reference: string | null;
   stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
+  taken_by: number | null;
   term: number;
   version: number;
 }

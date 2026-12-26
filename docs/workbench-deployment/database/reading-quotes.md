@@ -30,7 +30,7 @@ Every row holds the quote's reference (**quote_reference**, or the name your sch
 
 ## Example queries
 
-Say which quotes you mean in every query. The tables hold drafts, offers, policies and archived quotes alike, and an MTA holds the whole policy again, so a sum over every row counts the same cover more than once.
+Say which quotes you mean in every query. The tables hold drafts, offers, policies and archived quotes alike, and an MTA holds the whole policy again, so a sum over every row counts the same cover more than once. A reference can be [used again](../../building-the-workbench/underwriter-app.md#new-quote) once its quotes are archived, so an archived quote may be for a different client from the one now under that reference.
 
 The premium written with each broker, refunds taken off. Join tables on the reference and **quote_option**:
 
@@ -70,7 +70,7 @@ A bound quote is a policy. Each [MTA and cancellation](../../building-the-workbe
 
 | Column | Table | Holds |
 |---|---|---|
-| **transaction_type** | `transaction_details` | `quote` on a quote, a renewal among them, or `mta` or `cancellation`. The app ticks **is_renewal** as it makes a renewal |
+| **transaction_type** | `transaction_details` | `quote` on a quote, a renewal among them, or `mta` or `cancellation`. **is_renewal**, in `quote_details`, is ticked on a quote made with **Renew** |
 | **effective_date** | `transaction_details` | The day the change takes effect. Empty on a quote |
 | **stage** | `quote_details` | `draft`, `final`, `bound`, `declined` or `not_taken_up` for a quote. An MTA or a cancellation is at `quote` until it is actioned, then `actioned` |
 | **term** | `quote_details` | Which of the reference's terms it is in, from 1. A [renewal](../../building-the-workbench/underwriter-app.md#renewing-a-policy) that keeps the policy's reference is in the next. A term keeps its number whatever happens to the one before, so it isn't a count of years. It can be empty on a quote saved before Haute had the column, which is in term 1 |
@@ -193,32 +193,46 @@ That is for SQL Server. The premium alone is `$.premium.charged`. Each database 
 Each bound quote and the bound quote that renewed it, empty where none did:
 
 ```sql
+WITH renewals (quote_reference, quote_option, from_reference, from_option) AS (
+  SELECT quote_reference, quote_option, source_reference, source_option
+  FROM quote_details
+  WHERE source_relation = 'renewal'
+    AND COALESCE(term, 1) = 1
+  UNION ALL
+  SELECT a.quote_reference, a.quote_option, r.from_reference, r.from_option
+  FROM renewals AS r
+  JOIN quote_details AS a ON a.source_reference = r.quote_reference
+                         AND a.source_option = r.quote_option
+  WHERE a.source_relation = 'alternative'
+)
 SELECT p.quote_reference, COALESCE(p.term, 1) AS term, p.expiry_date,
-       r.quote_reference AS renewed_to, r.quote_option AS renewed_to_option
+       n.quote_reference AS renewed_to, n.quote_option AS renewed_to_option
 FROM quote_details AS p
-LEFT JOIN quote_details AS r
-  ON r.stage = 'bound'
+LEFT JOIN quote_details AS n
+  ON n.stage = 'bound'
  AND (
-    (r.quote_reference = p.quote_reference AND r.term = COALESCE(p.term, 1) + 1)
-    OR (COALESCE(r.term, 1) = 1 AND EXISTS (
+    (n.quote_reference = p.quote_reference AND n.term = COALESCE(p.term, 1) + 1)
+    OR EXISTS (
       SELECT 1
-      FROM quote_details AS f
-      JOIN quote_details AS s ON s.quote_reference = f.source_reference
-                             AND s.quote_option = f.source_option
-      WHERE f.quote_reference = r.quote_reference
-        AND f.quote_option = 1
-        AND f.source_relation = 'renewal'
+      FROM renewals AS r
+      JOIN quote_details AS s ON s.quote_reference = r.from_reference
+                             AND s.quote_option = r.from_option
+      WHERE r.quote_reference = n.quote_reference
+        AND r.quote_option = n.quote_option
         AND s.quote_reference = p.quote_reference
         AND COALESCE(s.term, 1) = COALESCE(p.term, 1)
-    ))
+        AND CAST(s.archived AS INTEGER) = 0
+    )
  )
 WHERE p.stage = 'bound'
 ORDER BY p.quote_reference, p.term;
 ```
 
-A renewal that keeps the reference is its next term. One under a new reference is linked from that reference's first option, whichever option was bound.
+That is for SQL Server and SQLite. On PostgreSQL, write `WITH RECURSIVE` in place of `WITH`.
 
-The query goes by that link and not by **is_renewal**. A quote made with **Renew** counts even if the underwriter unticked it, and a renewal started with **New quote** doesn't count, as it names no policy it renews.
+A renewal that keeps the reference is its next term. One under a new reference holds the quote it renews in **source_reference** and **source_option**, and an alternative of it holds the option it was made from. `renewals` follows those back, so it finds the renewal whichever option was bound. The renewal of an archived quote is left out, as another policy may be using that quote's reference now.
+
+The query goes by those links and not by **is_renewal**: a renewal started with **New quote** doesn't count, as it names no policy it renews.
 
 ## How quotes ended
 

@@ -1689,11 +1689,11 @@ VERSION_DETAILS = ("quote_name", *POLICY_DATES)
 IS_RENEWAL = "is_renewal"
 
 
-def term_details(term: int) -> dict[str, bool]:
-    """What the app sets of ``quote_details`` on every entry of *term* of its reference, whatever a
-    page sends: nothing in the first, where the underwriter says whether the quote is a renewal,
-    and that it is one in any after, which nothing but a renewal begins."""
-    return {IS_RENEWAL: True} if term > 1 else {}
+def renewal_details(renews: bool) -> dict[str, bool]:
+    """What the app sets of ``quote_details``, whatever a page sends, by whether an entry *renews*,
+    as one made with Renew, or from one that was, does: that it is a renewal; and on any other
+    nothing, as the underwriter says whether that is one."""
+    return {IS_RENEWAL: True} if renews else {}
 
 
 def entry_details(rows: Mapping[str, Any]) -> dict[str, Any]:

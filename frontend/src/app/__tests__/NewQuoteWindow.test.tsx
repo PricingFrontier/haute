@@ -620,7 +620,7 @@ describe("NewQuoteWindow", () => {
   const renewal = { reference: "Q-000001", option: 1, relation: "renewal" as const }
   const pick = (which: string) => fireEvent.click(within(windowShown()).getByRole("radio", { name: which }))
 
-  it("fills a renewal from the quote as it is kept, its reference blank and is_renewal ticked, and makes it from that quote", async () => {
+  it("fills a renewal from the quote as it is kept, its reference blank and nothing asking whether it is one, and makes it from that quote", async () => {
     const values = { policy: [{ state: "CA" }], quote_details: [{ quote_reference: "Q-000001", quote_option: "1", stage: "final", quote_name: "Fleet", insured: "Acme" }] }
     vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final" }, { values, dropped: ["equipment row 2 (Crane)"] }))
     vi.mocked(createAppQuote).mockResolvedValue(made({ reference: "DEF-2", relation: "renewal" }))
@@ -632,10 +632,11 @@ describe("NewQuoteWindow", () => {
     expect(openAppQuote).toHaveBeenCalledWith("Q-000001", 1)
     expect(field("Insured")).toHaveValue("Acme")
     expect(field("Quote name")).toHaveValue("Fleet")
-    expect(field("Is renewal")).toBeChecked()
+    expect(within(windowShown()).queryByRole("checkbox")).toBeNull()
     expect(field("Quote reference")).toHaveValue("")
     expect(field("Quote reference")).toBeDisabled()
     pick("New reference")
+    expect(within(windowShown()).queryByRole("checkbox")).toBeNull()
     expect(screen.getByTestId("new-quote-dropped")).toHaveTextContent("No place on the current sheets for: equipment row 2 (Crane).")
     key("Quote reference", "DEF-2")
     fireEvent.click(create())
@@ -644,7 +645,7 @@ describe("NewQuoteWindow", () => {
     const [body, source, reference] = vi.mocked(createAppQuote).mock.calls[0]
     expect([source, reference]).toEqual([{ ...renewal, continues: false }, "DEF-2"])
     // Without the details the app set for its source, which are not the new quote's; its name kept.
-    expect(body.values).toEqual({ policy: [{ state: "CA" }], quote_details: [{ quote_name: "Fleet", insured: "Acme", is_renewal: true }] })
+    expect(body.values).toEqual({ policy: [{ state: "CA" }], quote_details: [{ quote_name: "Fleet", insured: "Acme" }] })
   })
 
   it("asks which reference a renewal goes under before it is made, and makes one that continues under its source's", async () => {
@@ -670,10 +671,7 @@ describe("NewQuoteWindow", () => {
     pick("Continue Q-000001")
     expect(field("Quote reference")).toHaveValue("Q-000001")
     expect(field("Quote reference")).toBeDisabled()
-    // Continued, it can be nothing but a renewal, so there is no box to untick.
-    expect(within(windowShown()).queryByRole("checkbox")).toBeNull()
     pick("New reference")
-    expect(field("Is renewal")).toBeChecked()
     expect(field("Quote reference")).toHaveValue("")
     pick("Continue Q-000001")
     fireEvent.click(create())
@@ -690,22 +688,25 @@ describe("NewQuoteWindow", () => {
     expect(sent[1]).toEqual(sent[0])
   })
 
-  it("continues no reference whose next term is bound, naming the option to renew instead", async () => {
-    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "bound", next_bound: 4 }))
+  it.each([
+    ["whose next term is bound", { stage: "bound", next_bound: 4 }, "Q-000001/4 is bound for the next term"],
+    ["another quote has taken", { stage: "final", archived: true, taken_by: 2 }, "Q-000001 is now used by Q-000001/2"],
+  ] as const)("continues no reference %s, saying which", async (_which, quote, why) => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer(quote))
     shown()
     await act(() => store().openDerived(renewal, { label: "Q-000001/1" }))
 
     const continued = within(windowShown()).getByRole("radio", { name: "Continue Q-000001" })
     expect(continued).toBeDisabled()
-    expect(continued.closest("label")).toHaveAttribute("title", "Q-000001/4 is bound for the next term")
+    expect(continued.closest("label")).toHaveAttribute("title", why)
     act(() => store().setContinues(true))
     expect(store().shown?.continues).toBeNull()
     pick("New reference")
     expect(field("Quote reference")).toBeEnabled()
   })
 
-  it("asks whether an alternative is a renewal in its reference's first term alone, one refused after its answer was lost too", async () => {
-    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final", term: 2 }, { values: { quote_details: [{ quote_name: "Fleet", is_renewal: true }] } }))
+  it("asks whether an alternative is a renewal unless it is one of a quote made with Renew, one refused after its answer was lost too", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final", renewed_from_reference: "OLD-7", renewed_from_option: 1 }, { values: { quote_details: [{ quote_name: "Fleet", is_renewal: true }] } }))
     vi.mocked(createAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch"))).mockRejectedValue(new ApiError("HTTP 409", 409, "Q-000001/3 is bound."))
     const box = () => within(windowShown()).queryByRole("checkbox")
     shown()
@@ -720,13 +721,13 @@ describe("NewQuoteWindow", () => {
     expect(box()).toBeNull()
     act(() => store().close())
 
-    // A duplicate is a quote of its own, in the first term of a reference of its own.
+    // A duplicate is a quote of its own, made without Renew.
     await act(() => store().openDerived({ ...renewal, relation: "duplicate" }))
     expect(box()).toBeChecked()
     act(() => store().close())
     vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final" }))
     await act(() => store().openDerived({ ...renewal, relation: "alternative" }))
-    expect(box()).not.toBeNull()
+    expect(box()).not.toBeChecked()
   })
 
   it("asks no other quote which reference it goes under", async () => {

@@ -3,14 +3,14 @@
  * and the quote_details columns they type before the quote is made, over the page it was
  * asked for from, which it leaves as it was. New quote starts it from a new quote's defaults;
  * a duplicate, which its address alone asks for, Renew and Create alternative from a quote's values as the store keeps them on the
- * current sheets, its reference blank, a renewal ticked as one, an alternative under its
+ * current sheets, its reference blank, an alternative under its
  * source's reference, which takes no typing; MTA and Cancel policy from the policy's current
  * version, under its reference too, asking when the change takes effect, an MTA's rates,
  * its policy's inception's until another is picked, and whether a policy is cancelled from
  * inception, why, what that is charged and whether its fees go back, over the
  * contents it was filled from, which the creation names; Save as new from the values on the open quote's
  * sheets. Renew asks first whether the renewal continues its source's reference, as its next term,
- * or takes a new one, and picks neither. In a term after its reference's first a quote is a renewal
+ * or takes a new one, and picks neither. What is made with Renew, and any alternative of it, is a renewal
  * with nothing to tick, so the window has no box for it. The reference and the quote's name must be keyed, the name as it is never changed
  * after: a required detail left empty is asked for as the quote is marked final. Create makes
  * the whole creation once and keeps it in the tab as it is sent: refused, it is let go and the
@@ -34,7 +34,7 @@ import { ENTRY_DETAILS, TRANSACTION_NAME, fromInception, isEntryDetail, RATES_BA
 import { FEE, isChargeColumn, isTransaction, REFUND_FEES } from "../utils/transactionDetails"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, withTyped, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
-import { inLaterTerm, nextBound, quoteKind, underSource, type Relation } from "./quoteActions"
+import { continueBlock, isRenewed, quoteKind, underSource, type Relation } from "./quoteActions"
 import {
   appErrorMessage,
   asRenewal,
@@ -88,8 +88,8 @@ export interface NewQuoteWindow {
   source: QuoteSource | null
   /** A renewal's: whether it continues its source's reference; null until it is picked. */
   continues: boolean | null
-  /** An alternative's: whether its source is of a term after its reference's first, and so it too. */
-  laterTerm: boolean
+  /** Whether what it makes is a renewal with nothing to tick: one made with Renew, or an alternative of one. */
+  renews: boolean
   /** Why a renewal cannot continue its source's reference; null while it can. */
   continueBlock: string | null
   /** Each row of its source that has no place on the current sheets, `table row N (value)`. */
@@ -148,8 +148,8 @@ const askedFor = (name: string, kind: TransactionType): boolean => name === NAME
  * form names it (`referenceName`), keyed in the window alone, then the columns the underwriter
  * types on one: on a change those of `transaction_details` saying what it is, **Cancelled from
  * inception** first, and a cancellation's fee and whether it refunds those charged; on any other
- * those of quote_details, each in the table's order, but whether a quote that can only be a renewal
- * (`renews`) is one. The reference and what the window asks for are
+ * those of quote_details, each in the table's order, but whether one that `renews` is a renewal.
+ * The reference and what the window asks for are
  * required. What quote_details holds of a change is its policy's, so its window asks for none of it.
  */
 export function windowFields(form: FormSpec, kind: TransactionType, renews = false): ShownField[] {
@@ -175,9 +175,6 @@ export function windowFields(form: FormSpec, kind: TransactionType, renews = fal
 
 /** The window is a renewal's that has not said which reference it goes under. */
 export const asksReference = (shown: Pick<NewQuoteWindow, "source" | "continues">): boolean => shown.source?.relation === "renewal" && shown.continues === null
-
-/** Whether what the window makes is of a term after its reference's first: a renewal that continues it, or an alternative of one. */
-export const windowRenews = (shown: Pick<NewQuoteWindow, "continues" | "laterTerm">): boolean => shown.continues === true || shown.laterTerm
 
 /** Whether the window cancels its policy from inception, whose date is then the inception's. */
 export const windowInception = (shown: Pick<NewQuoteWindow, "kind" | "transaction">): boolean => fromInception({ ...shown.transaction, [ENTRY_DETAILS.transaction_type]: shown.kind })
@@ -276,7 +273,7 @@ function opened(title: string, base: Values, source: QuoteSource | null, address
     base,
     source,
     continues: null,
-    laterTerm: false,
+    renews: false,
     continueBlock: null,
     dropped: [],
     error: null,
@@ -383,7 +380,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         continues: kept.source?.relation === "renewal" ? (kept.source.continues ?? false) : null,
         kind: kept.kind,
         earliest: kept.earliest,
-        laterTerm: kept.laterTerm,
+        renews: kept.renews,
         details: typedDetails(kept.values),
         transaction: typedTransaction(kept.values, kept.kind),
         kept,
@@ -432,8 +429,8 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             source: change === null ? source : { ...source, content_version: quote.content_version },
             kind,
             earliest: kind === "quote" ? null : quote.earliest,
-            laterTerm: relation === "alternative" && inLaterTerm(quote),
-            continueBlock: nextBound(quote),
+            renews: relation === "renewal" || (relation === "alternative" && isRenewed(quote)),
+            continueBlock: continueBlock(quote),
             base,
             details: typedDetails(base),
             transaction: change === null ? typedTransaction(base, kind) : change === "mta" ? { [ENTRY_DETAILS.rates_basis]: RATES_BASES[0] } : startingTransaction(useAppStore.getState().form, change),
@@ -484,7 +481,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
       const { form, revision, release } = useAppStore.getState()
       if (shown === null || shown.status !== "editing" || form === null || release === null) return
       if (windowBlock(shown) !== null || asksReference(shown)) return
-      if (Object.keys(windowProblems(form, windowFields(form, shown.kind, windowRenews(shown)), shown)).length > 0) {
+      if (Object.keys(windowProblems(form, windowFields(form, shown.kind, shown.renews), shown)).length > 0) {
         update({ checked: true })
         return
       }
@@ -499,7 +496,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         source: shown.source,
         kind: shown.kind,
         earliest: shown.earliest,
-        laterTerm: shown.laterTerm,
+        renews: shown.renews,
         title: shown.title,
       }
       await send(creation)

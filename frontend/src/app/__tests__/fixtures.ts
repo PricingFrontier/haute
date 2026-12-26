@@ -100,6 +100,10 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     term: 1,
     bound_option: overrides.stage === "bound" ? (overrides.option ?? 1) : null,
     current_option: stands ? (overrides.option ?? 1) : null,
+    taken_by: null,
+    // As the server reads it of a renewal; what is made from one names it itself.
+    renewed_from_reference: overrides.relation === "renewal" ? (overrides.source_reference ?? null) : null,
+    renewed_from_option: overrides.relation === "renewal" ? (overrides.source_option ?? null) : null,
     previous_ends: null,
     next_bound: null,
     earliest: null,

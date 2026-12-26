@@ -637,6 +637,24 @@ def test_a_new_quote_is_made_under_the_reference_the_underwriter_keyed(page: Pag
     assert "It takes the reference of the quote it is" in named.json()["detail"]["message"]
 
 
+def test_a_reference_is_keyed_again_once_the_quote_that_had_it_is_archived(page: Page) -> None:
+    quote = page.create(reference="ABC-1").json()["quote"]
+    put_by = page.change(quote, "archive").json()["quote"]
+    assert (put_by["archived"], put_by["taken_by"]) == (True, None)
+
+    again = page.create(reference="ABC-1")
+
+    assert again.status_code == 200, again.text
+    assert again.json()["quote"]["label"] == "ABC-1/2"
+    opened = page.client.get(address(put_by), headers=ANA).json()["quote"]
+    assert opened["taken_by"] == 2
+    refused = page.change(put_by, "restore")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_code"] == "quote_locked"
+    assert "ABC-1 is now used by ABC-1/2" in refused.json()["detail"]["message"]
+    assert page.create(reference="ABC-1").json()["detail"]["label"] == "ABC-1/2"
+
+
 @pytest.mark.parametrize(
     ("reference", "message"),
     [
@@ -975,7 +993,12 @@ def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> 
             **{"final_by": None, "final_at": None, "locked_by": None, "locked_at": None},
         }
         other = elsewhere.json()["quote"]["reference"]
-        assert policy["renewed_to"] == [{"reference": other, "source_option": 1, "archived": False}]
+        assert policy["renewed_to"] == [{"reference": other, "source_option": 1}]
+        renewals = (renewed.json()["quote"], elsewhere.json()["quote"], policy["entries"][1])
+        assert [
+            (each["renewed_from_reference"], each["renewed_from_option"]) for each in renewals
+        ] == [(reference, 1)] * 3
+        assert policy["entries"][0]["renewed_from_reference"] is None
 
 
 def test_a_reference_the_app_keeps_nothing_under_is_not_found(page: Page) -> None:

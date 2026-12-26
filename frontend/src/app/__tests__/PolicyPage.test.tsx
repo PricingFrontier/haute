@@ -172,7 +172,7 @@ describe("PolicyPage", () => {
     expect(screen.getByTestId("policy-head")).toHaveTextContent("Quote name Fleet")
   })
 
-  it("dates each term by what it stands at, and by one archived only when all are", async () => {
+  it("dates each term by what stands of it on the screen, the options or the archive", async () => {
     const dated = (option_: number, year: number, more: Partial<WorkbenchAppPolicyQuote> = {}) =>
       option({ option: option_, saved_at: `2026-0${option_}-01T09:00:00Z`, ...more }, { inception_date: `${year}-01-01`, expiry_date: `${year}-12-31` })
     const dates = (year: number) => `${dayText(`${year}-01-01`)} to ${dayText(`${year}-12-31`)}`
@@ -182,6 +182,7 @@ describe("PolicyPage", () => {
 
     expect(screen.getByTestId("term-1")).toHaveTextContent(`Term 1${dates(2026)}`)
     press("Archive (3)")
+    expect(screen.getByTestId("term-1")).toHaveTextContent(`Term 1${dates(2028)}`)
     expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dates(2029)}`)
   })
 
@@ -201,13 +202,34 @@ describe("PolicyPage", () => {
 
   it("links the policies a term was renewed from and to, each to its own page", async () => {
     const first = option({ stage: "bound", relation: "renewal", source_reference: "OLD 7", source_option: 1 })
-    await show(policyOf([first], { renewed_to: [{ reference: "ABC-9", source_option: 1, archived: false }, { reference: "ABC-10", source_option: 1, archived: true }] }))
+    await show(policyOf([first], { renewed_to: [{ reference: "ABC-9", source_option: 1 }, { reference: "ABC-10", source_option: 1 }] }))
 
     expect(screen.getAllByRole("link").map((link) => [link.textContent?.trim(), link.getAttribute("href")])).toEqual(
       expect.arrayContaining([["OLD 7", "/policies/OLD%207"], ["ABC-9", "/policies/ABC-9"], ["ABC-10", "/policies/ABC-10"]]),
     )
     fireEvent.click(screen.getByRole("link", { name: "OLD 7" }))
     expect(window.location.pathname).toBe("/policies/OLD%207")
+  })
+
+  it("keeps an archived quote and one made under its reference since apart, each said of its own screen alone", async () => {
+    const put = option({ archived: true, taken_by: 2, relation: "renewal", source_reference: "OLD-7", source_option: 1 }, { insured: "Bode", inception_date: "2025-01-01", expiry_date: "2025-12-31" })
+    await show(policyOf([put, option({ option: 2 })], { leads: 2 }))
+    const page = () => within(screen.getByTestId("policy-page"))
+
+    expect(tables()).toEqual([["Term 1", 1]])
+    expect(row("ABC-1/2")).toBeInTheDocument()
+    expect(screen.getByTestId("term-1")).toHaveTextContent(`Term 1${dayText("2026-01-01")}`)
+    expect(page().queryByRole("link")).toBeNull()
+
+    press("Archive (1)")
+    // The head names who has the reference now, the row who it was for before.
+    expect(screen.getByTestId("policy-head")).toHaveTextContent("Insured Acme")
+    expect(within(row("ABC-1/1")).getByText("Bode")).toBeInTheDocument()
+    expect(screen.getByTestId("term-1")).toHaveTextContent(`Term 1${dayText("2025-01-01")}`)
+    expect(page().getByRole("link", { name: "OLD-7" })).toBeInTheDocument()
+    const restore = within(row("ABC-1/1")).getByRole("button", { name: "Restore ABC-1/1" })
+    expect(restore).toBeDisabled()
+    expect(restore).toHaveAttribute("title", "Restore: ABC-1 is now used by ABC-1/2")
   })
 
   it("links no policy for a renewal that continues it", async () => {
@@ -292,7 +314,7 @@ describe("PolicyPage", () => {
     expect((await at(option({ ...priced, stage: "not_taken_up", bound_option: 2, current_option: 2 })))[3]).toBe("ABC-1/2 is bound already")
   })
 
-  it("dates a term by an option still open before one that is closed, and one archived last", async () => {
+  it("dates a term by an option still open before one that is closed, and by none archived", async () => {
     const dated = (at: number, day: string, over: Partial<WorkbenchAppQuote>) => option({ option: at, saved_at: `2026-10-1${at}T09:00:00+00:00`, ...over }, { inception_date: day })
     const [open, closed, archived] = [dated(1, "2026-01-01", {}), dated(2, "2026-02-02", { stage: "declined" }), dated(3, "2026-03-03", { archived: true })]
     const from = async (entries: WorkbenchAppQuote[]) => {
@@ -335,19 +357,16 @@ describe("PolicyPage", () => {
 
     const mta = changeQuote({ option: 2, current_option: 1, source_option: 1 }, "mta")
     const renewal = option({ option: 2, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 1 })
-    for (const [why, archived, renewed_to] of [
-      ["Archive ABC-1/2 first", mta, []],
-      ["Archive ABC-1/2 first", renewal, []],
-      // Bound or not, which the policy it was renewed from does not know.
-      ["Renewed to R-1", null, [{ reference: "R-1", source_option: 1, archived: false }]],
-    ] as const) {
-      for (const put of [false, true]) {
-        const beside = archived === null ? [] : [{ ...archived, archived: put }]
-        const shown = await show(policyOf([BOUND, ...beside], { renewed_to: renewed_to.map((each) => ({ ...each, archived: put })) }))
-        expect(whyOff("ABC-1/1", "Undo bind")).toBe(put ? null : why)
+    for (const beside of [mta, renewal]) {
+      for (const archived of [false, true]) {
+        const shown = await show(policyOf([BOUND, { ...beside, archived }]))
+        expect(whyOff("ABC-1/1", "Undo bind")).toBe(archived ? null : "Archive ABC-1/2 first")
         shown.unmount()
       }
     }
+    // Bound or not, which the policy it was renewed from does not know: a renewal archived is none.
+    await show(policyOf([BOUND], { renewed_to: [{ reference: "R-1", source_option: 1 }] }))
+    expect(whyOff("ABC-1/1", "Undo bind")).toBe("Renewed to R-1")
   })
 
   it("makes an MTA of an entry in the window over the page", async () => {

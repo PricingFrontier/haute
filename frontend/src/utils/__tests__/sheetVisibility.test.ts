@@ -324,15 +324,15 @@ describe("lockedColumns", () => {
     ["a quote", entry("quote")],
     ["an MTA", entry("mta")],
     ["a cancellation from inception", entry("cancellation", { cancelled_from_inception: true })],
-  ])("says of %s in a term after its reference's first alone that it is a renewal", (_name, values) => {
-    const [first, later] = [lockedColumns(form, values), lockedColumns(form, values, true)]
+  ])("says of %s whose term Renew made that it is a renewal", (_name, values) => {
+    const [other, renewed] = [lockedColumns(form, values), lockedColumns(form, values, true)]
 
-    expect([...later].filter((key) => !first.has(key))).toEqual(first.has(renewal) ? [] : [renewal])
-    expect(later.has(renewal)).toBe(true)
-    expect([...first].filter((key) => !later.has(key))).toEqual([])
+    expect([...renewed].filter((key) => !other.has(key))).toEqual(other.has(renewal) ? [] : [renewal])
+    expect(renewed.has(renewal)).toBe(true)
+    expect([...other].filter((key) => !renewed.has(key))).toEqual([])
     // One set for the same schema and kind of entry, so the sheets draw nothing again for it.
-    expect([lockedColumns(form, values), lockedColumns(form, values, true)]).toEqual([first, later])
-    expect(lockedColumns(form, values, true)).toBe(later)
+    expect([lockedColumns(form, values), lockedColumns(form, values, true)]).toEqual([other, renewed])
+    expect(lockedColumns(form, values, true)).toBe(renewed)
   })
 })
 

@@ -34,7 +34,7 @@ To find a policy:
 
 **Open** opens the policy's page; clicking the row itself opens nothing.
 
-**Archive**, the box, puts away a reference still at **Draft**, with every option under it. You can undo it from the message it shows, or press **Archived**, open it and press **Restore**. It is greyed out, saying why, once anything under the reference is final or bound.
+**Archive**, the box, puts away a reference still at **Draft**, with every option under it, and a [new quote](#new-quote) can then use the reference. You can undo it from the message it shows, or press **Archived**, open it and press **Restore**. It is greyed out, saying why, once anything under the reference is final or bound.
 
 ## The policy's page
 
@@ -52,7 +52,7 @@ A blue border marks the row the policy now stands at: the bound quote or, once i
 Each has these buttons and an **Actions** menu:
 
 - **Copy link**, the chain, copies the quote's address.
-- **Archive**, the box, moves the quote off this screen and into the policy's archive; it opens read only until restored. To get it back, undo it from the message it shows, or press **Archive** at the top of the page and then **Restore** on its row. **Back** returns to the quotes in use. A bound quote and an actioned change can't be archived.
+- **Archive**, the box, moves the quote off this screen and into the policy's archive; it opens read only until restored. To get it back, undo it from the message it shows, or press **Archive** at the top of the page and then **Restore** on its row. **Back** returns to the quotes in use. A bound quote and an actioned change can't be archived. If a new quote has used the reference since, archive that one before you restore this one.
 - **Read** opens the quote to look at it, changing nothing.
 - **Edit** opens it to work on it. One person edits a quote at a time: **Edit** on a quote someone else is editing says who, and **Read** still opens it. A quote is free again as its editor leaves it, or a few minutes after their page closes.
 
@@ -68,7 +68,7 @@ The **Actions** menu holds the rest of what you do to a quote. It is the same li
 | **Action** | On an MTA or a cancellation at **Quote**: makes the change to the policy ([MTAs and cancellations](#mtas-and-cancellations)) |
 | **Amend** | On a bound quote or an actioned MTA: changes its details without changing the premium ([Amending a bound quote](#amending-a-bound-quote)) |
 | **Undo bind**, **Undo action** | Takes a bound quote back to **Final**, or an actioned change back to **Quote** |
-| **Renew** | Opens the window to [renew](#renewing-a-policy) the quote, with **is_renewal** ticked. Once an option of the term is [bound](#binding-a-quote), only the policy as it now stands can be renewed |
+| **Renew** | Opens the window to [renew](#renewing-a-policy) the quote. Once an option of the term is [bound](#binding-a-quote), only the policy as it now stands can be renewed |
 | **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it. Greyed out while an option of the term is bound. An alternative of an MTA is another MTA of the same policy |
 | **MTA**, **Cancel policy** | Make a [mid-term adjustment or a cancellation](#mtas-and-cancellations) of a bound policy |
 
@@ -78,7 +78,7 @@ A quote made from another is linked to it.
 
 **New quote** (or `N`) on the Quotes page opens a window over the list asking for the quote's reference and the quote details your underwriters type: its name, insured, broker, inception and expiry dates, and whether it is a renewal. They are labelled and checked as on the sheets, and start with the columns' defaults.
 
-- The reference is up to 40 characters, without `/` (which the app puts before the option), and isn't `.` or `..`. It is kept as you key it, so `ABC-1` and `abc-1` are two references. A reference already in use is refused, naming the quote that holds it, with **Open it**.
+- The reference is up to 40 characters, without `/` (which the app puts before the option), and isn't `.` or `..`. It is kept as you key it, so `ABC-1` and `abc-1` are two references. A reference already in use is refused, naming the quote that holds it, with **Open it**. Once every quote under a reference is archived you can use it again, and the new quote is its next option (`ABC-1/2` after `ABC-1/1`).
 - The quote's name must be keyed too, as it can't be changed once the quote is made. Any other detail the analyst made required can be left empty here: the quote asks for it when it is marked final.
 - **Create** makes the quote, a **Draft** holding what you keyed, and opens it. One left with nothing more typed stays a **Draft** until archived.
 - **Cancel** or Escape closes the window and makes nothing.
@@ -174,7 +174,7 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 - The Quotes page lists the policy by the term it is in, and moves on to the renewal the day it begins.
 - **To extend a policy,** renew it under its own reference from the day after its [last day of cover](schema.md#when-cover-ends), for the extra days, and check that the premium is for those days alone. A bound policy's own dates can't be changed.
 - A renewal under a new reference is linked both ways: **Renewed to** on the old policy's page and **Renewed from** on the new one's.
-- **is_renewal** stays ticked on a renewal that keeps the reference. On one under a new reference you can untick it.
+- **is_renewal** is ticked on every quote made with **Renew**, and on any option or change made from it. It can't be unticked.
 
 ### Putting a mistake right
 
@@ -182,14 +182,13 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 |---|---|
 | A detail of a draft is wrong | Type over it |
 | The quote's name is wrong | Press **Create alternative**, key the right name, and archive the wrong one |
-| The reference is wrong | Archive the quote, and make it again under the right one. An archived quote keeps its reference, so no new quote can take it |
-| A renewal was started with **New quote** | Tick **is_renewal**. To link it to the policy it renews as well, archive it and press **Renew** on that policy, under the policy's reference or one no quote has had |
-| New business was started with **Renew**, under **Continue** | Archive it, and start again with **New quote** |
-| New business was started with **Renew**, under a new reference | Untick **is_renewal**. The quote keeps the reference you keyed, and still says which policy it was renewed from |
+| The reference is wrong | Archive the quote, and make it again under the right one. The wrong reference is free for another quote |
+| A renewal was started with **New quote** | Tick **is_renewal**. To link it to the policy it renews as well, archive it and press **Renew** on that policy instead. You can key the same reference again |
+| New business was started with **Renew** | Archive it, and start again with **New quote**. If you keyed a new reference for it, you can key the same one again |
 | A quote was marked final, declined or not taken up by mistake | **Reopen** |
 | A quote was bound, or a change actioned, by mistake | **Undo bind** or **Undo action** |
 
-For an underwriter to tick or untick **is_renewal** on a quote, one of your sheets has to show it.
+For an underwriter to tick **is_renewal** on a quote already made, one of your sheets has to show it.
 
 ### Amending a bound quote
 

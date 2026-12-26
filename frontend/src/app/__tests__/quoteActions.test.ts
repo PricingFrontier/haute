@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import type { FormSpec, WorkbenchAppQuote } from "../../api/types"
 import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
-import { archiveBlock, bindBlock, madeBlock, quoteKind, restoreBlock, undoBlock, underSource, type Relation } from "../quoteActions"
+import { archiveBlock, bindBlock, continueBlock, madeBlock, quoteKind, restoreBlock, undoBlock, underSource, type Relation } from "../quoteActions"
 import { appQuote, changeQuote, policyOf } from "./fixtures"
 
 const RELATIONS: readonly Relation[] = ["duplicate", "renewal", "alternative", "mta", "cancellation"]
@@ -19,6 +19,11 @@ describe("madeBlock", () => {
   it.each([
     ["a draft", policy(), { mta: "Bind it first", cancellation: "Bind it first" }],
     ["a final quote", policy({ stage: "final" }), { mta: "Bind it first", cancellation: "Bind it first" }],
+    [
+      "an archived quote whose reference another has",
+      policy({ archived: true, taken_by: 2 }),
+      { alternative: "ABC-1 is now used by ABC-1/2", mta: "Bind it first", cancellation: "Bind it first" },
+    ],
     ["the bound option", policy({ stage: "bound" }), { alternative: "ABC-1/1 is bound" }],
     [
       "another option than the bound one",
@@ -64,14 +69,19 @@ describe("restoreBlock", () => {
     ["a renewal of an option no longer bound", [renewed({ option: 2, source_option: 1 }), policy({ stage: "final" })], null],
     [
       "an alternative of a renewal of an MTA undone since",
-      [renewed({ option: 4, relation: "alternative", source_option: 3 }), policy({ stage: "bound" }), changeQuote(), renewed()],
+      [renewed({ option: 4, relation: "alternative", source_option: 3, renewed_from_reference: "ABC-1", renewed_from_option: 2 }), policy({ stage: "bound" }), changeQuote(), renewed()],
       "ABC-1/2 was undone: action it first",
     ],
-    ["a renewal of another reference", [renewed({ option: 1, source_reference: "XYZ-2", source_option: 1 })], null],
+    ["a renewal of another reference", [renewed({ option: 1, source_reference: "XYZ-2" }), changeQuote()], null],
+    ["one whose reference another quote has", [policy({ archived: true, taken_by: 2 }), policy({ option: 2 })], "ABC-1 is now used by ABC-1/2"],
   ])("says of %s what it needs first", (_what, quotes, why) => {
-    const { entries, reference } = policyOf(quotes)
-    expect(restoreBlock(entries[0], { reference, entries })).toBe(why)
+    const { entries } = policyOf(quotes)
+    expect(restoreBlock(entries[0], entries)).toBe(why)
   })
+})
+
+it("continues a reference while no other quote has it and its next term is not bound", () => {
+  expect([policy(), policy({ taken_by: 2 }), policy({ stage: "bound", next_bound: 3 })].map(continueBlock)).toEqual([null, "ABC-1 is now used by ABC-1/2", "ABC-1/3 is bound for the next term"])
 })
 
 it("undoes the current version alone, and archives none that a policy stands by", () => {

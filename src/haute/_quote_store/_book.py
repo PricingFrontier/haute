@@ -3,9 +3,11 @@ own tables, what was done to it in ``haute_activity``, and everything under one 
 Quotes page's list of references is ``_policy_list``'s.
 
 A quote is identified by its reference and option. A new quote, a duplicate and a renewal take
-the reference the underwriter keys and option 1; an alternative, an MTA, a cancellation and a
-renewal that continues its source's reference take that and the next option under it. What is under
-a reference is in terms, the periods of its policy in order: a continued renewal is in the term
+the reference the underwriter keys, one nothing in use is under: option 1, or, where every quote
+under it is archived, the option after them. An alternative, an MTA, a cancellation and a
+renewal that continues its source's reference take that and the next option under it. So all that is
+not archived under a reference was made from one quote, the one that took it (:func:`_origins`), and
+is in terms, the periods of its policy in order: a continued renewal is in the term
 after its source's. A quote is ``draft``, which takes saves, ``final``, which takes none until it is
 reopened as a draft, or ``bound``, the policy as it was sold, one of a term's options, which takes
 none until the bind is undone. One that will not be bound is closed, ``declined`` or
@@ -27,6 +29,7 @@ option 1 row, so of two at once the second reads what the first wrote.
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import unicodedata
@@ -143,7 +146,7 @@ from haute._workbench_form import (
     entry_type,
     kept_whole,
     managed_details,
-    term_details,
+    renewal_details,
     typed_on,
     untyped_inputs,
 )
@@ -306,6 +309,15 @@ class AppQuote:
     #: The option its term stands at, bound or the newest actioned, itself among them; None while
     #: none is bound.
     current_option: int | None
+    #: The option of the quote that took its reference, which it was made from: itself, or that of
+    #: the first of those it comes from under it.
+    start: int
+    #: The option of another in use under its reference, which took it once this one and all that
+    #: was under it with it were archived; None while none is.
+    taken_by: int | None
+    #: The quote its term was renewed from, by its reference and option, whichever option of the
+    #: term it is and whatever change of it; None where no Renew made the term.
+    renewed_from: tuple[str, int] | None
     #: The day, as ISO text, the term before its own ends, its expiry or its cancellation's; None
     #: in the first term, and while that one has none bound.
     previous_ends: str | None
@@ -361,14 +373,53 @@ class _Version:
 
 
 @dataclass(frozen=True, slots=True)
+class _Origin:
+    """Where an entry comes from: the option of the quote that took its reference
+    (:attr:`AppQuote.start`), and what its own term, and that quote, were renewed from, each by
+    reference and option, None where no Renew made it."""
+
+    start: int
+    renewed: tuple[str, int] | None
+    start_renewed: tuple[str, int] | None
+
+
+def _origins(entries: Iterable[Row[Any]]) -> dict[int, _Origin]:
+    """Where each of the *entries* of one reference, in the order of their options, comes from, by
+    its option. One is made under its source's reference by its relation, or, a renewal, by being in
+    a term after the first; any other took the reference as it was made."""
+    found: dict[int, _Origin] = {}
+    for entry in entries:
+        option, relation = int(entry.quote_option), entry.source_relation
+        renewed = None
+        if relation == "renewal":
+            renewed = (entry.source_reference, int(entry.source_option))
+        under = relation in UNDER_SOURCE or int(entry.term or 1) > 1
+        source = found.get(int(entry.source_option or 0)) if under else None
+        found[option] = (
+            _Origin(option, renewed, renewed)
+            if source is None
+            else replace(source, renewed=renewed or source.renewed)
+        )
+    return found
+
+
+def _first_in_use(entries: Iterable[Row[Any]]) -> Row[Any] | None:
+    """The first of *entries* that is not archived; None while all are."""
+    return next((entry for entry in entries if not entry.archived), None)
+
+
+@dataclass(frozen=True, slots=True)
 class _Policies:
     """What a quote's own row does not say of it: by reference and term, the versions of the
     policy in that term, in the order they came to be, which is their options', each made of the one
-    before it, so the newest is the one no other was made of; and by reference and option how
-    many amendments it has had."""
+    before it, so the newest is the one no other was made of; by reference and option how
+    many amendments it has had; by reference where each entry under it comes from; and by
+    reference the first option not archived, each of which goes back to the one start."""
 
     versions: Mapping[tuple[str, int], Sequence[_Version]]
     amended: Mapping[tuple[str, int], int]
+    origins: Mapping[str, Mapping[int, _Origin]]
+    in_use: Mapping[str, int]
 
     def agree(self, quotes: Iterable[AppQuote]) -> bool:
         """Whether each of *quotes*, its row read by another statement, is at a stage of a version
@@ -429,12 +480,11 @@ class QuotePage:
 
 @dataclass(frozen=True, slots=True)
 class RenewedTo:
-    """A reference a policy was renewed to, which of its entries, by its option, and whether every
-    entry under it is archived."""
+    """A reference a policy was renewed to, in use as that renewal, and which of the policy's
+    entries was, by its option."""
 
     reference: str
     source_option: int
-    archived: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -779,7 +829,7 @@ class QuoteBook:
         identity, what it is, who it is with, whether archived and its stage as it has them, what
         its type is not typed in empty, when it was made and by whom, its name as it was made,
         an MTA's or a cancellation's policy dates as the version it changes has them, that it is a
-        renewal in a term after its reference's first (:func:`term_details`), when it was
+        renewal where its term was made with Renew (:func:`renewal_details`), when it was
         changed and by whom, and the Haute version the app runs."""
         kept = VERSION_DETAILS if quote.kind != "quote" else ("quote_name",)
         return {
@@ -788,7 +838,7 @@ class QuoteBook:
             "assignee": quote.assignee,
             "archived": quote.archived,
             "stage": quote.stage,
-            **term_details(quote.term),
+            **renewal_details(_renews(quote)),
             **self._stamped(quote.kind, at, actor),
             **{
                 name: quote.details.get(name)
@@ -806,7 +856,7 @@ class QuoteBook:
             "archived": False,
             # The type quote starts at draft; an MTA or a cancellation, at the stage quote.
             "stage": "draft" if made.kind == "quote" else "quote",
-            **term_details(made.term),
+            **renewal_details(made.renews),
             **self._stamped(made.kind, at, actor),
             "created_date": _day(at),
             "created_by": actor,
@@ -1070,8 +1120,8 @@ class QuoteBook:
         return _replaced(quote, extras)
 
     def _policies(self, connection: Connection, references: Collection[str]) -> _Policies:
-        """The versions of each term of each of *references* that has one bound, and how many
-        amendments each of their quotes has had. Each read by a statement of its own, never
+        """What the entries under each of *references* say of each other, and how many
+        amendments each of them has had. Each read by a statement of its own, never
         beside a quote's row: a SQL Server whose reads lock would hold the row as it waited for
         its sibling, and a write of the reference wait the other way round."""
         activity = self._activity
@@ -1087,21 +1137,22 @@ class QuoteBook:
         held = connection.execute(
             select(
                 reference,
-                details.c.quote_option,
+                *self._origin_columns(),
                 details.c.stage,
-                details.c.term,
-                details.c.source_relation,
+                details.c.archived,
                 details.c.content_version,
                 details.c.inception_date,
                 details.c.expiry_date,
                 # Under the name the rules of a version's days read it by.
                 details.c.change_date.label("effective_date"),
             )
-            .where(reference.in_(sorted(references)), details.c.stage.in_(LOCKED_STAGES))
+            .where(reference.in_(sorted(references)))
             .order_by(reference, details.c.quote_option)
-        )
+        ).all()
         versions: dict[tuple[str, int], list[_Version]] = {}
         for row in held:
+            if row.stage not in LOCKED_STAGES:
+                continue
             ends = row.effective_date if row.source_relation == "cancellation" else row.expiry_date
             versions.setdefault((row[0], int(row.term or 1)), []).append(
                 _Version(
@@ -1112,7 +1163,22 @@ class QuoteBook:
                     ends=None if ends is None else ends.isoformat(),
                 )
             )
-        return _Policies(versions, amended)
+        entries = {of: list(rows) for of, rows in itertools.groupby(held, key=lambda row: row[0])}
+        return _Policies(
+            versions,
+            amended,
+            {of: _origins(rows) for of, rows in entries.items()},
+            {
+                of: int(used.quote_option)
+                for of, rows in entries.items()
+                if (used := _first_in_use(rows)) is not None
+            },
+        )
+
+    def _origin_columns(self) -> list[Any]:
+        """The columns :func:`_origins` reads of an entry."""
+        names = (QUOTE_OPTION, "term", "source_reference", "source_option", "source_relation")
+        return [self._details.c[name] for name in names]
 
     def _last(
         self, connection: Connection, reference: str, option: int, action: str
@@ -1134,8 +1200,13 @@ class QuoteBook:
         mapping = row._mapping
         reference, option = mapping[self._reference], int(mapping["quote_option"])
         term = int(mapping["term"] or 1)
+        origins, used = policies.origins[reference], policies.in_use.get(reference)
+        origin = origins[option]
+        taken = None if used is None or origins[used].start == origin.start else used
+        # The versions are of what is in use, so none of them is of a quote it was taken from.
         before, held, after = (
-            policies.versions.get((reference, at), ()) for at in (term - 1, term, term + 1)
+            () if taken is not None else policies.versions.get((reference, at), ())
+            for at in (term - 1, term, term + 1)
         )
         contents = int(mapping["content_version"] or 0)
         relation = mapping["source_relation"]
@@ -1181,6 +1252,9 @@ class QuoteBook:
             term=term,
             bound_option=next((v.option for v in held if v.stage == "bound"), None),
             current_option=held[-1].option if held else None,
+            start=origin.start,
+            taken_by=taken,
+            renewed_from=origin.renewed,
             previous_ends=before[-1].ends if before else None,
             next_bound=next((v.option for v in after if v.stage == "bound"), None),
             earliest=(
@@ -1317,26 +1391,7 @@ class QuoteBook:
                     for entry in entries
                     if entry.details.get(QUOTE_DETAILS_CHECKED) is False
                 }
-                renewed = connection.execute(
-                    select(details.c[self._reference], details.c.source_option)
-                    .where(
-                        details.c.source_reference == reference,
-                        details.c.source_relation == "renewal",
-                        details.c.quote_option == 1,
-                    )
-                    .order_by(details.c[self._reference])
-                ).all()
-                # Asked of the references found, as an Undo asks (:meth:`_refuse_undo`).
-                in_use: set[str] = set(
-                    connection.execute(
-                        select(details.c[self._reference]).where(
-                            details.c[self._reference].in_([made[0] for made in renewed]),
-                            details.c.archived == false(),
-                        )
-                    ).scalars()
-                    if renewed
-                    else ()
-                )
+                renewed = self._renewed_to(connection, reference)
                 versions = {
                     int(held.quote_option): int(held.quote_version)
                     for held in connection.execute(
@@ -1352,9 +1407,7 @@ class QuoteBook:
                     entries=entries,
                     failing=failing,
                     leads=next(option for option, stands in standings.items() if stands.leads),
-                    renewed_to=[
-                        RenewedTo(made[0], int(made[1]), made[0] not in in_use) for made in renewed
-                    ],
+                    renewed_to=[RenewedTo(used[0], option) for option, used in renewed],
                 )
         raise QuoteStoreError("The policy kept changing while it was read: open it again.")
 
@@ -1523,9 +1576,9 @@ class QuoteBook:
         over them, written at *at*, with what it holds as written; made from *source* when
         given. An alternative, an MTA, a cancellation and a renewal that continues take their
         source's reference and the next option under it and name no *reference*; any other quote
-        takes *reference*
-        (:func:`check_reference`) and option 1, refused (:class:`ReferenceTakenError`) when another
-        quote holds it. What *source* can be made into goes by its stage and the versions of its
+        takes *reference* (:func:`check_reference`), refused (:class:`ReferenceTakenError`) while a
+        quote under it is not archived, and option 1, or the one after those that are.
+        What *source* can be made into goes by its stage and the versions of its
         policy (:meth:`_made_of`). Repeated with *operation*'s key, it answers the quote that key
         made as it stands and writes nothing."""
         _check_operation(operation)
@@ -1540,7 +1593,7 @@ class QuoteBook:
         try:
             if keyed is not None:
                 # Before the source is held: two quotes each made under the other's reference
-                # would each hold one and wait to read the other.
+                # would each hold one and wait for the other.
                 with self._engine.connect() as connection:
                     self._refuse_taken(connection, keyed)
             with writing(self._engine) as connection:
@@ -1577,16 +1630,22 @@ class QuoteBook:
         source: Source | None,
     ) -> OpenQuote:
         """The new quote written on *connection*, which holds its source's reference when it
-        has one: under *keyed*, found free, and option 1, or, keyed none, under its source's
-        reference and the next option. A change of a policy is refused, naming each, when a check
+        has one: under *keyed*, which nothing in use is under, or, keyed none, under its source's
+        reference, and the next option. A change of a policy is refused, naming each, when a check
         of its date, its reason or its fee fails."""
         self._check_tables(connection)
-        made = _Made("quote", None, 1) if source is None else self._made_of(connection, source)
+        new = _Made("quote", None, 1, renews=False)
+        made = new if source is None else self._made_of(connection, source)
         relation = None if source is None else source.relation
         source = made.source
         if keyed is None:
             assert source is not None
             reference = source.reference
+            option = self._next_option(connection, reference)
+        elif self._hold_one(connection, keyed):
+            # Taken before: held, so that nothing under it comes back into use beside this one.
+            self._refuse_taken(connection, keyed)
+            reference = keyed
             option = self._next_option(connection, reference)
         else:
             reference = keyed
@@ -1855,9 +1914,13 @@ class QuoteBook:
         )
 
     def _refuse_taken(self, connection: Connection, reference: str) -> None:
+        """Refuse a new quote *reference* while one under it is not archived, naming the first."""
         held = connection.execute(
             select(self._details.c[self._reference], self._details.c.quote_option)
-            .where(self._details.c[self._reference] == reference)
+            .where(
+                self._details.c[self._reference] == reference,
+                self._details.c.archived == false(),
+            )
             .order_by(self._details.c.quote_option.asc())
             .limit(1)
         ).one_or_none()
@@ -1891,9 +1954,11 @@ class QuoteBook:
         other reads. Refused, naming the quote asked for, *option*'s, when there is none.
 
         With *renewal*, the reference this one was renewed from is held too, for a rule that reads
-        both (:meth:`_refuse_undone`), and before it: a reference is only ever renewed from one made
-        before it, and an Undo holds the earlier as it reads the later. Which it is is read holding
-        neither, as nothing changes what a quote was made from."""
+        both (:meth:`_refuse_undone`), and before it, as an Undo holds the one renewed while it
+        reads what it was renewed to. Which it is is read holding neither, as nothing changes what
+        a quote was made from. A creation holds the reference it takes again after its source's, so
+        two at once can each hold what the other waits for: the database ends one, to be run
+        again."""
         if renewal:
             for earlier, _ in self._renewals(connection, reference, option):
                 if earlier != reference:
@@ -1913,31 +1978,58 @@ class QuoteBook:
         self, connection: Connection, reference: str, option: int
     ) -> dict[tuple[str, int], str]:
         """The quotes that *option* of *reference* rests on as a renewal, by their reference and
-        option, each with what was renewed from it: the quote itself, or the option it is an
-        alternative of, and its whole reference, whatever its term, from what option 1 was. An
-        Undo of any is refused while the quote is in use (:meth:`_refuse_undo`). No option but the
-        first is renewed from another reference."""
+        option, each with what was renewed from it: its own term, said as the option, and the quote
+        that took its reference, whatever its term, said as the reference. An
+        Undo of any is refused while the quote is in use (:meth:`_refuse_undo`)."""
         details = self._details
-        made = {
-            int(row.quote_option): row
-            for row in connection.execute(
-                select(
-                    details.c.quote_option,
-                    details.c.source_reference,
-                    details.c.source_option,
-                    details.c.source_relation,
-                ).where(details.c[self._reference] == reference)
-            )
-        }
+        entries = connection.execute(
+            select(*self._origin_columns())
+            .where(details.c[self._reference] == reference)
+            .order_by(details.c.quote_option)
+        )
+        origin = _origins(entries).get(option)
         found: dict[tuple[str, int], str] = {}
-        for renewed, at in (
-            (identity_label(reference, option), made.get(option)),
-            (reference, made.get(1)),
-        ):
-            while at is not None and at.source_relation == "alternative":
-                at = made.get(int(at.source_option))
-            if at is not None and at.source_relation == "renewal":
-                found.setdefault((at.source_reference, int(at.source_option)), renewed)
+        if origin is not None:
+            for source, renewed in (
+                (origin.renewed, identity_label(reference, option)),
+                (origin.start_renewed, reference),
+            ):
+                if source is not None:
+                    found.setdefault(source, renewed)
+        return found
+
+    def _renewed_to(
+        self, connection: Connection, reference: str, option: int | None = None
+    ) -> list[tuple[int, Row[Any]]]:
+        """What the entries of *reference*, or its *option* alone, were renewed to under another
+        reference: for each that is in use, by its reference, the option renewed and the first entry
+        that is, itself or one made from it.
+
+        The references are found from the index of sources alone, and only their
+        rows are read. One statement asking both reads every quote of a small table on SQL
+        Server, and where reads lock, two references undone at once each wait for the other."""
+        details = self._details
+        under = details.c[self._reference]
+        made = select(under).where(details.c.source_reference == reference, under != reference)
+        if option is not None:
+            made = made.where(details.c.source_option == option)
+        references: Sequence[str] = connection.execute(made).scalars().all()
+        if not references:
+            return []
+        rows = connection.execute(
+            select(under, *self._origin_columns(), details.c.stage, details.c.archived)
+            .where(under.in_(references))
+            .order_by(under, details.c.quote_option)
+        ).all()
+        found: list[tuple[int, Row[Any]]] = []
+        for _, held in itertools.groupby(rows, key=lambda row: row[0]):
+            entries = list(held)
+            used = _first_in_use(entries)
+            if used is None:
+                continue
+            renewed = _origins(entries)[int(used.quote_option)].start_renewed
+            if renewed is not None and renewed[0] == reference and option in (None, renewed[1]):
+                found.append((renewed[1], used))
         return found
 
     def _refuse_undone(self, connection: Connection, quote: AppQuote) -> None:
@@ -1959,6 +2051,9 @@ class QuoteBook:
         """What a quote made from *source*, its reference held, is, or why it is not made, by the
         stage of the quote it names and the versions of that one's policy."""
         quote = self._get(connection, source.reference, source.option)
+        if source.under and quote.taken_by is not None:
+            so = f"nothing more is made under it from {quote.label}"
+            raise _taken_since(quote, quote.taken_by, so)
         if source.relation in ("mta", "cancellation"):
             return self._change_of(connection, quote, source)
         if quote.kind == "cancellation" and source.relation != "renewal":
@@ -1970,7 +2065,7 @@ class QuoteBook:
             _refuse_out_of_date(quote)
             assert quote.source is not None
             self._refuse_unplaced(connection, "mta", quote.source)
-            return _Made("mta", quote.source, quote.term, version=quote)
+            return _Made("mta", quote.source, quote.term, _renews(quote), version=quote)
         if source.relation == "alternative":
             if quote.bound_option is not None:
                 bound = identity_label(quote.reference, quote.bound_option)
@@ -1989,7 +2084,8 @@ class QuoteBook:
                 raise QuoteLockedError(
                     f"{bound} is bound for the next term: renew it rather than {quote.label}."
                 )
-        return _Made("quote", replace(source, content_version=quote.content_version), term)
+        renews = source.relation == "renewal" or (source.under and _renews(quote))
+        return _Made("quote", replace(source, content_version=quote.content_version), term, renews)
 
     def _change_of(self, connection: Connection, quote: AppQuote, source: Source) -> _Made:
         """The MTA or the cancellation *source* asks for of *quote*: refused unless *quote* is its
@@ -2014,7 +2110,7 @@ class QuoteBook:
         values, dropped = cells(self._form, rows, self._schema.kept, whole=kind == "cancellation")
         _refuse_dropped(quote.label, kind, dropped)
         held = values if kind == "cancellation" else None
-        return _Made(kind, source, quote.term, version=quote, held=held)
+        return _Made(kind, source, quote.term, _renews(quote), version=quote, held=held)
 
     def _refuse_unplaced(
         self, connection: Connection, kind: TransactionType, source: Source
@@ -2106,7 +2202,7 @@ class QuoteBook:
 
     def restore(self, reference: str, option: int, *, version: int, actor: str) -> AppQuote:
         """Bring an archived quote back at the stage it had, but not one resting on a quote undone
-        since (:meth:`_refuse_restore`)."""
+        since, nor one whose reference was taken since (:meth:`_refuse_restore`)."""
         return self._change(
             reference,
             option,
@@ -2163,7 +2259,8 @@ class QuoteBook:
         after, by its option."""
         actor = _check_principal(actor, "Who changes a quote")
         at = self._clock()
-        with self._changing(reference, 1, renewal=True) as connection:
+        # Any of them says what those that belong together were renewed from.
+        with self._changing(reference, min(versions, default=1), renewal=True) as connection:
             entries = [
                 entry for entry in self._entries(connection, reference) if entry.option in versions
             ]
@@ -2173,6 +2270,11 @@ class QuoteBook:
                 )
             for entry in entries:
                 self._refuse_restore(connection, entry)
+                if entry.start != entries[0].start:
+                    raise QuoteLockedError(
+                        f"{entries[0].label} and {entry.label} had the reference {reference} one "
+                        "after the other: restore one of them."
+                    )
             return self._set_archived(connection, entries, False, at, actor)
 
     def _entries(self, connection: Connection, reference: str) -> list[AppQuote]:
@@ -2215,10 +2317,13 @@ class QuoteBook:
         return made
 
     def _refuse_restore(self, connection: Connection, quote: AppQuote) -> None:
-        """Refuse to restore *quote*, its reference held and the one it was renewed from: an MTA
-        or a cancellation while the version it changes is neither bound nor actioned, and an option
+        """Refuse to restore *quote*, its reference held and the one it was renewed from: any while
+        another quote has taken its reference; an MTA
+        or a cancellation while the version it changes is neither bound nor actioned; and an option
         renewed from a change undone since. Undo leaves nothing resting on what it
         undoes, and this brings nothing back to."""
+        if quote.taken_by is not None:
+            raise _taken_since(quote, quote.taken_by, f"{quote.label} stays archived")
         if quote.kind == "quote":
             self._refuse_undone(connection, quote)
             return
@@ -2502,7 +2607,7 @@ class QuoteBook:
         self._refuse_amend(quote)
         rows = self._rows(connection, reference, option)
         kept = self._schema.kept
-        done = amended(self._form, quote.label, quote.term, rows, values, kept)
+        done = amended(self._form, quote.label, _renews(quote), rows, values, kept)
         return Amendment(
             quote=quote,
             changes=done.changes,
@@ -2597,12 +2702,8 @@ class QuoteBook:
     def _refuse_undo(self, connection: Connection, quote: AppQuote) -> None:
         """Refuse to undo *quote*, its reference held, while a quote not archived rests on it: an
         MTA or a cancellation made of it, any option of the next term, or any of a reference it was
-        renewed to, one whose option 1 is a renewal of it. So only the current version of a term is
-        undone.
-
-        The references made from it are found from the index of sources alone, and only their
-        rows are read. One statement asking both reads every quote of a small table on SQL
-        Server, and where reads lock, two references undone at once each wait for the other."""
+        renewed to (:meth:`_renewed_to`). So only the current version of a term is
+        undone."""
         details = self._details
         reference = details.c[self._reference]
         change = connection.execute(
@@ -2637,35 +2738,9 @@ class QuoteBook:
             # Whichever version of this term it was renewed from.
             label = identity_label(quote.reference, int(later.quote_option))
             raise _resting(quote, f"{label} is of the next term", label, later.stage)
-        made: Sequence[str] = (
-            connection.execute(
-                select(reference).where(
-                    details.c.source_reference == quote.reference,
-                    details.c.source_option == quote.option,
-                    details.c.quote_option == 1,
-                )
-            )
-            .scalars()
-            .all()
-        )
-        if not made:
-            return
-        rows = connection.execute(
-            select(
-                reference,
-                details.c.quote_option,
-                details.c.stage,
-                details.c.archived,
-                details.c.source_relation,
-            )
-            .where(reference.in_(made))
-            .order_by(reference, details.c.quote_option)
-        ).all()
-        renewed = {row[0] for row in rows if row[1] == 1 and row.source_relation == "renewal"}
-        resting = next((row for row in rows if row[0] in renewed and not row.archived), None)
-        if resting is not None:
-            label = identity_label(resting[0], int(resting[1]))
-            raise _resting(quote, f"{quote.label} was renewed to {label}", label, resting.stage)
+        for _, used in self._renewed_to(connection, quote.reference, quote.option):
+            label = identity_label(used[0], int(used.quote_option))
+            raise _resting(quote, f"{quote.label} was renewed to {label}", label, used.stage)
 
     def finalise(
         self, reference: str, option: int, *, version: int, actor: str, release: str
@@ -2965,13 +3040,26 @@ class _Made:
     cancellation; the *source* its row names, with that one's contents; for a change, the entry
     its policy's dates and name are taken from, the *version* it changes or an MTA of the same
     one; and for a cancellation the values that version *held*, which are its own. *term* is the
-    one of its reference it is of."""
+    one of its reference it is of, and *renews* whether Renew made that."""
 
     kind: TransactionType
     source: Source | None
     term: int
+    renews: bool
     version: AppQuote | None = None
     held: Values | None = None
+
+
+def _renews(quote: AppQuote) -> bool:
+    """Whether Renew made *quote*'s term, so that whatever is in it is a renewal."""
+    return quote.renewed_from is not None
+
+
+def _taken_since(quote: AppQuote, by: int, so: str) -> QuoteLockedError:
+    """Why *quote* is not put back into use under its reference, which the option *by* has taken
+    since, and *so* what is not done."""
+    label = identity_label(quote.reference, by)
+    return QuoteLockedError(f"{quote.reference} is now used by {label}, so {so}.")
 
 
 def _versions(entries: Iterable[AppQuote]) -> dict[int, int]:

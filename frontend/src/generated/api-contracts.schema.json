@@ -30231,6 +30231,30 @@
           "default": null,
           "title": "Relation"
         },
+        "renewed_from_option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Renewed From Option"
+        },
+        "renewed_from_reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Renewed From Reference"
+        },
         "saved_at": {
           "title": "Saved At",
           "type": "string"
@@ -30288,6 +30312,18 @@
           "title": "Stage",
           "type": "string"
         },
+        "taken_by": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taken By"
+        },
         "term": {
           "title": "Term",
           "type": "integer"
@@ -30314,6 +30350,9 @@
         "term",
         "bound_option",
         "current_option",
+        "taken_by",
+        "renewed_from_reference",
+        "renewed_from_option",
         "previous_ends",
         "next_bound",
         "earliest",
@@ -30342,12 +30381,8 @@
       "type": "object"
     },
     "WorkbenchAppPolicyRenewal": {
-      "description": "A reference a policy was renewed to, which of its entries was, by its option, and whether\nevery entry under it is archived.",
+      "description": "A reference a policy was renewed to, in use as that renewal, and which of the policy's\nentries was, by its option.",
       "properties": {
-        "archived": {
-          "title": "Archived",
-          "type": "boolean"
-        },
         "reference": {
           "title": "Reference",
           "type": "string"
@@ -30359,8 +30394,7 @@
       },
       "required": [
         "reference",
-        "source_option",
-        "archived"
+        "source_option"
       ],
       "title": "WorkbenchAppPolicyRenewal",
       "type": "object"
@@ -31086,6 +31120,30 @@
           "default": null,
           "title": "Relation"
         },
+        "renewed_from_option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Renewed From Option"
+        },
+        "renewed_from_reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Renewed From Reference"
+        },
         "saved_at": {
           "title": "Saved At",
           "type": "string"
@@ -31143,6 +31201,18 @@
           "title": "Stage",
           "type": "string"
         },
+        "taken_by": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Taken By"
+        },
         "term": {
           "title": "Term",
           "type": "integer"
@@ -31169,6 +31239,9 @@
         "term",
         "bound_option",
         "current_option",
+        "taken_by",
+        "renewed_from_reference",
+        "renewed_from_option",
         "previous_ends",
         "next_bound",
         "earliest",

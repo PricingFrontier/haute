@@ -49,10 +49,9 @@ describe("amendingSheets", () => {
     expect([...fixedRows]).toEqual(["items", "perils"])
   })
 
-  it("locks that it is a renewal in a term after its reference's first alone", () => {
+  it("locks that one made with Renew is a renewal, and no other", () => {
     const renewal = columnKey("quote_details", "is_renewal")
-    expect([false, true].map((laterTerm) => amendingSheets(amendedForm(), OPENED, laterTerm).locked.has(renewal))).toEqual([false, true])
-
+    expect([false, true].map((renews) => amendingSheets(amendedForm(), OPENED, renews).locked.has(renewal))).toEqual([false, true])
   })
 
   it("locks what the entry charges, a fee typed on it among them, which only pricing it again changes", () => {
@@ -158,10 +157,10 @@ describe("an amendment kept in this browser", () => {
     expect(back.dropped).toEqual([])
   })
 
-  it("unticks no renewal in a term after its reference's first, naming it as left out", () => {
+  it("unticks no renewal made with Renew, naming it as left out", () => {
     const opened: Values = { ...OPENED, quote_details: [{ ...OPENED.quote_details[0], is_renewal: true }] }
     const unticked: Values = { ...opened, quote_details: [{ ...opened.quote_details[0], is_renewal: false }] }
-    const back = (laterTerm: boolean) => restored(form, opened, kept(unticked, { opened }), laterTerm)
+    const back = (renews: boolean) => restored(form, opened, kept(unticked, { opened }), renews)
 
     expect(back(false)).toEqual({ values: unticked, dropped: [] })
     expect(back(true).values).toEqual(opened)

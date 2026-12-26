@@ -37,13 +37,16 @@ def reading_quotes() -> str:
 
 def documented_sql(heading: str, backend: str = "sqlserver") -> list[str]:
     """Each query under *heading* of the docs' page on reading quotes, as printed, with *backend*'s
-    own way to read JSON put where the page says it goes."""
+    own way to read JSON, and to begin a query that follows its own rows, put where the page says
+    they go."""
     [section] = re.findall(rf"^## {re.escape(heading)}\n(.*?)^## ", reading_quotes(), re.M | re.S)
     queries = re.findall(r"```sql\n(.*?);\n```", section, re.S)
     named = {"postgresql": "PostgreSQL", "sqlite": "SQLite"}.get(backend)
     if named is not None:
         for read in re.findall(rf"^\| \*\*{named}\*\* \| `(.*)` \|$", section, re.M):
             queries = [re.sub(r"CAST\(JSON_VALUE\(.*\) AS FLOAT\)", read, each) for each in queries]
+        for begins in re.findall(rf"On {named}, write `(.*)` in place of `WITH`", section):
+            queries = [re.sub(r"^WITH\b", begins, each) for each in queries]
     return queries
 
 

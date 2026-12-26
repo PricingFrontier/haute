@@ -485,7 +485,7 @@ describe("a kept creation", () => {
     source: null,
     kind: "quote",
     earliest: null,
-    laterTerm: false,
+    renews: false,
     title: "New quote",
   }
 
@@ -509,11 +509,11 @@ describe("a kept creation", () => {
 })
 
 describe("asRenewal", () => {
-  it("ticks is_renewal in the details carried and leaves the new term's dates to key, the rest as they were", () => {
+  it("leaves the new term's dates to key, the rest as they were", () => {
     expect(asRenewal({ policy: [{ a: "1" }], quote_details: [{ insured: "Acme", inception_date: "2026-01-01", expiry_date: "2026-12-31" }] })).toEqual({
       policy: [{ a: "1" }],
-      quote_details: [{ insured: "Acme", is_renewal: true }],
+      quote_details: [{ insured: "Acme" }],
     })
-    expect(asRenewal({})).toEqual({ quote_details: [{ is_renewal: true }] })
+    expect(asRenewal({})).toEqual({ quote_details: [{}] })
   })
 })

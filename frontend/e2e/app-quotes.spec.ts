@@ -8,12 +8,13 @@
  * the new value and the activity of each step; bound again and renewed under its own reference,
  * its policy one row of the Quotes page and both terms on its own page; its details amended at
  * the agreed price once bound; changed by an MTA whose date is sent from its own calendar button and
- * cancelled from inception, each charge typed over on its panel and kept; and a column added to the form, in its table
+ * cancelled from inception, each charge typed over on its panel and kept; another quote archived, and its
+ * reference keyed again; and a column added to the form, in its table
  * once the app starts again, the quote opening at its address.
  */
 import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { expect, test, type Locator } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { buildAppPage, makeDevStore, readStore, runOnStore, startAppServe, type AppServe } from "./appServe"
 import { e2eGit, e2eProjectRoot, resetE2eProject } from "./projectIsolation"
@@ -80,6 +81,17 @@ async function typedToItsCalendar(box: Locator, day: string): Promise<void> {
   await expect(box).toBeFocused()
 }
 
+/** A quote made in the New quote window, opened from the Quotes page. */
+async function makeQuote(page: Page, reference: string, name: string): Promise<void> {
+  await page.getByTestId("new-quote").click()
+  const newQuote = page.getByRole("dialog", { name: "New quote" })
+  await newQuote.getByRole("textbox", { name: "Quote reference" }).fill(reference)
+  await newQuote.getByRole("textbox", { name: "Quote name" }).fill(name)
+  await newQuote.getByLabel("Inception date").fill("2026-11-01")
+  await newQuote.getByLabel("Expiry date").fill("2027-10-31")
+  await newQuote.getByRole("button", { name: "Create" }).click()
+}
+
 /** Every app started, each stopped once the test ends, however it ends. */
 const started: AppServe[] = []
 
@@ -135,13 +147,7 @@ test.describe("the underwriter app's quotes", () => {
     await test.step("a quote made in the New quote window, typed, priced and saved", async () => {
       await page.goto(app.url)
       await expect(page.getByTestId("quotes-empty")).toBeVisible()
-      await page.getByTestId("new-quote").click()
-      const newQuote = page.getByRole("dialog", { name: "New quote" })
-      await newQuote.getByRole("textbox", { name: "Quote reference" }).fill(REFERENCE)
-      await newQuote.getByRole("textbox", { name: "Quote name" }).fill("Fleet")
-      await newQuote.getByLabel("Inception date").fill("2026-11-01")
-      await newQuote.getByLabel("Expiry date").fill("2027-10-31")
-      await newQuote.getByRole("button", { name: "Create" }).click()
+      await makeQuote(page, REFERENCE, "Fleet")
       await expect(page).toHaveURL(`${app.url}/quotes/${REFERENCE}/1/edit`)
       await expect(page.getByTestId("quote-reference")).toHaveText(LABEL)
       await expect(page.getByTestId("stage-draft")).toBeVisible()
@@ -380,13 +386,7 @@ test.describe("the underwriter app's quotes", () => {
       await expect(row(REFERENCE)).toBeVisible()
       await expect(page.getByRole("button", { name: `Archive ${REFERENCE}`, exact: true })).toBeDisabled()
 
-      await page.getByTestId("new-quote").click()
-      const newQuote = page.getByRole("dialog", { name: "New quote" })
-      await newQuote.getByRole("textbox", { name: "Quote reference" }).fill(OTHER)
-      await newQuote.getByRole("textbox", { name: "Quote name" }).fill("Trawler")
-      await newQuote.getByLabel("Inception date").fill("2026-11-01")
-      await newQuote.getByLabel("Expiry date").fill("2027-10-31")
-      await newQuote.getByRole("button", { name: "Create" }).click()
+      await makeQuote(page, OTHER, "Trawler")
       await expect(page).toHaveURL(`${app.url}/quotes/${OTHER}/1/edit`)
       // Save stands still as what was typed is committed, which a press on it does first.
       const save = page.getByTestId("save-quote")
@@ -411,6 +411,24 @@ test.describe("the underwriter app's quotes", () => {
       await page.getByRole("button", { name: "Undo" }).click()
       await page.getByTestId("status-filter-archived").click()
       await expect(row(OTHER).getByTestId("status-draft")).toBeVisible()
+    })
+
+    await test.step("the reference of a quote archived keyed again, the new one the option after it and the archived one not restored beside it", async () => {
+      await page.getByRole("button", { name: `Archive ${OTHER}` }).click()
+      await expect(page.getByTestId(`policy-row-${OTHER}`)).toHaveCount(0)
+      await makeQuote(page, OTHER, "Trawler, keyed again")
+      await expect(page).toHaveURL(`${app.url}/quotes/${OTHER}/2/edit`)
+      await expect(page.getByTestId("quote-reference")).toHaveText(`${OTHER}/2`)
+
+      await page.goto(`${app.url}/policies/${OTHER}`)
+      await expect(page.getByTestId(`entry-${OTHER}/2`)).toBeVisible()
+      await expect(page.getByTestId(`entry-${OTHER}/1`)).toHaveCount(0)
+      await page.getByRole("button", { name: "Archive (1)" }).click()
+      await expect(page.getByTestId(`entry-${OTHER}/1`).getByText("Trawler", { exact: true })).toBeVisible()
+      const restore = page.getByRole("button", { name: `Restore ${OTHER}/1` })
+      await expect(restore).toBeDisabled()
+      await expect(restore).toHaveAttribute("title", `Restore: ${OTHER} is now used by ${OTHER}/2`)
+      await page.screenshot({ path: testInfo.outputPath("app-policy-reference-again.png") })
     })
 
     const restarted = await test.step("a column added to the form refuses dev's quote, naming it, as the app starts again, its list still read and its table left as it was", async () => {

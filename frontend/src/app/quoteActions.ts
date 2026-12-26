@@ -20,8 +20,8 @@ export type Relation = QuoteSource["relation"]
 export const underSource = (source: Pick<QuoteSource, "relation" | "continues"> | null): boolean =>
   source !== null && (source.continues === true || source.relation === "alternative" || source.relation === "mta" || source.relation === "cancellation")
 
-/** Whether `quote` is of a term after its reference's first, and so a renewal whatever anyone ticks (`term_details`). */
-export const inLaterTerm = (quote: Pick<WorkbenchAppQuote, "term">): boolean => quote.term > 1
+/** Whether Renew made `quote`'s term, and it so is a renewal whatever anyone ticks (`renewal_details`). */
+export const isRenewed = (quote: Pick<WorkbenchAppQuote, "renewed_from_reference">): boolean => quote.renewed_from_reference !== null
 
 /** What `quote` is: a quote of its own, or an MTA or a cancellation of one. */
 export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): TransactionType => entryType(quote.details[ENTRY_DETAILS.transaction_type]) ?? "quote"
@@ -42,6 +42,10 @@ function supersededBy(quote: Versions): string | null {
   return `${quote.reference}/${quote.current_option} is ${quote.current_option === quote.bound_option ? "bound" : "actioned"}`
 }
 
+/** That another quote has taken `quote`'s reference since it was archived, naming it; null while none has. */
+const takenSince = (quote: Pick<WorkbenchAppQuote, "reference" | "taken_by">): string | null =>
+  quote.taken_by === null ? null : `${quote.reference} is now used by ${quote.reference}/${quote.taken_by}`
+
 /** Why no quote is made from `quote` as a `relation` of it (`QuoteBook._made_of`). */
 export function madeBlock(quote: WorkbenchAppQuote, relation: Relation): string | null {
   const kind = quoteKind(quote)
@@ -53,6 +57,7 @@ export function madeBlock(quote: WorkbenchAppQuote, relation: Relation): string 
       return quote.stage === "quote" ? (outOfDate(quote) ?? "Action it first") : supersededBy(quote)
     case "alternative":
       if (kind === "cancellation") return cancels
+      if (quote.taken_by !== null) return takenSince(quote)
       if (quote.stage === "quote") return outOfDate(quote)
       return quote.bound_option === null ? null : `${quote.reference}/${quote.bound_option} is bound`
     case "mta":
@@ -68,22 +73,21 @@ export const outOfDate = (quote: Pick<WorkbenchAppQuote, "out_of_date">): string
 /** Why `quote` is not archived: a version of a policy stands. */
 export const archiveBlock = (quote: WorkbenchAppQuote): string | null => (quote.stage === "bound" || quote.stage === "actioned" ? `${quote.label} is ${quote.stage}` : null)
 
-type Entry = Pick<WorkbenchAppPolicyQuote, "option" | "label" | "kind" | "stage" | "relation" | "source_reference" | "source_option">
+type Entry = Pick<WorkbenchAppPolicyQuote, "reference" | "option" | "label" | "kind" | "stage" | "taken_by" | "source_option" | "renewed_from_reference" | "renewed_from_option">
 
 /**
- * Why `entry`, archived, is not restored among `policy`'s entries: what it rests on there was
- * undone since (`QuoteBook._refuse_restore`), the version an MTA or a cancellation changes, or the
- * change a renewal, or the option it is an alternative of, was renewed from; null where nothing
- * there stops it.
+ * Why `entry`, archived, is not restored among the `entries` of its policy
+ * (`QuoteBook._refuse_restore`): another quote has its reference now, or what it rests on there was
+ * undone since, the version an MTA or a cancellation changes or the change its term was renewed
+ * from; null where nothing there stops it.
  */
-export function restoreBlock(entry: Entry, policy: { reference: string; entries: readonly Entry[] }): string | null {
-  const under = (option: number | null | undefined) => policy.entries.find((one) => one.option === option)
-  let at: Entry | undefined = entry
-  while (at?.relation === "alternative") at = under(at.source_option)
-  if (at === undefined || (at.kind === "quote" && (at.relation !== "renewal" || at.source_reference !== policy.reference))) return null
-  const source = under(at.source_option)
+export function restoreBlock(entry: Entry, entries: readonly Entry[]): string | null {
+  if (entry.taken_by !== null) return takenSince(entry)
+  const changes = entry.kind !== "quote"
+  const rests = changes ? entry.source_option : entry.renewed_from_reference === entry.reference ? entry.renewed_from_option : null
+  const source = entries.find((one) => one.option === rests)
   // A renewal is made of any quote but a change that is not actioned; a change, of a version alone.
-  const stands = source === undefined || (at.kind === "quote" ? source.stage !== "quote" : source.stage === "bound" || source.stage === "actioned")
+  const stands = source === undefined || (changes ? source.stage === "bound" || source.stage === "actioned" : source.stage !== "quote")
   return stands ? null : `${source.label} was undone: ${source.kind === "quote" ? "bind" : "action"} it first`
 }
 
@@ -170,8 +174,11 @@ export function savedBlock(quote: Saved, release: string | undefined): string | 
 export const amendBlock = (quote: Versions): string | null => supersededBy(quote)
 
 /** That an option of the term after `quote`'s is bound, naming it; null while none is. */
-export const nextBound = (quote: Pick<WorkbenchAppQuote, "reference" | "next_bound">): string | null =>
+const nextBound = (quote: Pick<WorkbenchAppQuote, "reference" | "next_bound">): string | null =>
   quote.next_bound === null ? null : `${quote.reference}/${quote.next_bound} is bound for the next term`
+
+/** Why a renewal of `quote` cannot continue its reference: another quote has it now, or the next term is bound. */
+export const continueBlock = (quote: Pick<WorkbenchAppQuote, "reference" | "taken_by" | "next_bound">): string | null => takenSince(quote) ?? nextBound(quote)
 
 /** Why the bound or actioned `quote` is not undone: a later version of its term stands, or the next term is bound. */
 export const undoBlock = (quote: Versions & Pick<WorkbenchAppQuote, "next_bound">): string | null => supersededBy(quote) ?? nextBound(quote)
@@ -184,7 +191,7 @@ export const undoBlock = (quote: Versions & Pick<WorkbenchAppQuote, "next_bound"
 export function restingBlock(quote: Pick<WorkbenchAppQuote, "option" | "term">, policy: Pick<WorkbenchAppPolicyResponse, "entries" | "renewed_to">): string | null {
   const resting = policy.entries.find((entry) => !entry.archived && (entry.term === quote.term + 1 || (entry.kind !== "quote" && entry.source_option === quote.option)))
   if (resting !== undefined) return `Archive ${resting.label} first`
-  const renewal = policy.renewed_to.find((each) => !each.archived && each.source_option === quote.option)
+  const renewal = policy.renewed_to.find((each) => each.source_option === quote.option)
   return renewal === undefined ? null : `Renewed to ${renewal.reference}`
 }
 

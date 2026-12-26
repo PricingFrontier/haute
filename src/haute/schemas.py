@@ -878,6 +878,13 @@ class WorkbenchAppQuote(BaseModel):
     #: The option its term stands at, bound or the newest actioned, itself among them; null
     #: while none is bound.
     current_option: int | None = None
+    #: The option of another in use under its reference, which took it once this one was archived
+    #: with all that was in use with it; null while none is.
+    taken_by: int | None = None
+    #: The quote its term was renewed from, whichever option of the term it is and whatever change
+    #: of it; null where no Renew made the term.
+    renewed_from_reference: str | None = None
+    renewed_from_option: int | None = None
     #: The day the term before its own ends; null in the first term, and while that one has none
     #: bound.
     previous_ends: str | None = None
@@ -973,12 +980,11 @@ class WorkbenchAppPolicyQuote(WorkbenchAppQuote):
 
 
 class WorkbenchAppPolicyRenewal(BaseModel):
-    """A reference a policy was renewed to, which of its entries was, by its option, and whether
-    every entry under it is archived."""
+    """A reference a policy was renewed to, in use as that renewal, and which of the policy's
+    entries was, by its option."""
 
     reference: str
     source_option: int
-    archived: bool
 
 
 class WorkbenchAppPolicyResponse(WorkbenchAppPolicyRow):

@@ -29,6 +29,7 @@ from haute._quote_store import (
     QuoteNotFoundError,
     QuoteNotReadyError,
     QuoteStoreError,
+    ReferenceTakenError,
     Source,
     StaleQuoteError,
     _book,
@@ -36,6 +37,7 @@ from haute._quote_store import (
     open_book,
 )
 from haute._quote_store._policy_list import policy_standings, read_cursor
+from haute._quote_store._store import run_again
 from tests._store_servers import Target
 from tests._workbench_helpers import documented_sql
 from tests.test_quote_book import (
@@ -46,6 +48,7 @@ from tests.test_quote_book import (
     POLICY_YEAR,
     RELEASE,
     Clock,
+    _sent_as_the_first_was_checked,
     bind,
     book,
     final_quote,
@@ -60,10 +63,12 @@ from tests.test_quote_book import (
 from tests.test_quote_book_amend import amend, sheets
 from tests.test_quote_book_changes import (
     MIDYEAR,
+    _opened,
     action,
     actioned,
     bound,
     change,
+    change_values,
     save_change,
 )
 
@@ -126,17 +131,24 @@ def test_a_renewal_that_continues_is_the_next_option_in_the_term_after(
     ) == [(1, 1, None), (2, 2, "renewal"), (3, 2, "renewal"), (4, 2, "alternative")]
 
 
-def test_a_quote_of_a_later_term_is_a_renewal_whatever_a_page_sends(
-    book: QuoteBook, bound: Any
+#: Where a renewal goes, by the reference it is made under: its policy's, or one of its own.
+RENEWED_UNDER = pytest.mark.parametrize("under", [None, "R-1"], ids=["continued", "of-its-own"])
+
+
+@RENEWED_UNDER
+def test_what_renew_makes_is_a_renewal_whatever_a_page_sends(
+    book: QuoteBook, bound: Any, under: str | None
 ) -> None:
-    """Nothing but a renewal begins a term after the first, so nobody unticks one there."""
+    """The quote, every alternative of it and every change of either: nobody unticks one."""
 
     def ticked(quote: Any) -> bool:
-        return quote.details["is_renewal"] is True
+        return quote.details["is_renewal"] is True and quote.renewed_from == ("A-1", 1)
 
     unticked = policy_values(**NEXT_YEAR)
-    renewal = make(book, None, source=continued(1), values=unticked)
-    beside = make(book, None, source=Source("A-1", 2, "alternative"), values=unticked)
+    source = Source("A-1", 1, "renewal", continues=under is None)
+    renewal = make(book, under, source=source, values=unticked)
+    of = (renewal.reference, renewal.option)
+    beside = make(book, None, source=Source(*of, "alternative"), values=unticked)
     assert ticked(renewal) and ticked(beside)
     # It is priced as one, and saved as one.
     [priced] = book.written(renewal, unticked, at=book.now(), actor=ANA)["quote_details"]
@@ -144,38 +156,40 @@ def test_a_quote_of_a_later_term_is_a_renewal_whatever_a_page_sends(
     ready = save(book, renewal, values=unticked)
     assert ticked(ready)
 
-    final = book.finalise("A-1", 2, version=ready.version, actor=ANA, release=RELEASE)
-    renewed = bind(book, final)
-    adjusted = actioned(book, renewed, effective_date="2028-06-01")
+    renewed = bind(book, book.finalise(*of, version=ready.version, actor=ANA, release=RELEASE))
+    day = {"effective_date": "2028-06-01"}
+    mta, cancelling = (change(book, renewed, kind, **day) for kind in ("mta", "cancellation"))
+    again = Source(mta.reference, mta.option, "alternative")
+    other = make(book, None, source=again, values=change_values(**day))
+    assert ticked(mta) and ticked(cancelling) and ticked(other)
+    adjusted = actioned(book, renewed, **day)
     cancelled = actioned(book, adjusted, "cancellation", effective_date="2028-07-01")
     assert ticked(adjusted) and ticked(cancelled)
 
+    # A duplicate is a quote of its own, which the underwriter says it of.
+    copied = make(book, "D-1", source=Source(*of, "duplicate"), values=unticked)
+    assert not copied.details.get("is_renewal") and copied.renewed_from is None
+    assert save(book, copied, values=policy_values(is_renewal=True)).details["is_renewal"] is True
 
-def test_an_amendment_unticks_no_renewal_of_a_later_term(book: QuoteBook, bound: Any) -> None:
-    renewed = bind(book, final_quote(book, None, continued(1), **NEXT_YEAR))
+
+@RENEWED_UNDER
+def test_an_amendment_unticks_nothing_made_with_renew(
+    book: QuoteBook, bound: Any, under: str | None
+) -> None:
+    source = Source("A-1", 1, "renewal", continues=under is None)
+    renewed = bind(book, final_quote(book, under, source, **NEXT_YEAR))
     sent = sheets(book, renewed)
     [details] = sent["quote_details"]
     assert details.pop("is_renewal") is True
 
-    why = "A-1/2 continues the policy before it, so it is a renewal"
+    why = f"{renewed.label} was made with Renew, so it is a renewal"
     with pytest.raises(QuoteStoreError, match=why):
         amend(book, renewed, sent)
 
-    # In a reference's first term the underwriter says it, one bound as new business among them.
+    # Of any other the underwriter says it, one bound as new business among them.
     first = sheets(book, bound)
     first["quote_details"][0]["is_renewal"] = True
     assert amend(book, bound, first).quote.details["is_renewal"] is True
-
-
-def test_a_renewal_under_a_reference_of_its_own_is_one_while_it_is_ticked(
-    book: QuoteBook, bound: Any
-) -> None:
-    source = Source("A-1", 1, "renewal")
-    made = make(book, "R-1", source=source, values=policy_values(is_renewal=True))
-    assert made.details["is_renewal"] is True
-
-    # Made by mistake, it is put right without giving its reference up.
-    assert not save(book, made, values=policy_values()).details["is_renewal"]
 
 
 def test_a_quote_written_before_the_column_is_in_the_first_term(
@@ -732,6 +746,236 @@ def test_a_policy_that_keeps_changing_as_it_is_read_is_read_again_and_then_refus
         book.policy("A-1")
 
 
+# ── A reference used again ──────────────────────────────────────────────────
+
+
+def put_by(book: QuoteBook, quote: Any) -> Any:
+    """*quote* archived."""
+    return book.archive(quote.reference, quote.option, version=quote.version, actor=ANA)
+
+
+def restored(book: QuoteBook, quote: Any) -> Any:
+    """*quote*, archived, restored."""
+    return book.restore(quote.reference, quote.option, version=quote.version, actor=ANA)
+
+
+def test_a_new_quote_takes_a_reference_once_everything_under_it_is_archived(
+    book: QuoteBook,
+) -> None:
+    first = make(book)
+    beside = make(book, None, source=Source("A-1", 1, "alternative"))
+    first = put_by(book, first)
+    with pytest.raises(ReferenceTakenError, match="A-1/2 already holds the reference A-1") as taken:
+        make(book)
+    assert (taken.value.reference, taken.value.option) == ("A-1", 2)
+    beside = put_by(book, beside)
+
+    again = make(book, values=policy_values(insured="Bode Shipping"))
+
+    assert (again.label, again.term, again.stage) == ("A-1/3", 1, "draft")
+    assert (again.source, again.taken_by) == (None, None)
+    # What was archived is kept as it was, and says who has its reference.
+    for option, held in ((1, first), (2, beside)):
+        assert book.get("A-1", option) == replace(held, taken_by=3)
+    policy = book.policy("A-1")
+    assert (policy.leads, policy.row.insured, policy.row.archived) == (3, "Bode Shipping", False)
+    assert policy.row.in_progress == [PolicyEntry(3, 1, "quote", "draft", ANA)]
+    # It holds the reference as any quote in use does.
+    with pytest.raises(ReferenceTakenError, match="A-1/3 already holds the reference A-1"):
+        make(book)
+    ready = save(book, again, values=policy_values(insured="Bode Shipping"))
+    sold = book.finalise("A-1", 3, version=ready.version, actor=ANA, release=RELEASE)
+    sold = bind(book, sold)
+    assert (sold.bound_option, sold.current_option) == (3, 3)
+    assert book.get("A-1", 1).bound_option is None
+
+
+@pytest.mark.parametrize("closed", ["declined", "not_taken_up"])
+def test_a_quote_closed_keeps_its_reference_until_it_is_archived(
+    book: QuoteBook, closed: Any
+) -> None:
+    quote = final_quote(book)
+    done = book.record_outcome(
+        "A-1", 1, outcome=closed, version=quote.version, actor=ANA, reason="Too large"
+    )
+    with pytest.raises(ReferenceTakenError):
+        make(book)
+    put_by(book, done)
+    assert make(book).label == "A-1/2"
+
+
+def test_a_copy_and_a_renewal_take_the_reference_their_archived_source_had(
+    book: QuoteBook,
+) -> None:
+    """Whatever they are made from, they are the first of a new quote's, not more of the old."""
+    put_by(book, make(book))
+    copied = make(book, source=Source("A-1", 1, "duplicate"))
+    assert (copied.label, copied.term, copied.renewed_from) == ("A-1/2", 1, None)
+    assert copied.source == Source("A-1", 1, "duplicate", 1)
+    put_by(book, copied)
+
+    renewal = make(book, source=Source("A-1", 2, "renewal"))
+    assert (renewal.label, renewal.term, renewal.renewed_from) == ("A-1/3", 1, ("A-1", 2))
+    beside = make(book, None, source=Source("A-1", 3, "alternative"))
+    assert (beside.label, beside.renewed_from) == ("A-1/4", ("A-1", 2))
+    assert [book.get("A-1", option).taken_by for option in (1, 2, 3, 4)] == [3, 3, None, None]
+
+
+def test_an_archived_quote_whose_reference_was_taken_stays_so_until_that_is_archived(
+    book: QuoteBook,
+) -> None:
+    first = make(book)
+    beside = make(book, None, source=Source("A-1", 1, "alternative"))
+    first, beside = put_by(book, first), put_by(book, beside)
+    again = make(book)
+
+    said = "A-1 is now used by A-1/3, so A-1/{} stays archived"
+    for quote in (first, beside):
+        with pytest.raises(QuoteLockedError, match=said.format(quote.option)):
+            restored(book, quote)
+    both = {1: first.version, 2: beside.version}
+    with pytest.raises(QuoteLockedError, match=said.format(1)):
+        book.restore_reference("A-1", versions=both, actor=ANA)
+    for source in (Source("A-1", 1, "alternative"), continued(1)):
+        said = "A-1 is now used by A-1/3, so nothing more is made under it from A-1/1"
+        with pytest.raises(QuoteLockedError, match=said):
+            make(book, None, source=source)
+    # Under another reference it is copied and renewed as any archived quote is.
+    assert make(book, "D-1", source=Source("A-1", 1, "duplicate")).term == 1
+    assert make(book, "R-1", source=Source("A-1", 1, "renewal")).renewed_from == ("A-1", 1)
+
+    # That archived in its turn, whichever is restored first has the reference.
+    again = put_by(book, again)
+    with pytest.raises(QuoteLockedError, match="A-1/1 and A-1/3 had the reference A-1 one after"):
+        book.restore_reference("A-1", versions={**both, 3: again.version}, actor=ANA)
+    assert book.open_entries("A-1") == {}
+    assert not restored(book, first).archived
+    with pytest.raises(QuoteLockedError, match="A-1 is now used by A-1/1, so A-1/3 stays"):
+        restored(book, again)
+    # Those made with it come back beside it.
+    assert not restored(book, beside).archived
+
+
+def test_a_renewal_is_told_from_the_quote_that_has_its_reference_now(
+    book: QuoteBook, bound: Any
+) -> None:
+    """Whichever of those that had the reference in turn was the renewal."""
+    renewal = put_by(book, make(book, "R-1", source=Source("A-1", 1, "renewal")))
+    make(book, "R-1")
+    # The renewal archived, what has its reference now is none of this policy's.
+    assert book.policy("A-1").renewed_to == []
+    assert undo(book, bound).stage == "final"
+    bound = bind(book, book.get("A-1", 1))
+
+    put_by(book, make(book, "S-1"))
+    renewal = make(book, "S-1", source=Source("A-1", 1, "renewal"))
+    assert renewal.label == "S-1/2"
+    assert book.policy("A-1").renewed_to == [_book.RenewedTo("S-1", 1)]
+    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to S-1/2: archive S-1/2 before"):
+        undo(book, bound)
+
+
+def test_a_reference_rests_on_what_the_quote_that_has_it_was_renewed_from(
+    book: QuoteBook, bound: Any
+) -> None:
+    adjusted = actioned(book, bound)
+    first = put_by(book, make(book, "R-1"))
+    renewal = make(book, "R-1", source=Source("A-1", 2, "renewal"))
+    later = make(book, None, source=continued(2, "R-1"))
+    archived = book.archive_reference("R-1", versions=book.open_entries("R-1"), actor=ANA)
+    assert archived.keys() == {renewal.option, later.option}
+    undo(book, adjusted)
+
+    # Neither it nor the term after it goes on, together or apart.
+    said = "was renewed from A-1/2, which was undone since: action A-1/2 first"
+    with pytest.raises(QuoteLockedError, match=said):
+        book.restore_reference("R-1", versions=archived, actor=ANA)
+    for option in archived:
+        with pytest.raises(QuoteLockedError, match=said):
+            restored(book, book.get("R-1", option))
+    # The one that had the reference before it was renewed from nothing.
+    assert not restored(book, first).archived
+
+
+def _two_new_quotes_of_a_freed_reference_at_once_leave_one(target: Target) -> None:
+    target.make(FORM)
+    with _opened(target) as setting:
+        for name in ("A-1", "B-1"):
+            put_by(setting, make(setting, name))
+
+    # The first holds it: the second then reads what that made.
+    made, refused = _sent_as_the_first_was_checked(target, "_hold_one", make, make)
+    assert made.label == "A-1/2"
+    assert isinstance(refused, ReferenceTakenError) and refused.label == "A-1/2"
+    # The first found it free before the second took it: it is read again, held.
+    refused, made = _sent_as_the_first_was_checked(
+        target, "_refuse_taken", lambda app: make(app, "B-1"), lambda app: make(app, "B-1")
+    )
+    assert made.label == "B-1/2"
+    assert isinstance(refused, ReferenceTakenError) and refused.label == "B-1/2"
+
+
+def _a_new_quote_and_a_restored_one_at_once_leave_one(target: Target) -> None:
+    target.make(FORM)
+    with _opened(target) as setting:
+        first, second = (put_by(setting, make(setting, name)) for name in ("A-1", "B-1"))
+
+    made, refused = _sent_as_the_first_was_checked(
+        target, "_hold_one", make, lambda app: restored(app, first)
+    )
+    assert made.label == "A-1/2"
+    assert isinstance(refused, QuoteLockedError) and "now used by A-1/2" in str(refused)
+    back, refused = _sent_as_the_first_was_checked(
+        target,
+        "_refuse_restore",
+        lambda app: restored(app, second),
+        lambda app: make(app, "B-1"),
+    )
+    assert (back.label, back.archived) == ("B-1/1", False)
+    assert isinstance(refused, ReferenceTakenError) and refused.label == "B-1/1"
+
+
+def _two_copies_each_under_the_others_reference_at_once_both_land(target: Target) -> None:
+    """Each holds its source's and waits for the other's: the database ends one, which lands
+    run again as the app runs it."""
+    target.make(FORM)
+    with _opened(target) as setting:
+        for name in ("A-1", "B-1"):
+            put_by(setting, make(setting, name))
+
+    def copied(reference: str, source: str) -> Any:
+        of = Source(source, 1, "duplicate")
+        return lambda app: run_again(lambda: make(app, reference, source=of))
+
+    made = _sent_as_the_first_was_checked(
+        target, "_hold", copied("B-1", "A-1"), copied("A-1", "B-1")
+    )
+
+    assert [quote.label for quote in made] == ["B-1/2", "A-1/2"]
+
+
+REFERENCES_AT_ONCE = pytest.mark.parametrize(
+    "sent",
+    [
+        _two_new_quotes_of_a_freed_reference_at_once_leave_one,
+        _a_new_quote_and_a_restored_one_at_once_leave_one,
+        _two_copies_each_under_the_others_reference_at_once_both_land,
+    ],
+)
+
+
+@REFERENCES_AT_ONCE
+def test_a_reference_is_never_in_use_twice_whatever_lands_at_once(store: Target, sent: Any) -> None:
+    sent(store)
+
+
+@REFERENCES_AT_ONCE
+def test_a_reference_is_never_in_use_twice_on_a_locking_sql_server(
+    sqlserver_locking: Target, sent: Any
+) -> None:
+    sent(sqlserver_locking)
+
+
 # ── The policy's page ───────────────────────────────────────────────────────
 
 
@@ -745,7 +989,7 @@ def test_a_policy_is_every_entry_under_its_reference_and_what_it_was_renewed_to(
     beside = make(
         book, None, source=Source("A-1", 3, "alternative"), values=policy_values(**NEXT_YEAR)
     )
-    # Each option of one archived, and only the first of the other.
+    # Each option of one archived, which renews nothing now, and only the first of the other.
     for reference, archived in (("R-0", (1, 2)), ("R-1", (1,))):
         make(book, reference, source=Source("A-1", 2, "renewal"))
         make(book, None, source=Source(reference, 1, "alternative"))
@@ -761,10 +1005,7 @@ def test_a_policy_is_every_entry_under_its_reference_and_what_it_was_renewed_to(
         opened = book.get("A-1", option)
         assert entry == replace(opened, **dict.fromkeys(BY_ACTIVITY))
     assert (policy.leads, policy.row.status) == (2, "bound")
-    assert [(made.reference, made.source_option, made.archived) for made in policy.renewed_to] == [
-        ("R-0", 2, True),
-        ("R-1", 2, False),
-    ]
+    assert policy.renewed_to == [_book.RenewedTo("R-1", 2)]
     assert policy.row.in_progress == [
         PolicyEntry(3, 2, "quote", "draft", ANA),
         PolicyEntry(4, 1, "mta", "quote", ANA),
@@ -838,7 +1079,7 @@ def test_a_policy_is_led_by_the_term_the_day_is_in_at_the_version_it_stands_at(
 def test_the_docs_sql_finds_what_each_policy_was_renewed_as_whichever_option_was_bound(
     book: QuoteBook, bound: Any, store: Target
 ) -> None:
-    [renewals] = documented_sql("Which policies were renewed")
+    [renewals] = documented_sql("Which policies were renewed", store.backend)
 
     def renewed() -> list[tuple[Any, ...]]:
         """Each term of a policy with what it was renewed as, by its label."""
@@ -862,6 +1103,49 @@ def test_the_docs_sql_finds_what_each_policy_was_renewed_as_whichever_option_was
         ("B-1", 1, "R-1/2"),
         ("R-1", 1, None),
     ]
+
+
+def test_the_docs_sql_tells_a_renewal_from_what_had_its_reference_before_or_since(
+    book: QuoteBook, store: Target
+) -> None:
+    [renewals] = documented_sql("Which policies were renewed", store.backend)
+
+    def renewed_as(reference: str) -> Any:
+        [row] = [each for each in sql(store, renewals) if each[0] == reference]
+        return row[3] and f"{row[3]}/{row[4]}"
+
+    def renewal_of(reference: str) -> Source:
+        return Source(reference, 1, "renewal")
+
+    def alternative_of(reference: str, option: int) -> Source:
+        return Source(reference, option, "alternative")
+
+    for reference in ("A-1", "B-1", "C-1"):
+        bind(book, final_quote(book, reference))
+
+    # Under a reference another quote had before it, an alternative of the renewal is bound.
+    put_by(book, make(book, "R-1"))
+    make(book, "R-1", source=renewal_of("A-1"))
+    bind(book, final_quote(book, None, alternative_of("R-1", 2), **NEXT_YEAR))
+    assert renewed_as("A-1") == "R-1/3"
+
+    # The renewal put by, a quote that is none of the policy's is bound under its reference.
+    first = put_by(book, make(book, "S-1", source=renewal_of("B-1")))
+    since = final_quote(book, "S-1", **NEXT_YEAR)
+    bound = bind(book, since)
+    assert (renewed_as("B-1"), renewed_as("S-1")) == (None, None)
+    # That put by in its turn, the renewal is taken up again, by an alternative made after both.
+    put_by(book, undo(book, bound))
+    restored(book, first)
+    bind(book, final_quote(book, None, alternative_of("S-1", 1), **NEXT_YEAR))
+    assert renewed_as("B-1") == "S-1/3"
+
+    # A quote never bound was renewed, and its reference is another policy's now.
+    draft = make(book, "D-1")
+    bind(book, final_quote(book, "T-1", renewal_of("D-1"), **NEXT_YEAR))
+    put_by(book, draft)
+    bind(book, final_quote(book, "D-1"))
+    assert (renewed_as("D-1"), renewed_as("T-1"), renewed_as("C-1")) == (None, None, None)
 
 
 def test_a_policy_cancelled_and_renewed_since_is_listed_by_the_term_it_is_in(

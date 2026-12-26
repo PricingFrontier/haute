@@ -47,7 +47,7 @@ import {
   type AmendmentWrite,
   type Amending,
 } from "./amending"
-import { amendBlock, inLaterTerm, savedBlock, takesAmendment } from "./quoteActions"
+import { amendBlock, isRenewed, savedBlock, takesAmendment } from "./quoteActions"
 import { sendChange } from "./quoteChanges"
 import {
   appDetails,
@@ -579,9 +579,9 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
           await get().openQuote(quote.reference, quote.option, get().mode)
           return
         }
-        const laterTerm = inLaterTerm(opened.quote)
-        const back = kept === undefined ? { values, dropped: [] } : restored(form, values, kept, laterTerm)
-        useWorkbenchPreviewStore.getState().amend(back.values, savedPrice(form, values, opened), amendingSheets(form, values, laterTerm))
+        const renews = isRenewed(opened.quote)
+        const back = kept === undefined ? { values, dropped: [] } : restored(form, values, kept, renews)
+        useWorkbenchPreviewStore.getState().amend(back.values, savedPrice(form, values, opened), amendingSheets(form, values, renews))
         set((state) => ({
           quote: opened.quote,
           base: opened.quote.version,
@@ -1128,7 +1128,7 @@ export function quoteExporter(quote: WorkbenchAppQuote | null, edited: boolean):
 /** The quote the sheets were last told of, and whether they held something of it not saved. */
 let told: { quote: WorkbenchAppQuote | null; edited: boolean; amending: boolean } = { quote: null, edited: false, amending: false }
 
-/** Tell the sheets what they show of the quote open and its cells do not say: what runs an Export of it, the earliest day it can take effect on, and whether it is of a term after its reference's first. */
+/** Tell the sheets what they show of the quote open and its cells do not say: what runs an Export of it, the earliest day it can take effect on, and whether it is a renewal whatever is typed. */
 function tellSheets(): void {
   const { quote, baseline, amending: typed } = useOpenQuoteStore.getState()
   const sheets = useWorkbenchPreviewStore.getState()
@@ -1139,7 +1139,7 @@ function tellSheets(): void {
   told = { quote, edited, amending }
   // The sheets of a quote being amended show what the store does not hold yet.
   sheets.setExporter(amending ? null : quoteExporter(quote, edited))
-  sheets.setStanding(quote === null ? { earliest: null, laterTerm: false } : { earliest: quote.earliest, laterTerm: inLaterTerm(quote) })
+  sheets.setStanding(quote === null ? { earliest: null, renews: false } : { earliest: quote.earliest, renews: isRenewed(quote) })
 }
 
 // Whatever opened, changed or saved the quote, or typed into it.

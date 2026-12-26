@@ -708,21 +708,21 @@ describe("useOpenQuoteStore", () => {
     expect([store().quote?.stage, store().base, store().baseline]).toEqual(["draft", 3, valuesKey(VALUES)])
   })
 
-  it("lets nobody untick a renewal in a term after its reference's first, and anybody in its first", async () => {
+  it("lets nobody untick a quote made with Renew, and anybody one that was not", async () => {
     const values = { ...VALUES, quote_details: [{ insured: "Acme", is_renewal: true }] }
-    const unticked = async (term: number) => {
-      vi.mocked(openAppQuote).mockResolvedValue(answer({ term }, { values }))
+    const unticked = async (renewed_from_reference: string | null) => {
+      vi.mocked(openAppQuote).mockResolvedValue(answer({ renewed_from_reference }, { values }))
       await store().openQuote("Q-000001", 1, "edit")
       preview().setCell("quote_details", 0, "is_renewal", false)
       return preview().quote.quote_details[0].is_renewal !== true
     }
 
-    expect([await unticked(2), preview().laterTerm]).toEqual([false, true])
+    expect([await unticked("OLD-7"), preview().renews]).toEqual([false, true])
     preview().setCell("quote_details", 0, "insured", "Acme Ltd")
     expect(preview().quote.quote_details[0].insured).toBe("Acme Ltd")
 
     store().close()
-    expect([await unticked(1), preview().laterTerm]).toEqual([true, false])
+    expect([await unticked(null), preview().renews]).toEqual([true, false])
   })
 
   it("lets an MTA at quote change, in the days it can take effect on, and actions and undoes it under keys of their own", async () => {

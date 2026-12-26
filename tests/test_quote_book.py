@@ -1532,6 +1532,31 @@ def test_every_write_of_a_quote_holds_its_reference_before_anything_else(
         assert held[0].startswith("SELECT"), held[0]
         assert holds(held[1], "A-1") and holds(held[2], "B-1"), held[1:3]
 
+    # A new quote holds the reference it takes again after its source's, before reading it.
+    freed = make(book, "C-1")
+    for source, order in (
+        (None, ["C-1"]),
+        (Source("A-1", 2, "duplicate"), ["A-1", "C-1"]),
+        (Source("B-1", 2, "renewal"), ["A-1", "B-1", "C-1"]),
+    ):
+        book.archive("C-1", freed.option, version=freed.version, actor=ANA)
+        ran.clear()
+        freed = make(book, "C-1", source=source)
+        [statements] = ran
+        locks = [at for at, each in enumerate(statements) if not each.startswith("SELECT")]
+        locks = locks[: len(order)]
+        for at, reference in zip(locks, order, strict=True):
+            assert holds(statements[at], reference), statements[at]
+        read = [at for at, each in enumerate(statements) if "archived = " in each and "C-1" in each]
+        assert read and min(read) > locks[-1]
+
+    # Restored whole, it holds what the quote restored was renewed from, and not what option 1 was.
+    versions = book.archive_reference("C-1", versions=book.open_entries("C-1"), actor=ANA)
+    ran.clear()
+    book.restore_reference("C-1", versions=versions, actor=ANA)
+    [statements] = ran
+    assert holds(statements[1], "B-1") and holds(statements[2], "C-1"), statements[:3]
+
 
 # ── Changing a quote ────────────────────────────────────────────────────────
 

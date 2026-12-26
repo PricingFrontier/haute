@@ -565,8 +565,8 @@ export interface KeptCreation {
   kind: TransactionType
   /** The earliest day an MTA or a cancellation can take effect on; null for a quote of its own. */
   earliest: string | null
-  /** Whether it is an alternative of a quote of a term after its reference's first. */
-  laterTerm: boolean
+  /** Whether it is a renewal with nothing to tick: one made with Renew, or an alternative of one. */
+  renews: boolean
   /** The window's title, which it is offered back under. */
   title: string
 }
@@ -589,7 +589,7 @@ const isKeptCreation = (value: unknown): value is KeptCreation => {
     && typeof kept.title === "string"
     && TRANSACTION_TYPES.some((kind) => kind === kept.kind)
     && (kept.earliest === null || typeof kept.earliest === "string")
-    && typeof kept.laterTerm === "boolean"
+    && typeof kept.renews === "boolean"
     && (kept.source === null || typeof kept.source === "object")
   )
 }
@@ -628,11 +628,10 @@ export function forgetCreation(key: string): void {
 /** The dates of the policy a renewal is made from, which are never its own. */
 const OLD_TERM: ReadonlySet<string> = new Set([QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date])
 
-/** A renewal's values: those of its source, with `is_renewal` ticked in its details and its policy dates left to key. */
+/** A renewal's values: those of its source, its policy dates left to key. */
 export function asRenewal(values: Values): Values {
   const [details = {}] = values[QUOTE_DETAILS_NAME] ?? []
-  const kept = Object.fromEntries(Object.entries(details).filter(([name]) => !OLD_TERM.has(name)))
-  return { ...values, [QUOTE_DETAILS_NAME]: [{ ...kept, [QUOTE_DETAILS.is_renewal]: true }] }
+  return { ...values, [QUOTE_DETAILS_NAME]: [Object.fromEntries(Object.entries(details).filter(([name]) => !OLD_TERM.has(name)))] }
 }
 
 // ── Activity ─────────────────────────────────────────────────────────────
