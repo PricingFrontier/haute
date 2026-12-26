@@ -292,10 +292,11 @@ def test_a_final_quote_is_not_bound_without_the_amounts_of_its_last_save(
 
 
 @pytest.mark.parametrize(
-    ("relation", "reference"), [("alternative", None), ("duplicate", "B-1"), ("renewal", "B-1")]
+    ("relation", "reference", "laid_up"),
+    [("alternative", None, 30), ("duplicate", "B-1", 30), ("renewal", "B-1", None)],
 )
-def test_a_copy_of_a_quote_holds_none_of_its_charges(
-    book: QuoteBook, store: Target, relation: Any, reference: str | None
+def test_a_copy_of_a_quote_holds_none_of_its_charges_and_a_renewal_nothing_of_its_entry(
+    book: QuoteBook, store: Target, relation: Any, reference: str | None, laid_up: int | None
 ) -> None:
     _saved(book, make(book, values=TYPED))
     held = book.read("A-1", 1).values
@@ -307,7 +308,7 @@ def test_a_copy_of_a_quote_holds_none_of_its_charges(
 
     query = "SELECT laid_up_days, levy, premium_charged, total_charged FROM transaction_details"
     where = f"quote_reference = '{made.reference}' AND quote_option = {made.option}"
-    assert sql(store, f"{query} WHERE {where}") == [(30, None, None, None)]
+    assert sql(store, f"{query} WHERE {where}") == [(laid_up, None, None, None)]
 
 
 # ── What a change charges ───────────────────────────────────────────────────
@@ -508,19 +509,20 @@ def test_a_change_starts_with_its_own_charges_and_an_alternative_of_it_with_what
     store: Target,
 ) -> None:
     form = _charging()
-    fee = next(column for column in form.data_schema.tables[1].inputs if column.name == "fee")
-    fee.default_value, fee.cancellation_default = "35", "50"
+    inputs = {column.name: column for column in form.data_schema.tables[1].inputs}
+    inputs["fee"].default_value, inputs["fee"].cancellation_default = "35", "50"
+    inputs["laid_up_days"].default_value = "7"
     store.make(form)
     with opened_on(store, form) as book:
         bound = _bound(book)
         held = "SELECT fee, laid_up_days, premium_override FROM transaction_details"
-        # What its window sends of the policy's charges is none of its own; the days laid up are.
+        # What a window sends of the policy's entry is none of its own, its days laid up neither.
         over = {"laid_up_days": "30", "premium_override": "1", "override_reason": "Agreed"}
         source = Source("A-1", 1, "mta", bound.content_version)
         values = {**VALUES, **entry_rows({"effective_date": "2027-03-01"}, **over)}
         first = make(book, None, source=source, values=values)  # type: ignore[arg-type]
         rates = "SELECT rates_basis, rating_date FROM transaction_details WHERE quote_option ="
-        assert sql(store, f"{held} WHERE quote_option = 2") == [(35.0, 30, None)]
+        assert sql(store, f"{held} WHERE quote_option = 2") == [(35.0, 7, None)]
         [(basis, day)] = sql(store, f"{rates} 2")
         assert (basis, str(day)) == ("Inception", "2027-01-01")
 
@@ -537,30 +539,30 @@ def test_a_change_starts_with_its_own_charges_and_an_alternative_of_it_with_what
         [(basis, day)] = sql(store, f"{rates} {second.option}")
         assert (basis, str(day)) == ("Effective date", "2027-03-01")
 
-        # A cancellation starts with its own fee, which its window can say otherwise, and holds
-        # its version's days laid up whatever is sent.
+        # A cancellation starts with its own fee, which its window can say otherwise.
         for option, sent, own in ((4, {}, 50.0), (5, {"fee": "0", "laid_up_days": "9"}, 0.0)):
             assert _change(book, bound, "cancellation", **sent).option == option
-            assert sql(store, f"{held} WHERE quote_option = {option}") == [(own, 30, None)]
+            assert sql(store, f"{held} WHERE quote_option = {option}") == [(own, 7, None)]
 
 
-def test_an_mta_can_change_what_a_project_adds_and_a_cancellation_holds_it_as_it_is(
+def test_an_mta_and_a_cancellation_each_hold_their_own_of_what_a_project_adds(
     book: QuoteBook, store: Target
 ) -> None:
     quote = _change(book, _bound(book), laid_up_days="30")
+    assert _own(store) == [(30, 50.2), (None, None)]
     mta = action(book, _price(book, quote, levy=61.0, typed={"laid_up_days": "60"}))
     assert _own(store) == [(30, 50.2), (60, 61.0)]
+    # It is the entry's, so it is no change of the policy.
     opened = book.read("A-1", 2).charge
     assert opened is not None
-    [changed] = [each for each in opened.changed if each.column == "laid_up_days"]
-    assert (changed.table, changed.before, changed.after) == ("transaction_details", 30, 60)
+    assert "laid_up_days" not in [each.column for each in opened.changed]
 
-    ended = _change(book, mta, "cancellation", laid_up_days="90")
-    assert _own(store)[2] == (60, None)
+    ended = _change(book, mta, "cancellation")
+    assert _own(store)[2] == (None, None)
     ended = save(book, ended, values=_sheets({"laid_up_days": "90"}), priced=False)
 
     # Nothing prices it, so what the pipeline would answer is empty.
-    assert _own(store)[2] == (60, None)
+    assert _own(store)[2] == (90, None)
     assert action(book, ended).stage == "actioned"
 
 

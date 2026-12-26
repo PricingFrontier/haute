@@ -20,6 +20,7 @@ import haute._workbench_app as workbench_app
 from haute._project_context import current_project
 from haute._workbench_app_quotes import _charge_moved
 from haute._workbench_change import charged_amounts
+from haute._workbench_form import FormSpec
 from tests._project import use_project
 from tests._workbench_helpers import charge_of
 from tests._workbench_impact_apps import (
@@ -106,9 +107,9 @@ def _ok(answer: Any) -> Any:
     return answer.json()
 
 
-def _bound(page: Page) -> dict[str, Any]:
-    made = _ok(page.create(values=VALUES))["quote"]
-    saved = _ok(page.save(made, values=VALUES, shown=shown(500.0, fee=20.0)))["quote"]
+def _bound(page: Page, values: dict[str, Any] = VALUES) -> dict[str, Any]:
+    made = _ok(page.create(values=values))["quote"]
+    saved = _ok(page.save(made, values=values, shown=shown(500.0, fee=20.0)))["quote"]
     final = _ok(page.change(saved, "final"))["quote"]
     quote: dict[str, Any] = _ok(page.change(final, "bind", operation=page.key()))["quote"]
     return quote
@@ -198,6 +199,42 @@ def test_an_mta_at_its_own_days_rates_with_a_fee_and_an_amount_typed_over(page: 
     # The other rates are charged with the same typed amounts.
     assert priced["charge"]["other"]["total"] == 225.0
     assert priced["charge"]["reason"] == "Agreed"
+
+
+def test_an_mta_that_changes_nothing_charges_nothing_whatever_a_project_prices_of_the_entry(
+    tmp_path: Path,
+) -> None:
+    """The pipeline prices the surveys the project adds to ``transaction_details``, and each
+    entry has its own of them: an MTA is priced on both versions with the MTA's, so what it
+    charges is what it changes of the policy alone."""
+    form = copy.deepcopy(FORM)
+    entry = next(t for t in form["schema"]["tables"] if t["name"] == "transaction_details")
+    entry["inputs"].append(column("surveys", "int"))
+    form = FormSpec.model_validate(form).model_dump(mode="json", by_alias=True)
+    priced_on = amounts_code("pl.col('exposure') / 2 + 100 * pl.col('surveys').fill_null(0)")
+    release = written_release(tmp_path / "release", form, CODE, priced_on)
+    with client_of(release, tmp_path / "store.sqlite") as client:
+        page = Page(client)
+        bound = _bound(page, {**VALUES, "transaction_details": [{"surveys": "3"}]})
+        assert bound["details"]["insured"] == DETAILS["insured"]
+
+        opened = _ok(_change(page, bound, changed("1000", surveys="3"), "mta"))
+        made = opened["quote"]
+        # It starts with none of the version's.
+        assert "surveys" not in opened["values"]["transaction_details"][0]
+        for surveys in ({}, {"surveys": "3"}, {"surveys": "5"}):
+            priced = _ok(_price(page, changed("1000", **surveys), entry=_entry(made)))
+            assert _charged(priced) == charging()
+            assert (priced["charge"]["changed"], priced["charge"]["other"]["total"]) == ([], 0.0)
+
+        values = changed(surveys="5")
+        priced = _ok(_price(page, values, entry=_entry(made)))
+        saved = _ok(page.save(made, values=values, shown=priced["tables"]))
+        assert _charged(priced) == _charged(saved) == charging(premium=round(300 * LEFT, 2))
+        assert [each["column"] for each in saved["charge"]["changed"]] == ["exposure"]
+        [full_term] = saved["tables"]["transaction_details"]
+        assert full_term["full_term_premium"] == 800.0 + 500.0
+        assert saved["values"]["transaction_details"][0]["surveys"] == "5"
 
 
 def test_a_save_says_the_price_moved_when_only_what_it_charges_did(page: Page) -> None:

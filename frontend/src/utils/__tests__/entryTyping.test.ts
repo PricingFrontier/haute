@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { SchemaTable } from "../../api/types"
-import { isLockedInput, isUntested, isUntyped, isWorkedOut, keptWhole, requestInputs, takesRule, typedOn } from "../entryTyping"
+import { isLockedInput, isUntested, isWorkedOut, keptWhole, requestInputs, takesRule, typedOn } from "../entryTyping"
 import { ENTRY_COLUMNS, blankColumn, detailsColumns, QUOTE_DETAILS_NAME, type TransactionType } from "../quoteIdentity"
 import { column, transactionTable } from "../../workbench/__tests__/fixtures"
 import examples from "./fixtures/transactionDetails.json"
@@ -25,13 +25,6 @@ describe("typedOn", () => {
     expect(typedOn(TRANSACTION, "premium_override")).toEqual(["mta", "cancellation"])
   })
 
-  it("leaves a column empty on an entry it is not typed on, but none a pipeline or Haute fills", () => {
-    const untyped = (type: TransactionType) => held(TRANSACTION, (name) => isUntyped(TRANSACTION, name, type))
-    expect(untyped("new")).toEqual(["effective_date", "rates_basis", "cancelled_from_inception", "cancellation_reason", "fee", "premium_override", "override_reason", "refund_fees"])
-    expect(untyped("mta")).toEqual(["cancelled_from_inception", "cancellation_reason", "refund_fees"])
-    expect(untyped("cancellation")).toEqual(["rates_basis"])
-    expect(ENTRIES.map((type) => isUntyped(TRANSACTION, "full_term_premium", type))).toEqual([false, false, false])
-  })
 })
 
 describe("isLockedInput", () => {
@@ -79,9 +72,9 @@ describe("what Haute fills and makes", () => {
 })
 
 describe("a project's own column of transaction_details", () => {
-  it("is any other table's: open but on a cancellation, left out while hidden, and with every rule", () => {
+  it("is typed on every entry, left out while hidden, and with every rule", () => {
     expect(typedOn(TRANSACTION, "laid_up_days")).toBeNull()
-    expect(ENTRIES.map((type) => isLockedInput(TRANSACTION, { name: "laid_up_days" }, type))).toEqual([false, false, true])
+    expect(ENTRIES.map((type) => isLockedInput(TRANSACTION, { name: "laid_up_days" }, type))).toEqual([false, false, false])
     expect([keptWhole(TRANSACTION, { name: "laid_up_days" }), keptWhole(TRANSACTION, { name: "fee" }), keptWhole(DETAILS, { name: "insured" }), keptWhole(POLICY, { name: "state" })]).toEqual([false, true, true, false])
     expect((["required", "min", "max", "options", "options_source", "default_value"] as const).every((rule) => takesRule(TRANSACTION, { name: "laid_up_days" }, rule))).toBe(true)
   })

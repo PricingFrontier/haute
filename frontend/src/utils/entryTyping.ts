@@ -2,11 +2,11 @@
  * Who fills each column of Haute's own tables, and on which entries of the quotes
  * (specs/workbench): the columns of `transaction_details` that say what a change is and what it
  * charges are typed on some entries and empty on the others (`typedOn`), some
- * Haute works out (`isWorkedOut`), and an MTA or a cancellation takes the rest from the version
+ * Haute works out (`isWorkedOut`), and an MTA or a cancellation takes some of the rest from the version
  * of the policy it changes (`isLockedInput`). The server's rules are `typed_on`, `worked_out`,
  * `request_inputs` and `locked_inputs` in `src/haute/_workbench_form.py`, held to one set of
  * examples with these. A column a project adds to `transaction_details` is none of these: it is
- * typed as any other table's is. It imports neither `workbenchForm` nor `sheetVisibility`, which import it.
+ * typed on every entry, as its own. It imports neither `workbenchForm` nor `sheetVisibility`, which import it.
  */
 import type { SchemaColumn, SchemaTable } from "../api/types"
 import { TRANSACTION_NAME, type EntryDetailName, isEntryDetail, isManagedDetail, QUOTE_DETAILS, QUOTE_DETAILS_NAME, type TransactionType } from "./quoteIdentity"
@@ -58,12 +58,6 @@ const FEE_RULES: ReadonlySet<DetailRule> = new Set(["required", "min", "max", "d
 export const typedOn = (table: Table, name: string): readonly TransactionType[] | null =>
   isTransaction(table) && isEntryDetail(name) ? (CHANGE_DETAILS[name]?.typedOn ?? null) : chargeTypedOn(table, name)
 
-/** Whether the column `name` of `table` is typed on some entry and not on one of `type`, where it is empty (`untyped_inputs`). */
-export function isUntyped(table: Table, name: string, type: TransactionType): boolean {
-  const entries = typedOn(table, name)
-  return entries !== null && entries.length > 0 && !entries.includes(type)
-}
-
 /**
  * Whether `column` of `table` is one Haute works out from the rest, among its inputs though
  * nobody types it and no request holds it: quote_details' `validation_passed`, and what an
@@ -98,13 +92,13 @@ export const requestInputs = (table: Table): SchemaColumn[] =>
  * Whether the input `column` of `table` takes no typing on an entry of `type` for what the
  * entry is: one that says what another entry is or charges (`typedOn`), or one it takes from
  * the version of the policy it changes, its name and policy dates on an MTA, and on a
- * cancellation every input but those that say what it is and what it charges (`locked_inputs`).
+ * cancellation every input but those of `transaction_details`, which are its own (`locked_inputs`).
  */
 export function isLockedInput(table: Table, column: Named, type: TransactionType): boolean {
   const entries = typedOn(table, column.name)
   if (entries !== null) return !entries.includes(type)
   if (type === "mta") return table.name === QUOTE_DETAILS_NAME && VERSION_DETAILS.has(column.name)
-  return type === "cancellation"
+  return type === "cancellation" && !isTransaction(table)
 }
 
 /**

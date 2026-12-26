@@ -26,11 +26,11 @@ import useToastStore from "../stores/useToastStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { cellKey, cellProblem, newQuoteValues } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
-import { startingFee } from "../utils/policyChange"
+import { startingTransaction } from "../utils/policyChange"
 import { CHANGE_CHECKS, changePeriod, inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { isLockedInput, typedOn } from "../utils/entryTyping"
 import { ENTRY_DETAILS, TRANSACTION_NAME, fromInception, isEntryDetail, RATES_BASES, type TransactionType } from "../utils/quoteIdentity"
-import { FEE, isTransaction, REFUND_FEES } from "../utils/transactionDetails"
+import { FEE, isChargeColumn, isTransaction, REFUND_FEES } from "../utils/transactionDetails"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, withTyped, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
 import { nextBound, quoteKind, underSource, type Relation } from "./quoteActions"
@@ -227,10 +227,16 @@ function typedTransaction(values: Values, kind: TransactionType): SampleRow {
   return Object.fromEntries(Object.entries(values[TRANSACTION_NAME]?.[0] ?? {}).filter(([id]) => (kind === "cancellation" || isEntryDetail(id)) && typedOn(table, id)?.includes(kind)))
 }
 
-/** The values the window `shown` makes: its own cells over its base's. A cancellation gives those of `transaction_details` alone, the rest there being the version's it cancels. */
-function windowValues({ base, details, transaction, kind }: Pick<NewQuoteWindow, "base" | "details" | "transaction" | "kind">): Values {
+/**
+ * The values the window `shown` makes: its own cells, and its base's that it does not type
+ * (`typedTransaction`). An MTA, a cancellation and a renewal are transactions of their own, so each
+ * gives the window's of `transaction_details` alone.
+ */
+function windowValues({ base, details, transaction, source, kind }: Pick<NewQuoteWindow, "base" | "details" | "transaction" | "source" | "kind">): Values {
   const { [TRANSACTION_NAME]: held = [], ...others } = base
-  const kept = kind === "cancellation" ? [] : Object.entries(held[0] ?? {}).filter(([id]) => !isEntryDetail(id))
+  const copied = source === null || source.relation === "alternative" || source.relation === "duplicate"
+  const typed = (id: string) => isEntryDetail(id) || (kind === "cancellation" && isChargeColumn({ name: TRANSACTION_NAME }, id))
+  const kept = copied ? Object.entries(held[0] ?? {}).filter(([id]) => !typed(id)) : []
   const row = { ...transaction, ...Object.fromEntries(kept) }
   return { ...others, [QUOTE_DETAILS_NAME]: [details], ...(Object.keys(row).length === 0 ? {} : { [TRANSACTION_NAME]: [row] }) }
 }
@@ -419,7 +425,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             continueBlock: nextBound(quote),
             base,
             details: typedDetails(base),
-            transaction: change === null ? typedTransaction(base, kind) : change === "mta" ? { [ENTRY_DETAILS.rates_basis]: RATES_BASES[0] } : startingFee(useAppStore.getState().form, change),
+            transaction: change === null ? typedTransaction(base, kind) : change === "mta" ? { [ENTRY_DETAILS.rates_basis]: RATES_BASES[0] } : startingTransaction(useAppStore.getState().form, change),
             dropped,
           })
         },

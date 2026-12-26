@@ -256,7 +256,14 @@ A **Show when** can test **full_term_premium**, but none of the other seven.
 
 Add inputs and outputs to the table as you would to any other. The pipeline receives your inputs in `transaction_details_input`, and fills your outputs through `transaction_details_output`.
 
-Haute charges none of them. To charge a levy and show it on its own, put it inside **full_term_premium** and give it an output as well ([Levies, commission and other fees](mtas-and-cancellations.md#levies-commission-and-other-fees)).
+An input here belongs to the one transaction, such as who asked for it or the surveys made for it:
+
+- Each MTA, cancellation and renewal starts with its own: empty, or at the column's default. An alternative or a duplicate copies it.
+- The underwriter can type it on a cancellation too.
+- Changing it on an MTA charges nothing by itself, and it isn't listed under **What changed**. If your pipeline prices on it, Haute prices the policy as it was with the MTA's value too.
+- Put anything that belongs to the policy, and that an MTA should charge for when it changes, in a table of your own.
+
+Haute charges none of these columns. To charge a levy and show it on its own, put it inside **full_term_premium** and give it an output as well ([Levies, commission and other fees](mtas-and-cancellations.md#levies-commission-and-other-fees)).
 
 ## The quote's reference and option
 

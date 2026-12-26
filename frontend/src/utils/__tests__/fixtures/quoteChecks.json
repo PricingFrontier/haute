@@ -5809,6 +5809,13 @@
           "column": "fee_charged",
           "passed": true,
           "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
         }
       ]
     },
@@ -5900,6 +5907,13 @@
           "column": "fee_charged",
           "passed": true,
           "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
         }
       ]
     },
@@ -5979,6 +5993,13 @@
           "kind": "charged",
           "table": "transaction_details",
           "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
           "passed": true,
           "rows": []
         }
@@ -6073,6 +6094,13 @@
           "column": "fee_charged",
           "passed": true,
           "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
         }
       ]
     },
@@ -6161,6 +6189,13 @@
           "kind": "charged",
           "table": "transaction_details",
           "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
           "passed": true,
           "rows": []
         }
@@ -8302,6 +8337,13 @@
           "column": "fee_charged",
           "passed": false,
           "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
         }
       ]
     },
@@ -8403,6 +8445,13 @@
           "column": "fee_charged",
           "passed": true,
           "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
         }
       ]
     },
@@ -8502,6 +8551,13 @@
           "kind": "charged",
           "table": "transaction_details",
           "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
           "passed": true,
           "rows": []
         }
@@ -8653,7 +8709,7 @@
       ]
     },
     {
-      "name": "a cancellation holds what its version does in a column the project adds, held to no rule",
+      "name": "a column the project adds is held to its rules on a cancellation too, where it is typed as on any entry",
       "values": {
         "quote_details": [
           {
@@ -8740,6 +8796,13 @@
           "table": "transaction_details",
           "column": "fee_charged",
           "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": false,
           "rows": []
         }
       ]

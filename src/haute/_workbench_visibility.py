@@ -196,14 +196,16 @@ def visibility(spec: FormSpec, rows: Rows) -> Visibility:
     on_widgets = {
         (field.table, field.column) for _, _, widget in placed for field, _ in _entered(widget)
     }
+    # A cancellation holds every input as its version does, but its own of transaction_details.
+    whole = cancels(rows)
     inputs = {
         (table.name, column.name)
         for table in spec.data_schema.tables
-        if table.has_inputs
+        if table.has_inputs and (not whole or table.name == TRANSACTION_NAME)
         for column in table.inputs
         if not column.index and not (table.name == TRANSACTION_NAME and column.name in HAUTE_NAMES)
     }
-    hidden = set() if cancels(rows) else (on_widgets - shown) & inputs
+    hidden = (on_widgets - shown) & inputs
     return Visibility(
         frozenset(pages),
         frozenset(sections),

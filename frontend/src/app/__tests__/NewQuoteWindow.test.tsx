@@ -22,7 +22,7 @@ import { ApiError } from "../../api/client"
 import type { FormSpec, SchemaColumn, WorkbenchAppQuoteResponse } from "../../api/types"
 import ToastContainer from "../../components/Toast"
 import useToastStore from "../../stores/useToastStore"
-import { transactionTable, detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
+import { column, transactionTable, detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
 import { dayText } from "../../utils/isoDate"
 import NewQuoteWindow from "../NewQuoteWindow"
 import { keptCreationKey, readKeptCreation } from "../quoteValues"
@@ -291,6 +291,27 @@ describe("NewQuoteWindow", () => {
       expect([source, reference]).toEqual([{ reference: "ABC-1", option: 2, relation: "alternative" }, null])
       expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES }])
       expect(body.values.transaction_details).toEqual([{ effective_date: "2026-08-08", rates_basis: "Effective date" }])
+    })
+
+    it.each([
+      ["none of it to an MTA", "mta", {}, { effective_date: "2026-08-08", rates_basis: "Inception" }],
+      ["none of it to a cancellation", "cancellation", {}, { effective_date: "2026-08-08", cancellation_reason: "Sold" }],
+      ["it to an MTA's alternative, with the MTA's fee", "alternative", { transaction_type: "mta", rates_basis: "Inception", fee: "20" }, { effective_date: "2026-08-08", rates_basis: "Inception", fee: "20", laid_up_days: "30" }],
+      ["it to a cancellation's alternative, with the fee typed in the window", "alternative", { transaction_type: "cancellation", cancellation_reason: "Sold", fee: "20" }, { effective_date: "2026-08-08", cancellation_reason: "Sold", fee: "40", laid_up_days: "30" }],
+    ] as const)("gives what the project adds to its entry, and %s", async (_what, relation, held, made_of) => {
+      form.schema.tables.splice(1, 1, transactionTable({ inputs: [column("laid_up_days", { type: "int" })] }))
+      const kind = "transaction_type" in held ? held.transaction_type : "new"
+      policy(HELD, { stage: kind === "new" ? "bound" : "quote", details: { ...changeQuote().details, transaction_type: kind } }, [], { transaction_type: kind, effective_date: "2026-08-08", laid_up_days: "30", ...held })
+      vi.mocked(createAppQuote).mockResolvedValue(made({ option: 3, stage: "quote" }))
+      shown()
+      await open(relation)
+      if (relation !== "alternative") key("Effective date", "2026-08-08")
+      if (relation === "cancellation") key("Cancellation reason", "Sold")
+      if (kind === "cancellation") key("Fee", "40")
+      fireEvent.click(create())
+
+      await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
+      expect(vi.mocked(createAppQuote).mock.calls[0][0].values.transaction_details).toEqual([made_of])
     })
 
     it("makes no change of a policy holding a row with no place on the sheets, which it would take off, and a duplicate of one", async () => {

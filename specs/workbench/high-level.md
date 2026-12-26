@@ -3340,8 +3340,9 @@ Out of scope:
     quote as typed, the sample saved with them, and are in the quote again once their
     column shows. The server leaves them out where it makes a quote of the form's values,
     so the sample priced in Preview, the sample a Workbench Input previews on and the
-    app's quote leave out the same values. A cancellation leaves nothing out, holding every
-    input as the version it cancels does (What it takes from its version, below).
+    app's quote leave out the same values. A cancellation leaves out nothing but a project's own
+    column of `transaction_details`, holding every other input as the version it cancels does
+    (What it takes from its version, below).
   - **While building** a new quote decides, its defaults alone typed: a hidden sheet's tab, a hidden section, a
     hidden component and a hidden field are drawn faded, still shown, selected and edited
     like any other, the sheet's sections and a component's fields keeping their places;
@@ -4016,8 +4017,8 @@ Out of scope:
   a reference of its own, holding nothing that says what a change is.
 
   *What it takes from its version.* An MTA's `inception_date`, `expiry_date` and `quote_name`
-  are its version's, and so is every input of a cancellation but what says what it is and what it
-  charges, a row's kept values among them. The server writes them over whatever a page sends, as
+  are its version's, and so is every input of a cancellation but its own of `transaction_details`,
+  a row's kept values among them. The server writes them over whatever a page sends, as
   it does the details it sets, as the entry is made and at every save. What a cancellation
   holds does not depend on what its sheets show: an input they hide on the cancellation alone,
   as a condition on `transaction_type` can, is stored and priced as the version holds it. One
@@ -4538,12 +4539,17 @@ Eight columns hold what it charges, the same eight in every project (decided wit
 Haute's, and are columns like any other table's: of any type, with the same settings, stored, shown,
 tested by a Show when and exported. **Haute never charges one**: a column named `levy_charged` is a
 column. So an analyst who wants a levy beside the premium adds an output for it, and the pipeline puts
-the levy inside `full_term_premium` too. As in any other table:
+the levy inside `full_term_premium` too.
 
-- An input reaches the pipeline, in `transaction_details_input`. An MTA starts with what the version it
-  changes holds, and the underwriter can change it; the old details are priced with the version's
-  value and the new with the MTA's, so a change of it moves the premium, and it is under What changed.
-  A cancellation holds the version's, and takes no typing in it. Amend can change it.
+- **An input is of the one transaction**, as the table is: who asked for it, or the surveys made for it.
+  Each MTA, cancellation and renewal starts with its own, empty or at the column's default, whatever
+  the one it is made from holds, and an alternative and a duplicate copy it. It takes typing on every
+  entry, a cancellation among them, where its rules hold as on any other and a sheet can hide it.
+- **It reaches the pipeline**, in `transaction_details_input`, and an MTA's old details are priced with
+  the MTA's (Pricing an MTA, below). So a pipeline may price on it, and a change of it charges nothing
+  by itself and is not under What changed. What belongs to the policy, and is charged for as it
+  changes, goes in a table of the project's own.
+- **Amend** can change it.
 - An output is what the pipeline answered for the full term, and is empty on a cancellation.
 - Its name is none of the table's other columns', whatever its case.
 
@@ -4673,7 +4679,8 @@ where it is not worked out yet, or cannot be. `full_term_premium` takes none, as
 - **Amend** changes none of them on a bound quote or an MTA.
 - **Import** reads none of them.
 - **A quote made from another.** An alternative of an MTA takes its rates and its fee, and no override.
-  An MTA and a cancellation start with the fee's default. None takes a charge.
+  An MTA and a cancellation start with the fee's default. None takes a charge. A project's own columns
+  start afresh on an MTA, a cancellation and a renewal, and are copied to an alternative and a duplicate.
 
 `rating_date` is the day whose rates price the entry: the effective date on an MTA whose `rates_basis`
 is `Effective date`, and the inception date on every other entry, so a renewal is on its own. A request
@@ -4716,10 +4723,10 @@ reads and no node does:
 *The two prices.* They differ by what the underwriter changed and by nothing else:
 
 - **New** is the request without `haute_previous`.
-- **Old** is the same request with every input the version holds in place of the MTA's own, the project's
-  own columns of `transaction_details` among them, but what says what the change is: the identity, the
-  six columns of `transaction_details` and what else Haute sets stay the MTA's. So a pipeline that adds
-  an amount to `full_term_premium` on every MTA adds it to both, and it is not charged.
+- **Old** is the same request with every input the version holds in place of the MTA's own, but the
+  identity, what else Haute sets and the whole of `transaction_details`, a project's own columns among
+  it, which stay the MTA's. So a pipeline that adds an amount to `full_term_premium` on every MTA, or
+  for what the MTA holds in one of those columns, adds it to both, and it is not charged.
 
 *The fee* is never a difference. The `fee` a pipeline answers on an MTA is not read, so one that takes no
 notice of `transaction_type` does not charge a new quote's again, nor in place of the one typed.
@@ -4802,7 +4809,7 @@ sheet, stands what it charges. An analyst places nothing for it.
   asks for the charge, as the fee's does on both.
 - Its boxes are the cells of the two tables, so one an analyst also put on a sheet holds the same
   value. They take typing exactly when the sheets do.
-- **What changed** lists every input that differs between the two versions but Haute's of
+- **What changed** lists every input that differs between the two versions but those of
   `transaction_details`: the table, the row, the column and both values, a row added or taken off
   whole. A field added to the form since the policy was bound is empty on the old version, and is
   here. Rows match by their index; in a Numbered table two rows holding the same match first, so

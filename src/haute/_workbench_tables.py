@@ -55,7 +55,13 @@ from haute._workbench_form import (
     table_reference,
     typed_on,
 )
-from haute._workbench_transaction import CHARGE_NAMES, FEE, MONEY, TRANSACTION_NAME
+from haute._workbench_transaction import (
+    CHARGE_NAMES,
+    FEE,
+    HAUTE_NAMES,
+    MONEY,
+    TRANSACTION_NAME,
+)
 from haute.errors import HauteError
 
 if TYPE_CHECKING:
@@ -1146,9 +1152,11 @@ def _record(
     """Row *number*'s values in *columns* of *table* by column name, or nothing when nothing was
     typed in them: a numbered index holds the row's number, a typed one left blank nothing, and
     an amount of ``transaction_details`` is rounded to the table's decimal places. In a
-    row *held* as a cancellation's is, its cells say which boxes are unticked, one left out
-    holds nothing, and an amount is as typed: what it gives back may have been charged to more
-    places than the table has now (:func:`haute._workbench_charge.refund_places`)."""
+    row *held* as a cancellation's is, its cells say which boxes are unticked and one left out
+    holds nothing, but a project's own of ``transaction_details``, typed on it as on any entry;
+    and an amount is as typed: what it gives back may have been charged to more places than the
+    table has now (:func:`haute._workbench_charge.refund_places`)."""
+    own = table.name == TRANSACTION_NAME
     typing = [row.get(column.name) for column in columns if column.index != "numbered"]
     if not any(_filled(raw) or (held and raw is False) for raw in typing):
         return {}
@@ -1167,7 +1175,9 @@ def _record(
         elif raw is True:
             # A ticked box, even in a column that is no longer True/false.
             record[column.name] = True
-        elif column.type == "bool" and (raw is False or not held):
+        elif column.type == "bool" and (
+            raw is False or not held or (own and column.name not in HAUTE_NAMES)
+        ):
             record[column.name] = False
     return record
 

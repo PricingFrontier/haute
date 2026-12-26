@@ -23,7 +23,7 @@ import {
   withPresetRows,
   type RowsByTable,
 } from "./sheetValues"
-import { isFee, isHauteColumn } from "./transactionDetails"
+import { isFee, isHauteColumn, isTransaction } from "./transactionDetails"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 
 export type ConditionTest = Condition["op"]
@@ -675,10 +675,11 @@ function decide(spec: FormSpec, rows: RowsByTable): SheetVisibility {
   const shown = shownColumns()
   const onWidgets = new Set(entered.map(({ column }) => column))
   const hidden = new Set<string>()
-  // A cancellation leaves nothing out: it holds every input as the version it cancels does. Nor
-  // does anything hide Haute's own of transaction_details, which the charge panel shows.
-  for (const table of transactionType(rows) === "cancellation" ? [] : spec.schema.tables) {
-    if (!hasInputs(table)) continue
+  // A cancellation holds every input as the version it cancels does, but its own of
+  // transaction_details. Nothing hides Haute's own of that, which the charge panel shows.
+  const whole = transactionType(rows) === "cancellation"
+  for (const table of spec.schema.tables) {
+    if (!hasInputs(table) || (whole && !isTransaction(table))) continue
     for (const column of table.inputs) {
       const key = columnKey(table.name, column.name)
       if (!column.index && !isHauteColumn(table, column.name) && onWidgets.has(key) && !shown.has(key)) hidden.add(key)

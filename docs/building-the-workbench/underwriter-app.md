@@ -206,7 +206,7 @@ A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellatio
 | | What you can type |
 |---|---|
 | **MTA** | Everything but the inception date, the expiry date and the quote's name |
-| **Cancellation** | Its date, its reason and what it refunds |
+| **Cancellation** | Its date, its reason, what it refunds, and any [columns you added to `transaction_details`](schema.md#columns-of-your-own) |
 
 An MTA's sheets show the full-term premium. What the change costs the customer is above them.
 

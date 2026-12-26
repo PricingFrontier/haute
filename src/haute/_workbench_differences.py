@@ -1,4 +1,4 @@
-"""What an MTA changed: every input that differs between two versions of a quote
+"""What an MTA changed: every input that differs between two versions of a policy
 (specs/workbench).
 
 Both are read as a request holds them, each table under its name. A many-row table's rows match
@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
 from haute._workbench_tables import input_tables, key_text, request_columns
-from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
+from haute._workbench_transaction import TRANSACTION_NAME
 
 #: A value as a request's JSON holds it.
 Value = str | int | float | bool | None
@@ -50,21 +50,20 @@ def changed_inputs(
     leaving: Collection[str] = frozenset(),
 ) -> list[ChangedInput]:
     """Every input of *form* that differs from *before* to *after*, in the form's order: but
-    Haute's of ``transaction_details``, and the columns of ``quote_details`` in *leaving*. A part
-    that is not of its table's shape is left for the Workbench Input to refuse."""
+    those of ``transaction_details``, which each entry has its own of, and the columns of
+    ``quote_details`` in *leaving*. A part that is not of its table's shape is left for the
+    Workbench Input to refuse."""
     numbered = {
         table.name
         for table in form.data_schema.tables
         if table.index is not None and table.index.index == "numbered"
     }
-    left = {QUOTE_DETAILS_NAME: leaving, TRANSACTION_NAME: HAUTE_NAMES}
     changed: list[ChangedInput] = []
     for table in input_tables(form):
-        names = [
-            column.name
-            for column in request_columns(table)
-            if column.name not in left.get(table.name, ())
-        ]
+        if table.name == TRANSACTION_NAME:
+            continue
+        left = leaving if table.name == QUOTE_DETAILS_NAME else ()
+        names = [column.name for column in request_columns(table) if column.name not in left]
         if table.key is None:
             was, now = (_object(held.get(table.name)) for held in (before, after))
             changed.extend(_cells(table.name, None, names, was, now))

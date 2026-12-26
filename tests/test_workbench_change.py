@@ -242,22 +242,23 @@ class TestWhatIsAsked:
         assert old["voyages"] == previous["inputs"]["voyages"]
         assert "perils" not in old
 
-    def test_a_column_the_project_adds_is_priced_on_each_version_as_that_version_holds_it(
+    def test_a_column_the_project_adds_to_an_entry_is_that_entrys_and_charges_nothing_by_itself(
         self,
     ) -> None:
-        """So a change of it is charged as any other input's is, and is listed."""
+        """Both versions are priced with the MTA's, so an MTA that changes nothing of the policy
+        charges no premium, whatever the version it changes held there."""
         previous = version(FERRY, TUG)
         previous["inputs"]["transaction_details"]["surcharge"] = 365
         request = mta(FERRY, TUG, amounts={"surcharge": 730}, previous=previous)
         entry = entry_of(FORM, request)
         assert entry.request["transaction_details"]["surcharge"] == 730
-        assert entry.request_of_old()["transaction_details"]["surcharge"] == 365
+        assert entry.request_of_old()["transaction_details"] == entry.request["transaction_details"]
         answer = worked(request).answer
-        assert shown(answer.premium) == (12365, 12730, 146, 146)
-        assert answer.total == 171
-        [changed] = answer.changed
-        assert (changed.table, changed.column) == ("transaction_details", "surcharge")
-        assert (changed.before, changed.after) == (365, 730)
+        assert shown(answer.premium) == (12730, 12730, 0, 0)
+        assert (answer.total, answer.changed) == (25, [])
+        # What it changes of the policy is charged at the MTA's too, on each version.
+        more = worked(mta(FERRY, TUG, SECOND_TUG, amounts={"surcharge": 730}, previous=previous))
+        assert shown(more.answer.premium) == (12730, 15730, 1200, 1200)
         # One it adds as an output is what the pipeline answered and is no charge, whatever its
         # name.
         assert charged_amounts(answer).model_dump().keys() == WORKED_OUT

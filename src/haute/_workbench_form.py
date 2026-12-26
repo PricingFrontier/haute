@@ -1759,9 +1759,9 @@ def locked_inputs(
     """The inputs, each a table's name and a column's, that take no typing on an entry of
     *transaction_type* for what it is: those that say what another entry is or charges
     (:func:`typed_on`), and those it takes from the version of the policy it changes, which are
-    :data:`VERSION_DETAILS` on an MTA, and on a cancellation every input but the ones that say
-    what it is and what it charges. The view holds the same: ``isLockedInput`` in
-    ``frontend/src/utils/entryTyping.ts``."""
+    :data:`VERSION_DETAILS` on an MTA, and on a cancellation every input but those of
+    ``transaction_details``, which are its own, the project's among them. The view holds the same:
+    ``isLockedInput`` in ``frontend/src/utils/entryTyping.ts``."""
 
     def locked(table: SchemaTable, column: SchemaColumn) -> bool:
         entries = typed_on(table, column.name)
@@ -1769,7 +1769,7 @@ def locked_inputs(
             return transaction_type not in entries
         if transaction_type == "mta":
             return table.name == QUOTE_DETAILS_NAME and column.name in VERSION_DETAILS
-        return transaction_type == "cancellation"
+        return transaction_type == "cancellation" and table.name != TRANSACTION_NAME
 
     return frozenset(
         (table.name, column.name)
@@ -1831,8 +1831,9 @@ def entry_type(value: object) -> TransactionType | None:
 
 def cancels(rows: Mapping[str, Any]) -> bool:
     """Whether a quote's *rows*, by table name, as its sheets, the store or a request holds them,
-    are a cancellation's, whose every input is as the version it cancels holds it: one its sheets
-    hide too, and a box unticked or holding nothing as that one is."""
+    are a cancellation's, whose every input but its own of ``transaction_details`` is as the version
+    it cancels holds it: one its sheets hide too, and a box unticked or holding nothing as that one
+    is."""
     return entry_type(entry_details(rows).get(TRANSACTION_TYPE)) == "cancellation"
 
 

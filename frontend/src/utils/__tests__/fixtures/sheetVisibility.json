@@ -10234,6 +10234,19 @@
       ]
     },
     {
+      "name": "a cancellation leaves out a project's own column of transaction_details as any entry does, and nothing of any other table",
+      "form": "entries",
+      "show_when": {
+        "w_entry": {"match": "all", "conditions": [{"table": "quote_details", "column": "insured", "op": "filled", "values": [], "field": null, "days": 0}]},
+        "p_target": {"match": "all", "conditions": [{"table": "quote_details", "column": "insured", "op": "filled", "values": [], "field": null, "days": 0}]}
+      },
+      "values": {"transaction_details": [{"transaction_type": "cancellation", "surcharge": "5"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_entry", "w_target"],
+      "hidden_columns": [["transaction_details", "surcharge"]]
+    },
+    {
       "name": "a cancellation counts the rows its version holds, none for a value allowed since",
       "form": "lists",
       "show_when": {

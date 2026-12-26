@@ -16,11 +16,12 @@ const price = fixture.price as unknown as PricedSample
 const on = (effective: string): AskedOfChange => ({ effective, fromInception: false, rates: "Inception" })
 /** The price of a quote whose details are `details` and whose entry is `entry`. */
 const dated = (details: Record<string, unknown>, entry: Record<string, unknown> = {}): PricedSample => ({ ...price, sample: { ...price.sample, quote_details: details, transaction_details: entry } })
-/** `form` with what its fee starts at on an MTA and on a cancellation. */
-const withDefaults = ({ mta = "", cancellation = "" }): FormSpec => {
+/** `form` with what its fee starts at on an MTA and on a cancellation, and its own column at on any entry. */
+const withDefaults = ({ mta = "", cancellation = "", own = "" }): FormSpec => {
   const spec = structuredClone(form)
   const table = spec.schema.tables.find((each) => each.name === "transaction_details")!
   Object.assign(table.inputs.find((column) => column.name === "fee")!, { default_value: mta, cancellation_default: cancellation })
+  Object.assign(table.inputs.find((column) => column.name === "laid_up_days")!, { default_value: own })
   return spec
 }
 
@@ -47,11 +48,11 @@ describe("withPolicyChange", () => {
     })
   })
 
-  it("starts a change's fee at its default, and the project's own columns at the version's", () => {
-    const spec = withDefaults({ mta: "25", cancellation: "50" })
+  it("starts a change's fee at its default, and the project's own columns at theirs, not at the version's", () => {
+    const spec = withDefaults({ mta: "25", cancellation: "50", own: "7" })
 
-    expect(withPolicyChange(spec, price, "mta", on("2026-08-08")).sample.transaction_details).toEqual([{ laid_up_days: "30", transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Inception", fee: "25" }])
-    expect(withPolicyChange(spec, price, "cancellation", on("2026-08-08")).sample.transaction_details).toEqual([{ laid_up_days: "30", transaction_type: "cancellation", effective_date: "2026-08-08", fee: "50" }])
+    expect(withPolicyChange(spec, price, "mta", on("2026-08-08")).sample.transaction_details).toEqual([{ laid_up_days: "7", transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Inception", fee: "25" }])
+    expect(withPolicyChange(spec, price, "cancellation", on("2026-08-08")).sample.transaction_details).toEqual([{ laid_up_days: "7", transaction_type: "cancellation", effective_date: "2026-08-08", fee: "50" }])
   })
 
   it("makes a cancellation with its reason to be typed, whatever an earlier one held", () => {
@@ -82,7 +83,7 @@ describe("withPolicyChange", () => {
     const made = withPolicyChange(spec, price, "cancellation", { ...on("2026-01-01"), fromInception: true })
 
     expect(made.sample.transaction_details).toEqual([
-      { laid_up_days: "30", transaction_type: "cancellation", effective_date: "2026-01-01", cancelled_from_inception: true, fee: "", refund_fees: true },
+      { transaction_type: "cancellation", effective_date: "2026-01-01", cancelled_from_inception: true, fee: "", refund_fees: true },
     ])
   })
 
@@ -111,9 +112,9 @@ describe("withoutPolicyChange", () => {
     expect(withoutPolicyChange(typed)).toEqual({ ...form, sample: { ...form.sample, policy: [{ state: "CA", limit: "2,000" }] } })
   })
 
-  it("keeps none of what the change charged", () => {
+  it("keeps nothing the change's own entry held, the project's own columns as they were before it", () => {
     const changed = withPolicyChange(form, price, "mta", on("2026-08-08"))
-    const typed = { ...changed, sample: { ...changed.sample, transaction_details: [{ ...changed.sample.transaction_details[0], fee: "25", premium_override: "60", override_reason: "Agreed" }] } }
+    const typed = { ...changed, sample: { ...changed.sample, transaction_details: [{ ...changed.sample.transaction_details[0], fee: "25", premium_override: "60", override_reason: "Agreed", laid_up_days: "45" }] } }
     expect(withoutPolicyChange(typed)).toEqual(form)
   })
 

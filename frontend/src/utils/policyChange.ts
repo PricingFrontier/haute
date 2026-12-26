@@ -21,11 +21,11 @@ import {
   type RatesBasis,
   type TransactionType,
 } from "./quoteIdentity"
-import { isUntyped, keptWhole, typedOn } from "./entryTyping"
+import { keptWhole } from "./entryTyping"
 import { rowFilled, startingValue, withPresetRows } from "./sheetValues"
 import { columnKey, sheetVisibility } from "./sheetVisibility"
-import { FEE, isChargeColumn, isTransaction } from "./transactionDetails"
-import { withTyped, type SampleRow } from "./workbenchForm"
+import { isChargeColumn, isHauteColumn, isTransaction } from "./transactionDetails"
+import { withTyped, type SampleRow, type SampleValue } from "./workbenchForm"
 
 type PreviousVersion = NonNullable<FormSpec["previous"]>
 
@@ -96,59 +96,56 @@ function ownEntry({ premium, fee, total, term }: EntryCharge, details: Row): Ent
 
 /**
  * `form` with its sample, which `price` is the price of, made an MTA or a cancellation as
- * `asked`: its values as they are but for what says what the change is and what it charges,
- * whose fee starts at its default, or as ticking **Cancelled from inception** leaves
- * them (`withTyped`), and the sample as priced the version it changes, in place of any it
+ * `asked`: its values as they are but for `transaction_details`, which is the change's own and
+ * starts afresh (`startingTransaction`), or as ticking **Cancelled from inception** leaves
+ * it (`withTyped`), and the sample as priced the version it changes, in place of any it
  * changed itself.
  */
 export function withPolicyChange(form: FormSpec, price: PricedSample, change: PolicyChange, { effective, fromInception, rates }: AskedOfChange): FormSpec {
-  const own = withoutCells(form, (table, name) => typedOn(table, name) !== null)
-  const row: SampleRow = { ...own[TRANSACTION_NAME]?.[0], ...startingFee(form, change), [ENTRY_DETAILS.transaction_type]: change, [ENTRY_DETAILS.effective_date]: effective }
+  const row: SampleRow = { ...startingTransaction(form, change), [ENTRY_DETAILS.transaction_type]: change, [ENTRY_DETAILS.effective_date]: effective }
   if (change === "mta") row[ENTRY_DETAILS.rates_basis] = rates
-  const sample = { ...own, [TRANSACTION_NAME]: [row] }
+  const sample = { ...form.sample, [TRANSACTION_NAME]: [row] }
   const changed = { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(price) }
   if (change !== "cancellation" || !fromInception) return changed
   return { ...changed, sample: { ...changed.sample, ...withTyped(form.schema, changed.sample, TRANSACTION_NAME, 0, ENTRY_DETAILS.cancelled_from_inception, true) } }
 }
 
-/** The fee's cell as a `change` of `form`'s starts it, at its default for one; none without a default, or a form. */
-export function startingFee(form: Pick<FormSpec, "schema"> | null, change: PolicyChange): SampleRow {
+/** The `transaction_details` cells a `change` of `form`'s starts with: its fee's default and those of the project's own columns; none without a form. */
+export function startingTransaction(form: Pick<FormSpec, "schema"> | null, change: PolicyChange): SampleRow {
   const table = form?.schema.tables.find(isTransaction)
-  const fee = table?.inputs.find((column) => column.name === FEE)
-  const start = table === undefined || fee === undefined ? null : startingValue(table, fee, change)
-  return start === null ? {} : { [FEE]: start }
-}
-
-/** `form`'s sample without the cells of its schema's tables `gone` names, a table left holding nothing there with none. */
-function withoutCells(form: FormSpec, gone: (table: SchemaTable, name: string, value: SampleRow[string]) => boolean): FormSpec["sample"] {
-  const sample: FormSpec["sample"] = { ...form.sample }
-  for (const table of form.schema.tables) {
-    const rows = form.sample[table.name]
-    if (rows === undefined) continue
-    const left = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([name, value]) => !gone(table, name, value))))
-    if (isTransaction(table) && left.every((row) => Object.keys(row).length === 0)) delete sample[table.name]
-    else sample[table.name] = left
-  }
-  return sample
+  const starts = (table?.inputs ?? []).map((column) => [column.name, startingValue(table as SchemaTable, column, change)] as const)
+  return Object.fromEntries(starts.filter((start): start is [string, SampleValue] => start[1] !== null))
 }
 
 /**
  * `form` with its sample, an MTA or a cancellation, a new quote again: what its sheets hold as
- * it is, without what said what the change was or what it charged (`isUntyped`) and the version
- * it changed, and an unticked box a cancellation held as a cell of its own (`asCancelled`) no
- * cell, as a new quote's.
+ * it is, without the version it changed, but for `transaction_details`, where the project's own
+ * columns hold what they did on that version; and an unticked box a cancellation held as a cell
+ * of its own (`asCancelled`) no cell, as a new quote's.
  */
-export const withoutPolicyChange = (form: FormSpec): FormSpec => ({
-  ...form,
-  sample: withoutCells(form, (table, name, value) => value === false || isUntyped(table, name, "new") || (isTransaction(table) && name === ENTRY_DETAILS.transaction_type)),
-  previous: null,
-})
+export function withoutPolicyChange(form: FormSpec): FormSpec {
+  const [was = {}] = requestRows(form.previous?.inputs[TRANSACTION_NAME])
+  const own: SampleRow = {}
+  for (const { name } of form.schema.tables.find(isTransaction)?.inputs ?? []) {
+    const value = was[name]
+    if (isHauteColumn({ name: TRANSACTION_NAME }, name) || value === undefined || value === null || value === false) continue
+    own[name] = value === true ? true : String(value)
+  }
+  const sample: FormSpec["sample"] = {}
+  // Each table in its place, so what it holds is told from no other sample by the order of its tables.
+  for (const [name, rows] of Object.entries(form.sample)) {
+    if (name !== TRANSACTION_NAME) sample[name] = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== false)))
+    else if (Object.keys(own).length > 0) sample[name] = [own]
+  }
+  return { ...form, sample, previous: null }
+}
 
 /**
- * `sample`, made of `form`'s as a cancellation of it, each input as the version it cancels holds
- * it (`cells` with `whole`): every row priced of it, those an index of values gives among them,
- * without what the sheets hid of that version, which it leaves out, and with each of its unticked
- * boxes a cell of its own, as a cancellation's one left out holds nothing.
+ * `sample`, made of `form`'s as a cancellation of it, each input but its own of
+ * `transaction_details` as the version it cancels holds it (`cells` with `whole`): every row
+ * priced of it, those an index of values gives among them, without what the sheets hid of that
+ * version, which it leaves out, and with each of its unticked boxes a cell of its own, as a
+ * cancellation's one left out holds nothing.
  */
 function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["sample"] {
   const { hidden } = sheetVisibility(form, form.sample)
@@ -158,10 +155,8 @@ function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["samp
   const held: FormSpec["sample"] = { ...sample }
   for (const table of form.schema.tables) {
     const rows = priced[table.name]
-    if (rows === undefined || !hasInputs(table)) continue
-    const inputs = table.inputs.filter((column) =>
-      keptWhole(table, column) ? !managed.has(column.name) && typedOn(table, column.name) === null : !hidden.has(columnKey(table.name, column.name)),
-    )
+    if (rows === undefined || !hasInputs(table) || isTransaction(table)) continue
+    const inputs = table.inputs.filter((column) => (keptWhole(table, column) ? !managed.has(column.name) : !hidden.has(columnKey(table.name, column.name))))
     const boxes = Object.fromEntries(inputs.filter((column) => column.type === "bool").map((column) => [column.name, false]))
     held[table.name] = rows.map((row) => {
       const cells = Object.fromEntries(Object.entries(row).filter(([name]) => keptWhole(table, { name }) || !hidden.has(columnKey(table.name, name))))

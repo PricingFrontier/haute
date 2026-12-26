@@ -298,7 +298,7 @@ def test_which_entries_each_column_is_typed_on() -> None:
 
 def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
     # The quote's identity, what it is and whose rates price it are typed on none, and a
-    # project's own is typed as any other table's is.
+    # project's own on every one.
     ordinary = {name for name, on in TABLE["typed_on"].items() if on is None}
     outputs = set(TABLE["outputs"])
     for kind in ("new", "mta", "cancellation"):
@@ -309,9 +309,6 @@ def test_a_column_takes_no_typing_on_the_entries_it_is_not_typed_on() -> None:
         }
         asked = {n for n, on in TABLE["typed_on"].items() if on is not None and kind not in on}
         assert locked - ordinary == asked - outputs
-        # A cancellation holds the version's.
-        own = set(TABLE["own"]) - outputs
-        assert locked & own == (own if kind == "cancellation" else set())
         empty = {
             name
             for table, name in untyped_inputs(EXAMPLE.data_schema, kind)
@@ -406,6 +403,20 @@ def test_a_request_holds_nothing_typed_on_another_entry() -> None:
         on = {n for n, entries in TABLE["typed_on"].items() if entries and kind in entries}
         assert request[TRANSACTION_NAME].keys() == {"transaction_type", "laid_up_days", *on}
         assert request[QUOTE_DETAILS_NAME]["insured"] == "Acme"
+
+
+def test_a_projects_own_box_left_unticked_is_false_on_every_entry() -> None:
+    """On a cancellation too, where any other table's left out is one its version holds nothing
+    in."""
+    box = {"name": "surveyed", "type": "bool"}
+    form = form_with(
+        {"inputs": [box]}, {"name": "policy", "inputs": [LEVY, {**box, "name": "alarm"}]}
+    )
+    for kind in ("new", "mta", "cancellation"):
+        values = {TRANSACTION_NAME: [{"transaction_type": kind}], "policy": [{"levy": "1"}]}
+        request = quote_request(form, values)
+        assert request[TRANSACTION_NAME]["surveyed"] is False
+        assert request["policy"].get("alarm") is (None if kind == "cancellation" else False)
 
 
 def test_each_entry_starts_with_the_defaults_of_what_is_typed_on_it() -> None:

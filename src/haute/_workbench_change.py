@@ -8,8 +8,9 @@ policy an MTA or a cancellation changes under ``haute_previous``; both are read 
 is sent to the pipeline, which prices one quote's details for the full term.
 
 An MTA is priced twice on the rates it is at: itself, and the details it changes, which are its
-own request with every input that version holds in place of the MTA's. The two then differ by
-what the underwriter changed and by nothing else (:meth:`Entry.request_of_old`). It is priced
+own request with every input that version holds in place of the MTA's, but for
+``transaction_details``, which is of the MTA and not of the policy. The two then differ by what the
+underwriter changed of the policy and by nothing else (:meth:`Entry.request_of_old`). It is priced
 twice more on the other rates only to compare them (:func:`compare_rates`), and whatever happens
 there is said beside them. A cancellation is not priced. The sums are ``haute._workbench_charge``.
 """
@@ -67,7 +68,6 @@ from haute._workbench_transaction import (
     ENTRY_NAMES,
     FEE,
     FULL_TERM_PREMIUM,
-    HAUTE_NAMES,
     INCEPTION_RATES,
     OVERRIDE_REASON,
     PREMIUM_OVERRIDE,
@@ -144,22 +144,22 @@ class Entry:
 
     def request_of_old(self) -> Mapping[str, Any]:
         """The request that prices the details an MTA changes: its own, with every input the
-        version holds in place of the MTA's, the project's own of ``transaction_details`` among
-        them, but what says what the change is, which is the MTA's."""
+        version holds in place of the MTA's, but the details the app sets and the whole of
+        ``transaction_details``, the project's columns among it, which are the MTA's. So a
+        pipeline that prices on what the transaction is reads the same of it on both, and an MTA
+        that changes nothing of the policy charges no premium."""
         assert self.version is not None
-        changes = {
-            QUOTE_DETAILS_NAME: managed_details(self.form.reference),
-            TRANSACTION_NAME: frozenset(HAUTE_NAMES),
-        }
-        old = dict(self.version.inputs)
-        for table, own in changes.items():
-            held = self.version.inputs.get(table) or {}
-            said = self.request.get(table) or {}
-            old[table] = {
+        own = managed_details(self.form.reference)
+        held = self.version.inputs.get(QUOTE_DETAILS_NAME) or {}
+        said = self.request.get(QUOTE_DETAILS_NAME) or {}
+        return {
+            **self.version.inputs,
+            QUOTE_DETAILS_NAME: {
                 **{name: value for name, value in held.items() if name not in own},
                 **{name: value for name, value in said.items() if name in own},
-            }
-        return old
+            },
+            TRANSACTION_NAME: self.request.get(TRANSACTION_NAME) or {},
+        }
 
 
 def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:

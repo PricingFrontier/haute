@@ -148,7 +148,6 @@ from haute._workbench_form import (
 )
 from haute._workbench_tables import quote_request, starting_value
 from haute._workbench_transaction import (
-    CHARGE_NAMES,
     ENTRY_NAMES,
     FEE,
     FEE_CHARGED,
@@ -156,6 +155,7 @@ from haute._workbench_transaction import (
     OVERRIDE_REASON,
     PREMIUM_CHARGED,
     PREMIUM_OVERRIDE,
+    REFUND_FEES,
     TOTAL_CHARGED,
     TRANSACTION_NAME,
 )
@@ -607,42 +607,40 @@ def _with_own_charges(values: Values, kind: TransactionType, form: FormSpec) -> 
 
 
 def as_cancelled(values: Values, held: Values, reference: str) -> Values:
-    """What a cancellation holds of *values*: everything as *held*, the version it cancels, holds
-    it, the project's own columns of ``transaction_details`` among it, but what says what the
-    change is and what it charges."""
+    """What a cancellation holds of *values*: its own ``transaction_details``, the project's columns
+    among them, and everything else as *held*, the version it cancels, holds it."""
     typed = details_of(values, reference)
     own = {name: typed.get(name) for name in CHANGE_DETAILS}
-    version, sent = (next(iter(each.get(TRANSACTION_NAME) or ()), {}) for each in (held, values))
-    row = {
-        **{name: cell for name, cell in version.items() if name not in CHARGE_NAMES},
-        **{name: cell for name, cell in sent.items() if name in CHARGE_NAMES},
-    }
     return with_details(
-        {**held, TRANSACTION_NAME: [row]}, {**details_of(held, reference), **own}, reference
+        {**held, TRANSACTION_NAME: values.get(TRANSACTION_NAME) or []},
+        {**details_of(held, reference), **own},
+        reference,
     )
 
 
 def _starting(values: Values, made: _Made, relation: Relation | None, form: FormSpec) -> Values:
-    """*values* a new entry is made with, holding what is typed of its charges as it starts:
-    nothing the store's columns outside the form held of the one it was made from, and nothing
-    that was typed over its premium, with the reason. An MTA starts with nothing else of what the
-    version it changes was charged, with its own fee at the default, and at inception's rates,
-    unless its rates are given; and a cancellation with its fee at the default, unless its window
-    gives one."""
+    """*values* a new entry is made with, its ``transaction_details`` as it starts: with nothing the
+    store's columns outside the form held of the one it was made from, and nothing that was typed
+    over its premium, with the reason. An MTA, a cancellation and a renewal each start a
+    transaction of their own, holding nothing else of that one's: the project's columns and a
+    change's fee at their defaults, unless a cancellation's window gives the fee and whether it
+    refunds those charged, and an MTA at inception's rates, unless its rates are given. An
+    alternative and a duplicate hold the rest as what they were made from does."""
     if made.kind == "mta" and not details_of(values, form.reference).get("rates_basis"):
         details = {**details_of(values, form.reference), "rates_basis": INCEPTION_RATES}
         values = with_details(values, details, form.reference)
     sent = next(iter(values.get(TRANSACTION_NAME) or ()), {})
-    left = {KEPT_KEY, PREMIUM_OVERRIDE, OVERRIDE_REASON}
-    if relation == "mta":
-        left.update(CHARGE_NAMES)
-    row = {name: cell for name, cell in sent.items() if name not in left}
-    if relation in ("mta", "cancellation"):
-        table = _transaction_table(form)
-        fee = next(column for column in table.inputs if column.name == FEE)
-        start = starting_value(table, fee, made.kind)
-        if start is not None:
-            row.setdefault(FEE, start)
+    if relation not in ("mta", "cancellation", "renewal"):
+        left = {KEPT_KEY, PREMIUM_OVERRIDE, OVERRIDE_REASON}
+        row = {name: cell for name, cell in sent.items() if name not in left}
+        return {**values, TRANSACTION_NAME: [row]}
+    typed = {*ENTRY_NAMES, *((FEE, REFUND_FEES) if relation == "cancellation" else ())}
+    table = _transaction_table(form)
+    starts = {column.name: starting_value(table, column, made.kind) for column in table.inputs}
+    row = {
+        **{name: cell for name, cell in starts.items() if cell is not None},
+        **{name: cell for name, cell in sent.items() if name in typed},
+    }
     return {**values, TRANSACTION_NAME: [row]}
 
 
@@ -825,8 +823,8 @@ class QuoteBook:
 
     def written(self, quote: AppQuote, values: Values, *, at: datetime, actor: str) -> Values:
         """*values* as a save of *quote* by *actor* at *at* keeps and prices them: the details the
-        app sets over them (:meth:`managed`), and on a cancellation every input but what says
-        what it is and what it charges (:func:`as_cancelled`) as it holds it, which is as the
+        app sets over them (:meth:`managed`), and on a cancellation every input but its own of
+        ``transaction_details`` (:func:`as_cancelled`) as it holds it, which is as the
         version it cancels does. Refused for a change of a version holding a row the form no
         longer allows, as making one is."""
         if quote.kind != "new":
