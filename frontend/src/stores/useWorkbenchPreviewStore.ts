@@ -50,6 +50,8 @@ interface WorkbenchPreviewState {
    * hold its date to, as the app answers it; null for any other quote.
    */
   earliest: string | null
+  /** Whether the quote is of a term after its reference's first, a renewal whatever is typed (`lockedColumns`). */
+  laterTerm: boolean
   /**
    * How many quotes have been opened (`open`, never `adopt`): what the view keeps for one
    * quote, the sections the underwriter opened and closed, starts again at the next.
@@ -74,7 +76,8 @@ interface WorkbenchPreviewState {
   amend: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, amending: AmendingSheets) => void
   /** Hold the quote read only, or let it change, pricing it then if it has no price. */
   setReadOnly: (readOnly: boolean) => void
-  setEarliest: (earliest: string | null) => void
+  /** Take what the app knows of the quote that its cells do not say. */
+  setStanding: (standing: { earliest: string | null; laterTerm: boolean }) => void
   /** What runs an Export of the quote the sheets show, which the app sets while it may be exported; null while none may run. */
   exporter: CellsExporter | null
   setExporter: (exporter: CellsExporter | null) => void
@@ -148,8 +151,8 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
   }
   /** The columns whose cells take no typing in the quote as it is now. */
   const lockedNow = (): ReadonlySet<string> => {
-    const { amending, quote } = get()
-    return amending?.locked ?? lockedColumns(useWorkbenchFormStore.getState().form, quote)
+    const { amending, quote, laterTerm } = get()
+    return amending?.locked ?? lockedColumns(useWorkbenchFormStore.getState().form, quote, laterTerm)
   }
 
   return {
@@ -160,6 +163,7 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     readOnly: false,
     amending: null,
     earliest: null,
+    laterTerm: false,
     opened: 0,
     exporter: null,
     importer: null,
@@ -187,7 +191,7 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
       set({ readOnly })
       if (!readOnly) get().schedule()
     },
-    setEarliest: (earliest) => set({ earliest }),
+    setStanding: ({ earliest, laterTerm }) => set({ earliest, laterTerm }),
     setExporter: (exporter) => set({ exporter }),
     setImporter: (importer) => set({ importer }),
     schedule: loop.schedule,

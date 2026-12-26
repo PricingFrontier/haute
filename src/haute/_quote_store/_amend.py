@@ -46,6 +46,7 @@ from haute._workbench_form import (
     column_label,
     kept_whole,
     managed_details,
+    term_details,
     typed_on,
 )
 from haute._workbench_tables import _typed, numbered_value, preset_rows
@@ -80,17 +81,23 @@ class Amended:
 
 
 def amended(
-    form: FormSpec, label: str, rows: Mapping[str, Rows], values: Values, kept: KeptColumns
+    form: FormSpec,
+    label: str,
+    term: int,
+    rows: Mapping[str, Rows],
+    values: Values,
+    kept: KeptColumns,
 ) -> Amended:
-    """The amendment *values*, sent back from the sheets the quote *label* was opened to
-    amend on, makes of its stored *rows*. Refused, with nothing to write, when it changes the
-    quote's name, its dates, what says what a change is or what it charges; adds, takes off or
+    """The amendment *values*, sent back from the sheets the quote *label*, of *term* of its
+    reference, was opened to amend on, makes of its stored *rows*. Refused, with nothing to write,
+    when it changes the quote's name, its dates, that it is a renewal in a term after the first,
+    what says what a change is or what it charges; adds, takes off or
     renames a row whose price is kept beside it; holds a changed value that is not its column's
     or breaks a rule of it; or changes nothing."""
     opened, _ = cells(form, rows, kept, keyed=True)
     sent = {
         **values,
-        QUOTE_DETAILS_NAME: [_details(form, label, opened, values)],
+        QUOTE_DETAILS_NAME: [_details(form, label, term, opened, values)],
         TRANSACTION_NAME: [_transaction(form, label, opened, values)],
     }
     comparison = _Comparison(
@@ -124,15 +131,22 @@ def amended(
     return Amended(comparison.changes, after, writes)
 
 
-def _details(form: FormSpec, label: str, opened: Values, values: Values) -> dict[str, Any]:
-    """The ``quote_details`` row an amendment sends, what the app sets as it was opened;
-    refused when it holds another name or date."""
+def _details(
+    form: FormSpec, label: str, term: int, opened: Values, values: Values
+) -> dict[str, Any]:
+    """The ``quote_details`` row an amendment of an entry of *term* sends, what the app sets as it
+    was opened; refused when it holds another name or date, or unticks a renewal the app ticks."""
     [held] = opened.get(QUOTE_DETAILS_NAME) or [{}]
     sent = next(iter(values.get(QUOTE_DETAILS_NAME) or []), {})
-    fixed = VERSION_DETAILS
-    if any(_entered(sent.get(name)) != _entered(held.get(name)) for name in fixed):
+
+    def changed(names: Iterable[str]) -> bool:
+        return any(_entered(sent.get(name)) != _entered(held.get(name)) for name in names)
+
+    if changed(VERSION_DETAILS):
         raise QuoteStoreError(f"An amendment changes neither the name of {label} nor its dates.")
-    aside = {*managed_details(form.reference), *fixed}
+    if changed(ticked := term_details(term)):
+        raise QuoteStoreError(f"{label} continues the policy before it, so it is a renewal.")
+    aside = {*managed_details(form.reference), *VERSION_DETAILS, *ticked}
     return {
         **{name: cell for name, cell in sent.items() if name not in aside},
         **{name: cell for name, cell in held.items() if name in aside},

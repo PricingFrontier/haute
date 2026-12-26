@@ -3146,7 +3146,9 @@ Out of scope:
   for an alternative, or a renewal that continues it, whose reference is the source's and
   takes no typing (an MTA's, which
   is another MTA, has an MTA's window, its date filled in), a renewal with `is_renewal` ticked, which the
-  underwriter can untick, as one not made by Renew can be ticked by hand, and its inception and expiry
+  underwriter can untick under a new reference, as one not made by Renew can be ticked by hand, and
+  which the window has no box for once it continues, nor for an alternative in a term after the first,
+  and its inception and expiry
   dates empty, since the old term's are never its own and one bound for them would insure the same days
   twice; Save as new's from
   the values on the sheets. A reference is trimmed and kept as keyed, in Unicode's composed
@@ -3994,7 +3996,9 @@ Out of scope:
   renewal that continues its source's reference is in the term after its source's, a draft,
   another option of it where it has others, and refused, naming it, where it has one bound,
   which is the one to renew. The terms before it are left as they are, and an earlier term
-  still takes MTAs once the next is bound. Terms are bound in order: an option of a later
+  still takes MTAs once the next is bound. Nothing but a renewal begins a term after the first, so
+  the app keeps `is_renewal` ticked on every entry of one, whatever a page sends, and it takes no
+  typing there. In a first term it is the underwriter's to say. Terms are bound in order: an option of a later
   one can be drafted and marked final, but is not bound until the term before it has a bound
   option, nor when its inception is before the day that term ends, its expiry or its
   actioned cancellation's date. The same day is taken whenever cover ends, as some policies run
@@ -4107,8 +4111,8 @@ Out of scope:
 
   *What refuses one*, before anything is priced: a changed
   cell, or a cell of an added row, whose value is not of its column's type or breaks a rule of
-  its column, each named; a change to the quote's name, its policy dates, what says what a
-  change is or what it charges; a typed index left blank or on two rows; in a table that holds outputs, a row added,
+  its column, each named; a change to the quote's name, its policy dates, `is_renewal` in a term
+  after the first, what says what a change is or what it charges; a typed index left blank or on two rows; in a table that holds outputs, a row added,
   taken off or given another index, since the row's agreed price would go with it, and a priced
   item added or taken off is an MTA; the entry having moved on since it was opened; and
   nothing changed. A field left alone is not checked, so one made required since stops
@@ -5301,6 +5305,10 @@ form's file is refused, naming it.
   setting of the project and not a detail of each quote, which every underwriter would have to get
   right. It is not kept with each policy: a project chooses it before its first is bound, and the days
   a charge was made on stay in the history.
+- **A renewal is locked as one only where it can be nothing else** (decided with the owner on
+  26 December 2026). An archived quote keeps its reference for good, so new business opened with Renew
+  under a reference of its own could not be made again under that reference: there the underwriter
+  unticks it. One that continues a policy's reference has taken none, so it is archived and made again.
 - **One premium and one fee, and no more** (decided 24 December 2026). A project could first add amounts
   of its own, each saying how it was charged, on which entries and whether the total counted it. Haute
   then made two columns for each, held rules on their names, kept which fields each total was made of,

@@ -143,6 +143,7 @@ from haute._workbench_form import (
     entry_type,
     kept_whole,
     managed_details,
+    term_details,
     typed_on,
     untyped_inputs,
 )
@@ -777,7 +778,8 @@ class QuoteBook:
         """The details the app sets on a save of *quote* by *actor* at *at*, by name: its
         identity, what it is, who it is with, whether archived and its stage as it has them, what
         its type is not typed in empty, when it was made and by whom, its name as it was made,
-        an MTA's or a cancellation's policy dates as the version it changes has them, when it was
+        an MTA's or a cancellation's policy dates as the version it changes has them, that it is a
+        renewal in a term after its reference's first (:func:`term_details`), when it was
         changed and by whom, and the Haute version the app runs."""
         kept = VERSION_DETAILS if quote.kind != "quote" else ("quote_name",)
         return {
@@ -786,6 +788,7 @@ class QuoteBook:
             "assignee": quote.assignee,
             "archived": quote.archived,
             "stage": quote.stage,
+            **term_details(quote.term),
             **self._stamped(quote.kind, at, actor),
             **{
                 name: quote.details.get(name)
@@ -803,6 +806,7 @@ class QuoteBook:
             "archived": False,
             # The type quote starts at draft; an MTA or a cancellation, at the stage quote.
             "stage": "draft" if made.kind == "quote" else "quote",
+            **term_details(made.term),
             **self._stamped(made.kind, at, actor),
             "created_date": _day(at),
             "created_by": actor,
@@ -2498,7 +2502,7 @@ class QuoteBook:
         self._refuse_amend(quote)
         rows = self._rows(connection, reference, option)
         kept = self._schema.kept
-        done = amended(self._form, quote.label, rows, values, kept)
+        done = amended(self._form, quote.label, quote.term, rows, values, kept)
         return Amendment(
             quote=quote,
             changes=done.changes,

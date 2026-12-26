@@ -565,6 +565,8 @@ export interface KeptCreation {
   kind: TransactionType
   /** The earliest day an MTA or a cancellation can take effect on; null for a quote of its own. */
   earliest: string | null
+  /** Whether it is an alternative of a quote of a term after its reference's first. */
+  laterTerm: boolean
   /** The window's title, which it is offered back under. */
   title: string
 }
@@ -587,6 +589,7 @@ const isKeptCreation = (value: unknown): value is KeptCreation => {
     && typeof kept.title === "string"
     && TRANSACTION_TYPES.some((kind) => kind === kept.kind)
     && (kept.earliest === null || typeof kept.earliest === "string")
+    && typeof kept.laterTerm === "boolean"
     && (kept.source === null || typeof kept.source === "object")
   )
 }

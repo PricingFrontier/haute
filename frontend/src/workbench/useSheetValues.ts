@@ -295,6 +295,7 @@ export function useQuoteValues(active = true): SheetValues {
   const readOnly = useWorkbenchPreviewStore((s) => s.readOnly)
   const amending = useWorkbenchPreviewStore((s) => s.amending)
   const earliest = useWorkbenchPreviewStore((s) => s.earliest)
+  const laterTerm = useWorkbenchPreviewStore((s) => s.laterTerm)
   const exportCells = useWorkbenchPreviewStore((s) => s.exporter)
   const importer = useWorkbenchPreviewStore((s) => s.importer)
   const schema = form?.schema ?? null
@@ -312,7 +313,7 @@ export function useQuoteValues(active = true): SheetValues {
   // What takes no typing on the quote by what it is: one set for the same schema and change.
   const type = transactionType(quote)
   const appSet = appSetColumns(form, type)
-  const locked = amending?.locked ?? lockedColumns(form, quote)
+  const locked = amending?.locked ?? lockedColumns(form, quote, laterTerm)
   const fixedRows = amending?.fixedRows ?? NOTHING_LOCKED
   // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
   const typed = useMemo(() => !readOnly && form !== null && quoteEligible(form, quote, appSet), [readOnly, form, quote, appSet])

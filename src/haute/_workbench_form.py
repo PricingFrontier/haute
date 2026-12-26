@@ -1685,6 +1685,15 @@ def managed_details(reference: str) -> frozenset[str]:
 POLICY_DATES = ("inception_date", "expiry_date")
 #: The columns of ``quote_details`` every change of a policy takes from the version it changes.
 VERSION_DETAILS = ("quote_name", *POLICY_DATES)
+#: The column of ``quote_details`` saying whether the quote renews a policy.
+IS_RENEWAL = "is_renewal"
+
+
+def term_details(term: int) -> dict[str, bool]:
+    """What the app sets of ``quote_details`` on every entry of *term* of its reference, whatever a
+    page sends: nothing in the first, where the underwriter says whether the quote is a renewal,
+    and that it is one in any after, which nothing but a renewal begins."""
+    return {IS_RENEWAL: True} if term > 1 else {}
 
 
 def entry_details(rows: Mapping[str, Any]) -> dict[str, Any]:

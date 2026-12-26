@@ -9,14 +9,15 @@ import fixture from "./fixtures/sheetVisibility.json"
 import typedQuotes from "./fixtures/typedQuotes.json"
 import type { Condition, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../../api/types"
 import type { RowsByTable } from "../sheetValues"
-import { transactionTable } from "../../workbench/__tests__/fixtures"
-import { BLANK_THEME, COLLECTION_OPTIONS, createWidget, PLAIN_COLUMN_LOOK } from "../workbenchForm"
+import { detailsTable, transactionTable } from "../../workbench/__tests__/fixtures"
+import { BLANK_THEME, COLLECTION_OPTIONS, createWidget, PLAIN_COLUMN_LOOK, type SampleRow } from "../workbenchForm"
 import {
   CONDITION_TESTS,
   columnKey,
   conditionFault,
   conditionInputs,
   fieldKey,
+  lockedColumns,
   neverShown,
   newCondition,
   newRowTest,
@@ -311,6 +312,27 @@ describe("quoteEligible", () => {
     if ("index_problems" in testCase) {
       expect(quoteIndexProblems(form, values as RowsByTable).map((problem) => problem.message)).toEqual(testCase.index_problems)
     }
+  })
+})
+
+describe("lockedColumns", () => {
+  const form = { schema: { tables: [detailsTable(), transactionTable()] } }
+  const renewal = columnKey("quote_details", "is_renewal")
+  const entry = (type: string, details: SampleRow = {}) => ({ transaction_details: [{ transaction_type: type, ...details }] })
+
+  it.each([
+    ["a quote", entry("quote")],
+    ["an MTA", entry("mta")],
+    ["a cancellation from inception", entry("cancellation", { cancelled_from_inception: true })],
+  ])("says of %s in a term after its reference's first alone that it is a renewal", (_name, values) => {
+    const [first, later] = [lockedColumns(form, values), lockedColumns(form, values, true)]
+
+    expect([...later].filter((key) => !first.has(key))).toEqual(first.has(renewal) ? [] : [renewal])
+    expect(later.has(renewal)).toBe(true)
+    expect([...first].filter((key) => !later.has(key))).toEqual([])
+    // One set for the same schema and kind of entry, so the sheets draw nothing again for it.
+    expect([lockedColumns(form, values), lockedColumns(form, values, true)]).toEqual([first, later])
+    expect(lockedColumns(form, values, true)).toBe(later)
   })
 })
 

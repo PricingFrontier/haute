@@ -57,7 +57,7 @@ from tests.test_quote_book import (
     store,
     undo,
 )
-from tests.test_quote_book_amend import amend
+from tests.test_quote_book_amend import amend, sheets
 from tests.test_quote_book_changes import (
     MIDYEAR,
     action,
@@ -124,6 +124,58 @@ def test_a_renewal_that_continues_is_the_next_option_in_the_term_after(
         "SELECT quote_option, term, source_relation FROM quote_details "
         "WHERE quote_reference = 'A-1' ORDER BY quote_option",
     ) == [(1, 1, None), (2, 2, "renewal"), (3, 2, "renewal"), (4, 2, "alternative")]
+
+
+def test_a_quote_of_a_later_term_is_a_renewal_whatever_a_page_sends(
+    book: QuoteBook, bound: Any
+) -> None:
+    """Nothing but a renewal begins a term after the first, so nobody unticks one there."""
+
+    def ticked(quote: Any) -> bool:
+        return quote.details["is_renewal"] is True
+
+    unticked = policy_values(**NEXT_YEAR)
+    renewal = make(book, None, source=continued(1), values=unticked)
+    beside = make(book, None, source=Source("A-1", 2, "alternative"), values=unticked)
+    assert ticked(renewal) and ticked(beside)
+    # It is priced as one, and saved as one.
+    [priced] = book.written(renewal, unticked, at=book.now(), actor=ANA)["quote_details"]
+    assert priced["is_renewal"] is True
+    ready = save(book, renewal, values=unticked)
+    assert ticked(ready)
+
+    final = book.finalise("A-1", 2, version=ready.version, actor=ANA, release=RELEASE)
+    renewed = bind(book, final)
+    adjusted = actioned(book, renewed, effective_date="2028-06-01")
+    cancelled = actioned(book, adjusted, "cancellation", effective_date="2028-07-01")
+    assert ticked(adjusted) and ticked(cancelled)
+
+
+def test_an_amendment_unticks_no_renewal_of_a_later_term(book: QuoteBook, bound: Any) -> None:
+    renewed = bind(book, final_quote(book, None, continued(1), **NEXT_YEAR))
+    sent = sheets(book, renewed)
+    [details] = sent["quote_details"]
+    assert details.pop("is_renewal") is True
+
+    why = "A-1/2 continues the policy before it, so it is a renewal"
+    with pytest.raises(QuoteStoreError, match=why):
+        amend(book, renewed, sent)
+
+    # In a reference's first term the underwriter says it, one bound as new business among them.
+    first = sheets(book, bound)
+    first["quote_details"][0]["is_renewal"] = True
+    assert amend(book, bound, first).quote.details["is_renewal"] is True
+
+
+def test_a_renewal_under_a_reference_of_its_own_is_one_while_it_is_ticked(
+    book: QuoteBook, bound: Any
+) -> None:
+    source = Source("A-1", 1, "renewal")
+    made = make(book, "R-1", source=source, values=policy_values(is_renewal=True))
+    assert made.details["is_renewal"] is True
+
+    # Made by mistake, it is put right without giving its reference up.
+    assert not save(book, made, values=policy_values()).details["is_renewal"]
 
 
 def test_a_quote_written_before_the_column_is_in_the_first_term(

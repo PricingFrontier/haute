@@ -49,6 +49,12 @@ describe("amendingSheets", () => {
     expect([...fixedRows]).toEqual(["items", "perils"])
   })
 
+  it("locks that it is a renewal in a term after its reference's first alone", () => {
+    const renewal = columnKey("quote_details", "is_renewal")
+    expect([false, true].map((laterTerm) => amendingSheets(amendedForm(), OPENED, laterTerm).locked.has(renewal))).toEqual([false, true])
+
+  })
+
   it("locks what the entry charges, a fee typed on it among them, which only pricing it again changes", () => {
     const form = amendedForm()
     form.schema.tables.splice(1, 1, transactionTable({ inputs: [column("laid_up_days", { type: "int" })] }))
@@ -150,6 +156,16 @@ describe("an amendment kept in this browser", () => {
 
     expect(back.values).toEqual({ ...opened, policy: [{ state: "", year: "2020.0" }], equipment: typed.equipment })
     expect(back.dropped).toEqual([])
+  })
+
+  it("unticks no renewal in a term after its reference's first, naming it as left out", () => {
+    const opened: Values = { ...OPENED, quote_details: [{ ...OPENED.quote_details[0], is_renewal: true }] }
+    const unticked: Values = { ...opened, quote_details: [{ ...opened.quote_details[0], is_renewal: false }] }
+    const back = (laterTerm: boolean) => restored(form, opened, kept(unticked, { opened }), laterTerm)
+
+    expect(back(false)).toEqual({ values: unticked, dropped: [] })
+    expect(back(true).values).toEqual(opened)
+    expect(back(true).dropped).toHaveLength(1)
   })
 
   it("leaves as it is stored a row the sheets have gained", () => {

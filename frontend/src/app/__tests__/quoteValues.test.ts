@@ -485,6 +485,7 @@ describe("a kept creation", () => {
     source: null,
     kind: "quote",
     earliest: null,
+    laterTerm: false,
     title: "New quote",
   }
 

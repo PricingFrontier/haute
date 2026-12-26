@@ -118,6 +118,7 @@ describe("UnderwriterApp", () => {
       source: null,
       kind: "quote",
       earliest: null,
+      laterTerm: false,
       title: "New quote",
     })
 

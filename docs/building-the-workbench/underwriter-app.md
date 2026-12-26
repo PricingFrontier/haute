@@ -174,6 +174,21 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 - The Quotes page lists the policy by the term it is in, and moves on to the renewal the day it begins.
 - **To extend a policy,** renew it under its own reference from the day after its [last day of cover](schema.md#when-cover-ends), for the extra days, and check that the premium is for those days alone. A bound policy's own dates can't be changed.
 - A renewal under a new reference is linked both ways: **Renewed to** on the old policy's page and **Renewed from** on the new one's.
+- **is_renewal** stays ticked on a renewal that keeps the reference. On one under a new reference you can untick it.
+
+### Putting a mistake right
+
+| What went wrong | What to do |
+|---|---|
+| A detail of a draft is wrong | Type over it |
+| The reference or the quote's name is wrong | Archive the quote and make it again. Neither can be changed, and an archived quote keeps its reference |
+| A renewal was started with **New quote** | Archive it, and press **Renew** on the policy. If the old policy isn't in the app, keep the quote and tick **is_renewal** |
+| New business was started with **Renew**, under **Continue** | Archive it, and start again with **New quote** |
+| New business was started with **Renew**, under a new reference | Untick **is_renewal**. The quote keeps the reference you keyed, and still says which policy it was renewed from |
+| A quote was marked final, declined or not taken up by mistake | **Reopen** |
+| A quote was bound, or a change actioned, by mistake | **Undo bind** or **Undo action** |
+
+For an underwriter to tick or untick **is_renewal** on a quote, one of your sheets has to show it.
 
 ### Amending a bound quote
 

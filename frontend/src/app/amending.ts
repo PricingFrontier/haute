@@ -41,15 +41,15 @@ const storedRows = (table: SchemaTable, rows: readonly SampleRow[] | undefined):
  * What `form`'s sheets take of the quote `opened` to amend: no typing in what no amendment
  * changes, the index of a many-row table that holds outputs among it, whose rows stay as they
  * are; and the rules of a column held of the cells it changes, those of a row it adds and those
- * the sheets hid as it was opened alone.
+ * the sheets hid as it was opened alone. `laterTerm` is as `lockedColumns` takes it.
  */
-export function amendingSheets(form: FormSpec, opened: Values): AmendingSheets {
+export function amendingSheets(form: FormSpec, opened: Values, laterTerm = false): AmendingSheets {
   const priced = form.schema.tables.filter((table) => table.rows === "many" && hasInputs(table) && table.outputs.length > 0)
   const { hidden } = sheetVisibility(form, opened)
   const tables = new Map(form.schema.tables.map((table) => [table.name, { table, stored: storedRows(table, opened[table.name]) }]))
   return {
     locked: new Set([
-      ...lockedColumns(form, opened),
+      ...lockedColumns(form, opened, laterTerm),
       ...standing(form),
       // An index numbered or of values takes no typing anywhere.
       ...priced.flatMap((table) => (tableIndex(table)?.index === "typed" ? [columnKey(table.name, tableIndex(table)?.name ?? "")] : [])),
@@ -172,10 +172,10 @@ const sameRows = (a: readonly SampleRow[], b: readonly SampleRow[]): boolean => 
  * goes where these sheets take none (`amendingSheets`), as in a table priced since. With it, each
  * place it changed that is left out.
  */
-export function restored(form: FormSpec, opened: Values, kept: AmendmentDraft): { values: Values; dropped: string[] } {
+export function restored(form: FormSpec, opened: Values, kept: AmendmentDraft, laterTerm = false): { values: Values; dropped: string[] } {
   const values: Values = { ...opened }
   const dropped = new Set<string>()
-  const { locked, fixedRows } = amendingSheets(form, opened)
+  const { locked, fixedRows } = amendingSheets(form, opened, laterTerm)
   for (const [name, typed] of Object.entries(kept.values)) {
     const table = form.schema.tables.find((candidate) => candidate.name === name)
     const [was, now] = [kept.opened[name] ?? [], opened[name] ?? []]

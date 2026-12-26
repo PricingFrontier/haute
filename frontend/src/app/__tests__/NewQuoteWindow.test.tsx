@@ -670,7 +670,10 @@ describe("NewQuoteWindow", () => {
     pick("Continue Q-000001")
     expect(field("Quote reference")).toHaveValue("Q-000001")
     expect(field("Quote reference")).toBeDisabled()
+    // Continued, it can be nothing but a renewal, so there is no box to untick.
+    expect(within(windowShown()).queryByRole("checkbox")).toBeNull()
     pick("New reference")
+    expect(field("Is renewal")).toBeChecked()
     expect(field("Quote reference")).toHaveValue("")
     pick("Continue Q-000001")
     fireEvent.click(create())
@@ -699,6 +702,31 @@ describe("NewQuoteWindow", () => {
     expect(store().shown?.continues).toBeNull()
     pick("New reference")
     expect(field("Quote reference")).toBeEnabled()
+  })
+
+  it("asks whether an alternative is a renewal in its reference's first term alone, one refused after its answer was lost too", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final", term: 2 }, { values: { quote_details: [{ quote_name: "Fleet", is_renewal: true }] } }))
+    vi.mocked(createAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch"))).mockRejectedValue(new ApiError("HTTP 409", 409, "Q-000001/3 is bound."))
+    const box = () => within(windowShown()).queryByRole("checkbox")
+    shown()
+    await act(() => store().openDerived({ ...renewal, relation: "alternative" }))
+    expect(box()).toBeNull()
+    fireEvent.click(create())
+    await screen.findByTestId("new-quote-unknown")
+    fireEvent.click(within(windowShown()).getByRole("button", { name: "Close" }))
+    act(() => store().openNew())
+    fireEvent.click(screen.getByTestId("new-quote-try-again"))
+    await screen.findByTestId("new-quote-refused")
+    expect(box()).toBeNull()
+    act(() => store().close())
+
+    // A duplicate is a quote of its own, in the first term of a reference of its own.
+    await act(() => store().openDerived({ ...renewal, relation: "duplicate" }))
+    expect(box()).toBeChecked()
+    act(() => store().close())
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final" }))
+    await act(() => store().openDerived({ ...renewal, relation: "alternative" }))
+    expect(box()).not.toBeNull()
   })
 
   it("asks no other quote which reference it goes under", async () => {

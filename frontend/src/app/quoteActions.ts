@@ -20,6 +20,9 @@ export type Relation = QuoteSource["relation"]
 export const underSource = (source: Pick<QuoteSource, "relation" | "continues"> | null): boolean =>
   source !== null && (source.continues === true || source.relation === "alternative" || source.relation === "mta" || source.relation === "cancellation")
 
+/** Whether `quote` is of a term after its reference's first, and so a renewal whatever anyone ticks (`term_details`). */
+export const inLaterTerm = (quote: Pick<WorkbenchAppQuote, "term">): boolean => quote.term > 1
+
 /** What `quote` is: a quote of its own, or an MTA or a cancellation of one. */
 export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): TransactionType => entryType(quote.details[ENTRY_DETAILS.transaction_type]) ?? "quote"
 

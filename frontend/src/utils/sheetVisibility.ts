@@ -919,25 +919,27 @@ export function appSetColumns(form: Pick<FormSpec, "schema"> | null, type: Trans
   return made
 }
 
-const lockedBySchema = new WeakMap<FormSchema, Partial<Record<TransactionType | "inception", ReadonlySet<string>>>>()
+const lockedBySchema = new WeakMap<FormSchema, Readonly<Record<string, ReadonlySet<string>>>>()
 
 /**
  * The columns, by `columnKey`, whose cells take no typing on the entry `values` are of: those
  * the app sets (`appSetColumns`), those an MTA or a cancellation takes from the version it
- * changes (`isLockedInput`), and the effective date of a cancellation from inception, which is
- * the inception's. The same set for the same schema and kind of entry.
+ * changes (`isLockedInput`), the effective date of a cancellation from inception, which is
+ * the inception's, and, in a term after its reference's first (`laterTerm`), that it is a renewal,
+ * as every entry there is. The same set for the same schema and kind of entry.
  */
-export function lockedColumns(form: Pick<FormSpec, "schema"> | null, values: RowsByTable): ReadonlySet<string> {
+export function lockedColumns(form: Pick<FormSpec, "schema"> | null, values: RowsByTable, laterTerm = false): ReadonlySet<string> {
   const type = transactionType(values)
   const appSet = appSetColumns(form, type)
-  if (form === null || type === "quote") return appSet
+  if (form === null || (type === "quote" && !laterTerm)) return appSet
   const undated = fromInception(entryDetails(values))
-  const kind = undated ? "inception" : type
+  const kind = `${undated ? "inception" : type}${laterTerm ? " of a later term" : ""}`
   const held = lockedBySchema.get(form.schema) ?? {}
   const made = held[kind] ?? new Set([
     ...appSet,
     ...form.schema.tables.flatMap((table) => table.inputs.filter((column) => isLockedInput(table, column, type)).map((column) => columnKey(table.name, column.name))),
     ...(undated ? [columnKey(TRANSACTION_NAME, ENTRY_DETAILS.effective_date)] : []),
+    ...(laterTerm ? [columnKey(QUOTE_DETAILS_NAME, QUOTE_DETAILS.is_renewal)] : []),
   ])
   lockedBySchema.set(form.schema, { ...held, [kind]: made })
   return made
