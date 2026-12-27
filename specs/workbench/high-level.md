@@ -90,8 +90,8 @@ Out of scope:
 - Running an Export but to an Excel workbook of cells, in Preview and on a final or
   bound quote in the underwriter app
   ([WB-11](../roadmap/workbench.md#wb-11--exports-from-templates)).
-- Of a policy: a change dated before one already made; undoing an amendment, which another corrects, or any entry but the
-  current version; reinstating a policy cancelled; changing the policy's period from a day; a policy
+- Of a policy: undoing an amendment, which another corrects, or any entry but the current
+  version; reinstating a policy cancelled; changing the policy's period from a day; a policy
   bound outside the workbench; carrying what was typed on an entry gone out of date onto a new
   one; fields of a cancellation beyond its date, its reason and what it charges; an amount for each
   vessel or other row; short-period scales and minimum retained premiums that Haute works out; an

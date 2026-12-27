@@ -5047,7 +5047,8 @@ no longer has; and `InputSource` in
   renewed from and to linked, an archived quote and one made under its reference since each said of on
   its own screen, the archived one naming its own insured, a row's Read and Edit, one someone
   else is editing said, a row's actions, the same for every entry, asked and made on the page
-  and off saying why, by the keyboard too, Amend of a bound quote opening it to edit, its link
+  and off saying why, by the keyboard too, those on at each stage the ones that the table and the
+  charts of `docs/building-the-workbench/quote-administration.md` say it takes, Amend of a bound quote opening it to edit, its link
   copied, one menu open at a time, a question dropped once the page leaves its policy, archiving
   with Undo, said though the page was left, restoring, off where what it rests on was undone or
   another quote has its reference,

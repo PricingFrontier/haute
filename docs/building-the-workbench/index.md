@@ -25,6 +25,7 @@ If the project has no workbench yet, begin with [Turning it on](#turning-it-on) 
 | Price a change to a policy, or its cancellation | [MTAs and Cancellations](mtas-and-cancellations.md) |
 | Fill a quote from a file, a database or an API, or export it to Excel | [Imports and Exports](imports-and-exports.md) |
 | See what underwriters see | [The Underwriter App](underwriter-app.md) |
+| See what can be done to a quote, an MTA or a cancellation at each stage | [Quote Administration](quote-administration.md) |
 | Read a workbench change in a pull request, or see what each file holds | [Workbench Files](files.md) |
 | Host and release the app | [Workbench Deployment](../workbench-deployment/index.md) |
 

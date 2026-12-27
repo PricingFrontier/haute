@@ -3,6 +3,9 @@
  * force today, a table for each term of its entries, each read, edited and acted on from its
  * row, what is asked there first, each change and an archive's Undo reading the page again, and what a loading, missing or refused policy says.
  */
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 
@@ -32,6 +35,7 @@ import { draftKey, QUOTES_RECHECK_MS, writeDraft } from "../quoteValues"
 import { navigate, routeOf, setLeaveGuard } from "../route"
 import useAppStore from "../useAppStore"
 import useNewQuoteStore from "../useNewQuoteStore"
+import { quoteExporter, readOnlyReason } from "../useOpenQuoteStore"
 import usePolicyStore from "../usePolicyStore"
 import { answer, appQuote, changeQuote, changed, MISFIT, policyOf, release, step, storeRefusal } from "./fixtures"
 
@@ -78,6 +82,24 @@ const menu = (label: string): [string | null, string | null][] => {
   return said
 }
 const whyOff = (label: string, item: string) => menu(label).find(([name]) => name === item)?.[1]
+
+/** The docs' page of what can be done at each stage. */
+const DOCS = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../../../docs/building-the-workbench/quote-administration.md"), "utf-8")
+/** Its table of them: the stages along its head, and a row for each action. */
+const [[, ...STAGES], , ...ACTIONS] = DOCS.split("## What can be done at each stage\n")[1]
+  .split("\n## ")[0]
+  .split("\n")
+  .filter((line) => line.startsWith("|"))
+  .map((line) => line.split("|").slice(1, -1).map((cell) => cell.replaceAll("**", "").trim()))
+/** What each box of its charts of the stages says can be done, by its title: each line in it, and each arrow out of it. */
+const BOXES = Object.fromEntries(
+  [...DOCS.matchAll(/```mermaid\nflowchart LR\n([^`]+)```/g)].flatMap(([, chart]) =>
+    [...chart.matchAll(/^ +(\w+)\["(.+?)<br>(.+)"\]$/gm)].map(([, id, title, lines]) => {
+      const arrows = [...chart.matchAll(/^ +(\w+) -->\|(.+)\| \w+$/gm)].filter(([, from]) => from === id).map(([, , label]) => label)
+      return [title.replaceAll(/<\/?b>/g, ""), [lines, ...arrows].flatMap((said) => said.split("<br>")).map((said) => said.split(",")[0])]
+    }),
+  ),
+)
 
 describe("PolicyPage", () => {
   beforeEach(async () => {
@@ -331,6 +353,34 @@ describe("PolicyPage", () => {
     // What the entry says of where it stands is all in its row: the head does nothing.
     await show(policyOf([BOUND]))
     expect(within(screen.getByTestId("policy-head")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Archive (0)"])
+  })
+
+  it.each([
+    ["Draft", "Draft", option()],
+    ["Final", "Final", option({ stage: "final" })],
+    ["Bound", "Bound", BOUND],
+    ["Declined", "Declined or Not taken up", option({ stage: "declined" })],
+    ["Not taken up", "Declined or Not taken up", option({ stage: "not_taken_up" })],
+    ["Quote", "MTA, at Quote", changeQuote()],
+    ["Quote", "Cancellation, at Quote", changeQuote({}, "cancellation")],
+    ["Actioned", "MTA, Actioned", changeQuote({ stage: "actioned", current_option: 2 })],
+    ["Actioned", "Cancellation, Actioned", changeQuote({ stage: "actioned", current_option: 2 }, "cancellation")],
+  ])("offers at %s what the docs' table and chart say of it: %s", async (stage, box, entry) => {
+    await show(policyOf([entry]))
+    const items = menu(entry.label)
+    const offered = new Map<string | null, boolean>([
+      ...items.map(([name, why]): [string | null, boolean] => [name, why === null]),
+      ["Archive", !screen.getByRole<HTMLButtonElement>("button", { name: `Archive ${entry.label}` }).disabled],
+      ["Save", readOnlyReason({ quote: entry, mode: "edit", editedBy: null, amending: null }) === null],
+      ["Run an Export", quoteExporter(entry, false) !== null],
+      ["Read, assign, write its note", true],
+    ])
+    const only = box.startsWith("MTA") ? ["An MTA"] : []
+    const said = ACTIONS.map(([action, ...cells]) => [action, ["Yes", "For 30 days", ...only].includes(cells[STAGES.indexOf(stage)])])
+    expect(Object.fromEntries(said)).toEqual(Object.fromEntries(offered))
+    // The charts leave out what the table says of nearly every stage.
+    const drawn = [...offered].flatMap(([name, on]) => (on && name !== "Run an Export" && name !== "Read, assign, write its note" ? [name] : []))
+    expect(new Set(BOXES[box])).toEqual(new Set(drawn))
   })
 
   it("closes a quote of its own that is not bound, and gives a closed one no way on but Reopen", async () => {

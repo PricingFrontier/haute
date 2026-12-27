@@ -81,7 +81,11 @@ copyright: Copyright &copy; 2025-2026 Pricing Frontier LTD. Licensed under AGPL-
 markdown_extensions:
   - admonition
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.inlinehilite
@@ -160,6 +164,7 @@ nav:
     - MTAs and Cancellations: building-the-workbench/mtas-and-cancellations.md
     - Imports and Exports: building-the-workbench/imports-and-exports.md
     - The Underwriter App: building-the-workbench/underwriter-app.md
+    - Quote Administration: building-the-workbench/quote-administration.md
     - Workbench Files: building-the-workbench/files.md
   - API Deployment:
     - Overview: deployment/index.md

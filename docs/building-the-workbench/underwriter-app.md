@@ -64,7 +64,7 @@ The last row of each has these buttons and an **Actions** menu:
 - **Read** opens the quote to look at it, changing nothing.
 - **Edit** opens it to work on it. One person edits a quote at a time: **Edit** on a quote someone else is editing says who, and **Read** still opens it. A quote is free again as its editor leaves it, or a few minutes after their page closes.
 
-The **Actions** menu holds the rest of what you do to a quote. It is the same list for every quote: one the quote can't take as it stands is greyed out, and says why when you point at it. **Mark final**, **Bind**, **Mark not taken up**, **Mark declined**, **Reopen**, **Action** and the two **Undo** actions ask you to confirm on the page you are on. They act on the quote as it was last saved. **Amend** opens the quote, for you to type what changes.
+The **Actions** menu holds the rest of what you do to a quote. It is the same list for every quote: one the quote can't take as it stands is greyed out, and says why when you point at it. **Mark final**, **Bind**, **Mark not taken up**, **Mark declined**, **Reopen**, **Action** and the two **Undo** actions ask you to confirm on the page you are on. They act on the quote as it was last saved. **Amend** opens the quote, for you to type what changes. [Quote Administration](quote-administration.md) has charts of what each stage takes, and of which action to use.
 
 | Action | What it does |
 |---|---|
