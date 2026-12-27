@@ -453,6 +453,8 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
     assert term == {
         "option": 1,
         "from": YEAR["inception_date"],
+        "full_term_before": None,
+        "full_term_after": None,
         "premium_charged": 500.0,
         "fee_charged": 20.0,
     }
@@ -482,6 +484,18 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
 JUNE = changed("1600", effective_date="2027-06-01")
 
 
+#: What it charges: 300 more for the full term, 153 of the 365 days being left.
+JUNES = round(300 * 153 / 365, 2)
+
+
+def _table(answer: dict[str, Any]) -> list[tuple[Any, ...]]:
+    """The term as an *answer* shows it, in the order of its dates: each entry, None for the MTA,
+    its day, the full-term premium before it and after it, what the MTA charges from then and
+    what the term is charged in all."""
+    names = ("option", "from", "before", "after", "charged", "total")
+    return [tuple(line[name] for name in names) for line in answer["charge"]["by_date"]]
+
+
 def _changed_in_june(page: Page) -> dict[str, Any]:
     """The policy with its MTA from 1 June actioned."""
     made = _ok(_change(page, _bound(page), JUNE, "mta"))["quote"]
@@ -494,19 +508,26 @@ def test_an_mta_dated_before_another_is_priced_and_saved_on_every_version_of_the
     page: Page,
 ) -> None:
     first, march = _changed_in_june(page), changed("2000")
-    # Made for a day after the other, its date is moved before it on its sheets.
-    july = {**march, "transaction_details": JUNE["transaction_details"]}
-    made = _ok(_change(page, first, july, "mta"))["quote"]
-    assert _ok(_price(page, july, entry=_entry(made)))["charge"]["parts"] == []
+    # Made for the day the other is, its date is moved before it on its sheets.
+    same_day = {**march, "transaction_details": JUNE["transaction_details"]}
+    made = _ok(_change(page, first, same_day, "mta"))["quote"]
+    quote = (1, YEAR["inception_date"], None, 500, 0, 500)
+    more = round(200 * 153 / 365, 2)
+    assert _table(_ok(_price(page, same_day, entry=_entry(made)))) == [
+        quote,
+        (2, "2027-06-01", 500, 800, 0, JUNES),
+        (None, "2027-06-01", 800, 1000, more, more),
+    ]
 
     priced = _ok(_price(page, march, entry=_entry(made)))
 
     # From June the policy holds 2,000 whichever came first, so what June charged goes back.
-    own, back = round(500 * LEFT, 2), -round(300 * 153 / 365, 2)
+    own, back = round(500 * LEFT, 2), -JUNES
     assert _charged(priced) == charging(premium=round(own + back, 2))
-    assert priced["charge"]["parts"] == [
-        {"option": None, "from": "2027-03-01", "before": 500, "after": 1000, "charged": own},
-        {"option": 2, "from": "2027-06-01", "before": 300, "after": 0, "charged": back},
+    assert _table(priced) == [
+        quote,
+        (None, "2027-03-01", 500, 1000, own, own),
+        (2, "2027-06-01", 1000, 1000, back, 0),
     ]
     # The rates it is not at move its own part, a tenth dearer, and not what goes back of June's.
     dearer = round(round(550 * LEFT, 2) + back, 2)
@@ -514,7 +535,7 @@ def test_an_mta_dated_before_another_is_priced_and_saved_on_every_version_of_the
     assert "haute_previous" not in priced["request"]
     sent = {"shown": priced["tables"], "shown_charge": as_shown(priced)}
     saved = _ok(page.save(made, values=march, **sent))
-    assert (saved["moved"], saved["charge"]["parts"]) == (False, priced["charge"]["parts"])
+    assert (saved["moved"], _table(saved)) == (False, _table(priced))
 
     # An app that keeps neither is given every version, and charges the same of them.
     previous = _ok(page.client.get(f"{address(made)}/previous", headers=ANA))
@@ -528,7 +549,7 @@ def test_an_mta_dated_before_another_is_priced_and_saved_on_every_version_of_the
         details = each["inputs"]["policy_details"]
         details["exposure"] = str(details["exposure"])
     given = _ok(_price(page, sheets, previous=previous))
-    assert given["charge"]["parts"] == priced["charge"]["parts"]
+    assert _table(given) == _table(priced)
     without = {name: part for name, part in previous.items() if name != "versions"}
     refused = _price(page, sheets, previous=without)
     assert refused.status_code == 422 and "haute_previous.versions is not given" in refused.text
@@ -553,7 +574,7 @@ def test_an_mta_dated_before_more_than_there_is_time_to_price_has_its_premium_ty
     _answering(monkeypatch, slow)
     priced = _ok(_price(page, changed("2000"), entry=_entry(made)))
 
-    assert asked == ["2027-03-01"] * 4 + ["2027-06-01"]
+    assert asked == ["2027-03-01"] * 3 + ["2027-06-01"]
     assert priced["tables"]["pricing_output"][0]["premium"] == 1000.0
     assert _charged(priced) == {**charging(), "premium": None, "total": None}
     slow_one = f"{made['reference']}/2: it took too long"

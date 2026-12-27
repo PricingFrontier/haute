@@ -4698,19 +4698,19 @@ A charge is signed: a refund is a negative one.
 | days | Last day covered − inception date + 1: the first and last days both count |
 | days left | Last day covered − effective date + 1; on a new quote or a renewal, days |
 | old, new | What the pipeline prices the version being changed, and the MTA, at for the full term |
-| the term's charges | What each bound and actioned entry of the term charged, to the version being changed |
+| the term's charges | What the term was charged for each of its bound and actioned entries, to the version being changed |
 
 | | The premium | The fee |
 |---|---|---|
 | New quote, renewal | `full_term_premium` | `fee` |
-| MTA | (new − old) × days left ÷ days; one dated before another, the sum of its parts (An MTA dated before another, below) | `fee` |
+| MTA | (new − old) × days left ÷ days; one dated before another, what the term comes to with it less without it (An MTA dated before another, below) | `fee` |
 | Cancellation | −(the sum of each of the term's `premium_charged` × its unused share) | `fee`, and with `refund_fees` ticked −(the sum of the term's `fee_charged`) beside it |
 | Either change, overridden | `premium_override` | It takes no override |
 
 A charge's **unused share** is the days left on the cancellation ÷ the days left when that charge took
 effect, and never more than 1. A charge dated after the last day covered, as one on the expiry date is
-once cover ends as that day starts, had a day left: all of it is unused. Each part of an MTA dated before
-another is a charge of its own here, from its own day.
+once cover ends as that day starts, had a day left: all of it is unused. An MTA dated before another
+changes what the later one charged, and that change counts here with the later one's charge, from its day.
 
 - **Why each charge by its own days.** 12,000 charged for 365 days and 1,200 charged for the last 146
   are both part used. With 146 left, 4,800 of the first is unused and all 1,200 of the second: 6,000,
@@ -4812,10 +4812,13 @@ reads and no node does:
 
 - `inputs` is each input table as the version holds it, `transaction_details` holding what the version is
   and the project's own inputs, and nothing of what it charged.
-- `charges` is the term's charges, an entry each in the order they were made: its option; the day it
-  took effect, which is the inception date on a new quote or a renewal; its `premium_charged` and
-  its `fee_charged`. One that holds no amounts holds its option and day alone, and an MTA dated before
-  another a line for each of its parts, its fee on the first. An MTA uses it only for what is shown.
+- `charges` is the term's charges, a line for each entry in the order they were made: its option; the day
+  it took effect, which is the inception date on a new quote or a renewal; and the `premium_charged` and
+  the `fee_charged`, one that holds no amounts holding neither. An MTA dated before another changes what
+  the later one charged, and that change is on the later one's line, as it runs from its day. Once the term
+  has an MTA, each line also holds the policy's full-term premium on its day before it and after it,
+  `full_term_before` and `full_term_after`, as the last MTA made was saved with. An MTA uses all of this
+  only for what is shown.
 - `versions` is there for an MTA dated before another and for nothing else: every version of the term in
   the order they were made, the bound quote first and the one being changed last, each its `option`, the
   day it took effect (`from`), whether its premium was typed over (`overridden`) and its `inputs`. Such an
@@ -4863,38 +4866,43 @@ policy as it now stands, which is what its entry holds, and nothing made before 
 again.
 
 It charges what the term comes to with its MTAs made in the order of their dates, less what it comes to
-without this one:
+without this one, which is what the term was charged so far. Each is by the policy's full-term premium from
+each date, so this one changes two things:
 
-| Part | What it is | From |
+| | What it charges | From |
 |---|---|---|
-| Its own | What it adds to the full-term premium of the policy in force on its date, × its days left ÷ days | Its effective date |
-| One for each later MTA | What that one charges with this one made before it, less what it charges without it | The later MTA's |
+| Itself | (Full-term premium after it − before it, both of the policy in force on its date) × its days left ÷ days | Its effective date |
+| Each later MTA | What that one charges with this one made before it, less what it charges without it | The later MTA's |
 
 - **The policy in force on a date** is the bound quote with the changes of the MTAs dated by then, in the
   order they were made: where two changed one cell, the one made last holds. MTAs of one date take effect
   in the order they were made.
 - **A later MTA is charged as it was made**: on its own rates, with its own `transaction_details`, for its
   own days left, and rounded by itself. Both of its charges are priced now, so rates that moved since
-  move neither alone. One whose premium was typed over keeps it, and has no part.
-- **The MTA being made charges it all.** Its `premium_charged` is the sum of its parts, and the later MTAs'
-  own rows are as they were. A cancellation gives each part back by its own days, so it refunds the same
-  in whatever order they were made.
-- **An override** stands in place of every part, from the MTA's own date.
+  move neither alone. One whose premium was typed over keeps it, and is not moved.
+- **The MTA being made charges it all.** Its `premium_charged` is the whole difference, and the later MTAs'
+  own rows are as they were. The change to each of theirs is kept with it, and a cancellation gives that
+  back by the later one's days, so it refunds the same in whatever order they were made.
+- **An override** stands in place of it all, from the MTA's own date.
 - **Between the two dates** no entry holds the policy as it was: this one holds what the later MTA put on
-  from its own date too. Its parts say what was charged from when.
+  from its own date too. Its panel says what that policy costs for the full term, and what is charged from when.
 
 *Worked example.* A policy for 2027 costs 10,000. An MTA adds a crane from 1 September, 5,000 a year with 122
 days left, and charges 1,671.23. The next raises the limit from 1 June, with 214 days left, which makes
 everything on the policy 10% dearer:
 
-| | Full term before | Full term after | Charged |
+| In date order | Full term before | Full term after | Charge |
 |---|---:|---:|---:|
-| From 1 June | 10,000 | 11,000 | 586.30 |
-| Option 2, the crane, from 1 September | 5,000 | 5,500 | 167.13 |
-| The MTA | 15,000 | 16,500 | 753.43 |
+| Quote, from 1 January | | 10,000.00 | 10,000.00 |
+| This MTA, the limit, from 1 June | 10,000.00 | 11,000.00 | 586.30 |
+| Option 2, the crane, from 1 September | 11,000.00 | 16,500.00 | 1,838.36 |
+| Total to be charged | | | 12,424.66 |
+| Charged so far | | | 11,671.23 |
+| This MTA charges | | | 753.43 |
 
-The term has then charged 12,424.66. Made the other way round the limit charges 586.30 and the crane
-1,838.36, which comes to 12,424.66 too, and cancelling on 1 September gives back 5,515.07 after either. Priced once,
+Made the other way round the limit charges 586.30 and the crane 1,838.36, which comes to 12,424.66 too, and
+cancelling on 1 September gives back 5,515.07 after either. The 11,000 is the policy with the higher limit and
+without the crane, which no entry holds, so it is rebuilt and priced for this (Following a row). Priced once,
 on the policy as it stands, the limit would have charged 879.45: 10% of the crane from June, for a crane that
 comes in September.
 
@@ -4912,9 +4920,10 @@ out, saying why, and the underwriter types it.
 | A later MTA cannot be priced again | "ABC-1/2: " and why |
 | No time is left to price a later MTA again, there being so many | "ABC-1/2: it took too long" |
 
-*Its pricings.* Beside **new** and **old**, which the panel shows, two for its own part and four for each
-later MTA's. The other rates take two more: what a later MTA charges does not go by them. Once one of
-them cannot be priced no later MTA is priced after it, as the premium then cannot be worked out.
+*Its pricings.* Beside **new**, two for its own day and four for each later MTA's, and no **old**, as it is
+not charged from the policy as it now stands. The other rates take two more: what a later MTA charges does
+not go by them. Once one of them cannot be priced no later MTA is priced after it, as the premium then
+cannot be worked out.
 
 #### A cancellation
 
@@ -4953,16 +4962,24 @@ sheet, stands what it charges. An analyst places nothing for it.
 |---|---|
 | Effective date | Cancelled from inception |
 | Rates: Inception and Effective date, each with its total | Effective date and reason |
-| The premium: charged so far, full term before, full term after, charged, override. The fee: charged so far, charged, and its box | Refund fees |
-| Total | The return premium: charged so far, refund, override. The fees refunded. The fee |
-| The reason, once anything is typed over | Total refunded, or to pay |
-| What changed, folded, with how many | The reason, once anything is typed over |
-| Notices | Notices |
+| The term in date order: a line for the quote and for each MTA of it, this one among them and highlighted, by the full term before, the full term after and what the term is charged from its date | Refund fees |
+| Total to be charged, charged so far, and what this MTA charges, with the override | The return premium: charged so far, refund, override. The fees refunded. The fee |
+| The fee, with what fees the term was charged so far, and its box. Total | Total refunded, or to pay |
+| The reason, once anything is typed over | The reason, once anything is typed over |
+| What changed, folded, with how many | Notices |
+| Notices | |
 
-- **An MTA dated before another** shows under its premium what that is made of: a line from its own date,
-  with the full term before and after it on that day, and one from the date of each later MTA whose charge
-  it moves, with what that one adds to the full term before and after it. None shows while the premium is
-  typed over.
+- **An MTA is set out by the policy's totals** (asked for by the owner on 27 December 2026): the full-term
+  premium from each date, what the term is to be charged for them, and less what it was charged so far,
+  what the MTA charges. What any one change adds by itself is not shown, as nothing is charged by it.
+  - *An MTA dated before this one*, or on its day, keeps the figures the last MTA made was saved with. *One
+    dated after it* shows what it is charged with this one made before it.
+  - *Typed over*, all this one charges is on its own line, and the lines after it say what they were
+    charged so far. A later one that was typed over was not priced again, so it has its charge alone.
+  - *Where it cannot be worked out*, its own line and those after it have no charge, and there is no total.
+- **Each line is on the rates its MTA was made at**, so a full term before can differ from the full term
+  after on the line above: on other rates, where the version was amended and its price kept, and where the
+  pipeline no longer keeps the old rates. That is no notice (decided 2026-12-24), as the two lines show it.
 - **The fees refunded** are a line of their own on a cancellation, with what the term was charged and what
   goes back, beside the line of the cancellation's own fee, so the two are never shown as one figure.
   It shows while the term was charged a fee, and while what goes back could not be worked out.
@@ -4991,11 +5008,6 @@ sheet, stands what it charges. An analyst places nothing for it.
 | An MTA on the effective date's rates changes or takes off something the policy held, and no premium is typed over | "Anything taken off is refunded at 8 August 2026's rates, which may not be what was paid." |
 | The charge would take what the term was charged of the premium, or of its fees, below 0 | "This refunds more premium than was charged.", or "This refunds more in fees than was charged." |
 | A cancellation's total is above 0 | "This cancellation charges the customer." |
-
-That the old details price now at other than they were charged at is no notice (decided 2026-12-24): an
-MTA's table shows both, what the term was charged so far beside the full term before. The two differ after
-an MTA already made, where the version was amended and its price kept, and where the pipeline no longer
-keeps the old rates.
 
 #### What the store keeps
 
@@ -5045,9 +5057,10 @@ that did the sums, since a quote's own `haute_version` is that of its latest cha
 out: the rates chosen and their rating date, days and days left, the premium's old and new or why not,
 Haute's own figure and what was typed over it, the reason, the fee, the term's charges, the total and the
 notices. The history shows its total, and the override with the reason. The panel of a saved entry is drawn from
-it, the other choice's total left out until the next pricing. It holds the parts of an MTA dated before another
-too, and what refunds that MTA reads them there: one whose parts cannot be read holds no amounts, never
-all of its charge from its own date. The history outlives the release that wrote it,
+it, the other choice's total left out until the next pricing. It holds an MTA's lines in date order too, with
+what it charged from each date. A refund of one dated before another goes by those: where they cannot be read
+it holds no amounts, never all of its charge from its own date. The next MTA shows each entry's full-term
+premiums from them too, blank where they cannot be read. The history outlives the release that wrote it,
 so what a release does not know of a kept charge it passes over, a field added since has a default for those
 kept without it (a saved copy of what the first release kept is read in the tests), and one it cannot read at
 all is logged and shown as none.
@@ -5539,6 +5552,9 @@ form's file is refused, naming it.
   on every row, to follow it from version to version, as rows are matched by what they hold and the few that cannot be
   are said; and pricing the policy as it stands from the earlier date, which charges what a later MTA added
   for days before it.
+- **What each change adds is not shown** (asked for by the owner on 27 December 2026). An MTA dated before
+  another once listed under its premium what it added by itself and to each later MTA. The policy's totals
+  from each date say what is charged, and an insured or a broker can check it by them.
 - **No rules for a kind of amount**, such as a tax's or a commission's. They differ by country and change,
   and Haute knows only how an amount is charged.
 - **Read from the form folder, not copied.** A Workbench Input and a Workbench Output once

@@ -40,6 +40,24 @@
       "why": null,
       "charged": -528.0
     },
+    "by_date": [
+      {
+        "option": 1,
+        "from": "2026-01-01",
+        "before": null,
+        "after": 12000.0,
+        "charged": 0.0,
+        "total": 12000.0
+      },
+      {
+        "option": null,
+        "from": "2026-08-08",
+        "before": 13200.0,
+        "after": 11880.0,
+        "charged": -528.0,
+        "total": -528.0
+      }
+    ],
     "premium_override": null,
     "reason": null,
     "fee": {
@@ -145,26 +163,36 @@
     "days": 365,
     "days_left": 183,
     "premium": {
-      "before": 15000.0,
+      "before": 12000.0,
       "after": 16500.0,
       "worked_out": 733.64,
       "why": null,
       "charged": 733.64
     },
-    "parts": [
+    "by_date": [
+      {
+        "option": 1,
+        "from": "2026-01-01",
+        "before": null,
+        "after": 12000.0,
+        "charged": 0.0,
+        "total": 12000.0
+      },
       {
         "option": null,
         "from": "2026-07-02",
         "before": 12000.0,
         "after": 13200.0,
-        "charged": 601.64
+        "charged": 601.64,
+        "total": 601.64
       },
       {
         "option": 2,
         "from": "2026-08-08",
-        "before": 3300.0,
-        "after": 3630.0,
-        "charged": 132.0
+        "before": 14520.0,
+        "after": 18150.0,
+        "charged": 132.0,
+        "total": 1452.0
       }
     ],
     "premium_override": null,
@@ -187,6 +215,8 @@
       {
         "option": 2,
         "from": "2026-08-08",
+        "full_term_before": 13200.0,
+        "full_term_after": 16500.0,
         "premium_charged": 1320.0,
         "fee_charged": 25.0
       }

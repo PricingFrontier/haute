@@ -6418,12 +6418,15 @@ export interface PreviousVersion {
   };
 }
 /**
- * What one bound or actioned entry of a policy's term charged, as a request's
- * :data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from.
+ * What a policy's term has been charged for one bound or actioned entry of it, as a request's
+ * :data:`PREVIOUS_KEY` holds it: what the entry charged from its own day on, with what an MTA
+ * made since and dated before it has moved that by.
  */
 export interface TermEntryOutput {
   fee_charged: number | null;
   from: string;
+  full_term_after: number | null;
+  full_term_before: number | null;
   option: number;
   premium_charged: number | null;
 }
@@ -6526,6 +6529,7 @@ export interface WorkbenchPriceResponse {
  * history keeps it of each save.
  */
 export interface EntryCharge {
+  by_date: DatedPremium[];
   changed: ChangedInput[];
   days: number | null;
   days_left: number | null;
@@ -6533,13 +6537,25 @@ export interface EntryCharge {
   kind: 'quote' | 'mta' | 'cancellation';
   notices: string[];
   other: OtherRates | null;
-  parts: ChargePart[];
   premium: ChargeLine;
   premium_override: number | null;
   rates_basis: 'Inception' | 'Effective date' | null;
   rating_date: string | null;
   reason: string | null;
   term: TermEntryOutput[];
+  total: number | null;
+}
+/**
+ * What the term an MTA is made in is charged of its premium from the day one of its entries
+ * took effect, with the MTA made: a line of the term in the order of its dates, which come to
+ * what it was charged so far and what the MTA charges.
+ */
+export interface DatedPremium {
+  after: number | null;
+  before: number | null;
+  charged: number | null;
+  from: string | null;
+  option: number | null;
   total: number | null;
 }
 /**
@@ -6570,16 +6586,6 @@ export interface OtherRates {
   rates_basis: 'Inception' | 'Effective date';
   total: number | null;
   why: string | null;
-}
-/**
- * What the premium of an MTA dated before others charges from one day on.
- */
-export interface ChargePart {
-  after: number;
-  before: number;
-  charged: number;
-  from: string;
-  option: number | null;
 }
 /**
  * The SQL for each environment the project declares, and the default branch whose form
@@ -7488,12 +7494,15 @@ export interface WorkbenchAppPreviousVersion {
   versions?: WorkbenchAppMadeVersion[];
 }
 /**
- * What one bound or actioned entry of a policy's term charged, as a request's
- * :data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from.
+ * What a policy's term has been charged for one bound or actioned entry of it, as a request's
+ * :data:`PREVIOUS_KEY` holds it: what the entry charged from its own day on, with what an MTA
+ * made since and dated before it has moved that by.
  */
 export interface TermEntry {
   fee_charged?: number | null;
   from: string;
+  full_term_after?: number | null;
+  full_term_before?: number | null;
   option: number;
   premium_charged?: number | null;
 }

@@ -219,9 +219,11 @@ def test_the_version_is_one_file_of_the_folder_while_the_sample_changes_one(
     spec = tables_form(TABLES, SAMPLE, previous=PREVIOUS)
     files = folder_files(spec, tmp_path)
 
-    # As a request holds it, but for a whole number a browser would round, which is its text.
+    # As a request holds it, but for a whole number a browser would round, which is its text, and
+    # what is None, which is left out.
     kept = copy.deepcopy(PREVIOUS)
     kept["inputs"]["voyages"][0]["days"] = str(2**60 + 1)
+    assert kept["charges"][0].pop("full_term_before") is None
     assert json.loads(files["previous.json"]) == kept
     assert "previous.json" not in folder_files(tables_form(TABLES, SAMPLE), tmp_path)
     # Read back, the form is the one written, and a request of it holds the number itself.

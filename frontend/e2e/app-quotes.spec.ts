@@ -377,13 +377,16 @@ test.describe("the underwriter app's quotes", () => {
       // 50 more from 1 August, for 92 days; then 100 more from 15 June, which leaves that one nothing to charge.
       await newLimit(3, "2027-08-01", "4000")
       await expect(total).toHaveText("12.60", { timeout: 60_000 })
-      await expect(panel.getByTestId("charge-part-own")).toHaveCount(0)
+      // The policy's full term before and after each change, and what is charged from its day, however the browser writes one.
+      await expect(panel.getByTestId("charge-entry-3")).toHaveText(/^Option 3, from .*2027260\.00350\.0040\.00$/)
+      await expect(panel.getByTestId("charge-entry-own")).toHaveText(/^This MTA, from .*2027350\.00400\.0012\.60$/)
       await saveAndAction()
       await newLimit(4, "2027-06-15", "4500")
       await expect(total).toHaveText("25.48", { timeout: 60_000 })
-      // The full term before and after, and what is charged, from each day, however the browser writes one.
-      await expect(panel.getByTestId("charge-part-own")).toHaveText(/^From .*2027350\.00450\.0038\.08$/)
-      await expect(panel.getByTestId("charge-part-4")).toHaveText(/^Option 4, from .*202750\.000\.00-12\.60$/)
+      // Between the two by its date, which starts the later one from what it leaves.
+      await expect(panel.getByTestId(/^charge-entry/)).toHaveText([/^Quote, from .*2026260\.00260\.00$/, /^Option 3,/, /^This MTA, from .*2027350\.00450\.0038\.08$/, /^Option 4, from .*2027450\.00450\.000\.00$/])
+      await expect(panel.getByTestId("charged-to-be-charged")).toHaveText("338.08")
+      await expect(panel.getByTestId("charged-so-far")).toHaveText("312.60")
       await page.screenshot({ path: testInfo.outputPath("app-mta-out-of-order.png") })
       await saveAndAction()
 

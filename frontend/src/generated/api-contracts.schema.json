@@ -2210,49 +2210,6 @@
       "title": "ChargeLine",
       "type": "object"
     },
-    "ChargePart": {
-      "additionalProperties": false,
-      "description": "What the premium of an MTA dated before others charges from one day on.",
-      "properties": {
-        "after": {
-          "title": "After",
-          "type": "number"
-        },
-        "before": {
-          "title": "Before",
-          "type": "number"
-        },
-        "charged": {
-          "title": "Charged",
-          "type": "number"
-        },
-        "from": {
-          "maxLength": 10,
-          "title": "From",
-          "type": "string"
-        },
-        "option": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Option"
-        }
-      },
-      "required": [
-        "option",
-        "from",
-        "before",
-        "after",
-        "charged"
-      ],
-      "title": "ChargePart",
-      "type": "object"
-    },
     "ChargedAmounts": {
       "additionalProperties": false,
       "description": "What an entry charges, by the names of the columns of ``transaction_details`` that hold it\n(:data:`haute._workbench_transaction.WORKED_OUT`), each None where it is not known: what a page\nsends back of an :class:`EntryCharge` it showed.",
@@ -4687,6 +4644,89 @@
       "title": "DataOutputNodeData",
       "type": "object"
     },
+    "DatedPremium": {
+      "additionalProperties": false,
+      "description": "What the term an MTA is made in is charged of its premium from the day one of its entries\ntook effect, with the MTA made: a line of the term in the order of its dates, which come to\nwhat it was charged so far and what the MTA charges.",
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "After"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Before"
+        },
+        "charged": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Charged"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "maxLength": 10,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "From"
+        },
+        "option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Option"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total"
+        }
+      },
+      "required": [
+        "option",
+        "from",
+        "before",
+        "after",
+        "charged",
+        "total"
+      ],
+      "title": "DatedPremium",
+      "type": "object"
+    },
     "DispersionEstimateResponse": {
       "properties": {
         "job_id": {
@@ -5272,6 +5312,13 @@
       "additionalProperties": false,
       "description": "What an entry charges and what that was worked out from: a pricing answers it, and the\nhistory keeps it of each save.",
       "properties": {
+        "by_date": {
+          "items": {
+            "$ref": "#/$defs/DatedPremium"
+          },
+          "title": "By Date",
+          "type": "array"
+        },
         "changed": {
           "items": {
             "$ref": "#/$defs/ChangedInput"
@@ -5329,13 +5376,6 @@
               "type": "null"
             }
           ]
-        },
-        "parts": {
-          "items": {
-            "$ref": "#/$defs/ChargePart"
-          },
-          "title": "Parts",
-          "type": "array"
         },
         "premium": {
           "$ref": "#/$defs/ChargeLine"
@@ -5414,7 +5454,7 @@
         "days",
         "days_left",
         "premium",
-        "parts",
+        "by_date",
         "premium_override",
         "reason",
         "fee",
@@ -26699,7 +26739,7 @@
     },
     "TermEntry": {
       "additionalProperties": false,
-      "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from.",
+      "description": "What a policy's term has been charged for one bound or actioned entry of it, as a request's\n:data:`PREVIOUS_KEY` holds it: what the entry charged from its own day on, with what an MTA\nmade since and dated before it has moved that by.",
       "properties": {
         "fee_charged": {
           "anyOf": [
@@ -26717,6 +26757,30 @@
           "maxLength": 10,
           "title": "From",
           "type": "string"
+        },
+        "full_term_after": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Full Term After"
+        },
+        "full_term_before": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Full Term Before"
         },
         "option": {
           "title": "Option",
@@ -26744,7 +26808,7 @@
     },
     "TermEntryOutput": {
       "additionalProperties": false,
-      "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from.",
+      "description": "What a policy's term has been charged for one bound or actioned entry of it, as a request's\n:data:`PREVIOUS_KEY` holds it: what the entry charged from its own day on, with what an MTA\nmade since and dated before it has moved that by.",
       "properties": {
         "fee_charged": {
           "anyOf": [
@@ -26762,6 +26826,30 @@
           "maxLength": 10,
           "title": "From",
           "type": "string"
+        },
+        "full_term_after": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Full Term After"
+        },
+        "full_term_before": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Full Term Before"
         },
         "option": {
           "title": "Option",
@@ -26783,6 +26871,8 @@
       "required": [
         "option",
         "from",
+        "full_term_before",
+        "full_term_after",
         "premium_charged",
         "fee_charged"
       ],

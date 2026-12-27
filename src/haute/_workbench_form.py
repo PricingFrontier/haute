@@ -1230,15 +1230,20 @@ Day = Annotated[
 
 
 class TermEntry(_Strict):
-    """What one bound or actioned entry of a policy's term charged, as a request's
-    :data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from."""
+    """What a policy's term has been charged for one bound or actioned entry of it, as a request's
+    :data:`PREVIOUS_KEY` holds it: what the entry charged from its own day on, with what an MTA
+    made since and dated before it has moved that by."""
 
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True, validate_by_name=True)
 
     option: int
-    #: The day the charge runs from, as ISO text: the inception on a new quote or a renewal.
+    #: The day it took effect, as ISO text: the inception on a new quote or a renewal.
     effective: Day = Field(alias="from")
-    #: What it charged of the premium and in fees; None for both where its amounts do not count.
+    #: The policy's full-term premium on that day before an MTA and after it: only to be shown,
+    #: and None where that is not known.
+    full_term_before: float | None = None
+    full_term_after: float | None = None
+    #: Of the premium and in fees; None for both where its amounts do not count.
     premium_charged: float | None = None
     fee_charged: float | None = None
 

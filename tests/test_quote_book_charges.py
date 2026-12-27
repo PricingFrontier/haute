@@ -13,7 +13,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from haute._quote_store import QuoteBook, QuoteNotReadyError, Source, open_book
-from haute._quote_store._history import read_parts
+from haute._quote_store._history import read_by_date
 from haute._workbench_charge import FullTerm
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
@@ -230,16 +230,19 @@ def test_a_charge_kept_with_a_save_is_read_by_every_later_release(
     assert _within(KEPT[kind], saved.charge.model_dump(mode="json"))
 
 
-def test_the_days_a_premium_runs_from_are_read_whatever_else_a_release_kept_of_the_charge() -> None:
-    """A refund goes by them, so they are read by themselves."""
-    parts = KEPT["mta_dated_before_another"]["parts"]
-    kept = {"parts": [{**part, "later": 1} for part in parts], "premium": "of a later shape"}
+def test_what_runs_from_each_date_is_read_whatever_else_a_release_kept_of_the_charge() -> None:
+    """A refund goes by it, so it is read by itself."""
+    lines = KEPT["mta_dated_before_another"]["by_date"]
+    kept = {"by_date": [{**line, "later": 1} for line in lines], "premium": "of a later shape"}
 
-    read = read_parts(json.dumps(kept), "A-1/3")
+    read = read_by_date(json.dumps(kept), "A-1/3")
 
     assert read is not None
-    held = [(part.option, part.effective.isoformat(), part.charged) for part in read]
-    assert held == [(None, "2026-07-02", 601.64), (2, "2026-08-08", 132.0)]
+    assert [(line.option, line.before, line.after, line.charged) for line in read] == [
+        (1, None, 12_000.0, 0.0),
+        (None, 12_000.0, 13_200.0, 601.64),
+        (2, 14_520.0, 18_150.0, 132.0),
+    ]
 
 
 def test_a_charge_is_read_for_what_this_release_knows_and_one_it_cannot_read_is_logged(

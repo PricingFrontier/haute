@@ -237,6 +237,7 @@
       "days": null,
       "days_left": null,
       "premium": {"before": null, "after": 100.0, "worked_out": 100.0, "why": null, "charged": 100.0},
+      "by_date": [],
       "premium_override": null,
       "reason": null,
       "fee": {"before": null, "after": 0.0, "worked_out": 0.0, "why": null, "charged": 0.0},
@@ -265,7 +266,7 @@
         "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
         "items": [{"row_number": 1, "value": 10.0, "alarmed": false}, {"row_number": 3, "value": 30.0, "alarmed": true}]
       },
-      "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 100.0, "fee_charged": 0.0}]
+      "charges": [{"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 100.0, "premium_charged": 100.0, "fee_charged": 0.0}]
     }
   }
 }

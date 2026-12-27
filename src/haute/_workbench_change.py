@@ -361,15 +361,15 @@ class Priced:
 
     document: Mapping[str, Any]
     old: FullTerm | None = None
-    #: On an MTA dated before others: what it changes of the policy as it stood on its day, and
-    #: what each of those changes, without it and beside it.
+    #: On an MTA dated before others, in place of *old*: what it changes of the policy as it stood
+    #: on its day, and what each of those changes, without it and beside it.
     own: Change | None = None
     later: tuple[LaterMta, ...] = ()
 
 
 def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
-    """*entry* priced on the rates it is at: a cancellation not at all, and an MTA twice, with one
-    dated before others priced on its own day and theirs besides. One that cannot be priced itself
+    """*entry* priced on the rates it is at: a cancellation not at all, and an MTA with what it
+    changes, one dated before others on its own day and on theirs. One that cannot be priced itself
     fails as *price* does; what it changes that cannot be leaves the premium to be typed, saying
     why, as *said* words it, unless the machine was too busy, when the whole can be asked for
     again."""
@@ -378,12 +378,11 @@ def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
     document = filled_on(entry.kind, price(entry.request))
     if entry.kind == "quote" or isinstance(entry.dates, str):
         return Priced(document)
-    old = _full_term(entry.request_of_old(), price, said)
     if not entry.dated_after:
-        return Priced(document, old)
+        return Priced(document, _full_term(entry.request_of_old(), price, said))
     term = _Term(entry, price, said)
     own = term.own()
-    return Priced(document, old, own, tuple(term.later()) if own.known else ())
+    return Priced(document, own=own, later=tuple(term.later()) if own.known else ())
 
 
 def _full_term(request: Mapping[str, Any], price: Price, said: Said) -> FullTerm:
@@ -522,8 +521,8 @@ class ChargeLine(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    #: The premium an MTA's old details price at for the full term, and what a cancellation's term
-    #: has been charged so far; None for an MTA's fee, and where it is not known.
+    #: The policy's full-term premium on an MTA's day before it, and what a cancellation's term has
+    #: been charged so far; None for an MTA's fee, and where it is not known.
     before: float | None
     #: What the entry itself was priced at or had typed; None for a cancellation's premium.
     after: float | None
@@ -535,19 +534,25 @@ class ChargeLine(BaseModel):
     charged: float | None
 
 
-class ChargePart(BaseModel):
-    """What the premium of an MTA dated before others charges from one day on."""
+class DatedPremium(BaseModel):
+    """What the term an MTA is made in is charged of its premium from the day one of its entries
+    took effect, with the MTA made: a line of the term in the order of its dates, which come to
+    what it was charged so far and what the MTA charges."""
 
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True, validate_by_name=True)
 
-    #: The later MTA whose charge it moves; None for what it charges by itself, from its own day.
+    #: The entry that took effect then; None for the MTA itself.
     option: int | None
-    effective: Day = Field(alias="from")
-    #: The full-term premium before it and after it: the policy's on its own day, and of a later
-    #: MTA what that adds to it.
-    before: float
-    after: float
-    charged: float
+    #: None while the MTA has no day it can take effect on.
+    effective: Day | None = Field(alias="from")
+    #: The policy's full-term premium on that day before the entry and after it: None before a
+    #: new quote or a renewal, and where it is not known.
+    before: float | None
+    after: float | None
+    #: What the MTA charges from that day, and what the term is charged from it in all: None while
+    #: either is not known.
+    charged: float | None
+    total: float | None
 
 
 class EntryCharge(BaseModel):
@@ -564,14 +569,15 @@ class EntryCharge(BaseModel):
     days: int | None
     days_left: int | None
     premium: ChargeLine
-    #: What the premium worked out is made of, on an MTA that moves the charge of a later one.
-    parts: list[ChargePart] = Field(default_factory=list)
+    #: The premium of the term with an MTA made, in the order of its dates: none for any other
+    #: entry.
+    by_date: list[DatedPremium] = Field(default_factory=list)
     #: What is typed over the premium worked out, and why.
     premium_override: float | None
     reason: str | None
     fee: ChargeLine
     total: float | None
-    #: What each bound and actioned entry of the term charged, to the version being changed.
+    #: What the term was charged for each of its entries, to the version being changed.
     term: list[TermEntry]
     #: What an MTA would charge on the other rates; None where they were not priced.
     other: OtherRates | None
@@ -604,8 +610,10 @@ def work_out(entry: Entry, priced: Priced, other: OtherRates | None = None) -> W
     """What *entry*, *priced*, charges, beside what it would on the *other* rates."""
     worked = _charges(entry, priced)
     own = _own_amounts(entry, priced)
-    before = Amounts(None if priced.old is None else priced.old.amount)
-    if entry.kind == "cancellation":
+    before = Amounts()
+    if entry.kind == "mta":
+        before = Amounts(_change(entry, priced).before.amount)
+    elif entry.kind == "cancellation":
         before = _so_far(entry)
     dates = None if isinstance(entry.dates, str) else entry.dates
     changed = _changed(entry)
@@ -616,7 +624,7 @@ def work_out(entry: Entry, priced: Priced, other: OtherRates | None = None) -> W
         days=None if dates is None else dates.period.days,
         days_left=None if dates is None else dates.left,
         premium=_line(before.premium, own.premium, worked.premium),
-        parts=_parts(entry, priced, worked),
+        by_date=_by_date(entry, priced, worked),
         premium_override=entry.override,
         reason=entry.reason,
         fee=_line(before.fee, own.fee, worked.fee),
@@ -639,38 +647,63 @@ def _line(before: float | None, after: float | None, line: Line) -> ChargeLine:
     )
 
 
-def _parts(entry: Entry, priced: Priced, worked: Charges) -> list[ChargePart]:
-    """What the premium *entry* charges, *worked* out from what was *priced*, is made of: nothing
-    to say where it moves no other MTA's charge, as the whole then runs from its own day."""
-    if not any(worked.parts[1:]):
+def _change(entry: Entry, priced: Priced) -> Change:
+    """What *entry*, an MTA, changes of the policy as it stood on its day, as it was *priced*."""
+    if priced.own is not None:
+        return priced.own
+    if entry.dated_after:
+        raise ValueError("an MTA dated before others was priced without them")
+    return Change(priced.old or FullTerm(), FullTerm(_own_amounts(entry, priced).premium))
+
+
+def _by_date(entry: Entry, priced: Priced, worked: Charges) -> list[DatedPremium]:
+    """The premium of the term *entry*, an MTA, is made in, in the order of its dates, with what
+    it charges, *worked* out from what was *priced*: none for any other entry. An MTA dated after
+    it is shown as it was priced beside it, and one whose premium was typed over, which was not
+    priced again, by what it charged alone."""
+    if entry.kind != "mta":
         return []
-    assert priced.own is not None and isinstance(entry.dates, Dates)
-    by_itself, *moved = worked.parts
-    own: dict[str, Any] = {
-        "option": None,
-        "from": entry.dates.effective,
-        "before": priced.own.before.amount,
-        "after": priced.own.after.amount,
-        "charged": by_itself,
+    day = entry.dates.effective if isinstance(entry.dates, Dates) else None
+    # A premium typed over is all from its own day, as what is made since takes it to be.
+    own, moved = worked.premium.charged, [0.0] * len(priced.later)
+    if entry.override is None and worked.parts:
+        own, *moved = worked.parts
+    beside = {
+        later.option: (later.beside, None if own is None else each)
+        for later, each in zip(priced.later, moved, strict=True)
     }
-    later = [
+    unpriced = Change(FullTerm(), FullTerm()), None if own is None else 0.0
+    lines = [_dated(None, day, _change(entry, priced), own, 0.0)]
+    for place, held in enumerate(_term(entry)):
+        # What a quote is priced at is what it charges.
+        after = held.full_term_after if place else held.premium_charged
+        change = Change(FullTerm(held.full_term_before), FullTerm(after))
+        charged: float | None = 0.0
+        if day is not None and held.effective > day:
+            change, charged = beside.get(held.option, unpriced)
+        lines.append(_dated(held.option, held.effective, change, charged, held.premium_charged))
+    # Those of one day are in the order they were made, the MTA last.
+    return sorted(lines, key=lambda line: (line.effective or date.max, line.option is None))
+
+
+def _dated(
+    option: int | None,
+    effective: date | None,
+    change: Change,
+    charged: float | None,
+    so_far: float | None,
+) -> DatedPremium:
+    known = charged is not None and so_far is not None
+    return DatedPremium.model_validate(
         {
-            "option": each.option,
-            "from": each.effective,
-            "before": _added(each.without),
-            "after": _added(each.beside),
+            "option": option,
+            "from": effective,
+            "before": change.before.amount,
+            "after": change.after.amount,
             "charged": charged,
+            "total": summed((so_far, charged)) if known else None,
         }
-        for each, charged in zip(priced.later, moved, strict=True)
-        if charged
-    ]
-    return [ChargePart.model_validate(part) for part in (own, *later)]
-
-
-def _added(change: Change) -> float:
-    """What a *change* that was priced adds to the full-term premium."""
-    assert change.before.amount is not None and change.after.amount is not None
-    return summed((change.after.amount, -change.before.amount))
+    )
 
 
 def charged_amounts(answer: EntryCharge) -> ChargedAmounts:
@@ -695,13 +728,8 @@ def _charges(entry: Entry, priced: Priced) -> Charges:
     if entry.kind == "quote":
         return quote_charges(own, places)
     if entry.kind == "mta":
-        change = priced.own
-        if change is None:
-            if entry.dated_after:
-                raise ValueError("an MTA dated before others was priced without them")
-            change = Change(priced.old or FullTerm(), FullTerm(own.premium))
         return mta_charges(
-            change,
+            _change(entry, priced),
             entry.dates,
             places,
             later=priced.later,

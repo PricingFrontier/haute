@@ -71,10 +71,11 @@ from haute._quote_store._amend_check import (
 )
 from haute._quote_store._history import (
     EntryStep,
+    KeptPremium,
     kept_charge,
     policy_steps,
+    read_by_date,
     read_charge,
-    read_parts,
 )
 from haute._quote_store._policy_list import (
     POLICY_STATUSES,
@@ -1012,39 +1013,44 @@ class QuoteBook:
     def _term_charges(
         self, connection: Connection, reference: str, made: Sequence[_MadeEntry]
     ) -> list[dict[str, Any]]:
-        """What each of the entries *made* of a term of *reference* charged, in order, as a request
-        holds them (:class:`haute._workbench_form.TermEntry`): one that holds no amounts its option
-        and day alone, and an MTA dated before one made already by each day that its save worked
-        out its premium to run from. Where that is not known, its amounts are not."""
-        held: list[dict[str, Any]] = []
+        """What the term of *reference* was charged for each of the entries *made* of it, in order,
+        as a request holds them (:class:`haute._workbench_form.TermEntry`). What an MTA dated before
+        one made already charged is its own and that one's, as its save worked them out: where that
+        is not known, it holds no amounts. The full-term premiums are those the last made was saved
+        with, which shows every one of the term."""
+
+        def by_date(entry: _MadeEntry) -> list[KeptPremium] | None:
+            saved = self._charge_of_last_save(connection, reference, entry.option)
+            return read_by_date(saved, identity_label(reference, entry.option))
+
+        held: dict[int, dict[str, Any]] = {}
         latest = date.min
         for entry in made:
             own: dict[str, Any] = {"option": entry.option, "from": entry.effective.isoformat()}
-            held.append(own)
-            later: list[tuple[date, float]] | None = []
+            held[entry.option] = own
+            moved: list[tuple[int, float]] | None = []
             if entry.effective < latest and not entry.overridden:
-                kept = self._charge_of_last_save(connection, reference, entry.option)
-                parts = read_parts(kept, identity_label(reference, entry.option))
-                later = (
-                    None
-                    if parts is None
-                    else [(each.effective, each.charged) for each in parts if each.option]
-                )
+                kept = by_date(entry)
+                if kept is None:
+                    moved = None
+                else:
+                    moved = [(each.option, each.charged) for each in kept if each.option]
             latest = max(latest, entry.effective)
-            if entry.premium is None or later is None:
+            if entry.premium is None or moved is None:
                 continue
-            own[PREMIUM_CHARGED] = summed((entry.premium, *(-amount for _, amount in later)))
+            own[PREMIUM_CHARGED] = summed((entry.premium, *(-amount for _, amount in moved)))
             own[FEE_CHARGED] = entry.fee
-            held += [
-                {
-                    "option": entry.option,
-                    "from": day.isoformat(),
-                    PREMIUM_CHARGED: amount,
-                    FEE_CHARGED: 0.0,
-                }
-                for day, amount in later
-            ]
-        return held
+            for option, amount in moved:
+                later = held.get(option, {})
+                if PREMIUM_CHARGED in later:
+                    later[PREMIUM_CHARGED] = summed((later[PREMIUM_CHARGED], amount))
+        # A quote no MTA was made of is priced at what it charged, so says no more.
+        if len(made) > 1:
+            last = made[-1]
+            for line in by_date(last) or ():
+                full_term = {"full_term_before": line.before, "full_term_after": line.after}
+                held.get(line.option or last.option, {}).update(full_term)
+        return list(held.values())
 
     def _made_entries(self, connection: Connection, source: Source, term: int) -> list[_MadeEntry]:
         """Each bound and actioned entry of *term*, in order, to the one *source* names. A change

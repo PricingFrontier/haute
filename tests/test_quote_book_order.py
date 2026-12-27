@@ -147,17 +147,35 @@ def _premium(sheets: Sheets, mta: Mta | None = None) -> float:
     return premium
 
 
-def in_date_order(*mtas: Mta) -> list[tuple[float, int]]:
-    """What the policy and each of *mtas*, made as they take effect, charges, and the days left
-    of it from then."""
-    charged = [(_premium(POLICY), DAYS)]
+@dataclass(frozen=True)
+class Dated:
+    """The policy, or an MTA of it, made as it takes effect: the full-term premium before it and
+    after it, what it charges, and the days left from then."""
+
+    on: str
+    before: float | None
+    after: float
+    charged: float
+    left: int
+
+
+def dated(*mtas: Mta) -> list[Dated]:
+    premium = _premium(POLICY)
+    lines = [Dated(INCEPTION.isoformat(), None, premium, premium, DAYS)]
     sheets = copy.deepcopy(POLICY)
     for mta in sorted(mtas, key=lambda each: each.on):
         before = _premium(sheets, mta)
         mta.edit(sheets)
-        own = round((_premium(sheets, mta) - before) * mta.left / DAYS, 2)
-        charged.append((float(mta.override) if mta.override else own, mta.left))
-    return charged
+        after = _premium(sheets, mta)
+        own = round((after - before) * mta.left / DAYS, 2)
+        charged = float(mta.override) if mta.override else own
+        lines.append(Dated(mta.on, before, after, charged, mta.left))
+    return lines
+
+
+def in_date_order(*mtas: Mta) -> list[tuple[float, int]]:
+    """What the policy and each of *mtas* charges, and the days left of it from then."""
+    return [(line.charged, line.left) for line in dated(*mtas)]
 
 
 def total(charged: list[tuple[float, int]]) -> float:
@@ -256,6 +274,14 @@ def charges(store: Target, reference: str = "A-1") -> list[float]:
     return [premium for (premium,) in rows]
 
 
+def by_date(book: QuoteBook, quote: Any) -> list[tuple[int | None, float | None, float | None]]:
+    """The term as the last save of *quote*, an MTA, shows it, in the order of its dates: each
+    entry, None for the MTA itself, with the full-term premium before it and after it."""
+    charge = book.read(quote.reference, quote.option).charge
+    assert charge is not None
+    return [(line.option, line.before, line.after) for line in charge.by_date]
+
+
 def refunded(book: QuoteBook, stands: Any, *days: str) -> list[float | None]:
     """What cancelling the policy as it *stands* gives back on each of *days*."""
     reason = {"cancellation_reason": "Sold"}
@@ -283,12 +309,17 @@ def test_an_mta_dated_before_another_charges_what_it_would_have_made_first(
     assert charges(store) == [10_000.0, 1_671.23, 753.43]
     charge = book.read("A-1", 3).charge
     assert charge is not None
-    # The policy as it now stands, and what the whole is made of.
-    assert (charge.premium.before, charge.premium.after) == (15_000.0, 16_500.0)
-    assert [part.model_dump(mode="json") for part in charge.parts] == [
-        {"option": None, "from": "2027-06-01", "before": 10_000, "after": 11_000, "charged": 586.3},
-        {"option": 2, "from": "2027-09-01", "before": 5_000, "after": 5_500, "charged": 167.13},
+    # What the policy costs for the full term from each date, and what the term is charged from it:
+    # 12,424.66, of which it had been charged 11,671.23.
+    shown = [line.model_dump(mode="json") for line in charge.by_date]
+    columns = ("option", "from", "before", "after", "charged", "total")
+    assert [tuple(line[name] for name in columns) for line in shown] == [
+        (1, "2027-01-01", None, 10_000, 0, 10_000),
+        (None, "2027-06-01", 10_000, 11_000, 586.3, 586.3),
+        (2, "2027-09-01", 11_000, 16_500, 167.13, 1_838.36),
     ]
+    # What it stands at is the policy with both.
+    assert charge.premium.after == 16_500.0
     # Made in the order of their dates, the same to the penny, and so is what is given back.
     other = made(book, limit, crane, reference="B-1")
     assert charges(store, "B-1") == [10_000.0, 586.3, 1_838.36]
@@ -297,13 +328,39 @@ def test_an_mta_dated_before_another_charges_what_it_would_have_made_first(
     back = refunded(book, stands, *days)
     assert back == refunded(book, other, *days)
     assert back == [refund(in_date_order(crane, limit), day) for day in days]
-    # The days it charged each part from, as the request of a change of it holds them.
+    # What a change of it is told the term was charged from each day.
     said = book.previous("A-1", 4)["charges"]
     assert [(each["option"], each["from"], each["premium_charged"]) for each in said] == [
         (1, "2027-01-01", 10_000.0),
-        (2, "2027-09-01", 1_671.23),
+        (2, "2027-09-01", 1_838.36),
         (3, "2027-06-01", 586.3),
-        (3, "2027-09-01", 167.13),
+    ]
+
+
+def test_the_next_mta_shows_what_the_policy_cost_from_each_date_whatever_order_it_was_made_in(
+    book: QuoteBook, store: Target
+) -> None:
+    """The premium between two dates was priced for the MTA made last, and is no entry's own."""
+    crane, limit = Mta("2027-09-01", CRANE), Mta("2027-06-01", DEARER)
+    pump = Mta("2027-11-01", _set("equipment", {"item": "Pump"}, worth="250000"))
+
+    stands = made(book, crane, limit, pump)
+
+    assert by_date(book, stands) == [
+        (1, None, 10_000.0),
+        (3, 10_000.0, 11_000.0),
+        (2, 11_000.0, 16_500.0),
+        (None, 16_500.0, 17_600.0),
+    ]
+    assert charges(store)[-1] == round(1_100 * 61 / DAYS, 2)
+    # One made between them moves what each later one starts from, and nothing before it.
+    again = at_quote(book, stands, Mta("2027-07-01", _add("vessels", vessel="Launch", worth="1e5")))
+    assert by_date(book, again) == [
+        (1, None, 10_000.0),
+        (3, 10_000.0, 11_000.0),
+        (None, 11_000.0, 12_100.0),
+        (2, 12_100.0, 17_600.0),
+        (4, 17_600.0, 18_700.0),
     ]
 
 
@@ -339,8 +396,15 @@ def test_three_mtas_charge_and_refund_the_same_in_whatever_order_they_are_made(
         reference = f"A-{place}"
         stands = made(book, *mtas, reference=reference)
 
-        # Each order puts them down otherwise, and all come to one total.
+        # Each order puts them down otherwise, and all come to one total and one table.
         assert round(sum(charges(store, reference)), 2) == total(expected)
+        charge = book.read(reference, 4).charge
+        assert charge is not None
+        shown = [
+            (line.effective and line.effective.isoformat(), line.before, line.after, line.total)
+            for line in charge.by_date
+        ]
+        assert shown == [(each.on, each.before, each.after, each.charged) for each in dated(*THREE)]
         assert refunded(book, stands, *days) == [refund(expected, day) for day in days]
         # The policy is the same one, whichever way it came to be.
         worth = f"SELECT item, worth FROM equipment WHERE quote_reference = '{reference}' "
@@ -453,10 +517,37 @@ def test_a_premium_typed_over_one_dated_before_another_is_all_it_charges_from_it
     assert charges(store) == [10_000.0, 1_671.23, 100.0]
     charge = book.read("A-1", 3).charge
     assert charge is not None and charge.premium.worked_out == 753.43
+    # Shown so, by the policy it leaves, and nothing more from the crane's day.
+    assert by_date(book, stands) == [
+        (1, None, 10_000.0),
+        (None, 10_000.0, 11_000.0),
+        (2, 11_000.0, 16_500.0),
+    ]
+    assert [(line.charged, line.total) for line in charge.by_date] == [
+        (0, 10_000.0),
+        (100.0, 100.0),
+        (0, 1_671.23),
+    ]
     day = "2027-09-15"
     crane_left, limit_left = crane.left, limit.left
     given = refund([(10_000.0, DAYS), (1_671.23, crane_left), (100.0, limit_left)], day)
     assert refunded(book, stands, day) == [given]
+
+
+def test_one_dated_after_it_whose_premium_was_typed_over_shows_what_it_charged_alone(
+    book: QuoteBook,
+) -> None:
+    """It is not priced again, so what the policy costs from its day is not known."""
+    stands = made(book, Mta("2027-09-01", CRANE, override="1000"), Mta("2027-06-01", DEARER))
+
+    assert by_date(book, stands) == [
+        (1, None, 10_000.0),
+        (None, 10_000.0, 11_000.0),
+        (2, None, None),
+    ]
+    charge = book.read("A-1", 3).charge
+    assert charge is not None
+    assert [line.total for line in charge.by_date] == [10_000.0, 586.3, 1_000.0]
 
 
 def test_one_dated_the_day_another_is_takes_effect_after_it(book: QuoteBook, store: Target) -> None:
@@ -466,13 +557,15 @@ def test_one_dated_the_day_another_is_takes_effect_after_it(book: QuoteBook, sto
     tug = Mta("2027-09-01", _set("vessels", {"vessel": "Tug"}, worth="400000"))
     limit = Mta("2027-06-01", DEARER)
 
-    made(book, crane, tug, limit)
+    stands = made(book, crane, tug, limit)
 
     assert round(sum(charges(store)), 2) == total(in_date_order(crane, limit, tug))
-    charge = book.read("A-1", 4).charge
-    assert charge is not None
-    said = [(part.option, part.before, part.after) for part in charge.parts]
-    assert said == [(None, 15_000.0, 16_500.0), (3, 2_000.0, 2_200.0)]
+    assert by_date(book, stands) == [
+        (1, None, 10_000.0),
+        (2, 10_000.0, 15_000.0),
+        (None, 15_000.0, 16_500.0),
+        (3, 16_500.0, 18_700.0),
+    ]
 
 
 def test_its_fee_is_charged_once_and_refunded_once(book: QuoteBook, store: Target) -> None:
@@ -485,22 +578,25 @@ def test_its_fee_is_charged_once_and_refunded_once(book: QuoteBook, store: Targe
         {"effective_date": "2027-10-01", "cancellation_reason": "Sold", "refund_fees": True},
     )
 
-    assert [each["fee_charged"] for each in book.previous("A-1", 4)["charges"]] == [0, 30, 25, 0]
+    assert [each["fee_charged"] for each in book.previous("A-1", 4)["charges"]] == [0, 30, 25]
     saved(book, quote, _held(book, quote))
     [(fees,)] = sql(store, "SELECT fee_charged FROM transaction_details WHERE quote_option = 4")
     assert fees == -55.0
 
 
-def test_what_each_later_one_is_moved_by_is_said_of_those_it_moves(
-    book: QuoteBook, store: Target
-) -> None:
+def test_what_it_charges_from_each_day_is_said_of_every_entry(book: QuoteBook) -> None:
     crane, nothing = Mta("2027-09-01", CRANE), Mta("2027-10-01", _nothing)
 
     made(book, nothing, crane, Mta("2027-06-01", DEARER))
 
     charge = book.read("A-1", 4).charge
     assert charge is not None
-    assert [(part.option, part.charged) for part in charge.parts] == [(None, 586.3), (3, 167.13)]
+    assert [(line.option, line.charged, line.total) for line in charge.by_date] == [
+        (1, 0, 10_000.0),
+        (None, 586.3, 586.3),
+        (3, 167.13, 1_838.36),
+        (2, 0, 0),
+    ]
 
 
 def test_one_whose_history_does_not_say_what_runs_from_when_holds_no_amounts_to_refund(
@@ -518,6 +614,7 @@ def test_one_whose_history_does_not_say_what_runs_from_when_holds_no_amounts_to_
     store.script("UPDATE haute_activity SET charge = '{}' WHERE quote_option = 2;")
     [_, crane, limit] = book.previous("A-1", 4)["charges"]
     assert (crane["premium_charged"], limit) == (1_671.23, {"option": 3, "from": "2027-06-01"})
+    assert "full_term_after" not in crane
 
 
 def test_an_mta_moved_to_a_day_before_another_is_charged_so_from_its_next_save(

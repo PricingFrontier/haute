@@ -24,11 +24,15 @@ const CANCELLATION: SampleRow = { transaction_type: "cancellation", effective_da
 
 const line = (given: Partial<EntryCharge["premium"]> = {}): EntryCharge["premium"] => ({ before: null, after: null, worked_out: null, why: null, charged: null, ...given })
 const charge = (kind: "mta" | "cancellation", given: Partial<EntryCharge>): EntryCharge => ({
-  kind, rates_basis: kind === "mta" ? "Inception" : null, rating_date: "2026-01-01", days: 365, days_left: 184, premium: line(), premium_override: null, fee: line(), total: null, reason: null, term: [], parts: [], other: null, changed: [], notices: [], ...given,
+  kind, rates_basis: kind === "mta" ? "Inception" : null, rating_date: "2026-01-01", days: 365, days_left: 184, premium: line(), premium_override: null, fee: line(), total: null, reason: null, term: [], by_date: [], other: null, changed: [], notices: [], ...given,
 })
 const MTA_CHARGE = charge("mta", {
-  term: [{ option: 1, from: "2026-01-01", premium_charged: 950, fee_charged: 40 }],
+  term: [{ option: 1, from: "2026-01-01", full_term_before: null, full_term_after: null, premium_charged: 1000, fee_charged: 40 }],
   premium: line({ before: 1000, after: 1200, worked_out: 100.82, charged: 100.82 }),
+  by_date: [
+    { option: 1, from: "2026-01-01", before: null, after: 1000, charged: 0, total: 1000 },
+    { option: null, from: "2026-07-01", before: 1000, after: 1200, charged: 100.82, total: 100.82 },
+  ],
   fee: line({ after: 25, worked_out: 25, charged: 25 }),
   total: 125.82,
   other: { rates_basis: "Effective date", total: 180.5, why: null },
@@ -57,7 +61,7 @@ function opened(entry: SampleRow, charged: EntryCharge | null, typed: SampleRow 
   return render(<ChargePanel />)
 }
 const cells = (line: string) => within(screen.getByTestId(`charge-${line}`)).getAllByRole("cell").slice(0, -1).map((cell) => cell.textContent)
-const shownLines = () => screen.getAllByTestId(/^charge-(?!panel|total)/).map((row) => row.getAttribute("data-testid")?.slice("charge-".length))
+const shownLines = () => screen.getAllByTestId(/^charge-(?!panel|total)/).map((row) => String(row.getAttribute("data-testid")).slice("charge-".length))
 function key(name: string, value: string) {
   const field = screen.getByLabelText(name)
   fireEvent.change(field, { target: { value } })
@@ -86,14 +90,28 @@ describe("ChargePanel", () => {
   })
 
   describe("on an MTA", () => {
-    it("shows the premium before and after with what it charges, the fee, the total, and each day's rates with its total", () => {
+    it("shows the term in the order of its dates, what it is to be charged less what it was so far, the fee, the total, and each day's rates with its total", () => {
       opened(MTA, MTA_CHARGE)
 
-      expect(shownLines()).toEqual(["premium", "fee"])
-      expect(screen.getAllByRole("columnheader").map((head) => head.textContent)).toEqual(["", "Charged so far", "Full term before", "Full term after", "Charged", "Override"])
-      expect(screen.getByRole("rowheader", { name: "Full-term premium" })).toBeInTheDocument()
-      expect(cells("premium")).toEqual(["950.00", "1,000.00", "1,200.00", "100.82"])
-      expect(cells("fee")).toEqual(["40.00", "", "", "25.00"])
+      expect(shownLines()).toEqual(["entry-quote", "entry-own", "to-be-charged", "so-far", "premium", "fee"])
+      expect(screen.getAllByRole("columnheader").map((head) => head.textContent)).toEqual(["In date order", "Full term before", "Full term after", "Charge", "Override"])
+      expect(screen.getAllByRole("rowheader").map((head) => head.textContent)).toEqual([
+        `Quote, from ${dayText("2026-01-01")}`,
+        `This MTA, from ${dayText("2026-07-01")}`,
+        "Total to be charged",
+        "Charged so far",
+        "This MTA charges",
+        "Fee40.00 charged so far",
+        "Total",
+      ])
+      expect(shownLines().map(cells)).toEqual([
+        ["", "1,000.00", "1,000.00"],
+        ["1,000.00", "1,200.00", "100.82"],
+        ["", "", "1,100.82"],
+        ["", "", "1,000.00"],
+        ["", "", "100.82"],
+        ["", "", "25.00"],
+      ])
       expect(screen.getByTestId("charge-total")).toHaveTextContent("125.82")
       expect(screen.getByRole("radio", { name: /^Inception/ })).toBeChecked()
       expect(screen.getByTestId("rates-total-Inception")).toHaveTextContent("125.82")
@@ -124,28 +142,35 @@ describe("ChargePanel", () => {
       expect(transaction()).toMatchObject({ fee: "-40" })
     })
 
-    it("says under its premium what it charges from its own day and from that of each later MTA, until it is typed over", () => {
-      const premium = line({ before: 15000, after: 16500, worked_out: 753.43, charged: 753.43 })
-      const parts = [
-        { option: null, from: "2027-06-01", before: 10000, after: 11000, charged: 586.3 },
-        { option: 2, from: "2027-09-01", before: 5000, after: 5500, charged: 167.13 },
-      ]
-      const view = opened(MTA, { ...MTA_CHARGE, premium, parts, total: 778.43 })
+    it("shows one dated before another where its date puts it, which alone stands out, and is typed over on the line of what it charges", () => {
+      const quoted = { option: 1, from: "2027-01-01", before: null, after: 10000, charged: 0, total: 10000 }
+      const crane = { option: 2, from: "2027-09-01", before: 11000, after: 16500, charged: 167.13, total: 1838.36 }
+      const own = { option: null, from: "2027-06-01", before: 10000, after: 11000, charged: 586.3, total: 586.3 }
+      opened(MTA, { ...MTA_CHARGE, by_date: [quoted, own, crane] })
 
-      expect(shownLines()).toEqual(["premium", "part-own", "part-2", "fee"])
-      expect(screen.getByRole("rowheader", { name: `From ${dayText("2027-06-01")}` })).toBeInTheDocument()
+      expect(shownLines().slice(0, 3)).toEqual(["entry-quote", "entry-own", "entry-2"])
       expect(screen.getByRole("rowheader", { name: `Option 2, from ${dayText("2027-09-01")}` })).toBeInTheDocument()
-      expect(["premium", "part-own", "part-2"].map(cells)).toEqual([
-        ["950.00", "15,000.00", "16,500.00", "753.43"],
-        ["", "10,000.00", "11,000.00", "586.30"],
-        ["", "5,000.00", "5,500.00", "167.13"],
+      expect(["entry-quote", "entry-own", "entry-2"].map(cells)).toEqual([
+        ["", "10,000.00", "10,000.00"],
+        ["10,000.00", "11,000.00", "586.30"],
+        ["11,000.00", "16,500.00", "1,838.36"],
       ])
-      expect(within(screen.getByTestId("charge-part-2")).queryByRole("textbox")).toBeNull()
+      const lines = shownLines().map((name) => screen.getByTestId(`charge-${name}`))
+      expect(lines.filter((row) => row.style.background !== "")).toEqual([screen.getByTestId("charge-entry-own")])
+      expect(lines.filter((row) => within(row).queryByRole("textbox") !== null)).toEqual([screen.getByTestId("charge-premium"), screen.getByTestId("charge-fee")])
+      expect(within(screen.getByTestId("charge-premium")).getByLabelText("Premium override")).toBeInTheDocument()
+    })
+
+    it("names itself alone while it has no date it can take effect on, and shows none of the term before anything is worked out", () => {
+      const own = { option: null, from: null, before: null, after: 1200, charged: null, total: null }
+      const view = opened(MTA, { ...MTA_CHARGE, by_date: [MTA_CHARGE.by_date[0], own] })
+      expect(screen.getByRole("rowheader", { name: "This MTA" })).toBeInTheDocument()
+      expect(cells("entry-own")).toEqual(["—", "1,200.00", "—"])
       view.unmount()
 
-      const over = { ...premium, charged: 700 }
-      opened(MTA, { ...MTA_CHARGE, premium: over, parts, premium_override: 700, total: 725 }, { premium_override: "700", override_reason: "Agreed" })
-      expect(shownLines()).toEqual(["premium", "fee"])
+      opened(MTA, null)
+      expect(shownLines()).toEqual(["to-be-charged", "so-far", "premium", "fee"])
+      expect(screen.getByLabelText("Premium override")).toBeEnabled()
     })
 
     it("says why the premium or the other rates could not be worked out, until it is typed over", () => {

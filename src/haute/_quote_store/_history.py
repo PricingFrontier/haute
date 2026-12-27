@@ -15,14 +15,13 @@ from datetime import datetime
 from itertools import groupby
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import Connection, Row, Table, func, or_, select
 
 from haute._logging import get_logger
 from haute._quote_store._schema import QUOTE_OPTION, Stage
 from haute._workbench_change import EntryCharge, Worked
 from haute._workbench_charge import summed
-from haute._workbench_form import Day
 from haute._workbench_transaction import FULL_TERM_PREMIUM, PREMIUM_CHARGED
 
 if TYPE_CHECKING:
@@ -229,29 +228,30 @@ def kept_charge(worked: Worked | None, haute_version: str | None) -> str | None:
     )
 
 
-class KeptPart(BaseModel):
-    """What a refund goes by of a :class:`haute._workbench_change.ChargePart`."""
+class KeptPremium(BaseModel):
+    """What the store goes by of a :class:`haute._workbench_change.DatedPremium`."""
 
     model_config = ConfigDict(extra="ignore")
 
     option: int | None
-    effective: Day = Field(alias="from")
     charged: float
+    before: float | None = None
+    after: float | None = None
 
 
-class _KeptParts(BaseModel):
+class _KeptByDate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    parts: list[KeptPart]
+    by_date: list[KeptPremium]
 
 
-def read_parts(kept: str | None, quote: str) -> list[KeptPart] | None:
-    """What the premium that a save of *quote*, its label, charged is made of
-    (:attr:`haute._workbench_change.EntryCharge.parts`), of what the history *kept* of it; None,
-    logged, where that does not say. It is read by itself, so whatever else a release adds to a
-    charge or drops from it, what is refunded is still known."""
+def read_by_date(kept: str | None, quote: str) -> list[KeptPremium] | None:
+    """The premium of the term with the MTA *quote*, its label, made
+    (:attr:`haute._workbench_change.EntryCharge.by_date`), of what the history *kept* of what a
+    save of it charged; None, logged, where that does not say. It is read by itself, so whatever
+    else a release adds to a charge or drops from it, what is refunded is still known."""
     try:
-        return _KeptParts.model_validate_json(kept or "").parts
+        return _KeptByDate.model_validate_json(kept or "").by_date
     except ValidationError as exc:
         logger.warning("quote_charge_unreadable", quote=quote, problems=exc.error_count())
         return None

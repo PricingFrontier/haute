@@ -133,7 +133,14 @@ BOUND = {
         "voyages": [{"row_number": 1, "days": 10}, {"row_number": 3, "days": 30}],
     },
     "charges": [
-        {"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0}
+        {
+            "option": 1,
+            "from": "2026-01-01",
+            "full_term_before": None,
+            "full_term_after": 1200.0,
+            "premium_charged": 1200.0,
+            "fee_charged": 25.0,
+        }
     ],
 }
 

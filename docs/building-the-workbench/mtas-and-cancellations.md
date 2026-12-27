@@ -167,17 +167,22 @@ An MTA can take effect before one already made. Say the insured tells you in Oct
 
 Haute charges what brings the policy to the premium it would have if the MTAs had been made in the order of their dates. So the policy costs the same whichever was made first, and refunds the same if it is cancelled.
 
-For example, a policy for 2027 costs 10,000. An MTA from 1 September adds a tug, and 5,000 to the full-term premium. It charges 1,671.23. The next raises the limit from 1 June, which makes the whole policy 10% dearer:
+For example, a policy for 2027 costs 10,000. An MTA from 1 September adds a tug, which takes the full-term premium to 15,000, and charges 1,671.23. The next raises the limit from 1 June, which makes the whole policy 10% dearer. The app sets out what it charges like this:
 
-| | Full term before | Full term after | Charged |
+| In date order | Full term before | Full term after | Charge |
 |---|---:|---:|---:|
-| From 1 June | 10,000 | 11,000 | 586.30 |
-| The tug, from 1 September | 5,000 | 5,500 | 167.13 |
-| The MTA | 15,000 | 16,500 | 753.43 |
+| Quote, from 1 January | | 10,000.00 | 10,000.00 |
+| This MTA, from 1 June | 10,000.00 | 11,000.00 | 586.30 |
+| Option 2, from 1 September | 11,000.00 | 16,500.00 | 1,838.36 |
+| **Total to be charged** | | | 12,424.66 |
+| **Charged so far** | | | 11,671.23 |
+| **This MTA charges** | | | 753.43 |
 
-The higher limit is charged on the tug only from 1 September, when the policy starts to cover it.
+Made in the order of their dates, the two charge 586.30 and 1,838.36, which comes to the same 12,424.66.
 
-- **Each later MTA is priced again** on the rates it was made at, so the charge takes longer to show. One whose premium was typed over keeps that premium.
+Nobody typed a policy that costs 11,000. It is the policy as it was from June to August, with the higher limit and without the tug, and Haute prices it to work the charge out.
+
+- **Each later MTA is priced again** on the rates it was made at, so the charge takes longer to show. One whose premium was typed over keeps that premium, and shows no full-term premium.
 - **What is typed last holds** from its MTA's date to the expiry date, over anything a later-dated MTA put in the same box. To go back to that from its own date, make another MTA from then.
 - **A cancellation** can be dated before an MTA too. All the premium that MTA charged goes back, as its cover never began.
 

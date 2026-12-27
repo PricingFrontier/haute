@@ -797,8 +797,17 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
     change(book, done, effective_date="2027-04-01")
     later = book.previous("A-1", 3)
     assert later["inputs"]["policy"]["drivers"] == 3
-    charged = {"premium_charged": round(200.0 * 306 / 365, 2), "fee_charged": 0.0}
-    assert later["charges"] == [first, {"option": 2, "from": MIDYEAR, **charged}]
+    # With what the policy cost for the full term before each and after it, only to be shown.
+    changed = {
+        "option": 2,
+        "from": MIDYEAR,
+        "full_term_before": 500.0,
+        "full_term_after": 700.0,
+        "premium_charged": round(200.0 * 306 / 365, 2),
+        "fee_charged": 0.0,
+    }
+    began = {**first, "full_term_before": None, "full_term_after": 500.0}
+    assert later["charges"] == [began, changed]
     with pytest.raises(QuoteStoreError, match="A-1/1 changes no policy"):
         book.previous("A-1", 1)
 

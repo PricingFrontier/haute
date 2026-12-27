@@ -277,10 +277,11 @@ A panel above the sheets of an MTA or a cancellation shows what it charges, line
 **On an MTA:**
 
 - **Rates basis** has **Inception**, the rates the policy was sold on, and **Effective date**, the rates on the day of the change. Each shows its total, so you can see both before you choose.
-- The premium's line shows what the policy was **Charged so far**, the premium for the **Full term before** and the **Full term after** the change, and what is **Charged**, pro rata for the days left. A charge below 0 is a return premium.
-- **Full term before** is the old details priced again, on the rates you chose. It differs from **Charged so far** when the policy was amended and its premium kept, has had an MTA already, or was sold on rates the pipeline no longer has.
-- An MTA dated before one already made has more lines under its premium: what it charges from its own date, and what it adds to the charge of each MTA dated after it.
-- Type the MTA's own fee on its line.
+- The policy is set out **in date order**: the quote, each MTA made already, and this one, highlighted. Each line shows the policy's premium for the **Full term before** and the **Full term after** it, and the **Charge** from its date, pro rata for the days left.
+- **Total to be charged** is what those lines come to. Take off what was **Charged so far**, and the rest is what **This MTA charges**. Below 0, that is a return premium.
+- Each line is on the rates its MTA was made at. So **Full term before** can differ from **Full term after** on the line above: when you choose other rates, when the policy was amended and its premium kept, or when the pipeline no longer has the rates it was sold on.
+- An MTA dated before one already made takes its place among the lines, and changes the charge of those after it ([MTAs made out of order](mtas-and-cancellations.md#mtas-made-out-of-order)).
+- Type the MTA's own fee on its line, which also says what fees the policy was charged so far.
 - **What changed** lists everything that differs from the policy as it was.
 
 **On a cancellation:**
@@ -290,9 +291,9 @@ A panel above the sheets of an MTA or a cancellation shows what it charges, line
 - Fees are kept unless you tick **Refund fees**, which refunds them all. To refund only some, leave it unticked and type what goes back under **Fee**, below 0.
 - **Cancelled from inception** refunds everything. It ticks **Refund fees** and clears the cancellation's own fee, and you can change either after.
 
-**To charge or refund a different premium,** type it under **Override** on the premium's line, and say why. On a cancellation, type what goes back to the customer. Clear it to go back to the amount worked out.
+**To charge or refund a different premium,** type it under **Override**, on the line **This MTA charges** or **Return premium**, and say why. On a cancellation, type what goes back to the customer. Clear it to go back to the amount worked out.
 
-If the premium's line says **Could not be worked out**, type it before you press **Action**. The exception is an MTA the pipeline gives no premium for: that has to be put right and priced again ([When an amount can't be worked out](mtas-and-cancellations.md#when-an-amount-cant-be-worked-out)). If the fees refunded couldn't be, untick **Refund fees** and type them under **Fee**, below 0. A warning in the panel tells you something to check, and doesn't stop you ([What the underwriter is warned of](mtas-and-cancellations.md#what-the-underwriter-is-warned-of)).
+If that line says **Could not be worked out**, type the premium before you press **Action**. The exception is an MTA the pipeline gives no premium for: that has to be put right and priced again ([When an amount can't be worked out](mtas-and-cancellations.md#when-an-amount-cant-be-worked-out)). If the fees refunded couldn't be, untick **Refund fees** and type them under **Fee**, below 0. A warning in the panel tells you something to check, and doesn't stop you ([What the underwriter is warned of](mtas-and-cancellations.md#what-the-underwriter-is-warned-of)).
 
 **History** shows what each save charged, and a premium typed over with its reason.
 

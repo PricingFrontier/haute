@@ -16,6 +16,7 @@ from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import ExecutionProfile
 from haute._workbench_change import (
     ChargeLine,
+    EntryCharge,
     Priced,
     Worked,
     charged_amounts,
@@ -189,6 +190,19 @@ def worked(
 def shown(line: ChargeLine) -> tuple[float | None, ...]:
     """What *line* shows: before, after, what was worked out and what is charged."""
     return line.before, line.after, line.worked_out, line.charged
+
+
+def by_date(answer: EntryCharge) -> list[tuple[Any, ...]]:
+    """The term as *answer* shows it, in the order of its dates: each entry, None for the MTA, its
+    day, the full-term premium before it and after it, what the MTA charges from then and what
+    the term is charged in all."""
+    lines = [line.model_dump(mode="json") for line in answer.by_date]
+    names = ("option", "from", "before", "after", "charged", "total")
+    return [tuple(line[name] for name in names) for line in lines]
+
+
+#: The policy's bound quote, as every MTA of it shows it.
+QUOTE = (1, "2026-01-01", None, 12000, 0, 12000)
 
 
 def saved(option: int, on: str, result: Worked) -> dict[str, Any]:
@@ -509,7 +523,14 @@ def before_another(*, overridden: bool = False, **typed: Any) -> dict[str, Any]:
         "inputs": second,
         "charges": [
             BOUND,
-            {"option": 2, "from": CHANGED, "premium_charged": 1320, "fee_charged": 25},
+            {
+                "option": 2,
+                "from": CHANGED,
+                "full_term_before": 13200,
+                "full_term_after": 16500,
+                "premium_charged": 1320,
+                "fee_charged": 25,
+            },
         ],
         "versions": [
             {"option": 1, "from": "2026-01-01", "overridden": False, "inputs": bound},
@@ -539,10 +560,9 @@ class TestAnMtaDatedBeforeAnother:
 
         inception = "2026-01-01"
         assert asked == [
-            # The policy as it now stands, and as it stood.
+            # The policy as it now stands.
             (3, 3, 1, inception),
-            (3, 3, 0, inception),
-            # On its own day, before there was a second tug.
+            # What it changes on its own day, before there was a second tug.
             (3, 2, 0, inception),
             (3, 2, 1, inception),
             # The later one as it was made, then with this one made first, on its own rates.
@@ -555,10 +575,12 @@ class TestAnMtaDatedBeforeAnother:
             (3, 2, 1, EARLIER),
         ]
         own, moved = round(1200 * 183 / 365, 2), round(330 * 146 / 365, 2)
-        assert shown(answer.premium) == (15000, 16500, own + moved, own + moved)
-        assert [part.model_dump(mode="json") for part in answer.parts] == [
-            {"option": None, "from": EARLIER, "before": 12000, "after": 13200, "charged": own},
-            {"option": 2, "from": CHANGED, "before": 3300, "after": 3630, "charged": moved},
+        assert shown(answer.premium) == (12000, 16500, own + moved, own + moved)
+        # The later one is on its own rates, so it does not start from what this one leaves.
+        assert by_date(answer) == [
+            QUOTE,
+            (None, EARLIER, 12000, 13200, own, own),
+            (2, CHANGED, 14520, 18150, moved, 1320 + moved),
         ]
         assert answer.total == own + moved + 25
         assert answer.other is not None
@@ -577,7 +599,12 @@ class TestAnMtaDatedBeforeAnother:
 
         # As the policy now stands and as it stood, on the rates of each day.
         assert asked == [3] * 4
-        assert (shown(answer.premium), answer.parts) == ((15000, 16500, 600, 600), [])
+        assert shown(answer.premium) == (15000, 16500, 600, 600)
+        assert by_date(answer) == [
+            QUOTE,
+            (2, CHANGED, 13200, 16500, 0, 1320),
+            (None, CHANGED, 15000, 16500, 600, 600),
+        ]
 
     def test_the_later_ones_premium_typed_over_stays_as_it_was_agreed(self) -> None:
         asked: list[Mapping[str, Any]] = []
@@ -589,13 +616,23 @@ class TestAnMtaDatedBeforeAnother:
         answer = worked(before_another(overridden=True), price).answer
 
         assert {request["quote_details"]["quote_option"] for request in asked} == {3}
-        # All of it runs from its own day, so there is nothing to say of what it is made of.
-        assert (answer.premium.charged, answer.parts) == (round(1200 * 183 / 365, 2), [])
+        own = round(1200 * 183 / 365, 2)
+        assert answer.premium.charged == own
+        assert by_date(answer) == [
+            QUOTE,
+            (None, EARLIER, 12000, 13200, own, own),
+            (2, CHANGED, None, None, 0, 1320),
+        ]
 
     def test_one_typed_over_it_is_charged_in_place_of_all_of_it(self) -> None:
         amounts = {"premium_override": 50, "override_reason": "Agreed"}
         answer = worked(before_another(amounts=amounts), dearer).answer
         assert (answer.premium.worked_out, answer.premium.charged) == (733.64, 50)
+        assert by_date(answer) == [
+            QUOTE,
+            (None, EARLIER, 12000, 13200, 50, 50),
+            (2, CHANGED, 14520, 18150, 0, 1320),
+        ]
 
     def test_a_later_one_that_cannot_be_priced_again_is_named_and_the_premium_typed(self) -> None:
         def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -605,22 +642,33 @@ class TestAnMtaDatedBeforeAnother:
 
         answer = worked(before_another(), price).answer
 
-        assert shown(answer.premium) == (15000, 16500, None, None)
+        assert shown(answer.premium) == (12000, 16500, None, None)
         assert answer.premium.why == "ABC-1/2: Oslo has no rate in August"
-        assert (answer.parts, answer.total) == ([], None)
+        assert answer.total is None
+        assert by_date(answer) == [
+            QUOTE,
+            (None, EARLIER, 12000, 13200, None, None),
+            (2, CHANGED, None, None, None, None),
+        ]
         assert answer.other is not None
         assert (answer.other.total, answer.other.why) == (None, answer.premium.why)
-        typed = {"premium_override": 50, "override_reason": "Agreed"}
-        assert worked(before_another(amounts=typed), price).answer.total == 75
+        amounts = {"premium_override": 50, "override_reason": "Agreed"}
+        typed = worked(before_another(amounts=amounts), price).answer
+        assert typed.total == 75
+        assert by_date(typed) == [
+            QUOTE,
+            (None, EARLIER, 12000, 13200, 50, 50),
+            (2, CHANGED, None, None, 0, 1320),
+        ]
 
     @pytest.mark.parametrize(
         ("missing", "priced"),
         [
             # What it changes on its own day: neither of the two after it is priced.
-            (EARLIER, [4] * 4),
+            (EARLIER, [4] * 3),
             # The first of those: not the other.
-            (CHANGED, [4] * 4 + [2] * 4),
-            (SEPTEMBER, [4] * 4 + [2] * 4 + [3] * 4),
+            (CHANGED, [4] * 3 + [2] * 4),
+            (SEPTEMBER, [4] * 3 + [2] * 4 + [3] * 4),
         ],
     )
     def test_no_more_are_priced_after_one_that_cannot_be(
@@ -631,7 +679,7 @@ class TestAnMtaDatedBeforeAnother:
         def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
             asked.append(request["quote_details"]["quote_option"])
             details = request["transaction_details"]
-            if details["effective_date"] == missing and len(asked) > 2:
+            if details["effective_date"] == missing and len(asked) > 1:
                 raise ValueError("no rate that day")
             return dearer(request)
 

@@ -153,7 +153,7 @@
       "days": null,
       "days_left": null,
       "premium": {"before": null, "after": 1200.0, "worked_out": 1200.0, "why": null, "charged": 1200.0},
-      "parts": [],
+      "by_date": [],
       "premium_override": null,
       "reason": null,
       "fee": {"before": null, "after": 25.0, "worked_out": 25.0, "why": null, "charged": 25.0},
@@ -178,7 +178,7 @@
         "policy": {"state": "NY", "limit": 1000.0},
         "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
       },
-      "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0}]
+      "charges": [{"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 1200.0, "premium_charged": 1200.0, "fee_charged": 25.0}]
     }
   },
   "typed": {
@@ -206,7 +206,7 @@
           "policy": {"state": "NY", "limit": 1000.0},
           "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
         },
-        "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0}]
+        "charges": [{"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 1200.0, "premium_charged": 1200.0, "fee_charged": 25.0}]
       }
     },
     "tables": {
@@ -228,12 +228,15 @@
       "days": 365,
       "days_left": 146,
       "premium": {"before": 1200.0, "after": 2400.0, "worked_out": 480.0, "why": null, "charged": 480.0},
-      "parts": [],
+      "by_date": [
+        {"option": 1, "from": "2026-01-01", "before": null, "after": 1200.0, "charged": 0.0, "total": 1200.0},
+        {"option": null, "from": "2026-08-08", "before": 1200.0, "after": 2400.0, "charged": 480.0, "total": 480.0}
+      ],
       "premium_override": null,
       "reason": null,
       "fee": {"before": null, "after": 10.0, "worked_out": 10.0, "why": null, "charged": 10.0},
       "total": 490.0,
-      "term": [{"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0}],
+      "term": [{"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 1200.0, "premium_charged": 1200.0, "fee_charged": 25.0}],
       "other": null,
       "changed": [{"table": "policy", "row": null, "change": "changed", "column": "limit", "before": 1000.0, "after": 2000.0}],
       "notices": []
@@ -254,8 +257,8 @@
         "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
       },
       "charges": [
-        {"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0},
-        {"option": 2, "from": "2026-08-08", "premium_charged": 480.0, "fee_charged": 10.0}
+        {"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 1200.0, "premium_charged": 1200.0, "fee_charged": 25.0},
+        {"option": 2, "from": "2026-08-08", "full_term_before": 1200.0, "full_term_after": 2400.0, "premium_charged": 480.0, "fee_charged": 10.0}
       ]
     }
   }
