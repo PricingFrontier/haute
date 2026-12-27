@@ -102,8 +102,14 @@ markdown_extensions:
   - toc:
       permalink: true
 
+# The library that draws the charts goes out with the site, so they show on a network that
+# blocks unpkg.com, where the theme otherwise fetches it from as a page is read.
 plugins:
   - search
+  - privacy:
+      links: false
+      assets_include:
+        - unpkg.com/mermaid*
 
 nav:
   - Home: index.md
