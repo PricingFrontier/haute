@@ -388,6 +388,17 @@ test.describe("the underwriter app's quotes", () => {
       await expect(panel.getByTestId("charged-to-be-charged")).toHaveText("338.08")
       await expect(panel.getByTestId("charged-so-far")).toHaveText("312.60")
       await page.screenshot({ path: testInfo.outputPath("app-mta-out-of-order.png") })
+      // On a screen too low for them all, the entries scroll between the heads and the totals with their boxes.
+      const tall = page.viewportSize()!
+      await page.setViewportSize({ width: tall.width, height: 440 })
+      expect(await panel.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(50)
+      for (const last of [false, true]) {
+        await expect(panel.getByLabel("Premium override")).toBeInViewport({ ratio: 1 })
+        await expect(panel.getByRole("columnheader", { name: "Full term after" })).toBeInViewport({ ratio: 1 })
+        await page.screenshot({ path: testInfo.outputPath(`app-mta-low-${last ? "end" : "start"}.png`) })
+        await panel.evaluate((node) => node.scrollTo(0, node.scrollHeight))
+      }
+      await page.setViewportSize(tall)
       await saveAndAction()
 
       const cancel = await change(5, "Cancel policy")

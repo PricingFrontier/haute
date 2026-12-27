@@ -29,6 +29,10 @@ const WARNING = { color: "var(--warning)" }
 const BOX = { border: "1px solid var(--border)" }
 const HEAD = "h-6 px-2 text-right text-[11px] font-medium"
 const AMOUNT = "h-7 px-2 text-right tabular-nums"
+/** A rule above a line, on its cells: a row held in view does not keep its own. */
+const RULED = "[&>*]:border-t [&>*]:border-[var(--border)]"
+/** What stays in view while the entries of a long term scroll by: the heads, and the totals with their boxes. */
+const HELD = "sticky z-10 bg-[var(--bg-panel)]"
 
 export default function ChargePanel() {
   const form = useWorkbenchFormStore((s) => s.form)
@@ -84,6 +88,12 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
   }
   const boxOf = (of: ChargeRow["of"]): ReactNode =>
     of === "premium" ? box(fieldOf(table, PREMIUM_OVERRIDE), { refund: refunds }) : of === "fee" ? box(fieldOf(table, FEE)) : null
+  const lines = chargeRows(change, charge)
+  const line = (row: ChargeRow) => (
+    <Line key={rowId(row)} row={row} table={table} refunds={refunds} stale={stale}>
+      {boxOf(row.of)}
+    </Line>
+  )
   const field = (found: Fillable, width: string) => (
     <Labelled label={<FieldLabel found={found} />} width={width}>
       {box(found)}
@@ -151,9 +161,9 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
         )}
       </div>
       <div className="flex min-w-[380px] flex-[2] flex-col items-start gap-1">
-        <table className="w-full max-w-[680px] border-collapse" aria-label={refunds ? "Refund" : "Charge"}>
-          <thead style={MUTED}>
-            <tr style={{ borderBottom: "1px solid var(--border)" }}>
+        <table className="w-full max-w-[680px] border-separate border-spacing-0" aria-label={refunds ? "Refund" : "Charge"}>
+          <thead className={`${HELD} -top-2`} style={MUTED}>
+            <tr className="[&>*]:border-b [&>*]:border-[var(--border)]">
               {refunds ? <th aria-label="Amount" /> : <th className="px-2 text-left text-[11px] font-medium">In date order</th>}
               {(refunds ? ["Charged so far", "Refund"] : ["Full term before", "Full term after", "Charge"]).map((head) => (
                 <th key={head} className={HEAD}>
@@ -163,12 +173,9 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
               <th className={`${HEAD} w-36`}>Override</th>
             </tr>
           </thead>
-          <tbody>
-            {chargeRows(change, charge).map((row) => (
-              <Line key={rowId(row)} row={row} table={table} refunds={refunds} stale={stale}>
-                {boxOf(row.of)}
-              </Line>
-            ))}
+          <tbody>{lines.filter(isEntry).map(line)}</tbody>
+          <tbody className={`${HELD} -bottom-2`}>
+            {lines.filter((row) => !isEntry(row)).map(line)}
             <Total charge={charge} table={table} refunds={refunds} stale={stale} />
           </tbody>
         </table>
@@ -236,6 +243,9 @@ function Rates({
   )
 }
 
+/** Whether a line is an entry of an MTA's term. */
+const isEntry = ({ of }: ChargeRow): boolean => typeof of !== "string"
+
 /** What tells a line from the panel's others. */
 const rowId = ({ of }: ChargeRow): string => (typeof of === "string" ? of : `entry-${of.entry ?? "own"}`)
 
@@ -258,13 +268,14 @@ function Line({ row, table, refunds, stale, children }: { row: ChargeRow; table:
   const found = row.of === "fee" || row.of === "fee-refunded" ? fee : fieldOf(table, FULL_TERM_PREMIUM)
   const dim = { opacity: stale ? 0.5 : 1 }
   // The term's entries are one block, and so is what they come to with what it was charged of that.
-  const ruled = entry === null && row.of !== "so-far"
+  // A cancellation's first line follows the heads, which have a rule below them.
+  const ruled = entry === null && row.of !== "so-far" && !(refunds && row.of === "premium")
   const weight = !refunds && row.of === "premium" ? "font-semibold" : "font-normal"
   return (
     <tr
       data-testid={`charge-${rowId(row)}`}
-      className={weight}
-      style={{ borderTop: ruled ? "1px solid var(--border)" : undefined, background: entry?.entry === null ? "var(--accent-soft)" : undefined }}
+      className={ruled ? `${weight} ${RULED}` : weight}
+      style={entry?.entry === null ? { background: "var(--accent-soft)" } : undefined}
     >
       <th scope="row" className={`px-2 py-1 text-left ${weight}`} style={entry === null ? undefined : dim}>
         {lineLabel(row.of, fieldLabel(fee), refunds)}
@@ -297,7 +308,7 @@ function Total({ charge, table, refunds, stale }: { charge: EntryCharge | null; 
   const total = charge?.total ?? null
   const pays = !refunds || (total !== null && total > 0)
   return (
-    <tr className="font-semibold" style={{ borderTop: "1px solid var(--border-bright)" }}>
+    <tr className="font-semibold [&>*]:border-t [&>*]:border-[var(--border-bright)]">
       <th scope="row" className="px-2 py-1 text-left font-semibold">
         {!refunds ? "Total" : pays ? "Total to pay" : "Total refunded"}
       </th>

@@ -4977,6 +4977,8 @@ sheet, stands what it charges. An analyst places nothing for it.
   - *Typed over*, all this one charges is on its own line, and the lines after it say what they were
     charged so far. A later one that was typed over was not priced again, so it has its charge alone.
   - *Where it cannot be worked out*, its own line and those after it have no charge, and there is no total.
+- **The heads, and the totals with their boxes, stay in view** on a term of many MTAs: the panel is at most
+  45% of the screen's height, and the lines of the entries scroll between them.
 - **Each line is on the rates its MTA was made at**, so a full term before can differ from the full term
   after on the line above: on other rates, where the version was amended and its price kept, and where the
   pipeline no longer keeps the old rates. That is no notice (decided 2026-12-24), as the two lines show it.
