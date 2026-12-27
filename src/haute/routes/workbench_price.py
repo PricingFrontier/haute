@@ -43,6 +43,7 @@ from haute._workbench_change import (
     OtherRates,
     Price,
     Priced,
+    Pricer,
     compare_rates,
     entry_of,
     failure_text,
@@ -216,7 +217,7 @@ class _Answer:
 
 def _price(pipeline: _Pipeline, entry: Entry, context: ExecutionContext) -> _Answer:
     try:
-        return _Answer(price_entry(entry, pipeline.pricing(context), failure_text))
+        return _Answer(price_entry(entry, Pricer(pipeline.pricing(context), failure_text)))
     except PUBLIC_CONTRACT_ERROR_TYPES:
         raise
     except (
@@ -232,7 +233,7 @@ def _price(pipeline: _Pipeline, entry: Entry, context: ExecutionContext) -> _Ans
 
 def _compare(pipeline: _Pipeline, entry: Entry, context: ExecutionContext) -> OtherRates | None:
     # A sample is a change of the one version it holds, so no MTA is dated after it.
-    return compare_rates(entry, pipeline.pricing(context), failure_text, later=())
+    return compare_rates(entry, Pricer(pipeline.pricing(context), failure_text), later=())
 
 
 _T = TypeVar("_T")

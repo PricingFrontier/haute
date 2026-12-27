@@ -21,7 +21,7 @@ from haute._json_safe import carried_whole, to_json_safe
 from haute._project_context import current_project
 from haute._types import NodeType
 from haute._workbench_app import resolve_release
-from haute._workbench_change import entry_of, price_entry, work_out
+from haute._workbench_change import Pricer, entry_of, price_entry, work_out
 from haute._workbench_folder import folder_files, form_from_files
 from haute._workbench_form import (
     CHARGE_KEY,
@@ -79,7 +79,7 @@ def _charged(form: FormSpec, tables: Mapping[str, Any]) -> tuple[dict[str, Any],
         return {"transaction_details": amounts}
 
     entry = entry_of(form, with_stand_in(input_tables(form), sample))
-    priced = price_entry(entry, price, str)
+    priced = price_entry(entry, Pricer(price, str))
     if tables:
         [amounts] = tables["transaction_details"]
         own = priced.document["transaction_details"]

@@ -4845,8 +4845,24 @@ time among them, that choice shows why and the answer stands. None is begun that
 the limit, going by the longest so far and a quarter more: it counts as one that failed, saying "it took
 too long". A pricing left running past the limit keeps its place until it ends.
 
-A save prices the first two alone. The page keeps the other choice's total from its last pricing, unless
-the save says the price moved: that total is then cleared until the next one.
+A save compares nothing. The page keeps the other choice's total from its last pricing, unless the save
+says the price moved: that total is then cleared until the next one.
+
+*Priced once.* An underwriter typing an MTA waits for what they change and not for the policy it
+changes: the app keeps what each policy it has priced came to for the full term. So once an MTA has been
+priced, an edit of it prices the MTA on each of the rates and nothing else, and a save prices it on the
+rates chosen.
+
+- The MTA itself is always priced, whatever is kept, as its answer is what the quote keeps. Of any other
+  request only the premium is kept, never an answer.
+- Two requests are one when they hold the same in `quote_details` and in the tables the pipeline's nodes
+  take from the Workbench Input, as nothing else of a request reaches a node. So a pipeline that takes
+  nothing of `transaction_details`, which cannot price by either day's rates, is priced once for both.
+- What failed, or that there was no time for, is tried again: a pricing that ran out of time goes on
+  from what is known by then.
+- A premium is kept for ten minutes, as a pipeline may read what day it is, and by the app that worked
+  it out, which prices one release for as long as it runs. Preview keeps none, as the pipeline changes
+  under it, nor does a test quote, which is priced once.
 
 | What cannot be priced | What happens |
 |---|---|
@@ -4924,8 +4940,8 @@ out, saying why, and the underwriter types it.
 
 *Its pricings.* Beside **new**, two for its own day and four for each later MTA's, and no **old**, as it is
 not charged from the policy as it now stands. The other rates take two more: what a later MTA charges does
-not go by them. Once one of them cannot be priced no later MTA is priced after it, as the premium then
-cannot be worked out.
+not go by them. After an edit half of those are known, being the policy without the MTA. Once one of them
+cannot be priced no later MTA is priced after it, as the premium then cannot be worked out.
 
 #### A cancellation
 
@@ -5242,6 +5258,13 @@ form's file is refused, naming it.
   a release: one quote in memory, answered through the same code. A lazy run cannot always
   say which step failed, since a value that will not convert is only found as the answer is
   read, so a pricing that fails, and only that one, is run again a step at a time.
+- **What an MTA is worked out from is remembered, not priced as a batch.** An MTA dated before
+  others needs the policy priced on many days, most of them as they were before the last value
+  typed. One request holding every one of them as its rows would price them together, but a
+  pipeline written for one quote may add up across whatever it is given, and every answer
+  would then be wrong without saying so. Nor are two entries' requests taken for one when only
+  the option differs: a request also says who made the entry and when, which a pipeline may
+  price on.
 - **One file a test quote, in deploy's shape.** A JSON file each, in the folder deploy's test
   quotes already use and the shape they already take, so git diffs and merges test quotes
   as text, a pull request shows an accepted change as the lines of `expected` it changes,

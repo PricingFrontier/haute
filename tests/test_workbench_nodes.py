@@ -15,7 +15,7 @@ from haute._project_context import current_project
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph, SubmodelDefinition
 from haute._workbench_config import WorkbenchConfigError
 from haute._workbench_form import WorkbenchFormError
-from haute._workbench_nodes import with_form_tables
+from haute._workbench_nodes import tables_taken, with_form_tables
 from haute.deploy._config import DeployConfig, resolve_config
 from haute.deploy._utils import shipped_graph
 from haute.errors import RequestRefusedError
@@ -287,6 +287,35 @@ def test_deploy_bundles_the_forms_tables_without_its_sample(project: Path) -> No
         json.loads((project / "config" / "workbench_input" / "workbench_input.json").read_text())
         == {}
     )
+
+
+def test_the_tables_a_price_goes_by_are_those_a_node_takes(project: Path) -> None:
+    released = resolve_config(DeployConfig(pipeline_file=project / "main.py", model_name="m"))
+
+    # Neither of Haute's own, which no node here is connected to.
+    assert tables_taken(released.pruned_graph) == {"policy", "items"}
+
+    graph = _priced()
+    graph.edges = [edge for edge in graph.edges if edge.target != "item_premiums"]
+    assert tables_taken(graph) == {"policy"}
+    graph.edges = [edge for edge in graph.edges if edge.source != "workbench_input"]
+    assert tables_taken(graph) == frozenset()
+
+
+def test_the_tables_a_price_goes_by_are_not_told_where_one_could_be_missed(project: Path) -> None:
+    graph = _priced()
+    graph.edges.append(GraphEdge(id="e", source="workbench_input", target="priced"))
+    assert tables_taken(graph) is None
+
+    nested = SubmodelDefinition(
+        definitionId="pricing",
+        file="modules/pricing.py",
+        graph=PipelineGraph(nodes=[_node("nested", NodeType.WORKBENCH_INPUT)], pipeline_name="p"),
+        inputPorts=[],
+        outputPorts=[],
+    )
+    inside = PipelineGraph(nodes=[], submodels={"pricing": nested})
+    assert tables_taken(with_form_tables(inside, project_root=project)) is None
 
 
 def _broken_form(project: Path) -> None:

@@ -13,6 +13,8 @@ own request with every input that version holds in place of the MTA's, but for
 underwriter changed of the policy and by nothing else (:meth:`Entry.request_of_old`). It is priced
 twice more on the other rates only to compare them (:func:`compare_rates`), and whatever happens
 there is said beside them. A cancellation is not priced. The sums are ``haute._workbench_charge``.
+What a policy prices at for the full term is worked out once and kept (:class:`KnownPremiums`), so
+an underwriter still typing an MTA waits for what they changed and not for the policy it changes.
 
 An MTA dated before one already made is charged as though it had been made before it: what it
 changes is priced on the policy as it stood on its day, and what each later one changes, on that
@@ -22,14 +24,18 @@ those days is rebuilt from the versions its term holds (``haute._workbench_versi
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from haute._cache import canonical_json
 from haute._execution_admission import ExecutionAdmissionError
+from haute._json_safe import to_json_safe
+from haute._lru_cache import LRUCache
 from haute._workbench_charge import (
     Amounts,
     Change,
@@ -353,6 +359,67 @@ def _details_alone(request: Mapping[str, Any]) -> dict[str, Any]:
 
 # ── Pricing ───────────────────────────────────────────────────────────────
 
+#: How many premiums are kept, more than every underwriter at work on an MTA needs at once, and for
+#: how many seconds each is.
+_KNOWN, _KNOWN_SECONDS = 4096, 600.0
+
+
+class KnownPremiums:
+    """What requests have priced at for the full term, kept so that none is priced again while an
+    MTA is typed: most of what its charge is worked out from is the policy it changes, which no
+    edit of it moves.
+
+    Two requests are one to the pipeline when they hold the same in the tables it takes, *taken*
+    (:func:`haute._workbench_nodes.tables_taken`; None when any table may count), and in
+    ``quote_details``, whose identity every answer is given. Only the premium is kept, never an
+    answer, which is the quote's own; only of a request that was priced, so one that failed, or
+    that there was no time for, is tried again; and for some minutes, as a pipeline may read what
+    day it is."""
+
+    def __init__(self, taken: Iterable[str] | None = None) -> None:
+        self._read = None if taken is None else frozenset({QUOTE_DETAILS_NAME, *taken})
+        self._held: LRUCache[str, FullTerm] = LRUCache(max_size=_KNOWN, ttl=_KNOWN_SECONDS)
+
+    def full_term(self, request: Mapping[str, Any], price: Price) -> FullTerm:
+        """What *request* prices at: as it is kept, or as *price* answers it now."""
+        key = self._key(request)
+        premium = self._held.get(key)
+        if premium is None:
+            premium = FullTerm(_priced(price(request)).premium)
+            self._held.put(key, premium)
+        return premium
+
+    def keep(self, request: Mapping[str, Any], document: Mapping[str, Any]) -> None:
+        """Keeps what *request* prices at, by the *document* it was answered with."""
+        self._held.put(self._key(request), FullTerm(_priced(document).premium))
+
+    def _key(self, request: Mapping[str, Any]) -> str:
+        read = {
+            name: part for name, part in request.items() if self._read is None or name in self._read
+        }
+        return hashlib.sha256(canonical_json(to_json_safe(read)).encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class Pricer:
+    """How the requests an entry makes are priced."""
+
+    price: Price
+    #: What to say of one that failed.
+    said: Said
+    #: What is already known of them.
+    known: KnownPremiums = field(default_factory=KnownPremiums)
+
+    def full_term(self, request: Mapping[str, Any]) -> FullTerm:
+        """What *request* prices at for the full term, or why it has no price: but a machine too
+        busy to price it, when the whole can be asked for again."""
+        try:
+            return self.known.full_term(request, self.price)
+        except ExecutionAdmissionError:
+            raise
+        except Exception as exc:
+            return FullTerm(failed=self.said(exc))
+
 
 @dataclass(frozen=True, slots=True)
 class Priced:
@@ -361,47 +428,38 @@ class Priced:
 
     document: Mapping[str, Any]
     old: FullTerm | None = None
-    #: On an MTA dated before others, in place of *old*: what it changes of the policy as it stood
-    #: on its day, and what each of those changes, without it and beside it.
+    #: On an MTA dated before others, and on one priced only to compare its rates, in place of
+    #: *old*: what it changes of the policy as it stood on its day; and what each of those others
+    #: changes, without it and beside it.
     own: Change | None = None
     later: tuple[LaterMta, ...] = ()
 
 
-def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
+def price_entry(entry: Entry, pricer: Pricer) -> Priced:
     """*entry* priced on the rates it is at: a cancellation not at all, and an MTA with what it
-    changes, one dated before others on its own day and on theirs. One that cannot be priced itself
-    fails as *price* does; what it changes that cannot be leaves the premium to be typed, saying
-    why, as *said* words it, unless the machine was too busy, when the whole can be asked for
-    again."""
+    changes, one dated before others on its own day and on theirs. It is always priced itself, as
+    its answer is what it keeps, and fails as that does; what it changes that cannot be priced
+    leaves the premium to be typed, saying why (:meth:`Pricer.full_term`)."""
     if entry.kind == "cancellation":
         return Priced({})
-    document = filled_on(entry.kind, price(entry.request))
+    document = filled_on(entry.kind, pricer.price(entry.request))
     if entry.kind == "quote" or isinstance(entry.dates, str):
         return Priced(document)
+    pricer.known.keep(entry.request, document)
     if not entry.dated_after:
-        return Priced(document, _full_term(entry.request_of_old(), price, said))
-    term = _Term(entry, price, said)
+        return Priced(document, pricer.full_term(entry.request_of_old()))
+    term = _Term(entry, pricer)
     own = term.own()
     return Priced(document, own=own, later=tuple(term.later()) if own.known else ())
-
-
-def _full_term(request: Mapping[str, Any], price: Price, said: Said) -> FullTerm:
-    """What *request* prices at for the full term, or why it has no price, as *said* words it."""
-    try:
-        return FullTerm(_priced(price(request)).premium)
-    except ExecutionAdmissionError:
-        raise
-    except Exception as exc:
-        return FullTerm(failed=said(exc))
 
 
 class _Term:
     """The MTAs of a term, the last made of them, *entry*, dated before others: each priced as it
     changes the policy on its own day."""
 
-    def __init__(self, entry: Entry, price: Price, said: Said) -> None:
+    def __init__(self, entry: Entry, pricer: Pricer) -> None:
         assert entry.version is not None and isinstance(entry.dates, Dates)
-        self._entry, self._price, self._said = entry, price, said
+        self._entry, self._pricer = entry, pricer
         self._made = entry.version.versions
         self._policy = Versions(entry.form, [*(each.inputs for each in self._made), entry.request])
         #: The place of the last made, and the day each takes effect, by the place of its version.
@@ -452,7 +510,7 @@ class _Term:
             unknown = FullTerm(failed=str(exc))
             return Change(unknown, unknown)
         requests = (as_typed(entry.form, entry.over(side)) for side in sides)
-        return Change(*(_full_term(request, self._price, self._said) for request in requests))
+        return Change(*(self._pricer.full_term(request) for request in requests))
 
 
 def filled_on(kind: TransactionType, document: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -475,7 +533,7 @@ class OtherRates(BaseModel):
 
 
 def compare_rates(
-    entry: Entry, price: Price, said: Said, *, later: tuple[LaterMta, ...]
+    entry: Entry, pricer: Pricer, *, later: tuple[LaterMta, ...]
 ) -> OtherRates | None:
     """What *entry* would charge in all on the rates it is not at, only to compare: whatever
     stops it is said, and stops nothing else. None where there are no others. What it moves the
@@ -487,12 +545,13 @@ def compare_rates(
     try:
         other = entry.at(rates)
         if other.dated_after:
-            priced = Priced({}, own=_Term(other, price, said).own(), later=later)
+            own = _Term(other, pricer).own()
         else:
-            priced = price_entry(other, price, said)
-        worked = _charges(other, priced)
+            sides = (other.request_of_old(), other.request)
+            own = Change(*(pricer.full_term(side) for side in sides))
+        worked = _charges(other, Priced({}, own=own, later=later))
     except Exception as exc:
-        return OtherRates(rates_basis=rates, total=None, why=said(exc))
+        return OtherRates(rates_basis=rates, total=None, why=pricer.said(exc))
     return OtherRates(rates_basis=rates, total=worked.total, why=_why(worked))
 
 

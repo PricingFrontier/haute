@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from haute._quote_store import PricedOutputs, QuoteBook, QuoteNotReadyError, Source, open_book
-from haute._workbench_change import entry_of, price_entry
+from haute._workbench_change import Pricer, entry_of, price_entry
 from haute._workbench_form import FormSpec
 from haute._workbench_tables import quote_request
 from tests._store_servers import Target
@@ -211,7 +211,7 @@ def saved(book: QuoteBook, quote: Any, sheets: Sheets) -> Any:
     request = quote_request(FORM, written)
     if quote.kind != "quote":
         request["haute_previous"] = book.previous(quote.reference, quote.option, written)
-    priced = price_entry(entry_of(FORM, request), rated, str)
+    priced = price_entry(entry_of(FORM, request), Pricer(rated, str))
     return book.save(
         quote.reference,
         quote.option,

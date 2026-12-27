@@ -18,6 +18,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -26,6 +27,7 @@ from pydantic import ValidationError
 from haute._input_files import without_bom
 from haute._json_files import render_json_bytes
 from haute._workbench_change import (
+    Pricer,
     charged_amounts,
     entry_of,
     failure_text,
@@ -324,7 +326,7 @@ def price_request(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[
     entry = entry_of(release.form, request)
     if entry.version is not None and isinstance(entry.dates, str):
         raise WorkbenchInputError(f"The change cannot be charged: {entry.dates}")
-    priced = price_entry(entry, lambda each: _scored(release, each), failure_text)
+    priced = price_entry(entry, Pricer(partial(_scored, release), failure_text))
     charge = charged_amounts(work_out(entry, priced).answer).model_dump()
     return {**priced_tables(priced.document), CHARGE_KEY: charge}
 

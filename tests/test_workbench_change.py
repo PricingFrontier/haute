@@ -8,16 +8,20 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from haute import _lru_cache
 from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import ExecutionProfile
 from haute._workbench_change import (
     ChargeLine,
     EntryCharge,
+    KnownPremiums,
     Priced,
+    Pricer,
     Worked,
     charged_amounts,
     compare_rates,
@@ -180,10 +184,12 @@ def worked(
     *,
     form: FormSpec = FORM,
     compared: bool = True,
+    known: KnownPremiums | None = None,
 ) -> Worked:
     entry = entry_of(form, request)
-    priced = price_entry(entry, price, said)
-    other = compare_rates(entry, price, said, later=priced.later) if compared else None
+    pricer = Pricer(price, said, KnownPremiums() if known is None else known)
+    priced = price_entry(entry, pricer)
+    other = compare_rates(entry, pricer, later=priced.later) if compared else None
     return work_out(entry, priced, other)
 
 
@@ -224,7 +230,7 @@ class TestWhatIsAsked:
 
         worked(mta(FERRY, TUG, SECOND_TUG, amounts={"premium_override": 5}), price)
 
-        assert [len(request["vessels"]) for request in asked] == [3, 2, 3, 2]
+        assert [len(request["vessels"]) for request in asked] == [3, 2, 2, 3]
         said_of_it = {"transaction_type": "mta", "effective_date": CHANGED}
         inception = {**said_of_it, "rates_basis": "Inception", "rating_date": "2026-01-01"}
         effective = {**said_of_it, "rates_basis": "Effective date", "rating_date": CHANGED}
@@ -287,7 +293,7 @@ class TestWhatIsAsked:
     def test_nothing_is_compared_where_there_are_no_other_rates(self, on: str | None) -> None:
         entry = entry_of(FORM, mta(FERRY, on=on))
         assert entry.compared is None
-        assert compare_rates(entry, rated, said, later=()) is None
+        assert compare_rates(entry, Pricer(rated, said), later=()) is None
 
     def test_a_cancellation_and_a_new_quote_are_priced_never_and_once(self) -> None:
         asked: list[Mapping[str, Any]] = []
@@ -369,7 +375,7 @@ class TestTheExamples:
 
         request = mta(FERRY, TUG, SECOND_TUG)
         entry = entry_of(FORM, request)
-        priced = price_entry(entry, price, said)
+        priced = price_entry(entry, Pricer(price, said))
         # Its answer is without it, so nothing it is kept or shown in holds it for the MTA's.
         assert priced.document["transaction_details"].keys() == {
             "full_term_premium",
@@ -412,7 +418,7 @@ class TestTheExamples:
         made["haute_previous"]["inputs"]["quote_details"].update(two_days)
 
         entry = entry_of(whole, made)
-        answer = work_out(entry, price_entry(entry, rated, said)).answer
+        answer = work_out(entry, price_entry(entry, Pricer(rated, said))).answer
 
         # Half of 100.50, not of 101, and every penny of the fees.
         assert (answer.premium.charged, answer.fee.charged) == (-50.25, -2.98)
@@ -435,7 +441,7 @@ class TestTheExamples:
             read = quote_request(whole, {"transaction_details": [{**sheets, **typed}]})
             made = {**cancellation(term, on="2026-01-01"), **read}
             entry = entry_of(whole, made)
-            answer = work_out(entry, price_entry(entry, rated, said)).answer
+            answer = work_out(entry, price_entry(entry, Pricer(rated, said))).answer
             return answer.premium_override, answer.premium.charged, answer.fee.charged, answer.total
 
         assert refunded("-1234.56", "-40.50") == (-1234.56, -1234.56, -40.5, -1275.06)
@@ -506,6 +512,17 @@ def dearer(request: Mapping[str, Any]) -> dict[str, Any]:
     if any(voyage["port"] == "Oslo" for voyage in request.get("voyages", [])):
         amounts = answered["transaction_details"]
         amounts["full_term_premium"] = round(amounts["full_term_premium"] * 1.1, 2)
+    return answered
+
+
+FIRE = [{"peril": "Fire", "excess": 5.0}]
+
+
+def burning(request: Mapping[str, Any]) -> dict[str, Any]:
+    """:func:`dearer`, and by 100 for each of the excess of a peril."""
+    answered = dearer(request)
+    excess = sum(peril.get("excess") or 0 for peril in request.get("perils", []))
+    answered["transaction_details"]["full_term_premium"] += 100 * excess
     return answered
 
 
@@ -729,6 +746,142 @@ class TestAnMtaDatedBeforeAnother:
         # From the day the other does or after, it is made in order and needs none.
         request["transaction_details"]["effective_date"] = CHANGED
         assert shown(worked(request, dearer).answer.premium) == (15000, 16500, 600, 600)
+
+
+def asking(
+    price: Callable[[Mapping[str, Any]], Mapping[str, Any]],
+) -> tuple[list[Mapping[str, Any]], Callable[[Mapping[str, Any]], Mapping[str, Any]]]:
+    """*price*, and each request it is asked for."""
+    asked: list[Mapping[str, Any]] = []
+
+    def priced(request: Mapping[str, Any]) -> Mapping[str, Any]:
+        asked.append(request)
+        return price(request)
+
+    return asked, priced
+
+
+class TestWhatIsKnown:
+    """What is priced, and not priced again, while an MTA is typed (:class:`KnownPremiums`)."""
+
+    @pytest.mark.parametrize(
+        ("typed", "price", "pricings"),
+        [
+            # Itself, what it changes, and both on the other rates; then itself on each.
+            ([mta(FERRY, TUG, SECOND_TUG), mta(FERRY, SECOND_TUG)], rated, (4, 2, 1)),
+            # Itself, the policy before and after it on its day, the one after it without it and
+            # with it made, and its own two on the other rates; then those it is made in.
+            ([before_another(), before_another(perils=FIRE)], burning, (9, 5, 1)),
+        ],
+        ids=["last", "before another"],
+    )
+    def test_an_edit_prices_what_it_edits_and_a_save_the_mta_alone(
+        self,
+        typed: list[dict[str, Any]],
+        price: Callable[[Mapping[str, Any]], Mapping[str, Any]],
+        pricings: tuple[int, int, int],
+    ) -> None:
+        asked, priced = asking(price)
+        known = KnownPremiums()
+        first, edited = typed
+
+        for request, compared, times in zip(
+            (first, edited, edited), (True, True, False), pricings, strict=True
+        ):
+            asked.clear()
+            answer = worked(request, priced, known=known, compared=compared).answer
+            assert len(asked) == times
+            # What a pricing that knew nothing answers.
+            assert answer == worked(request, price, compared=compared).answer
+        assert worked(first, price).answer.total != worked(edited, price).answer.total
+
+    def test_what_the_pipeline_does_not_take_makes_no_other_policy_of_it(self) -> None:
+        """This one reads neither the day whose rates price it nor the voyages, so the MTA is
+        priced as often as it is asked for and what it changes once."""
+
+        def by_worth(request: Mapping[str, Any]) -> dict[str, Any]:
+            worth = sum(vessel["worth"] for vessel in request["vessels"])
+            return {"transaction_details": {"full_term_premium": worth}}
+
+        asked, priced = asking(by_worth)
+        known = KnownPremiums({"vessels"})
+        for request, times in (
+            (mta(FERRY, TUG, SECOND_TUG), 2),
+            (mta(FERRY, TUG, SECOND_TUG, basis="Effective date", voyages=OSLO), 1),
+            (mta(FERRY, SECOND_TUG), 1),
+        ):
+            asked.clear()
+            answer = worked(request, priced, known=known).answer
+            assert (len(asked), asked[0]["vessels"]) == (times, request["vessels"])
+            assert answer == worked(request, by_worth).answer
+            # On either day's rates it comes to the same.
+            assert answer.other is not None and answer.other.total == answer.total
+
+    def test_requests_are_one_that_hold_the_same_in_what_the_pipeline_takes(self) -> None:
+        request = {
+            "quote_details": {"quote_reference": "ABC-1", "quote_option": 2, **YEAR},
+            "transaction_details": {"transaction_type": "mta", "rating_date": CHANGED},
+            "vessels": [FERRY],
+            "voyages": OSLO,
+        }
+        elsewhere = {**request, "voyages": [], "transaction_details": {"transaction_type": "mta"}}
+        asked, priced = asking(lambda _: {"transaction_details": {"full_term_premium": len(asked)}})
+        known, every = KnownPremiums({"vessels"}), KnownPremiums()
+
+        for held in (known, every):
+            held.keep(request, {"transaction_details": {"full_term_premium": 8000.0}})
+            assert held.full_term(copy.deepcopy(request), priced) == FullTerm(8000.0)
+        assert known.full_term(elsewhere, priced) == FullTerm(8000.0)
+        assert asked == []
+        for times, other in enumerate(
+            (
+                {**request, "vessels": [{**FERRY, "worth": 8001.0}]},
+                {**request, "vessels": [FERRY, TUG]},
+                {name: part for name, part in request.items() if name != "vessels"},
+                # Another entry's, whose answer would be its own.
+                {**request, "quote_details": {**request["quote_details"], "quote_option": 3}},
+            ),
+            1,
+        ):
+            assert known.full_term(other, priced) == FullTerm(times)
+        # Where what is taken cannot be told, any of it may count.
+        assert every.full_term(elsewhere, priced) == FullTerm(5)
+
+    def test_what_could_not_be_priced_is_tried_again_and_the_rest_is_not(self) -> None:
+        failures: list[Exception] = [ValueError("it took too long"), busy()]
+
+        def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
+            if len(request["vessels"]) == 2 and failures:
+                raise failures.pop(0)
+            return rated(request)
+
+        asked, priced = asking(price)
+        known, request = KnownPremiums(), mta(FERRY, TUG, SECOND_TUG)
+
+        def answer() -> EntryCharge:
+            asked.clear()
+            return worked(request, priced, known=known, compared=False).answer
+
+        assert answer().premium.why == "it took too long"
+        with pytest.raises(ExecutionAdmissionError):
+            answer()
+        assert (answer().total, len(asked)) == (1225, 2)
+        assert (answer().total, len(asked)) == (1225, 1)
+
+    def test_a_premium_is_forgotten_after_some_minutes(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A pipeline may read what day it is."""
+        now = 0.0
+        monkeypatch.setattr(_lru_cache, "_time", SimpleNamespace(monotonic=lambda: now))
+        asked, priced = asking(rated)
+        known, request = KnownPremiums(), mta(FERRY, TUG, SECOND_TUG)
+
+        for passed, times in ((0.0, 2), (599.0, 1), (601.0, 2)):
+            now = passed
+            asked.clear()
+            worked(request, priced, known=known, compared=False)
+            assert len(asked) == times
 
 
 class TestWhatCannotBeWorkedOut:
@@ -1018,6 +1171,6 @@ def test_an_mta_with_nothing_changed_prices_the_details_it_changes_as_themselves
         return part
 
     assert held(entry.request) == held(entry.request_of_old())
-    answer = work_out(entry, price_entry(entry, rated, said)).answer
+    answer = work_out(entry, price_entry(entry, Pricer(rated, said))).answer
     assert (answer.total, answer.changed) == (0, [])
     assert date.fromisoformat(answer.rating_date or "") == date(2026, 1, 1)

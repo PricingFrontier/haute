@@ -378,6 +378,64 @@ def test_old_details_that_cannot_be_priced_say_why_and_the_mta_is_saved(
     assert _ok(done)["quote"]["stage"] == "actioned"
 
 
+def test_an_edit_of_an_mta_prices_what_it_edits_and_a_save_the_mta_alone(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The policy it changes is priced once on each of the rates, however often the MTA is."""
+    made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
+    asked: list[tuple[float, str]] = []
+
+    def noted(request: dict[str, Any]) -> None:
+        day = request["transaction_details"]["rating_date"]
+        asked.append((request["policy_details"]["exposure"], day))
+
+    _answering(monkeypatch, noted)
+    inception, effective = YEAR["inception_date"], "2027-03-01"
+    own = _ok(_price(page, changed("1600"), entry=_entry(made)))
+    assert asked == [
+        (1600.0, inception),
+        (1000.0, inception),
+        (1000.0, effective),
+        (1600.0, effective),
+    ]
+    asked.clear()
+    edited = _ok(_price(page, changed("2000"), entry=_entry(made)))
+    assert asked == [(2000.0, inception), (2000.0, effective)]
+    assert _charged(own) == charging(premium=round(300 * LEFT, 2))
+    assert _charged(edited) == charging(premium=round(500 * LEFT, 2))
+    # At the other rates it is priced itself, and all else is known.
+    asked.clear()
+    turned = changed("2000", rates_basis="Effective date")
+    other = _ok(_price(page, turned, entry=_entry(made)))
+    assert asked == [(2000.0, effective)]
+    assert other["charge"]["other"]["total"] == _charged(edited)["total"]
+    asked.clear()
+    sent = {"shown": other["tables"], "shown_charge": as_shown(other)}
+    saved = _ok(page.save(made, values=turned, **sent))
+    assert (saved["moved"], asked) == (False, [(2000.0, effective)])
+
+
+def test_a_pipeline_that_takes_nothing_of_the_entry_prices_once_for_both_rates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It cannot price by the day of either."""
+    amounts = "full_term_premium=pl.col('exposure') / 2, fee=pl.lit(20.0)"
+    release = written_release(
+        tmp_path / "release", FORM, CODE, f"df = policy_details_input.select({amounts})"
+    )
+    with client_of(release, tmp_path / "store.sqlite") as client:
+        page = Page(client)
+        made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
+        asked: list[float] = []
+        _answering(monkeypatch, lambda sent: asked.append(sent["policy_details"]["exposure"]))
+
+        priced = _ok(_price(page, changed(), entry=_entry(made)))
+
+    assert asked == [1600.0, 1000.0]
+    assert _charged(priced) == charging(premium=round(300 * LEFT, 2))
+    assert priced["charge"]["other"]["total"] == _charged(priced)["total"]
+
+
 def test_the_other_rates_failing_or_hanging_leave_what_the_mta_charges(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -558,7 +616,7 @@ def test_an_mta_dated_before_another_is_priced_and_saved_on_every_version_of_the
 def test_an_mta_dated_before_more_than_there_is_time_to_price_has_its_premium_typed(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """However often it was asked for the time would run out, so it is answered and not refused."""
+    """So it is answered and not refused, and priced again it goes on from what is known by then."""
     made = _ok(_change(page, _changed_in_june(page), changed("2000"), "mta"))["quote"]
     passed = 0.0
     asked: list[str] = []
@@ -574,12 +632,18 @@ def test_an_mta_dated_before_more_than_there_is_time_to_price_has_its_premium_ty
     _answering(monkeypatch, slow)
     priced = _ok(_price(page, changed("2000"), entry=_entry(made)))
 
-    assert asked == ["2027-03-01"] * 3 + ["2027-06-01"]
+    # What it holds is what the policy does with it on its own day, so it is priced for both.
+    assert asked == ["2027-03-01"] * 2 + ["2027-06-01"]
     assert priced["tables"]["pricing_output"][0]["premium"] == 1000.0
     assert _charged(priced) == {**charging(), "premium": None, "total": None}
     slow_one = f"{made['reference']}/2: it took too long"
     assert priced["charge"]["premium"]["why"] == slow_one
     assert priced["charge"]["other"]["why"] == "it took too long"
+    asked.clear()
+    again = _ok(_price(page, changed("2000"), entry=_entry(made)))
+    # The MTA itself, whose answer is shown, and what there was no time for.
+    assert asked == ["2027-03-01", "2027-06-01"]
+    assert _charged(again) == charging(premium=round(round(500 * LEFT, 2) - JUNES, 2))
     values = changed("2000", premium_override="10", override_reason="Agreed")
     saved = _ok(page.save(made, values=values, shown=priced["tables"]))
     done = _ok(page.change(saved["quote"], "action", operation=page.key()))["quote"]

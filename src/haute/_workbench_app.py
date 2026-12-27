@@ -53,9 +53,11 @@ from haute._types import PipelineGraph
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate, no_environment
 from haute._workbench_change import (
     EntryCharge,
+    KnownPremiums,
     OtherRates,
     Price,
     Priced,
+    Pricer,
     compare_rates,
     entry_of,
     price_entry,
@@ -76,6 +78,7 @@ from haute._workbench_import import (
     hosted_source,
     run_import,
 )
+from haute._workbench_nodes import tables_taken
 from haute._workbench_output import priced_document
 from haute._workbench_tables import priced_tables, quote_request, version_as_held
 from haute.deploy._request_limits import (
@@ -768,7 +771,7 @@ def _in_time(price: Price, seconds: float) -> Price:
     """*price*, for the pricings of one quote, which have *seconds* from now between them: one that
     would likely end after them, going by the longest so far and a quarter more, is not begun and
     is said to have taken too long. An MTA dated before many is priced on every one of them, so its
-    premium can then be typed, where the whole would be refused however often it was asked for."""
+    premium can then be typed, and priced again it goes on from what is known by then."""
     until, longest = time.monotonic() + seconds, 0.0
 
     def priced(request: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -1009,6 +1012,9 @@ def create_app(
         finally:
             context.release_admission(preserve_primary_error=failed)
 
+    # The app prices one release for as long as it runs, so a premium stands for any request.
+    known = KnownPremiums(tables_taken(graph))
+
     def said(exc: Exception) -> str:
         """Why a pricing a quote can be charged without failed, as an underwriter is told."""
         return answer_app_pricing_failure(exc, operation="workbench_app_price").message
@@ -1063,7 +1069,7 @@ def create_app(
         None for a new quote's; or an HTTP error saying why not. With *compare*, an MTA says too
         what it would charge on the other rates, priced after it in the time that is left."""
         until = asyncio.get_running_loop().time() + PRICE_TIMEOUT_SECONDS
-        price = _in_time(price_one, PRICE_TIMEOUT_SECONDS)
+        pricer = Pricer(_in_time(price_one, PRICE_TIMEOUT_SECONDS), said, known)
         request = typed_request(values)
         sent = request if previous is None else {**request, PREVIOUS_KEY: previous}
         try:
@@ -1075,7 +1081,7 @@ def create_app(
         other: OtherRates | None = None
         if entry.kind == "cancellation":
             # Nothing prices it, so it takes no place and fails with no pipeline.
-            priced = price_entry(entry, price, said)
+            priced = price_entry(entry, pricer)
         else:
             chosen: Future[Priced] = Future()
             # Never cancelled by a request that stopped waiting: the job answers it.
@@ -1083,14 +1089,14 @@ def create_app(
 
             def both() -> OtherRates | None:
                 try:
-                    done = price_entry(entry, price, said)
+                    done = price_entry(entry, pricer)
                     chosen.set_result(done)
                 except BaseException as exc:
                     chosen.set_exception(exc)
                     return None
                 if not compare:
                     return None
-                return compare_rates(entry, price, said, later=done.later)
+                return compare_rates(entry, pricer, later=done.later)
 
             running = in_a_place(both)
             priced = await answered(chosen, until)

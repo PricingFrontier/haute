@@ -104,7 +104,8 @@ def _node(nid: str, node_type: NodeType, config: dict[str, Any]) -> GraphNode:
 
 
 def _graph(spec: dict[str, Any], code: str, amounts: str) -> PipelineGraph:
-    """*spec*'s policy priced by *code*, and what it charges by *amounts*."""
+    """*spec*'s policy priced by *code*, and what it charges by *amounts*, which takes what the
+    entry is where it reads it."""
     form = FormSpec.model_validate(spec)
     graph = PipelineGraph(
         nodes=[
@@ -133,9 +134,8 @@ def _graph(spec: dict[str, Any], code: str, amounts: str) -> PipelineGraph:
             ),
         ],
     )
-    return with_amounts(
-        graph, "request", "policy_details_input", "transaction_details_input", code=amounts
-    )
+    entry = [port for port in ("transaction_details_input",) if port in amounts]
+    return with_amounts(graph, "request", "policy_details_input", *entry, code=amounts)
 
 
 def written_release(
