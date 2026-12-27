@@ -69,7 +69,16 @@ from tests._project import use_project
 from tests._store_servers import Target, backends, configured, database
 from tests._workbench_helpers import entry_rows
 from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, make, save, undo
-from tests.test_quote_book_amend import DOCUMENT, FORM, VALUES, amend, final, sheets
+from tests.test_quote_book_amend import (
+    DOCUMENT,
+    FORM,
+    VALUES,
+    _answer,
+    _dearer,
+    amend,
+    final,
+    sheets,
+)
 from tests.test_quote_book_changes import MIDYEAR, action, change
 from tests.test_workbench_app_quotes import Page, _write_release
 
@@ -1172,15 +1181,9 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
         quote = save(book, quote, values=VALUES, document=DOCUMENT)
         quote = book.finalise("A-1", 1, version=quote.version, actor=ANA, release=RELEASE)
         quote = bind(book, undo(book, bind(book, quote)))
-        moved = {"effective_date": MIDYEAR, "rates_basis": "Inception", "insured": "Acme"}
-        typed = {**VALUES, **entry_rows(moved)}
-        mta = save(book, change(book, quote), values=typed, document=DOCUMENT)
-        book.set_note("A-1", 2, actor=ANA, note="Call the broker")
-        book.record_export("A-1", 2, version=mta.version, actor=ANA, release=RELEASE)
-        mta = action(book, undo(book, action(book, mta)))
 
         # A cell changed, a row moved to another's key, one taken off and one added.
-        changed = sheets(book, mta)
+        changed = sheets(book, quote)
         changed["policy"][0]["address"] = "2 Low Rd"
         first, second, _ = changed["clauses"]
         changed["clauses"] = [
@@ -1188,7 +1191,18 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
             {**second, "clause": "A"},
             {"clause": "D", "wording": "New"},
         ]
-        amend(book, mta, changed)
+        quote = amend(book, quote, changed).quote
+        # What moves the premium also prices the quote again, and keeps what it held before.
+        dearer = _dearer(book, quote)
+        why = _answer(amend(book, quote, **dearer), "change", "Worth more")
+        quote = amend(book, quote, **dearer, answer=why).quote
+
+        moved = {"effective_date": MIDYEAR, "rates_basis": "Inception", "insured": "Acme"}
+        typed = {**VALUES, **entry_rows(moved)}
+        mta = save(book, change(book, quote), values=typed, document=DOCUMENT)
+        book.set_note("A-1", 2, actor=ANA, note="Call the broker")
+        book.record_export("A-1", 2, version=mta.version, actor=ANA, release=RELEASE)
+        action(book, undo(book, action(book, mta)))
 
         make(book, "B-1", values=VALUES)
         source = Source("B-1", 1, "alternative")
@@ -1199,8 +1213,11 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
         put_by = book.archive_reference("B-1", versions=book.open_entries("B-1"), actor=ANA)
         book.restore_reference("B-1", versions=put_by, actor=ANA)
 
-        assert book.read("A-1", 2).values["policy"][0]["address"] == "2 Low Rd"
-        assert [row["clause"] for row in book.read("A-1", 2).values["clauses"]] == ["A", "B", "D"]
+        amended = book.read("A-1", 1).values
+        assert amended["policy"][0]["address"] == "2 Low Rd"
+        assert [row["clause"] for row in amended["clauses"]] == ["A", "B", "D"]
+        assert [row["value"] for row in amended["items"]] == ["10", "30"]
+        assert book.get("A-1", 2).stage == "actioned"
 
 
 def test_a_table_the_database_does_not_hold_is_named_and_no_privilege_is_asked_of_it(
