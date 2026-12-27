@@ -4836,8 +4836,9 @@ notice of `transaction_type` does not charge a new quote's again, nor in place o
 other, so the underwriter sees each total before choosing: four pricings, or two when the effective date
 is the inception date. They run one after the other within the one time limit a pricing has. The first
 two are the answer. The other two are only for comparing, so whatever happens to them, running out of
-time among them, that choice shows why and the answer stands. A pricing left running past the limit
-keeps its place until it ends.
+time among them, that choice shows why and the answer stands. None is begun that would likely end past
+the limit, going by the longest so far and a quarter more: it counts as one that failed, saying "it took
+too long". A pricing left running past the limit keeps its place until it ends.
 
 A save prices the first two alone. The page keeps the other choice's total from its last pricing, unless
 the save says the price moved: that total is then cleared until the next one.
@@ -4846,7 +4847,7 @@ the save says the price moved: that total is then cleared until the next one.
 |---|---|
 | New, on the rates chosen | The MTA is not priced, refused as any quote is, naming why |
 | New, with `full_term_premium` empty | It is priced, and Haute works out no charge for the premium. The output is Required, so Action is stopped, with an override or without |
-| Old, on the rates chosen, or its `full_term_premium` is empty | It is priced, and Haute works out no charge for the premium, saying why. The underwriter can type it |
+| Old, on the rates chosen, or no time is left for it, or its `full_term_premium` is empty | It is priced, and Haute works out no charge for the premium, saying why. The underwriter can type it |
 | Either, on the other rates, or no time is left for them | That choice shows why in place of its total |
 | An app too busy to price | Refused to be tried again, as any pricing is |
 
@@ -4909,9 +4910,11 @@ out, saying why, and the underwriter types it.
 | An MTA changed a row that could be one of several, or left less than half of what it held | "which rows of equipment an MTA changed cannot be told apart" |
 | The policy held a row the form no longer allows | "the policy held perils row 2 (War) before, which the form no longer allows" |
 | A later MTA cannot be priced again | "ABC-1/2: " and why |
+| No time is left to price a later MTA again, there being so many | "ABC-1/2: it took too long" |
 
 *Its pricings.* Beside **new** and **old**, which the panel shows, two for its own part and four for each
-later MTA's. The other rates take two more: what a later MTA charges does not go by them.
+later MTA's. The other rates take two more: what a later MTA charges does not go by them. Once one of
+them cannot be priced no later MTA is priced after it, as the premium then cannot be worked out.
 
 #### A cancellation
 

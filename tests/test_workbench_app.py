@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import polars as pl
@@ -42,7 +43,7 @@ from haute._workbench_form import (
 from haute._workbench_params import ParamFileError
 from haute.deploy._lock import uv_command as real_uv_command
 from haute.deploy._utils import shipped_graph
-from haute.errors import DeployError
+from haute.errors import DeployError, RequestRefusedError
 from haute.execution import ExecutionProfile
 from tests._failure_assertions import incident_in
 from tests._git_helpers import git_run, init_repo
@@ -586,6 +587,33 @@ def test_a_pricing_that_runs_too_long_answers_that_it_timed_out(
 
     assert answered.status_code == 504
     assert answered.json()["detail"] == "Pricing the quote took too long; try again."
+
+
+def test_a_pricing_that_would_likely_end_past_the_time_for_them_all_is_not_begun(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(workbench_app, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def price(request: Any) -> Any:
+        nonlocal now
+        now += request["takes"]
+        if request.get("fails"):
+            raise ValueError("no rate")
+        return request
+
+    in_time = workbench_app._in_time(price, 60.0)
+
+    # The longest of them so far, 20 seconds, goes by whether it was priced or failed.
+    with pytest.raises(ValueError, match="no rate"):
+        in_time({"takes": 20, "fails": True})
+    assert in_time({"takes": 15}) == {"takes": 15}
+    # Twenty-five more would end as the time does, and a second later past it.
+    assert in_time({"takes": 1}) == {"takes": 1}
+    for _ in range(2):
+        with pytest.raises(RequestRefusedError, match="it took too long"):
+            in_time({"takes": 1})
+    assert now == 136.0
 
 
 def test_pricings_holding_every_place_refuse_another_at_once_until_one_ends(

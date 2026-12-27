@@ -382,7 +382,8 @@ def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
     if not entry.dated_after:
         return Priced(document, old)
     term = _Term(entry, price, said)
-    return Priced(document, old, term.own(), tuple(term.later()))
+    own = term.own()
+    return Priced(document, old, own, tuple(term.later()) if own.known else ())
 
 
 def _full_term(request: Mapping[str, Any], price: Price, said: Said) -> FullTerm:
@@ -417,7 +418,8 @@ class _Term:
 
     def later(self) -> Iterator[LaterMta]:
         """What each MTA dated after it changes, without it and beside it: but one whose premium
-        was typed over, which stays as it is."""
+        was typed over, which stays as it is. None is priced after one that cannot be, as the
+        whole then cannot be worked out."""
         assert self._entry.version is not None
         # Any version of a term says whose policy it is and for what days.
         version = {"inputs": self._entry.version.inputs, "charges": []}
@@ -426,13 +428,16 @@ class _Term:
             if made.overridden:
                 continue
             entry = entry_of(self._entry.form, {**made.inputs, PREVIOUS_KEY: version})
-            yield LaterMta(
+            moved = LaterMta(
                 made.option,
                 self._entry.label(made.option),
                 made.effective,
                 without=self._change(place, entry, leaving=self._last),
                 beside=self._change(place, entry),
             )
+            yield moved
+            if not (moved.without.known and moved.beside.known):
+                return
 
     def _change(self, place: int, entry: Entry, leaving: int | None = None) -> Change:
         """What *entry*, the MTA at *place*, changes of the policy as those that take effect before

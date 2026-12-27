@@ -24,6 +24,7 @@ import copy
 import json
 import os
 import threading
+import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -54,6 +55,7 @@ from haute._workbench_app_store import QuoteStoreClosedError, StoreGate, no_envi
 from haute._workbench_change import (
     EntryCharge,
     OtherRates,
+    Price,
     Priced,
     compare_rates,
     entry_of,
@@ -129,6 +131,8 @@ APP_PAGE = "app.html"
 _IMPORT_BODY_HEADROOM = 2 * 1024 * 1024
 #: How long one pricing may take before the app answers that it timed out.
 PRICE_TIMEOUT_SECONDS = 60.0
+#: Why a charge is not worked out where that time ran out.
+_TOO_LONG = "it took too long"
 #: How many quotes the app prices at once, unless :data:`PRICING_WORKERS_ENV` names another
 #: number: a pricing asked for past them is refused as busy rather than queued behind them.
 PRICING_WORKERS = 4
@@ -765,6 +769,26 @@ async def _by(running: Future[T], until: float) -> T:
     return await asyncio.wait_for(asyncio.wrap_future(running), max(left, 0))
 
 
+def _in_time(price: Price, seconds: float) -> Price:
+    """*price*, for the pricings of one quote, which have *seconds* from now between them: one that
+    would likely end after them, going by the longest so far and a quarter more, is not begun and
+    is said to have taken too long. An MTA dated before many is priced on every one of them, so its
+    premium can then be typed, where the whole would be refused however often it was asked for."""
+    until, longest = time.monotonic() + seconds, 0.0
+
+    def priced(request: Mapping[str, Any]) -> Mapping[str, Any]:
+        nonlocal longest
+        began = time.monotonic()
+        if began + 1.25 * longest > until:
+            raise RequestRefusedError(_TOO_LONG, status_code=504)
+        try:
+            return price(request)
+        finally:
+            longest = max(longest, time.monotonic() - began)
+
+    return priced
+
+
 def _cross_site(request: Request) -> bool:
     """A write sent by a page of another site: the browser says so or, from a browser that
     does not say, its origin is not this host. What the browser says is taken as it is: a
@@ -1045,6 +1069,7 @@ def create_app(
         None for a new quote's; or an HTTP error saying why not. With *compare*, an MTA says too
         what it would charge on the other rates, priced after it in the time that is left."""
         until = asyncio.get_running_loop().time() + PRICE_TIMEOUT_SECONDS
+        price = _in_time(price_one, PRICE_TIMEOUT_SECONDS)
         request = typed_request(values)
         sent = request if previous is None else {**request, PREVIOUS_KEY: previous}
         try:
@@ -1056,7 +1081,7 @@ def create_app(
         other: OtherRates | None = None
         if entry.kind == "cancellation":
             # Nothing prices it, so it takes no place and fails with no pipeline.
-            priced = price_entry(entry, price_one, said)
+            priced = price_entry(entry, price, said)
         else:
             chosen: Future[Priced] = Future()
             # Never cancelled by a request that stopped waiting: the job answers it.
@@ -1064,14 +1089,14 @@ def create_app(
 
             def both() -> OtherRates | None:
                 try:
-                    done = price_entry(entry, price_one, said)
+                    done = price_entry(entry, price, said)
                     chosen.set_result(done)
                 except BaseException as exc:
                     chosen.set_exception(exc)
                     return None
                 if not compare:
                     return None
-                return compare_rates(entry, price_one, said, later=done.later)
+                return compare_rates(entry, price, said, later=done.later)
 
             running = in_a_place(both)
             priced = await answered(chosen, until)
@@ -1080,7 +1105,7 @@ def create_app(
                 try:
                     other = await _by(running, until)
                 except TimeoutError:
-                    other = OtherRates(rates_basis=rates, total=None, why="it took too long")
+                    other = OtherRates(rates_basis=rates, total=None, why=_TOO_LONG)
         worked = await run_in_threadpool(work_out, entry, priced, other)
         return Pricing(
             tables=priced_tables(priced.document),

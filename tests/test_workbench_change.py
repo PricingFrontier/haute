@@ -5,6 +5,7 @@ cannot be worked out."""
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Mapping
 from datetime import date
 from typing import Any
@@ -479,6 +480,7 @@ class TestTheExamples:
 
 #: A day before the MTA from 8 August, and the 183 days of the 365 left of the policy then.
 EARLIER = "2026-07-02"
+SEPTEMBER = "2026-09-01"
 OSLO = [{"voyage": 1, "port": "Oslo", "days": 9}]
 
 
@@ -610,6 +612,44 @@ class TestAnMtaDatedBeforeAnother:
         assert (answer.other.total, answer.other.why) == (None, answer.premium.why)
         typed = {"premium_override": 50, "override_reason": "Agreed"}
         assert worked(before_another(amounts=typed), price).answer.total == 75
+
+    @pytest.mark.parametrize(
+        ("missing", "priced"),
+        [
+            # What it changes on its own day: neither of the two after it is priced.
+            (EARLIER, [4] * 4),
+            # The first of those: not the other.
+            (CHANGED, [4] * 4 + [2] * 4),
+            (SEPTEMBER, [4] * 4 + [2] * 4 + [3] * 4),
+        ],
+    )
+    def test_no_more_are_priced_after_one_that_cannot_be(
+        self, missing: str, priced: list[int]
+    ) -> None:
+        asked: list[int] = []
+
+        def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
+            asked.append(request["quote_details"]["quote_option"])
+            details = request["transaction_details"]
+            if details["effective_date"] == missing and len(asked) > 2:
+                raise ValueError("no rate that day")
+            return dearer(request)
+
+        request = before_another()
+        request["quote_details"]["quote_option"] = 4
+        held = request["haute_previous"]
+        third = copy.deepcopy(held["inputs"])
+        third["quote_details"]["quote_option"] = 3
+        third["transaction_details"].update(effective_date=SEPTEMBER, rating_date=SEPTEMBER)
+        held["versions"].append(
+            {"option": 3, "from": SEPTEMBER, "overridden": False, "inputs": third}
+        )
+        held["inputs"] = third
+        answer = worked(request, price, compared=False).answer
+
+        assert asked == priced
+        named = {EARLIER: "", CHANGED: "ABC-1/2: ", SEPTEMBER: "ABC-1/3: "}[missing]
+        assert answer.premium.why == f"{named}no rate that day"
 
     def test_a_machine_too_busy_for_any_of_it_refuses_the_whole(self) -> None:
         def price(request: Mapping[str, Any]) -> Mapping[str, Any]:

@@ -167,7 +167,7 @@ An MTA can take effect before one already made. Say the insured tells you in Oct
 
 Haute charges what brings the policy to the premium it would have if the MTAs had been made in the order of their dates. So the policy costs the same whichever was made first, and refunds the same if it is cancelled.
 
-For example, a policy for 2027 costs 10,000. An MTA adds a tug from 1 September, worth 5,000 for the full term, and charges 1,671.23. The next raises the limit from 1 June, which makes the whole policy 10% dearer:
+For example, a policy for 2027 costs 10,000. An MTA from 1 September adds a tug, and 5,000 to the full-term premium. It charges 1,671.23. The next raises the limit from 1 June, which makes the whole policy 10% dearer:
 
 | | Full term before | Full term after | Charged |
 |---|---:|---:|---:|
@@ -177,7 +177,7 @@ For example, a policy for 2027 costs 10,000. An MTA adds a tug from 1 September,
 
 The higher limit is charged on the tug only from 1 September, when the policy starts to cover it.
 
-- **Each later MTA is priced again** on the rates it was made at. One whose premium was typed over keeps that premium.
+- **Each later MTA is priced again** on the rates it was made at, so the charge takes longer to show. One whose premium was typed over keeps that premium.
 - **What is typed last holds** from its MTA's date to the expiry date, over anything a later-dated MTA put in the same box. To go back to that from its own date, make another MTA from then.
 - **A cancellation** can be dated before an MTA too. All the premium that MTA charged goes back, as its cover never began.
 
@@ -203,6 +203,7 @@ Its line in the app says **Could not be worked out**, with the reason, and the c
 | An error from your pipeline | The policy as it was before the MTA can't be priced any more: the pipeline has dropped its rates, or refuses a value it used to take | Type the premium under **Override**, with a reason |
 | "ABC-1/1 holds no amounts" | Haute has no charges for that quote or MTA, so it can't work out a refund of them | Type the premium under **Override**, with a reason. To refund its fees as well, untick **Refund fees** and type them under **Fee**, below 0 |
 | "ABC-1/2: " and an error from your pipeline | The MTA is [dated before](#mtas-made-out-of-order) that one, which can't be priced again | Type the premium under **Override**, with a reason |
+| "ABC-1/2: it took too long" | The MTA is dated before more MTAs than Haute had time to price again | Type the premium under **Override**, with a reason |
 | "which rows of vessels an MTA changed cannot be told apart" | The MTA is dated before another, and Haute can't tell which rows of a **Numbered** table one of them changed, so it doesn't know what the policy covered that day | Type the premium under **Override**, with a reason |
 | "the policy held perils row 2 (War) before, which the form no longer allows" | The MTA is dated before another, and on that day the policy held a value your schema has dropped since | Type the premium under **Override**, with a reason |
 | "The pipeline gave it no value" | The pipeline left **full_term_premium** empty for the MTA itself | Correct the details, or the pipeline, and price it again. An override doesn't stand in for it |

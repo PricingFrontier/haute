@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import copy
 import threading
+import time
 from collections.abc import Callable, Iterator
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -476,17 +478,24 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
     assert refused.status_code == 422 and "changes no policy" in refused.text
 
 
+#: The exposure from 1 June, 1,600 of the 1,000 the policy was bound at.
+JUNE = changed("1600", effective_date="2027-06-01")
+
+
+def _changed_in_june(page: Page) -> dict[str, Any]:
+    """The policy with its MTA from 1 June actioned."""
+    made = _ok(_change(page, _bound(page), JUNE, "mta"))["quote"]
+    made = _ok(page.save(made, values=JUNE, shown=shown(800.0)))["quote"]
+    actioned: dict[str, Any] = _ok(page.change(made, "action", operation=page.key()))["quote"]
+    return actioned
+
+
 def test_an_mta_dated_before_another_is_priced_and_saved_on_every_version_of_the_policy(
     page: Page,
 ) -> None:
-    bound = _bound(page)
-    # Of the 1,000 insured: 1,600 from 1 June, then 2,000 from 1 March.
-    june, march = changed("1600", effective_date="2027-06-01"), changed("2000")
-    first = _ok(_change(page, bound, june, "mta"))["quote"]
-    first = _ok(page.save(first, values=june, shown=shown(800.0)))["quote"]
-    first = _ok(page.change(first, "action", operation=page.key()))["quote"]
+    first, march = _changed_in_june(page), changed("2000")
     # Made for a day after the other, its date is moved before it on its sheets.
-    july = {**march, "transaction_details": june["transaction_details"]}
+    july = {**march, "transaction_details": JUNE["transaction_details"]}
     made = _ok(_change(page, first, july, "mta"))["quote"]
     assert _ok(_price(page, july, entry=_entry(made)))["charge"]["parts"] == []
 
@@ -523,6 +532,37 @@ def test_an_mta_dated_before_another_is_priced_and_saved_on_every_version_of_the
     without = {name: part for name, part in previous.items() if name != "versions"}
     refused = _price(page, sheets, previous=without)
     assert refused.status_code == 422 and "haute_previous.versions is not given" in refused.text
+
+
+def test_an_mta_dated_before_more_than_there_is_time_to_price_has_its_premium_typed(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However often it was asked for the time would run out, so it is answered and not refused."""
+    made = _ok(_change(page, _changed_in_june(page), changed("2000"), "mta"))["quote"]
+    passed = 0.0
+    asked: list[str] = []
+
+    def slow(request: dict[str, Any]) -> None:
+        nonlocal passed
+        asked.append(day := request["transaction_details"]["effective_date"])
+        # Each pricing of the one from June takes two thirds of the time there is for them all.
+        passed += 40.0 if day == "2027-06-01" else 0.0
+
+    clock = SimpleNamespace(monotonic=lambda: time.monotonic() + passed)
+    monkeypatch.setattr(workbench_app, "time", clock)
+    _answering(monkeypatch, slow)
+    priced = _ok(_price(page, changed("2000"), entry=_entry(made)))
+
+    assert asked == ["2027-03-01"] * 4 + ["2027-06-01"]
+    assert priced["tables"]["pricing_output"][0]["premium"] == 1000.0
+    assert _charged(priced) == {**charging(), "premium": None, "total": None}
+    slow_one = f"{made['reference']}/2: it took too long"
+    assert priced["charge"]["premium"]["why"] == slow_one
+    assert priced["charge"]["other"]["why"] == "it took too long"
+    values = changed("2000", premium_override="10", override_reason="Agreed")
+    saved = _ok(page.save(made, values=values, shown=priced["tables"]))
+    done = _ok(page.change(saved["quote"], "action", operation=page.key()))["quote"]
+    assert (saved["charge"]["total"], done["stage"]) == (10.0, "actioned")
 
 
 def _covering(*covers: str) -> dict[str, Any]:

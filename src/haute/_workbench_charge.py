@@ -130,6 +130,11 @@ class Change:
     before: FullTerm
     after: FullTerm
 
+    @property
+    def known(self) -> bool:
+        """Whether both have a price, so what it charges can be worked out."""
+        return _finite(self.before.amount) is not None and _finite(self.after.amount) is not None
+
 
 @dataclass(frozen=True, slots=True)
 class LaterMta:
