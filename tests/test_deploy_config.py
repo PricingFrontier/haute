@@ -25,7 +25,7 @@ from haute.deploy._config import (
 )
 from haute.deploy._project_modules import ProjectModules
 from haute.deploy._request_rows import RequestRows
-from haute.deploy._validators import _TestQuoteCase, validate_deploy
+from haute.deploy._validators import EndpointCases, _TestQuoteCase, validate_deploy
 from haute.errors import ConfigError
 from tests._deploy_helpers import artifact_digests, resolved_paths
 from tests._project import use_project
@@ -466,7 +466,9 @@ class TestValidateDeploy:
         scorer.assert_called_once_with(
             resolved,
             "quote.json",
-            [_TestQuoteCase(input={"col": 1}, expected=None, tolerance_pct=0.0)],
+            EndpointCases(
+                [_TestQuoteCase(input={"col": 1}, expected=None, tolerance_pct=0.0)], left_out=0
+            ),
             started=ANY,
         )
 
