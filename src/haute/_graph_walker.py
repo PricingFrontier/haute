@@ -113,7 +113,9 @@ class WalkPurpose(StrEnum):
 
     SINK = "sink"
     """Hand each node's lazy frame to a sink: project every edge to its planned
-    demand, plan the execution strategy, prepare inputs, build write recipes."""
+    demand, plan the execution strategy, prepare inputs, build write recipes. The
+    rows of a node several others read are held where the run is one quote's
+    (``ExecutionContext.in_memory``)."""
     DISPLAY = "display"
     """Show frames to a person (preview and trace): plan demand only from the
     caller, report every node's full schema, collect nodes under the policy's
@@ -235,7 +237,7 @@ class CollectPolicy:
 
     @classmethod
     def sink(cls) -> CollectPolicy:
-        """Collect nothing: the caller sinks or collects the lazy frames itself."""
+        """Collect nothing for the caller, who sinks or collects the lazy frames itself."""
         return cls(purpose=WalkPurpose.SINK)
 
     @classmethod
