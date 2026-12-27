@@ -20,7 +20,7 @@ A renewal is a quote for the policy's next term, with options, MTAs and cancella
 
 ## From quote to policy
 
-Each box is a stage, and lists what can be done to a quote there. The arrows are the actions that move it on.
+Each box is a stage, and lists what can be done to a quote there. The arrows are the actions that move it on. A box outlined in green is the policy.
 
 ```mermaid
 flowchart LR
@@ -33,9 +33,7 @@ flowchart LR
     final -->|Bind| bound
     draft -->|Mark declined| closed
     final -->|Mark declined,<br>Mark not taken up| closed
-    classDef final stroke:#3b82f6,stroke-width:2px
     classDef stands stroke:#22c55e,stroke-width:2px
-    class final final
     class bound stands
 ```
 
@@ -44,7 +42,7 @@ flowchart LR
 
 ## Changing a policy
 
-An MTA or a cancellation is made from the policy as it now stands: the bound quote or, once that has been changed, its latest actioned MTA. A blue border marks its row on the policy's page.
+An MTA or a cancellation is made from the policy as it now stands: the bound quote or, once that has been changed, its latest actioned MTA. On the policy's page, that row has a blue border.
 
 ```mermaid
 flowchart LR
