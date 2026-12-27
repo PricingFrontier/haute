@@ -252,7 +252,7 @@ What else to know about amending:
 A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellation ends it on a day. Haute works out what each one charges or refunds ([MTAs and Cancellations](mtas-and-cancellations.md)).
 
 1. On the policy's page, choose **MTA** or **Cancel policy** in **Actions** on the row the policy now stands at: the bound quote or, once it has been changed, its latest actioned MTA.
-2. Key the **Effective date**, any day from the policy's inception to its [last day of cover](schema.md#when-cover-ends). After an MTA, the next change can't be dated before it.
+2. Key the **Effective date**, any day from the policy's inception to its [last day of cover](schema.md#when-cover-ends). It can be before the date of an MTA already made ([MTAs made out of order](mtas-and-cancellations.md#mtas-made-out-of-order)).
     - An MTA also asks for its **Rates basis**, which day's rates to price it on.
     - A cancellation needs its **Cancellation reason**, and can take a **Fee**. Tick **Cancelled from inception** for a policy that should never have begun: it needs no date.
 3. **Create** makes the change the policy's next option (`ABC-1/2` from `ABC-1/1`), at the stage **Quote**, and opens it.
@@ -279,6 +279,7 @@ A panel above the sheets of an MTA or a cancellation shows what it charges, line
 - **Rates basis** has **Inception**, the rates the policy was sold on, and **Effective date**, the rates on the day of the change. Each shows its total, so you can see both before you choose.
 - The premium's line shows what the policy was **Charged so far**, the premium for the **Full term before** and the **Full term after** the change, and what is **Charged**, pro rata for the days left. A charge below 0 is a return premium.
 - **Full term before** is the old details priced again, on the rates you chose. It differs from **Charged so far** when the policy was amended and its premium kept, has had an MTA already, or was sold on rates the pipeline no longer has.
+- An MTA dated before one already made has more lines under its premium: what it charges from its own date, and what it adds to the charge of each MTA dated after it.
 - Type the MTA's own fee on its line.
 - **What changed** lists everything that differs from the policy as it was.
 

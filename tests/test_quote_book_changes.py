@@ -27,6 +27,7 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
+from haute._workbench_change import Priced
 from haute._workbench_form import FormSpec, PreviousVersion, with_own_tables
 from haute._workbench_tables import quote_request
 from tests._store_servers import Target
@@ -359,7 +360,7 @@ def test_a_change_is_made_only_of_the_version_the_policy_stands_at(book: QuoteBo
         change(book, second, "cancellation")
     with pytest.raises(QuoteLockedError, match="Action A-1/3 before renewing it"):
         make(book, "R-1", source=Source("A-1", 3, "renewal"))
-    assert (second.source.label, second.earliest) == ("A-1/2", MIDYEAR)
+    assert second.source.label == "A-1/2"
 
 
 def test_a_policy_cancelled_takes_no_other_change(book: QuoteBook, bound: Any) -> None:
@@ -408,17 +409,19 @@ def test_a_change_misdated_or_without_a_reason_is_not_made(
     assert len(book.page().quotes) == 1
 
 
-def test_a_change_is_dated_from_the_one_before_it_to_the_policys_last_day(
+def test_a_change_is_dated_any_day_the_policy_covers_whatever_was_made_before_it(
     book: QuoteBook,
     bound: Any,
 ) -> None:
-    for day in POLICY_YEAR.values():
-        assert change(book, bound, effective_date=day).stage == "quote"
-    first = actioned(book, bound)
+    def dated(version: Any) -> None:
+        for relation in ("mta", "cancellation"):
+            for day in POLICY_YEAR.values():
+                assert change(book, version, relation, effective_date=day).stage == "quote"
+            with pytest.raises(QuoteNotReadyError, match="must be from 1 January 2027 to 31 Dec"):
+                change(book, version, relation, effective_date="2026-12-31")
 
-    with pytest.raises(QuoteNotReadyError, match="must be from 1 March 2027 to 31 December 2027"):
-        change(book, first, effective_date="2027-02-28")
-    assert change(book, first, effective_date=MIDYEAR).earliest == MIDYEAR
+    dated(bound)
+    dated(actioned(book, bound))
 
 
 def test_a_change_of_contents_its_window_was_not_filled_from_is_refused(
@@ -786,7 +789,6 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
         "premium_charged": 500.0,
         "fee_charged": 0.0,
     }
-    assert section["earliest"] == POLICY_YEAR["inception_date"]
     assert section["charges"] == [first]
     assert [each.option for each in PreviousVersion.model_validate(section).charges] == [1]
 
@@ -796,7 +798,6 @@ def test_the_previous_version_is_the_policys_rows_as_the_store_holds_them(
     change(book, done, effective_date="2027-04-01")
     later = book.previous("A-1", 3)
     assert later["inputs"]["policy"]["drivers"] == 3
-    assert later["earliest"] == MIDYEAR
     charged = {"premium_charged": round(200.0 * 306 / 365, 2), "fee_charged": 0.0}
     assert later["charges"] == [first, {"option": 2, "from": MIDYEAR, **charged}]
     with pytest.raises(QuoteStoreError, match="A-1/1 changes no policy"):
@@ -1154,7 +1155,7 @@ def test_what_was_written_for_a_change_is_what_a_save_of_it_keeps(
         version=made.version,
         actor=ANA,
         values=sent,
-        priced=PricedOutputs(RELEASE, document()),
+        priced=PricedOutputs(RELEASE, Priced(document())),
         at=at,
     )
 

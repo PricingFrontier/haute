@@ -13,24 +13,31 @@ own request with every input that version holds in place of the MTA's, but for
 underwriter changed of the policy and by nothing else (:meth:`Entry.request_of_old`). It is priced
 twice more on the other rates only to compare them (:func:`compare_rates`), and whatever happens
 there is said beside them. A cancellation is not priced. The sums are ``haute._workbench_charge``.
+
+An MTA dated before one already made is charged as though it had been made before it: what it
+changes is priced on the policy as it stood on its day, and what each later one changes, on that
+one's own rates, both without it and with it made first (:class:`_Term`). The policy on each of
+those days is rebuilt from the versions its term holds (``haute._workbench_versions``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from haute._execution_admission import ExecutionAdmissionError
 from haute._workbench_charge import (
     Amounts,
+    Change,
     Charges,
     Dates,
+    FullTerm,
+    LaterMta,
     Line,
-    OldPremium,
     Period,
     TermCharge,
     amount_places,
@@ -49,8 +56,9 @@ from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     TRANSACTION_TYPE,
     VERSION_DETAILS,
+    ChangedVersion,
+    Day,
     FormSpec,
-    PreviousVersion,
     TermEntry,
     as_dated,
     entry_details,
@@ -61,7 +69,7 @@ from haute._workbench_form import (
     typed_on,
 )
 from haute._workbench_input import WorkbenchInputError, rating_date_problem, read_values
-from haute._workbench_tables import holds_output, input_tables, unplaced_problem
+from haute._workbench_tables import as_typed, holds_output, input_tables, unplaced_problem
 from haute._workbench_transaction import (
     CHARGE_NAMES,
     EFFECTIVE_RATES,
@@ -77,6 +85,7 @@ from haute._workbench_transaction import (
     TransactionType,
     unread_on,
 )
+from haute._workbench_versions import UnknownPolicyError, Versions
 
 #: Prices one request, as a deployed one is priced, and answers its typed document.
 Price = Callable[[Mapping[str, Any]], Mapping[str, Any]]
@@ -105,7 +114,7 @@ class Entry:
     refund_fees: bool = False
     reason: str | None = None
     #: The version of the policy it changes; None for a new quote or a renewal.
-    version: PreviousVersion | None = None
+    version: ChangedVersion | None = None
     #: The days it is worked out by, or why there are none.
     dates: Dates | str = ""
 
@@ -130,6 +139,21 @@ class Entry:
             return None
         return INCEPTION_RATES if self.rates == EFFECTIVE_RATES else EFFECTIVE_RATES
 
+    @property
+    def dated_after(self) -> tuple[int, ...]:
+        """The places, among the versions of its term, of the MTAs that take effect after it, in
+        the order they do: what an MTA dated before others moves the charges of. None for any
+        other entry."""
+        if self.kind != "mta" or self.version is None or isinstance(self.dates, str):
+            return ()
+        held, own = self.version.versions, self.dates.effective
+        after = (place for place, each in enumerate(held) if each.effective > own)
+        return tuple(sorted(after, key=lambda place: (held[place].effective, place)))
+
+    def label(self, option: int) -> str:
+        """What a message names an *option* of its policy, "ABC-1/2"."""
+        return f"{self.details.get(self.form.reference)}/{option}"
+
     def at(self, rates: RatesBasis) -> Entry:
         """The entry on *rates*."""
         day = rating_date({**self.details, "rates_basis": rates})
@@ -143,17 +167,21 @@ class Entry:
         )
 
     def request_of_old(self) -> Mapping[str, Any]:
-        """The request that prices the details an MTA changes: its own, with every input the
-        version holds in place of the MTA's, but the details the app sets and the whole of
-        ``transaction_details``, the project's columns among it, which are the MTA's. So a
-        pipeline that prices on what the transaction is reads the same of it on both, and an MTA
-        that changes nothing of the policy charges no premium."""
+        """The request that prices the details an MTA changes (:meth:`over`)."""
         assert self.version is not None
+        return self.over(self.version.inputs)
+
+    def over(self, policy: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The request that prices a *policy*'s inputs as an MTA is priced: its own, with every
+        input that holds in place of the MTA's, but the details the app sets and the whole of
+        ``transaction_details``, the project's columns among it, which are the MTA's. So a
+        pipeline that prices on what the transaction is reads the same of it on both sides of a
+        change, and an MTA that changes nothing of the policy charges no premium."""
         own = managed_details(self.form.reference)
-        held = self.version.inputs.get(QUOTE_DETAILS_NAME) or {}
+        held = policy.get(QUOTE_DETAILS_NAME) or {}
         said = self.request.get(QUOTE_DETAILS_NAME) or {}
         return {
-            **self.version.inputs,
+            **policy,
             QUOTE_DETAILS_NAME: {
                 **{name: value for name, value in held.items() if name not in own},
                 **{name: value for name, value in said.items() if name in own},
@@ -201,6 +229,17 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     def amount(name: str) -> float | None:
         return None if (value := own.get(name)) is None else rounded_amount(value, places)
 
+    dates = "" if version is None else _dates(form, details, version)
+    if (
+        version is not None
+        and not version.versions
+        and isinstance(dates, Dates)
+        and dated_before(kind, details, (held.effective for held in version.charges))
+    ):
+        raise WorkbenchInputError(
+            f"{PREVIOUS_KEY}.versions is not given: an MTA dated before one already made is "
+            "priced on each version of the policy"
+        )
     return Entry(
         form=form,
         kind=kind,
@@ -210,11 +249,11 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
         refund_fees=own.get(REFUND_FEES) is True,
         reason=own.get(OVERRIDE_REASON),
         version=version,
-        dates="" if version is None else _dates(form, details, version),
+        dates=dates,
     )
 
 
-def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> PreviousVersion | None:
+def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> ChangedVersion | None:
     """The version an entry of *kind* changes, read from *given*, what its request holds."""
     said = f"{TRANSACTION_NAME}.{TRANSACTION_TYPE}"
     if kind == "quote":
@@ -229,7 +268,7 @@ def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> PreviousVe
             "for what it changes"
         )
     try:
-        version = PreviousVersion.model_validate(given)
+        version = ChangedVersion.model_validate(given)
     except ValidationError as exc:
         first = exc.errors()[0]
         spot = "".join(
@@ -262,7 +301,7 @@ def _typed_charge(
     }
 
 
-def _dates(form: FormSpec, details: Mapping[str, Any], version: PreviousVersion) -> Dates | str:
+def _dates(form: FormSpec, details: Mapping[str, Any], version: ChangedVersion) -> Dates | str:
     """The days a change of *version* whose details are *details* is worked out by, or
     why there are none: a day missing, or one the change cannot take effect on."""
     days: dict[str, date] = {}
@@ -286,6 +325,13 @@ def _dates(form: FormSpec, details: Mapping[str, Any], version: PreviousVersion)
     if not in_period(effective.isoformat(), held):
         return f"its effective date {period_text(held)}"
     return Dates(period, effective)
+
+
+def dated_before(kind: TransactionType, details: Mapping[str, Any], made: Iterable[date]) -> bool:
+    """Whether a change, *kind*, whose details are *details* is an MTA that takes effect before one
+    of those already *made*, by the days they do: one priced on each version of its term."""
+    effective = _day(details.get("effective_date")) if kind == "mta" else None
+    return effective is not None and any(day > effective for day in made)
 
 
 def _day(value: object) -> date | None:
@@ -318,26 +364,95 @@ class Priced:
     the details it changes price at."""
 
     document: Mapping[str, Any]
-    old: OldPremium | None = None
+    old: FullTerm | None = None
+    #: On an MTA dated before others: what it changes of the policy as it stood on its day, and
+    #: what each of those changes, without it and beside it.
+    own: Change | None = None
+    later: tuple[LaterMta, ...] = ()
 
 
 def price_entry(entry: Entry, price: Price, said: Said) -> Priced:
-    """*entry* priced on the rates it is at: a cancellation not at all, and an MTA twice. One
-    that cannot be priced itself fails as *price* does; the old details that cannot be leave
-    the premium to be typed, saying why, as *said* words it, unless the machine was too busy, when
-    the whole can be asked for again."""
+    """*entry* priced on the rates it is at: a cancellation not at all, and an MTA twice, with one
+    dated before others priced on its own day and theirs besides. One that cannot be priced itself
+    fails as *price* does; what it changes that cannot be leaves the premium to be typed, saying
+    why, as *said* words it, unless the machine was too busy, when the whole can be asked for
+    again."""
     if entry.kind == "cancellation":
         return Priced({})
     document = filled_on(entry.kind, price(entry.request))
     if entry.kind == "quote" or isinstance(entry.dates, str):
         return Priced(document)
+    old = _full_term(entry.request_of_old(), price, said)
+    if not entry.dated_after:
+        return Priced(document, old)
+    term = _Term(entry, price, said)
+    return Priced(document, old, term.own(), tuple(term.later()))
+
+
+def _full_term(request: Mapping[str, Any], price: Price, said: Said) -> FullTerm:
+    """What *request* prices at for the full term, or why it has no price, as *said* words it."""
     try:
-        answered = price(entry.request_of_old())
+        return FullTerm(_priced(price(request)).premium)
     except ExecutionAdmissionError:
         raise
     except Exception as exc:
-        return Priced(document, OldPremium(failed=said(exc)))
-    return Priced(document, OldPremium(_priced(answered).premium))
+        return FullTerm(failed=said(exc))
+
+
+class _Term:
+    """The MTAs of a term, the last made of them, *entry*, dated before others: each priced as it
+    changes the policy on its own day."""
+
+    def __init__(self, entry: Entry, price: Price, said: Said) -> None:
+        assert entry.version is not None and isinstance(entry.dates, Dates)
+        self._entry, self._price, self._said = entry, price, said
+        self._made = entry.version.versions
+        self._policy = Versions(entry.form, [*(each.inputs for each in self._made), entry.request])
+        #: The place of the last made, and the day each takes effect, by the place of its version.
+        self._last = len(self._made)
+        self._days = {
+            **{place: each.effective for place, each in enumerate(self._made) if place},
+            self._last: entry.dates.effective,
+        }
+
+    def own(self) -> Change:
+        """What the last made changes of the policy as it stood on its day."""
+        return self._change(self._last, self._entry)
+
+    def later(self) -> Iterator[LaterMta]:
+        """What each MTA dated after it changes, without it and beside it: but one whose premium
+        was typed over, which stays as it is."""
+        assert self._entry.version is not None
+        # Any version of a term says whose policy it is and for what days.
+        version = {"inputs": self._entry.version.inputs, "charges": []}
+        for place in self._entry.dated_after:
+            made = self._made[place]
+            if made.overridden:
+                continue
+            entry = entry_of(self._entry.form, {**made.inputs, PREVIOUS_KEY: version})
+            yield LaterMta(
+                made.option,
+                self._entry.label(made.option),
+                made.effective,
+                without=self._change(place, entry, leaving=self._last),
+                beside=self._change(place, entry),
+            )
+
+    def _change(self, place: int, entry: Entry, leaving: int | None = None) -> Change:
+        """What *entry*, the MTA at *place*, changes of the policy as those that take effect before
+        it left that, but the one *leaving* it."""
+        before = {
+            other
+            for other, day in self._days.items()
+            if (day, other) < (self._days[place], place) and other != leaving
+        }
+        try:
+            sides = [self._policy.holding(made) for made in (before, before | {place})]
+        except UnknownPolicyError as exc:
+            unknown = FullTerm(failed=str(exc))
+            return Change(unknown, unknown)
+        requests = (as_typed(entry.form, entry.over(side)) for side in sides)
+        return Change(*(_full_term(request, self._price, self._said) for request in requests))
 
 
 def filled_on(kind: TransactionType, document: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -359,15 +474,23 @@ class OtherRates(BaseModel):
     why: str | None
 
 
-def compare_rates(entry: Entry, price: Price, said: Said) -> OtherRates | None:
+def compare_rates(
+    entry: Entry, price: Price, said: Said, *, later: tuple[LaterMta, ...]
+) -> OtherRates | None:
     """What *entry* would charge in all on the rates it is not at, only to compare: whatever
-    stops it is said, and stops nothing else. None where there are no others."""
+    stops it is said, and stops nothing else. None where there are no others. What it moves the
+    charge of each MTA dated after it by is on that one's rates, so is the same: *later*, as
+    :attr:`Priced.later` holds it."""
     rates = entry.compared
     if rates is None:
         return None
     try:
         other = entry.at(rates)
-        worked = _charges(other, price_entry(other, price, said))
+        if other.dated_after:
+            priced = Priced({}, own=_Term(other, price, said).own(), later=later)
+        else:
+            priced = price_entry(other, price, said)
+        worked = _charges(other, priced)
     except Exception as exc:
         return OtherRates(rates_basis=rates, total=None, why=said(exc))
     return OtherRates(rates_basis=rates, total=worked.total, why=_why(worked))
@@ -411,6 +534,21 @@ class ChargeLine(BaseModel):
     charged: float | None
 
 
+class ChargePart(BaseModel):
+    """What the premium of an MTA dated before others charges from one day on."""
+
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True, validate_by_name=True)
+
+    #: The later MTA whose charge it moves; None for what it charges by itself, from its own day.
+    option: int | None
+    effective: Day = Field(alias="from")
+    #: The full-term premium before it and after it: the policy's on its own day, and of a later
+    #: MTA what that adds to it.
+    before: float
+    after: float
+    charged: float
+
+
 class EntryCharge(BaseModel):
     """What an entry charges and what that was worked out from: a pricing answers it, and the
     history keeps it of each save."""
@@ -425,6 +563,8 @@ class EntryCharge(BaseModel):
     days: int | None
     days_left: int | None
     premium: ChargeLine
+    #: What the premium worked out is made of, on an MTA that moves the charge of a later one.
+    parts: list[ChargePart] = Field(default_factory=list)
     #: What is typed over the premium worked out, and why.
     premium_override: float | None
     reason: str | None
@@ -475,6 +615,7 @@ def work_out(entry: Entry, priced: Priced, other: OtherRates | None = None) -> W
         days=None if dates is None else dates.period.days,
         days_left=None if dates is None else dates.left,
         premium=_line(before.premium, own.premium, worked.premium),
+        parts=_parts(entry, priced, worked),
         premium_override=entry.override,
         reason=entry.reason,
         fee=_line(before.fee, own.fee, worked.fee),
@@ -495,6 +636,40 @@ def _line(before: float | None, after: float | None, line: Line) -> ChargeLine:
         why=line.why,
         charged=line.charged,
     )
+
+
+def _parts(entry: Entry, priced: Priced, worked: Charges) -> list[ChargePart]:
+    """What the premium *entry* charges, *worked* out from what was *priced*, is made of: nothing
+    to say where it moves no other MTA's charge, as the whole then runs from its own day."""
+    if not any(worked.parts[1:]):
+        return []
+    assert priced.own is not None and isinstance(entry.dates, Dates)
+    by_itself, *moved = worked.parts
+    own: dict[str, Any] = {
+        "option": None,
+        "from": entry.dates.effective,
+        "before": priced.own.before.amount,
+        "after": priced.own.after.amount,
+        "charged": by_itself,
+    }
+    later = [
+        {
+            "option": each.option,
+            "from": each.effective,
+            "before": _added(each.without),
+            "after": _added(each.beside),
+            "charged": charged,
+        }
+        for each, charged in zip(priced.later, moved, strict=True)
+        if charged
+    ]
+    return [ChargePart.model_validate(part) for part in (own, *later)]
+
+
+def _added(change: Change) -> float:
+    """What a *change* that was priced adds to the full-term premium."""
+    assert change.before.amount is not None and change.after.amount is not None
+    return summed((change.after.amount, -change.before.amount))
 
 
 def charged_amounts(answer: EntryCharge) -> ChargedAmounts:
@@ -519,9 +694,18 @@ def _charges(entry: Entry, priced: Priced) -> Charges:
     if entry.kind == "quote":
         return quote_charges(own, places)
     if entry.kind == "mta":
-        old = priced.old or OldPremium()
+        change = priced.own
+        if change is None:
+            if entry.dated_after:
+                raise ValueError("an MTA dated before others was priced without them")
+            change = Change(priced.old or FullTerm(), FullTerm(own.premium))
         return mta_charges(
-            own.premium, old, entry.dates, places, fee=own.fee, override=entry.override
+            change,
+            entry.dates,
+            places,
+            later=priced.later,
+            fee=own.fee,
+            override=entry.override,
         )
     return cancellation_charges(
         [_term_charge(entry, held) for held in _term(entry)],
@@ -544,7 +728,7 @@ def _term_charge(entry: Entry, held: TermEntry) -> TermCharge:
     which may be fewer since."""
     premium, fee = held.premium_charged, held.fee_charged
     return TermCharge(
-        label=f"{entry.details.get(entry.form.reference)}/{held.option}",
+        label=entry.label(held.option),
         effective=held.effective,
         charged=None if premium is None else Amounts(premium, fee),
     )

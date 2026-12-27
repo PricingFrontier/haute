@@ -1064,11 +1064,14 @@ def create_app(
 
             def both() -> OtherRates | None:
                 try:
-                    chosen.set_result(price_entry(entry, price_one, said))
+                    done = price_entry(entry, price_one, said)
+                    chosen.set_result(done)
                 except BaseException as exc:
                     chosen.set_exception(exc)
                     return None
-                return compare_rates(entry, price_one, said) if compare else None
+                if not compare:
+                    return None
+                return compare_rates(entry, price_one, said, later=done.later)
 
             running = in_a_place(both)
             priced = await answered(chosen, until)

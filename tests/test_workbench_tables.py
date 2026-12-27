@@ -38,6 +38,7 @@ from haute._workbench_tables import (
     WorkbenchTablesError,
     _filled,
     _typed,
+    as_typed,
     check_tables,
     holds_output,
     index_order,
@@ -1401,6 +1402,73 @@ def test_the_sample_sends_every_row_an_index_of_values_gives_once_anything_else_
     assert sample_quote(spec) == {}
     assert quote_request(spec, {}) == {}
     assert quote_request(spec, {"coverage": [{"peril": "WD", "limit": "9"}]}) == {}
+
+
+def test_a_request_typed_again_is_what_its_sheets_would_send_of_it() -> None:
+    """Whatever it holds, to the last digit; but nothing they would hide, and its numbered rows
+    from 1."""
+    ticked = {"conditions": [{"table": "policy", "column": "bi_cover", "op": "ticked"}]}
+    spec = form(
+        {
+            "name": "policy",
+            "rows": "one",
+            "inputs": [
+                column("bi_cover", "bool"),
+                column("assured"),
+                column("limit", "float"),
+                column("crew", "int"),
+                column("built", "date"),
+            ],
+        },
+        {"name": "interruption", "rows": "one", "inputs": [column("bi_limit", "float")]},
+        {
+            "name": "equipment",
+            "rows": "many",
+            "inputs": [
+                {**column("line", "int"), "index": "numbered"},
+                column("item"),
+                column("value", "float"),
+            ],
+        },
+        pages=[
+            {
+                "id": "p_main",
+                "title": "Main",
+                "width": 1280,
+                "sections": [section("s_main", widget("w_box", "collection", "policy.bi_cover"))],
+            },
+            {
+                "id": "p_bi",
+                "title": "Interruption",
+                "show_when": ticked,
+                "width": 1280,
+                "sections": [section("s_bi", widget("w", "collection", "interruption.bi_limit"))],
+            },
+        ],
+    )
+    request = {
+        "policy": {
+            "bi_cover": True,
+            "assured": "007, Leith",
+            "limit": 0.1 + 0.2,
+            "crew": 2**60 + 1,
+            "built": "1987-02-28",
+        },
+        "interruption": {"bi_limit": 1e21},
+        "equipment": [
+            {"line": 1, "item": "Winch", "value": -1e-7},
+            {"line": 2, "item": "Crane", "value": 1234567.89},
+        ],
+    }
+    assert as_typed(spec, request) == request
+
+    changed = copy.deepcopy(request)
+    changed["policy"]["bi_cover"] = False
+    changed["equipment"] = [{**row, "line": row["line"] * 3} for row in changed["equipment"]]
+    assert as_typed(spec, changed) == {
+        "policy": changed["policy"],
+        "equipment": request["equipment"],
+    }
 
 
 def test_a_value_in_a_column_the_sheets_hide_is_left_out_of_the_sample() -> None:

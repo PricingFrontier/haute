@@ -13,9 +13,10 @@ from hypothesis import strategies as st
 
 from haute._workbench_charge import (
     Amounts,
+    Change,
     Charges,
     Dates,
-    OldPremium,
+    FullTerm,
     Period,
     TermCharge,
     cancellation_charges,
@@ -52,7 +53,8 @@ def mta(
     override: float | None = None,
     places: int = 2,
 ) -> Charges:
-    return mta_charges(new, OldPremium(old), Dates(period, on), places, fee=fee, override=override)
+    change = Change(FullTerm(old), FullTerm(new))
+    return mta_charges(change, Dates(period, on), places, fee=fee, override=override)
 
 
 def cancellation(
@@ -309,17 +311,17 @@ class TestWhatIsNotKnown:
         assert cancellation(term).fee.charged == 0
 
     def test_an_old_version_that_cannot_be_priced_leaves_the_premium_to_be_typed(self) -> None:
-        old = OldPremium(failed="the rate table has no 2025 rates")
+        change = Change(FullTerm(failed="the rate table has no 2025 rates"), FullTerm(100))
         dates = Dates(YEAR, CHANGED)
-        worked = mta_charges(100, old, dates, 2, fee=25)
-        assert (worked.premium.why, worked.fee.charged) == (old.failed, 25)
+        worked = mta_charges(change, dates, 2, fee=25)
+        assert (worked.premium.why, worked.fee.charged) == (change.before.failed, 25)
         assert worked.total is None
-        assert mta_charges(100, old, dates, 2, fee=25, override=60).total == 85
+        assert mta_charges(change, dates, 2, fee=25, override=60).total == 85
         assert mta(100, None).premium.why == "the pipeline gave the old details no value for it"
 
     def test_a_change_with_no_day_to_take_effect_leaves_the_premium_to_be_typed(self) -> None:
         undated = "it has no effective date"
-        worked = mta_charges(100, OldPremium(80), undated, 2, fee=25)
+        worked = mta_charges(Change(FullTerm(80), FullTerm(100)), undated, 2, fee=25)
         assert (worked.premium.why, charged(worked)) == (undated, (None, 25))
         term = [term_charge(new_quote(100, 10), CHANGED)]
         worked = cancellation_charges(term, undated, 2, fee=50, refund_fees=True)

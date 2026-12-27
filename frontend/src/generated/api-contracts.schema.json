@@ -2210,6 +2210,49 @@
       "title": "ChargeLine",
       "type": "object"
     },
+    "ChargePart": {
+      "additionalProperties": false,
+      "description": "What the premium of an MTA dated before others charges from one day on.",
+      "properties": {
+        "after": {
+          "title": "After",
+          "type": "number"
+        },
+        "before": {
+          "title": "Before",
+          "type": "number"
+        },
+        "charged": {
+          "title": "Charged",
+          "type": "number"
+        },
+        "from": {
+          "maxLength": 10,
+          "title": "From",
+          "type": "string"
+        },
+        "option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Option"
+        }
+      },
+      "required": [
+        "option",
+        "from",
+        "before",
+        "after",
+        "charged"
+      ],
+      "title": "ChargePart",
+      "type": "object"
+    },
     "ChargedAmounts": {
       "additionalProperties": false,
       "description": "What an entry charges, by the names of the columns of ``transaction_details`` that hold it\n(:data:`haute._workbench_transaction.WORKED_OUT`), each None where it is not known: what a page\nsends back of an :class:`EntryCharge` it showed.",
@@ -5287,6 +5330,13 @@
             }
           ]
         },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/ChargePart"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
         "premium": {
           "$ref": "#/$defs/ChargeLine"
         },
@@ -5364,6 +5414,7 @@
         "days",
         "days_left",
         "premium",
+        "parts",
         "premium_override",
         "reason",
         "fee",
@@ -26662,7 +26713,7 @@
     },
     "TermEntry": {
       "additionalProperties": false,
-      "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it.",
+      "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from.",
       "properties": {
         "fee_charged": {
           "anyOf": [
@@ -26707,7 +26758,7 @@
     },
     "TermEntryOutput": {
       "additionalProperties": false,
-      "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it.",
+      "description": "What one bound or actioned entry of a policy's term charged, as a request's\n:data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from.",
       "properties": {
         "fee_charged": {
           "anyOf": [
@@ -29772,6 +29823,42 @@
       "title": "WorkbenchAppImportRequest",
       "type": "object"
     },
+    "WorkbenchAppMadeVersion": {
+      "additionalProperties": false,
+      "description": "A version of a policy's term as a request carries it, its tables bounded.",
+      "properties": {
+        "from": {
+          "maxLength": 10,
+          "title": "From",
+          "type": "string"
+        },
+        "inputs": {
+          "additionalProperties": true,
+          "maxProperties": 10000,
+          "propertyNames": {
+            "maxLength": 512
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "option": {
+          "title": "Option",
+          "type": "integer"
+        },
+        "overridden": {
+          "title": "Overridden",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "option",
+        "from",
+        "overridden",
+        "inputs"
+      ],
+      "title": "WorkbenchAppMadeVersion",
+      "type": "object"
+    },
     "WorkbenchAppPeopleResponse": {
       "description": "Everyone a quote is with, or was made, saved or changed by: those a quote can be\nassigned to without typing a name.",
       "properties": {
@@ -30783,7 +30870,7 @@
       "type": "object"
     },
     "WorkbenchAppPreviousVersion": {
-      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's\nunder its name, the first day a change of it can take effect on, and what each entry of its\nterm charged. Its whole numbers are as they are, so it is read by no browser.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's\nunder its name, the first day a change of it can take effect on, and what each entry of its\nterm charged, with every version of the term for an MTA dated before one of them. Its whole\nnumbers are as they are, so it is read by no browser.",
       "properties": {
         "charges": {
           "items": {
@@ -30814,6 +30901,14 @@
           },
           "title": "Inputs",
           "type": "object"
+        },
+        "versions": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppMadeVersion"
+          },
+          "maxItems": 10000,
+          "title": "Versions",
+          "type": "array"
         }
       },
       "required": [

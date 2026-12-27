@@ -101,7 +101,7 @@ WHERE d.stage IN ('bound', 'actioned')
   );
 ```
 
-A term's changes are made in the order of their dates, so the one in force is the highest option to have started in the newest term to have begun. A policy is not in force on the day its cancellation takes effect. If your project's [**Cover ends**](../../building-the-workbench/schema.md#when-cover-ends) is **Start of the day**, it is not in force on its expiry date either: write `d.expiry_date > '2026-08-08'` in place of `d.expiry_date >= '2026-08-08'`. Join your other tables on the reference and **quote_option** to read what the policy covered that day.
+The one in force is the highest option to have started in the newest term to have begun. An MTA [made out of order](../../building-the-workbench/mtas-and-cancellations.md#mtas-made-out-of-order) holds what the later-dated one changed too, so between the two dates it shows that change early. A policy is not in force on the day its cancellation takes effect. If your project's [**Cover ends**](../../building-the-workbench/schema.md#when-cover-ends) is **Start of the day**, it is not in force on its expiry date either: write `d.expiry_date > '2026-08-08'` in place of `d.expiry_date >= '2026-08-08'`. Join your other tables on the reference and **quote_option** to read what the policy covered that day.
 
 What each term of a policy has cost in all is the sum of what its bound quote and its actioned changes each charged:
 
@@ -121,6 +121,8 @@ GROUP BY d.quote_reference, COALESCE(d.term, 1);
 
 - **full_term_premium** is what the policy costs from inception to expiry, as the quote or MTA leaves it. Adding these up counts the same cover more than once.
 - **premium_charged** is what that quote, MTA or cancellation charged, negative for a refund. Added up over the bound quote and its actioned changes, it is the policy's written premium. **total_charged** is the same with the fees.
+
+An MTA made out of order charges some of its premium from the date of the later one. The `parts` in the **charge** of its last save, in `haute_activity`, hold each amount with the day it runs from.
 
 Everything charged or refunded from a day in 2026:
 

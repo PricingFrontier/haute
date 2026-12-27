@@ -15,6 +15,7 @@ from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import ExecutionProfile
 from haute._workbench_change import (
     ChargeLine,
+    Priced,
     Worked,
     charged_amounts,
     compare_rates,
@@ -22,6 +23,7 @@ from haute._workbench_change import (
     price_entry,
     work_out,
 )
+from haute._workbench_charge import FullTerm
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_input import WorkbenchInputError
 from haute._workbench_tables import quote_request
@@ -180,7 +182,8 @@ def worked(
 ) -> Worked:
     entry = entry_of(form, request)
     priced = price_entry(entry, price, said)
-    return work_out(entry, priced, compare_rates(entry, price, said) if compared else None)
+    other = compare_rates(entry, price, said, later=priced.later) if compared else None
+    return work_out(entry, priced, other)
 
 
 def shown(line: ChargeLine) -> tuple[float | None, ...]:
@@ -270,7 +273,7 @@ class TestWhatIsAsked:
     def test_nothing_is_compared_where_there_are_no_other_rates(self, on: str | None) -> None:
         entry = entry_of(FORM, mta(FERRY, on=on))
         assert entry.compared is None
-        assert compare_rates(entry, rated, said) is None
+        assert compare_rates(entry, rated, said, later=()) is None
 
     def test_a_cancellation_and_a_new_quote_are_priced_never_and_once(self) -> None:
         asked: list[Mapping[str, Any]] = []
@@ -475,6 +478,165 @@ class TestTheExamples:
         )
         assert refunded() is None
         assert "must be from 8 August 2026" in (worked(made).answer.premium.why or "")
+
+
+#: A day before the MTA from 8 August, and the 183 days of the 365 left of the policy then.
+EARLIER = "2026-07-02"
+OSLO = [{"voyage": 1, "port": "Oslo", "days": 9}]
+
+
+def dearer(request: Mapping[str, Any]) -> dict[str, Any]:
+    """:func:`rated`, a tenth dearer with a voyage to Oslo."""
+    answered = rated(request)
+    if any(voyage["port"] == "Oslo" for voyage in request.get("voyages", [])):
+        amounts = answered["transaction_details"]
+        amounts["full_term_premium"] = round(amounts["full_term_premium"] * 1.1, 2)
+    return answered
+
+
+def before_another(*, overridden: bool = False, **typed: Any) -> dict[str, Any]:
+    """An MTA from 2 July of the policy as one from 8 August, at that day's rates, left it with a
+    second tug: it adds the voyage to Oslo, so from August the tug is dearer too."""
+    bound = version(FERRY, TUG)["inputs"]
+    second = version(FERRY, TUG, SECOND_TUG)["inputs"]
+    second["quote_details"]["quote_option"] = 2
+    second["transaction_details"] = {
+        "transaction_type": "mta",
+        "effective_date": CHANGED,
+        "rates_basis": "Effective date",
+        "rating_date": CHANGED,
+    }
+    previous = {
+        "inputs": second,
+        "charges": [
+            BOUND,
+            {"option": 2, "from": CHANGED, "premium_charged": 1320, "fee_charged": 25},
+        ],
+        "versions": [
+            {"option": 1, "from": "2026-01-01", "overridden": False, "inputs": bound},
+            {"option": 2, "from": CHANGED, "overridden": overridden, "inputs": second},
+        ],
+    }
+    made = mta(FERRY, TUG, SECOND_TUG, on=EARLIER, previous=previous, voyages=OSLO, **typed)
+    made["quote_details"]["quote_option"] = 3
+    return made
+
+
+class TestAnMtaDatedBeforeAnother:
+    """The sums in whatever order several are made are the store's (tests/test_quote_book_order.py),
+    and the policy on each of their days ``tests/test_workbench_versions.py``'s."""
+
+    def test_it_is_priced_on_its_own_day_and_the_later_one_without_it_and_beside_it(self) -> None:
+        asked: list[tuple[int, int, int, str]] = []
+
+        def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
+            assert "haute_previous" not in request
+            option = request["quote_details"]["quote_option"]
+            day = request["transaction_details"]["rating_date"]
+            asked.append((option, len(request["vessels"]), len(request.get("voyages", [])), day))
+            return dearer(request)
+
+        answer = worked(before_another(), price).answer
+
+        inception = "2026-01-01"
+        assert asked == [
+            # The policy as it now stands, and as it stood.
+            (3, 3, 1, inception),
+            (3, 3, 0, inception),
+            # On its own day, before there was a second tug.
+            (3, 2, 0, inception),
+            (3, 2, 1, inception),
+            # The later one as it was made, then with this one made first, on its own rates.
+            (2, 2, 0, CHANGED),
+            (2, 3, 0, CHANGED),
+            (2, 2, 1, CHANGED),
+            (2, 3, 1, CHANGED),
+            # And at the rates it is not at, only its own.
+            (3, 2, 0, EARLIER),
+            (3, 2, 1, EARLIER),
+        ]
+        own, moved = round(1200 * 183 / 365, 2), round(330 * 146 / 365, 2)
+        assert shown(answer.premium) == (15000, 16500, own + moved, own + moved)
+        assert [part.model_dump(mode="json") for part in answer.parts] == [
+            {"option": None, "from": EARLIER, "before": 12000, "after": 13200, "charged": own},
+            {"option": 2, "from": CHANGED, "before": 3300, "after": 3630, "charged": moved},
+        ]
+        assert answer.total == own + moved + 25
+        assert answer.other is not None
+        assert answer.other.total == round(1320 * 183 / 365, 2) + moved + 25
+
+    def test_one_dated_the_day_the_other_is_was_made_after_it_and_moves_nothing(self) -> None:
+        asked: list[int] = []
+
+        def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
+            asked.append(request["quote_details"]["quote_option"])
+            return dearer(request)
+
+        request = before_another()
+        request["transaction_details"]["effective_date"] = CHANGED
+        answer = worked(request, price).answer
+
+        # As the policy now stands and as it stood, on the rates of each day.
+        assert asked == [3] * 4
+        assert (shown(answer.premium), answer.parts) == ((15000, 16500, 600, 600), [])
+
+    def test_the_later_ones_premium_typed_over_stays_as_it_was_agreed(self) -> None:
+        asked: list[Mapping[str, Any]] = []
+
+        def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
+            asked.append(request)
+            return dearer(request)
+
+        answer = worked(before_another(overridden=True), price).answer
+
+        assert {request["quote_details"]["quote_option"] for request in asked} == {3}
+        # All of it runs from its own day, so there is nothing to say of what it is made of.
+        assert (answer.premium.charged, answer.parts) == (round(1200 * 183 / 365, 2), [])
+
+    def test_one_typed_over_it_is_charged_in_place_of_all_of_it(self) -> None:
+        amounts = {"premium_override": 50, "override_reason": "Agreed"}
+        answer = worked(before_another(amounts=amounts), dearer).answer
+        assert (answer.premium.worked_out, answer.premium.charged) == (733.64, 50)
+
+    def test_a_later_one_that_cannot_be_priced_again_is_named_and_the_premium_typed(self) -> None:
+        def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
+            if request["transaction_details"]["rating_date"] == CHANGED and "voyages" in request:
+                raise ValueError("Oslo has no rate in August")
+            return dearer(request)
+
+        answer = worked(before_another(), price).answer
+
+        assert shown(answer.premium) == (15000, 16500, None, None)
+        assert answer.premium.why == "ABC-1/2: Oslo has no rate in August"
+        assert (answer.parts, answer.total) == ([], None)
+        assert answer.other is not None
+        assert (answer.other.total, answer.other.why) == (None, answer.premium.why)
+        typed = {"premium_override": 50, "override_reason": "Agreed"}
+        assert worked(before_another(amounts=typed), price).answer.total == 75
+
+    def test_a_machine_too_busy_for_any_of_it_refuses_the_whole(self) -> None:
+        def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
+            if request["transaction_details"]["rating_date"] == CHANGED:
+                raise busy()
+            return dearer(request)
+
+        with pytest.raises(ExecutionAdmissionError):
+            worked(before_another(), price)
+
+    def test_it_is_never_charged_as_though_no_other_were_dated_after_it(self) -> None:
+        """Neither by a request without the versions it is priced on, nor from a pricing that
+        left the later one out."""
+        request = before_another()
+        entry = entry_of(FORM, request)
+        with pytest.raises(ValueError, match="priced without them"):
+            work_out(entry, Priced(dearer(entry.request), FullTerm(15000)))
+
+        del request["haute_previous"]["versions"]
+        with pytest.raises(WorkbenchInputError, match="haute_previous.versions is not given"):
+            entry_of(FORM, request)
+        # From the day the other does or after, it is made in order and needs none.
+        request["transaction_details"]["effective_date"] = CHANGED
+        assert shown(worked(request, dearer).answer.premium) == (15000, 16500, 600, 600)
 
 
 class TestWhatCannotBeWorkedOut:

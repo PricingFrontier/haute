@@ -137,5 +137,71 @@
     "other": null,
     "changed": [],
     "notices": []
+  },
+  "mta_dated_before_another": {
+    "kind": "mta",
+    "rates_basis": "Inception",
+    "rating_date": "2026-01-01",
+    "days": 365,
+    "days_left": 183,
+    "premium": {
+      "before": 15000.0,
+      "after": 16500.0,
+      "worked_out": 733.64,
+      "why": null,
+      "charged": 733.64
+    },
+    "parts": [
+      {
+        "option": null,
+        "from": "2026-07-02",
+        "before": 12000.0,
+        "after": 13200.0,
+        "charged": 601.64
+      },
+      {
+        "option": 2,
+        "from": "2026-08-08",
+        "before": 3300.0,
+        "after": 3630.0,
+        "charged": 132.0
+      }
+    ],
+    "premium_override": null,
+    "reason": null,
+    "fee": {
+      "before": null,
+      "after": 25.0,
+      "worked_out": 25.0,
+      "why": null,
+      "charged": 25.0
+    },
+    "total": 758.64,
+    "term": [
+      {
+        "option": 1,
+        "from": "2026-01-01",
+        "premium_charged": 12000.0,
+        "fee_charged": 100.0
+      },
+      {
+        "option": 2,
+        "from": "2026-08-08",
+        "premium_charged": 1320.0,
+        "fee_charged": 25.0
+      }
+    ],
+    "other": null,
+    "changed": [
+      {
+        "table": "voyages",
+        "row": "1",
+        "change": "added",
+        "column": null,
+        "before": null,
+        "after": null
+      }
+    ],
+    "notices": []
   }
 }

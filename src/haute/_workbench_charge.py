@@ -2,10 +2,12 @@
 
 A new quote or a renewal charges the premium and the fee it is priced at. An MTA charges the
 difference between the version it changes and itself, each priced for the full term, for the days
-left, and its own fee whole. A cancellation refunds of each premium the term was charged the
-share of its own days that is still unused, and the fees where they are refunded, and charges its
-own fee beside them. What is typed over the premium worked out is charged in its place. A charge
-is signed: a refund is a negative one.
+left, and its own fee whole; one dated before MTAs already made charges too what it moves the
+charge of each of those by, so that a term costs the same in whatever order they are made. A
+cancellation refunds of each premium the term was charged the share of its own days that is still
+unused, and the fees where they are refunded, and charges its own fee beside them. What is typed
+over the premium worked out is charged in its place. A charge is signed: a refund is a negative
+one.
 
 Every amount here is already rounded, as it entered ``transaction_details``
 (:func:`rounded_amount`); a sum is made on exact fractions of the numbers as they are written,
@@ -113,12 +115,33 @@ class Dates:
 
 
 @dataclass(frozen=True, slots=True)
-class OldPremium:
-    """What the version an MTA changes prices at for the full term, on the MTA's rates, or why it
-    could not be priced, in words."""
+class FullTerm:
+    """What a version of a policy prices at for the full term, or why it could not be priced, in
+    words."""
 
     amount: float | None = None
     failed: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    """What an MTA changes: the policy before it and after it, each priced on the MTA's rates."""
+
+    before: FullTerm
+    after: FullTerm
+
+
+@dataclass(frozen=True, slots=True)
+class LaterMta:
+    """An MTA already made that takes effect after the one being charged."""
+
+    option: int
+    #: It as a message names it, "ABC-1/2".
+    label: str
+    effective: date
+    #: What it changes without the one being charged, and with that made before it.
+    without: Change
+    beside: Change
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +176,9 @@ class Charges:
     premium: Line
     fee: Line
     places: int
+    #: What the premium of an MTA dated before others is worked out from: what it charges by
+    #: itself, then what it moves each of theirs by. None on any other, nor where it is not known.
+    parts: tuple[float, ...] = ()
 
     @property
     def total(self) -> float | None:
@@ -170,22 +196,30 @@ def quote_charges(priced: Amounts, places: int) -> Charges:
 
 
 def mta_charges(
-    new: float | None,
-    old: OldPremium,
+    change: Change,
     dates: Dates | str,
     places: int,
     *,
+    later: Sequence[LaterMta] = (),
     fee: float | None = None,
     override: float | None = None,
 ) -> Charges:
-    """What an MTA charges: the difference between the *new* premium for the full term and the
-    *old* one's, for the days left, or *override* typed over it, and the *fee* typed on it.
-    *dates* are the days it is worked out by, or why there are none, in words: a date is missing,
-    or is one the change cannot take effect on."""
-    worked, why = _difference(new, old, dates, places)
+    """What an MTA charges: the difference its *change* makes to the premium for the full term, for
+    the days left, and what it moves the charge of each *later* one by, or *override* typed over
+    both; and the *fee* typed on it. *dates* are the days it is worked out by, or why there are
+    none, in words: a date is missing, or is one the change cannot take effect on."""
+    worked = [_difference(change, dates, places)]
+    if isinstance(dates, Dates):
+        worked += [_moved(each, dates.period, places) for each in later]
+    why = next((said for _, said in worked if said is not None), None)
+    parts = tuple(part for part, _ in worked if part is not None)
+    premium = summed(parts) if why is None else None
     own = _finite(fee) or 0.0
     return Charges(
-        Line(worked, why, worked if override is None else override), Line(own, None, own), places
+        Line(premium, why, premium if override is None else override),
+        Line(own, None, own),
+        places,
+        parts=parts if later and why is None else (),
     )
 
 
@@ -242,19 +276,29 @@ def _filled(amount: float | None) -> Line:
     return Line(held, _UNPRICED if held is None else None, held)
 
 
-def _difference(
-    new: float | None, old: OldPremium, dates: Dates | str, places: int
-) -> tuple[float | None, str | None]:
-    """The difference an MTA makes for the days left, or why it cannot be worked out."""
-    after, before = _finite(new), _finite(old.amount)
+def _difference(change: Change, dates: Dates | str, places: int) -> tuple[float | None, str | None]:
+    """The difference a *change* makes for the days left, or why it cannot be worked out."""
+    after, before = _finite(change.after.amount), _finite(change.before.amount)
     if after is None:
-        return None, _UNPRICED
+        return None, change.after.failed or _UNPRICED
     if isinstance(dates, str):
         return None, dates
     if before is None:
-        return None, old.failed or "the pipeline gave the old details no value for it"
+        return None, (change.before.failed or "the pipeline gave the old details no value for it")
     left = Fraction(dates.left, dates.period.days)
     return _rounded((_exact(after) - _exact(before)) * left, places), None
+
+
+def _moved(later: LaterMta, period: Period, places: int) -> tuple[float | None, str | None]:
+    """What an MTA made before it moves the charge of a *later* one by, or why that cannot be worked
+    out."""
+    charged: list[Fraction] = []
+    for change in (later.beside, later.without):
+        amount, why = _difference(change, Dates(period, later.effective), places)
+        if amount is None:
+            return None, f"{later.label}: {why}"
+        charged.append(_exact(amount))
+    return float(charged[0] - charged[1]), None
 
 
 def _unused(effective: date, dates: Dates) -> Fraction:

@@ -20,7 +20,8 @@ from haute._quote_store import (
     QuoteBook,
     Source,
 )
-from haute._workbench_charge import OldPremium
+from haute._workbench_change import Priced
+from haute._workbench_charge import FullTerm
 from tests._store_servers import Target
 from tests.test_quote_book import (
     AMOUNTS,
@@ -91,7 +92,7 @@ def sold(book: QuoteBook, premium: float = 10_000) -> Any:
 def adjusted(book: QuoteBook, version: Any, premium: float, old: float, **details: Any) -> Any:
     """An MTA of *version* saved at *premium*, what it changes pricing at *old*."""
     made = change(book, version, **details)
-    return priced(book, made, premium, old=OldPremium(old), values=change_values(**details))
+    return priced(book, made, premium, old=FullTerm(old), values=change_values(**details))
 
 
 def test_each_step_of_a_quote_is_a_row_which_its_saves_write_over(book: QuoteBook) -> None:
@@ -200,7 +201,7 @@ def repriced(book: QuoteBook, quote: Any, premium: float, way: Any) -> Any:
 
     def at(amount: float) -> PricedOutputs:
         amounts = {**AMOUNTS, "full_term_premium": amount}
-        return PricedOutputs(RELEASE, {**document(), "transaction_details": amounts})
+        return PricedOutputs(RELEASE, Priced({**document(), "transaction_details": amounts}))
 
     values = sheets(book, quote)
     values["policy"][0]["region"] = f"south {quote.version}"
@@ -279,7 +280,7 @@ def test_an_mta_undone_is_at_quote_again_and_charges_what_it_is_saved_to(book: Q
     day = {"effective_date": "2027-08-08"}
     done = action(book, adjusted(book, bound, 12_000, 10_000, **day))
     quote = undo(book, done, reason="Wrong day")
-    priced(book, quote, 13_000, old=OldPremium(10_000), values=change_values(**day))
+    priced(book, quote, 13_000, old=FullTerm(10_000), values=change_values(**day))
 
     assert said(book, 2) == [
         ("quote", "created", (12_000, 2_000), (10_800, 800)),

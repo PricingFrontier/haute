@@ -1,10 +1,11 @@
 /**
  * The charge panel of an MTA or a cancellation (specs/workbench), in the underwriter app and in
  * Preview alike, above the sheets and part of none: when the change takes effect, an MTA's rates
- * with what each charges in all, a line for the premium and for the fees, the total, why the
- * premium is typed over, what an MTA changed, and what the underwriter is told of it. Its boxes are the cells of
- * `transaction_details`, which a sheet may hold too, and take typing when the
- * sheets do; what is worked out is dimmed while it is for other values, as a price is.
+ * with what each charges in all, a line for the premium, with one under it for each day an MTA
+ * dated before others charges it from, and for the fees, the total, why the premium is typed
+ * over, what an MTA changed, and what the underwriter is told of it. Its boxes are the cells of
+ * `transaction_details`, which a sheet may hold too, and take typing when the sheets do; what is
+ * worked out is dimmed while it is for other values, as a price is.
  */
 import type { ReactNode } from "react"
 import type { EntryCharge, FormSpec, SchemaColumn, SchemaTable } from "../api/types"
@@ -12,7 +13,8 @@ import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
 import { changedText } from "../utils/changeWords"
-import { chargeRows, turned, turnedText, type ChargeRow } from "../utils/chargeRows"
+import { chargeRows, turned, turnedText, type ChargePart, type ChargeRow } from "../utils/chargeRows"
+import { dayText } from "../utils/isoDate"
 import type { PolicyChange } from "../utils/policyChange"
 import { ENTRY_DETAILS, RATES_BASES, tableColumns, transactionType, type RatesBasis } from "../utils/quoteIdentity"
 import { cellKey } from "../utils/sheetValues"
@@ -81,11 +83,8 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
       />
     )
   }
-  const boxes: Record<ChargeRow["of"], ReactNode> = {
-    premium: box(fieldOf(table, PREMIUM_OVERRIDE), { refund: refunds }),
-    fee: box(fieldOf(table, FEE)),
-    "fee-refunded": null,
-  }
+  const boxOf = (of: ChargeRow["of"]): ReactNode =>
+    of === "premium" ? box(fieldOf(table, PREMIUM_OVERRIDE), { refund: refunds }) : of === "fee" ? box(fieldOf(table, FEE)) : null
   const field = (found: Fillable, width: string) => (
     <Labelled label={<FieldLabel found={found} />} width={width}>
       {box(found)}
@@ -167,8 +166,8 @@ function Panel({ form, change, values }: PanelProps & { values: SheetValues }) {
           </thead>
           <tbody>
             {chargeRows(change, charge).map((row) => (
-              <Line key={row.of} row={row} table={table} refunds={refunds} stale={stale}>
-                {boxes[row.of]}
+              <Line key={rowId(row)} row={row} table={table} refunds={refunds} stale={stale}>
+                {boxOf(row.of)}
               </Line>
             ))}
             <Total charge={charge} table={table} refunds={refunds} stale={stale} />
@@ -238,15 +237,22 @@ function Rates({
   )
 }
 
+/** What tells a line from the panel's others. */
+const rowId = ({ of }: ChargeRow): string => (typeof of === "string" ? of : `part-${of.option ?? "own"}`)
+
+/** What a part of the premium is called: the day it runs from, after the later MTA whose charge it moves. */
+const partLabel = ({ option, from }: ChargePart): string => (option === null ? `From ${dayText(from)}` : `Option ${option}, from ${dayText(from)}`)
+
 /** A line: what it was, what it is, what it comes to, and its box, its children; and why it could not be worked out while nothing is typed over it. */
 function Line({ row, table, refunds, stale, children }: { row: ChargeRow; table: SchemaTable; refunds: boolean; stale: boolean; children: ReactNode }) {
-  const found = fieldOf(table, row.of === "premium" ? FULL_TERM_PREMIUM : FEE)
+  const part = typeof row.of === "string" ? null : row.of
+  const found = fieldOf(table, row.of === "premium" || part !== null ? FULL_TERM_PREMIUM : FEE)
   const dim = { opacity: stale ? 0.5 : 1 }
   return (
-    <tr data-testid={`charge-${row.of}`} style={{ borderTop: "1px solid var(--border)" }}>
-      <th scope="row" className="py-1 pr-2 text-left font-normal">
+    <tr data-testid={`charge-${rowId(row)}`} style={part === null ? { borderTop: "1px solid var(--border)" } : MUTED}>
+      <th scope="row" className={`text-left font-normal ${part === null ? "py-1 pr-2" : "pl-3 pr-2"}`} style={part === null ? undefined : dim}>
         {/* What a cancellation gives back of the premium is no full-term one. */}
-        {refunds && row.of === "premium" ? "Return premium" : row.of === "fee-refunded" ? `${fieldLabel(found)} refunded` : fieldLabel(found)}
+        {part !== null ? partLabel(part) : refunds && row.of === "premium" ? "Return premium" : row.of === "fee-refunded" ? `${fieldLabel(found)} refunded` : fieldLabel(found)}
         {row.why !== null && (
           <span className="block text-[11px]" style={{ ...WARNING, ...dim }}>
             Could not be worked out: {row.why}
@@ -254,11 +260,11 @@ function Line({ row, table, refunds, stale, children }: { row: ChargeRow; table:
         )}
       </th>
       {row.held.map((amount, at) => (
-        <td key={at} className={AMOUNT} style={{ color: "var(--text-secondary)", ...dim }}>
+        <td key={at} className={AMOUNT} style={{ ...(part === null ? { color: "var(--text-secondary)" } : {}), ...dim }}>
           {amount === undefined ? "" : shown(amount, found)}
         </td>
       ))}
-      <td className={AMOUNT} style={dim} data-testid={`charged-${row.of}`}>
+      <td className={AMOUNT} style={dim} data-testid={`charged-${rowId(row)}`}>
         {shown(row.comes, found)}
       </td>
       <td className="py-0.5 pl-2">{children}</td>

@@ -72,6 +72,7 @@ export const charging = (premium: number | null, kind: EntryCharge["kind"] = "qu
   total: premium,
   reason: null,
   term: [],
+  parts: [],
   other: null,
   changed: [],
   notices: [],

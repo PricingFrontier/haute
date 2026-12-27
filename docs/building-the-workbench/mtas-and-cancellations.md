@@ -161,6 +161,25 @@ The choice reaches your pipeline as **rating_date** in `transaction_details`. It
 - **Look rates up by `rating_date`**, never by today's date. If the pipeline takes no notice of it, both choices charge the same.
 - **Keep the old rates in the pipeline** while a policy sold on them can still change, and with them any model or logic that has changed since. Choose between the versions by the rating date, as `rates_in_force` does.
 
+## MTAs made out of order
+
+An MTA can take effect before one already made. Say the insured tells you in October of a change from June, and the policy has already had an MTA from September. The underwriter types the change on the policy as it now stands, and nothing already made is changed.
+
+Haute charges what brings the policy to the premium it would have if the MTAs had been made in the order of their dates. So the policy costs the same whichever was made first, and refunds the same if it is cancelled.
+
+For example, a policy for 2027 costs 10,000. An MTA adds a tug from 1 September, worth 5,000 for the full term, and charges 1,671.23. The next raises the limit from 1 June, which makes the whole policy 10% dearer:
+
+| | Full term before | Full term after | Charged |
+|---|---:|---:|---:|
+| From 1 June | 10,000 | 11,000 | 586.30 |
+| The tug, from 1 September | 5,000 | 5,500 | 167.13 |
+| The MTA | 15,000 | 16,500 | 753.43 |
+
+The higher limit is charged on the tug only from 1 September, when the policy starts to cover it.
+
+- **Each later MTA is priced again** on the rates it was made at. One whose premium was typed over keeps that premium.
+- **What is typed last holds** from its MTA's date to the expiry date, over anything a later-dated MTA put in the same box. To go back to that from its own date, make another MTA from then.
+
 ## Levies, commission and other fees
 
 Haute charges one premium and one fee. Put any other amount inside one of them:
@@ -182,6 +201,9 @@ Its line in the app says **Could not be worked out**, with the reason, and the c
 |---|---|---|
 | An error from your pipeline | The policy as it was before the MTA can't be priced any more: the pipeline has dropped its rates, or refuses a value it used to take | Type the premium under **Override**, with a reason |
 | "ABC-1/1 holds no amounts" | Haute has no charges for that quote or MTA, so it can't work out a refund of them | Type the premium under **Override**, with a reason. To refund its fees as well, untick **Refund fees** and type them under **Fee**, below 0 |
+| "ABC-1/2: " and an error from your pipeline | The MTA is [dated before](#mtas-made-out-of-order) that one, which can't be priced again | Type the premium under **Override**, with a reason |
+| "which rows of vessels an MTA changed cannot be told apart" | The MTA is dated before another, and Haute can't tell which rows of a **Numbered** table one of them changed, so it doesn't know what the policy covered that day | Type the premium under **Override**, with a reason |
+| "the policy held perils row 2 (War) before, which the form no longer allows" | The MTA is dated before another, and on that day the policy held a value your schema has dropped since | Type the premium under **Override**, with a reason |
 | "The pipeline gave it no value" | The pipeline left **full_term_premium** empty for the MTA itself | Correct the details, or the pipeline, and price it again. An override doesn't stand in for it |
 
 ## What the underwriter is warned of

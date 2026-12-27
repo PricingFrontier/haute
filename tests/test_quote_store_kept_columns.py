@@ -23,6 +23,7 @@ from haute._quote_store import (
     open_book,
 )
 from haute._quote_store._rows import KEPT_KEY
+from haute._workbench_change import Priced
 from haute._workbench_form import FormSpec, OptionsSource
 from tests._store_servers import Target, backends, database
 from tests.test_quote_book import (
@@ -112,7 +113,7 @@ def before(store: Target) -> tuple[str, int]:
                 vehicles=_vehicles("100", "200", "300"),
                 policy=[{"region": "north", "drivers": "2", "telematics": True}],
             ),
-            priced=PricedOutputs(RELEASE, document()),
+            priced=PricedOutputs(RELEASE, Priced(document())),
             at=book.now(),
         )
     store.make(NEW, base=FORM)
@@ -127,7 +128,7 @@ def _save(book: QuoteBook, identity: tuple[str, int], rows: Any, *, priced: bool
         version=quote.version,
         actor=ANA,
         values=rows,
-        priced=PricedOutputs(RELEASE, document()) if priced else None,
+        priced=PricedOutputs(RELEASE, Priced(document())) if priced else None,
         at=book.now(),
     )
 

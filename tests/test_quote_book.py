@@ -38,7 +38,8 @@ from haute._quote_store import (
     open_book,
 )
 from haute._quote_store._store import run_again, writing
-from haute._workbench_charge import OldPremium
+from haute._workbench_change import Priced
+from haute._workbench_charge import FullTerm
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
 from haute._workbench_transaction import TRANSACTION_NAME
@@ -193,14 +194,14 @@ def save(
     *,
     priced: bool = True,
     by: str = ANA,
-    old: OldPremium | None = None,
+    old: FullTerm | None = None,
     **kwargs: Any,
 ) -> Any:
     """*quote* saved as the app saves it; the details an MTA changes price at the premium of
     :data:`AMOUNTS` unless *old* says otherwise."""
     kwargs.setdefault("values", values())
     if quote.kind == "mta" and old is None:
-        old = OldPremium(AMOUNTS["full_term_premium"])
+        old = FullTerm(AMOUNTS["full_term_premium"])
     return book.save(
         quote.reference,
         quote.option,
@@ -209,7 +210,8 @@ def save(
         actor=by,
         # What the pipeline answers of its amounts, unless the document says.
         priced=PricedOutputs(
-            RELEASE, {TRANSACTION_NAME: AMOUNTS, **kwargs.pop("document", document())}, old
+            RELEASE,
+            Priced({TRANSACTION_NAME: AMOUNTS, **kwargs.pop("document", document())}, old),
         )
         if priced
         else None,
@@ -1958,7 +1960,7 @@ def save_blocks(book: QuoteBook, document: dict[str, Any] | None) -> Any:
         operation=op(),
         version=quote.version,
         actor=ANA,
-        priced=None if document is None else PricedOutputs(RELEASE, document),
+        priced=None if document is None else PricedOutputs(RELEASE, Priced(document)),
         values=BLOCK_VALUES,
         at=book.now(),
     ).quote
@@ -2213,7 +2215,7 @@ def test_a_typed_index_keys_its_rows_and_they_reopen_in_its_order(
         version=quote.quote.version,
         actor=ANA,
         values=typed,
-        priced=PricedOutputs(RELEASE, document),
+        priced=PricedOutputs(RELEASE, Priced(document)),
         at=kinds.now(),
     )
 

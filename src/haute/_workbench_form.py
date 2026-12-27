@@ -1231,12 +1231,12 @@ Day = Annotated[
 
 class TermEntry(_Strict):
     """What one bound or actioned entry of a policy's term charged, as a request's
-    :data:`PREVIOUS_KEY` holds it."""
+    :data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from."""
 
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True, validate_by_name=True)
 
     option: int
-    #: The day it took effect, as ISO text: the inception on a new quote or a renewal.
+    #: The day the charge runs from, as ISO text: the inception on a new quote or a renewal.
     effective: Day = Field(alias="from")
     #: What it charged of the premium and in fees; None for both where its amounts do not count.
     premium_charged: float | None = None
@@ -1271,6 +1271,28 @@ class PreviousVersion(_Strict):
     @classmethod
     def _holds_what_a_browser_keeps(cls, value: dict[str, Any]) -> Any:
         return to_json_safe(value)
+
+
+class MadeVersion(_Strict):
+    """The policy as one bound or actioned entry of its term left it, as a request's
+    :data:`PREVIOUS_KEY` holds it for an MTA dated before one of them."""
+
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True, validate_by_name=True)
+
+    option: int
+    #: The day it took effect, as ISO text: the inception on a new quote or a renewal.
+    effective: Day = Field(alias="from")
+    #: Its premium is the one typed over what was worked out, which no MTA made since moves.
+    overridden: bool
+    inputs: dict[str, Any]
+
+
+class ChangedVersion(PreviousVersion):
+    """The version of the policy a change is priced on, as its request holds it: with every version
+    of the term, the one it changes the last, in the order they were made, where it is an MTA dated
+    before one of them, which is priced on each (``haute._workbench_change``)."""
+
+    versions: list[MadeVersion] = Field(default_factory=list)
 
 
 class HeldSample(_Strict):
@@ -1813,12 +1835,10 @@ def locked_inputs(
 
 def earliest_change(details: Mapping[str, Any]) -> str | None:
     """The earliest day, as ISO text, a change of the version of a policy whose details
-    (:func:`entry_details`) are *details* can take effect on: its inception, or its own effective
-    date when it is a change itself, so changes are dated in the order they are made. None for
-    one holding neither."""
-    days = [details.get("inception_date"), details.get("effective_date")]
-    held = [day.isoformat() if isinstance(day, date) else day for day in days if day]
-    return max(held, default=None)
+    (:func:`entry_details`) are *details* can take effect on: its inception. None for one holding
+    none."""
+    day = details.get("inception_date")
+    return (day.isoformat() if isinstance(day, date) else day) or None
 
 
 def rating_date(details: Mapping[str, Any]) -> str | None:

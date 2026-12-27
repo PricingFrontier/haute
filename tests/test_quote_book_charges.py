@@ -13,7 +13,8 @@ import pytest
 from structlog.testing import capture_logs
 
 from haute._quote_store import QuoteBook, QuoteNotReadyError, Source, open_book
-from haute._workbench_charge import OldPremium
+from haute._quote_store._history import read_parts
+from haute._workbench_charge import FullTerm
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
 from tests._workbench_helpers import documented_sql, entry_rows
@@ -192,7 +193,8 @@ def test_the_working_kept_names_the_haute_that_did_it_whichever_changed_the_quot
     assert (held["haute_version"], held["kind"]) == (book.haute_version, "cancellation")
 
 
-#: What the first release that binds keeps of a new quote, an MTA and a cancellation, as written.
+#: What the first release that binds keeps of a new quote, an MTA, a cancellation and an MTA dated
+#: before another, as written.
 KEPT = json.loads(
     (Path(__file__).parent / "fixtures" / "workbench" / "kept_charges.json").read_text("utf-8")
 )
@@ -226,6 +228,18 @@ def test_a_charge_kept_with_a_save_is_read_by_every_later_release(
 
     assert saved.charge is not None
     assert _within(KEPT[kind], saved.charge.model_dump(mode="json"))
+
+
+def test_the_days_a_premium_runs_from_are_read_whatever_else_a_release_kept_of_the_charge() -> None:
+    """A refund goes by them, so they are read by themselves."""
+    parts = KEPT["mta_dated_before_another"]["parts"]
+    kept = {"parts": [{**part, "later": 1} for part in parts], "premium": "of a later shape"}
+
+    read = read_parts(json.dumps(kept), "A-1/3")
+
+    assert read is not None
+    held = [(part.option, part.effective.isoformat(), part.charged) for part in read]
+    assert held == [(None, "2026-07-02", 601.64), (2, "2026-08-08", 132.0)]
 
 
 def test_a_charge_is_read_for_what_this_release_knows_and_one_it_cannot_read_is_logged(
@@ -342,7 +356,7 @@ def _price(book: QuoteBook, quote: Any, old: Any = 1000.1, **priced: Any) -> Any
     typed = priced.pop("typed", {})
     details = priced.pop("details", {})
     document = {**DOCUMENT, "transaction_details": {**PRICED, **priced}}
-    before = OldPremium(failed=old) if isinstance(old, str) else OldPremium(old)
+    before = FullTerm(failed=old) if isinstance(old, str) else FullTerm(old)
     return save(book, quote, values=_sheets(typed, **details), document=document, old=before)
 
 
@@ -386,7 +400,7 @@ def test_an_mta_charges_the_difference_for_the_days_left_and_a_cancellation_what
 def test_a_policy_cancelled_from_inception_costs_nothing_or_the_fees_it_keeps(
     book: QuoteBook, store: Target
 ) -> None:
-    """After an MTA, which no other change goes back before."""
+    """After an MTA too, which costs nothing then."""
     quote = _change(book, _bound(book))
     mta = action(book, _price(book, quote, full_term_premium=1400.1, typed={"fee": "25"}))
     held = _of(store, 2)
@@ -395,10 +409,6 @@ def test_a_policy_cancelled_from_inception_costs_nothing_or_the_fees_it_keeps(
         source = Source("A-1", 2, "cancellation", mta.content_version)
         return make(book, None, source=source, values=_sheets({}, **details))  # type: ignore[arg-type]
 
-    # The same day typed is refused, as is any before the MTA.
-    for day in ("2027-01-01", "2027-02-28"):
-        with pytest.raises(QuoteNotReadyError, match="must be from 1 March 2027"):
-            cancelled(effective_date=day)
     ended = cancelled(cancelled_from_inception=True, effective_date="2027-10-01")
     assert ended.details["effective_date"] == "2027-01-01"
 
@@ -412,16 +422,15 @@ def test_a_policy_cancelled_from_inception_costs_nothing_or_the_fees_it_keeps(
     assert cost() == pytest.approx(0)
 
     ended = action(book, ended)
-    assert (ended.stage, ended.earliest) == ("actioned", "2027-01-01")
+    assert ended.stage == "actioned"
     undone = book.undo("A-1", 3, operation=op(), actor=ANA, version=ended.version, reason="Mistake")
-    stands = book.get("A-1", 2)
-    assert (undone.stage, stands.current_option, stands.earliest) == ("quote", 2, "2027-03-01")
+    assert (undone.stage, book.get("A-1", 2).current_option) == ("quote", 2)
     assert _of(store, 2) == held
 
-    # Unticked, it is any cancellation, dated after what was made before it.
-    with pytest.raises(QuoteNotReadyError, match="must be from 1 March 2027"):
-        dated = save(book, undone, values=_sheets({}, effective_date="2027-01-01"), priced=False)
-        action(book, dated)
+    # Unticked, it is any cancellation, and dated the same day it refunds the same.
+    refunding = _sheets({"refund_fees": True}, effective_date="2027-01-01")
+    action(book, save(book, undone, values=refunding, priced=False))
+    assert cost() == pytest.approx(0)
 
 
 def test_an_mta_whose_old_details_cannot_be_priced_is_actioned_on_what_is_typed(
@@ -690,7 +699,6 @@ def test_what_a_change_is_worked_out_from_ends_at_the_version_it_changes(
     later = _sheets({"refund_fees": True}, effective_date="2027-06-01")
     ended = make(book, None, source=source, values=later)  # type: ignore[arg-type]
     before_ended = book.previous("A-1", 3)
-    assert (before_mta["earliest"], before_ended["earliest"]) == ("2027-01-01", "2027-03-01")
     assert [entry["option"] for entry in before_mta["charges"]] == [1]
     assert [entry["option"] for entry in before_ended["charges"]] == [1, 2]
 

@@ -1,15 +1,19 @@
 /**
  * The lines the charge panel of an MTA or a cancellation shows (specs/workbench): the premium,
- * the change's own fee, and on a cancellation what it gives back of the fees the term was
- * charged. What an entry charges is stored as a charge, so what a cancellation gives back is
- * below 0: its panel shows it as a refund, and turns the sign of a refund typed over to store it.
+ * with what it is made of on an MTA dated before others; the change's own fee; and on a
+ * cancellation what it gives back of the fees the term was charged. What an entry charges is
+ * stored as a charge, so what a cancellation gives back is below 0: its panel shows it as a
+ * refund, and turns the sign of a refund typed over to store it.
  */
 import type { EntryCharge } from "../api/types"
 import { readTypedNumber } from "./typedNumbers"
 
+/** What an MTA dated before others charges from one day on: from its own, or from that of a later one, by its option, whose charge it moves. */
+export type ChargePart = Pick<EntryCharge["parts"][number], "option" | "from">
+
 /** One line of the panel. */
 export interface ChargeRow {
-  of: "premium" | "fee" | "fee-refunded"
+  of: "premium" | "fee" | "fee-refunded" | ChargePart
   /** What its columns before the last hold, null for an amount not known and undefined for a column the line leaves empty. */
   held: (number | null | undefined)[]
   /** What the line comes to, a refund as an amount given back; null while it is not known. */
@@ -39,14 +43,17 @@ function soFar(charge: EntryCharge | null, amount: "premium_charged" | "fee_char
 
 /**
  * An MTA's lines, charged as `charge` says (null before it is worked out): its premium, by what
- * the term was charged so far and the full term before and after it, and its fee, 0 while none
- * is typed. The full term before is the old details priced now, on the rates the MTA is at, so
- * it is not what was charged where the version was amended at its agreed price since.
+ * the term was charged so far and the full term before and after it; what that is made of, where
+ * the MTA is dated before others and nothing is typed over it; and its fee, 0 while none is
+ * typed. The full term before is the old details priced now, on the rates the MTA is at, so it is
+ * not what was charged where the version was amended at its agreed price since.
  */
 function mtaRows(charge: EntryCharge | null): ChargeRow[] {
   const premium = charge?.premium ?? null
+  const parts = charge === null || charge.premium_override !== null ? [] : charge.parts
   return [
     { ...PREMIUM, held: [soFar(charge, "premium_charged"), premium?.before ?? null, premium?.after ?? null], comes: premium?.charged ?? null, why: overWhy(charge) },
+    ...parts.map(({ option, from, before, after, charged }) => ({ of: { option, from }, held: [undefined, before, after], comes: charged, why: null })),
     { ...OWN_FEE, held: [soFar(charge, "fee_charged"), undefined, undefined], comes: ownFee(charge), why: null },
   ]
 }

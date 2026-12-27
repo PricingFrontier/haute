@@ -806,7 +806,14 @@ def version_as_held(spec: FormSpec, previous: Mapping[str, Any]) -> dict[str, An
             for name, value in row.items()
         }
 
-    return {**previous, "inputs": _by_row(previous["inputs"], read)}
+    return {
+        **previous,
+        "inputs": _by_row(previous["inputs"], read),
+        "versions": [
+            {**version, "inputs": _by_row(version["inputs"], read)}
+            for version in previous.get("versions", [])
+        ],
+    }
 
 
 def _by_row(inputs: Mapping[str, Any], read: Callable[[str, Any], Any]) -> dict[str, Any]:
@@ -927,6 +934,26 @@ def quote_request(
     return sample_quote(spec.model_copy(update={"sample": dict(values)}), untyped=untyped)
 
 
+def as_typed(spec: FormSpec, request: Mapping[str, Any]) -> dict[str, Any]:
+    """The request the sheets would send of a quote holding what *request*'s input tables do
+    (:func:`quote_request`): without what they would hide of it, and its numbered rows counted
+    afresh."""
+    values: dict[str, list[dict[str, str | bool]]] = {}
+    for table in spec.data_schema.tables:
+        part = request.get(table.name) if table.has_inputs else None
+        rows = part if isinstance(part, list) else [] if part is None else [part]
+        values[table.name] = [
+            {
+                column.name: cell
+                for column in table.inputs
+                if column.index != "numbered"
+                and (cell := sheet_cell(column, row.get(column.name))) is not None
+            }
+            for row in rows
+        ]
+    return quote_request(spec, values)
+
+
 def stored_quote(spec: FormSpec, values: Mapping[str, Any]) -> dict[str, Any]:
     """A saved quote's *values* as the quote store holds them: the request
     :func:`quote_request` builds from them and, in each of Haute's own tables, the columns no
@@ -1035,10 +1062,21 @@ def preset_rows(
 
 def unplaced_problem(spec: FormSpec, inputs: Mapping[str, Any]) -> str | None:
     """Why a change typed on *spec*'s sheets cannot be priced from a version holding *inputs*: a
-    row whose index of values holds one the form no longer allows, named ``table row N
-    (value)``. No sheet has a place for it, so the change is without it and would read as taking
-    it off the policy. None when every row has its place; what is no row, or holds no index, is
-    left for the Workbench Input to refuse."""
+    row no sheet has a place for (:func:`unplaced_rows`), so the change is without it and would
+    read as taking it off the policy. None when every row has its place."""
+    unplaced = unplaced_rows(spec, inputs)
+    if not unplaced:
+        return None
+    return (
+        f"the version it changes holds {', '.join(unplaced)}, which the form no longer allows, "
+        "so the change would take that off the policy"
+    )
+
+
+def unplaced_rows(spec: FormSpec, inputs: Mapping[str, Any]) -> list[str]:
+    """The rows of a version holding *inputs* that *spec*'s sheets have no place for: each whose
+    index of values holds one the form no longer allows, named ``table row N (value)``. What is no
+    row, or holds no index, is left for the Workbench Input to refuse."""
     unplaced: list[str] = []
     for table in spec.data_schema.tables:
         rows, index = inputs.get(table.name), table.index
@@ -1049,12 +1087,7 @@ def unplaced_problem(spec: FormSpec, inputs: Mapping[str, Any]) -> str | None:
             value = row.get(index.name) if isinstance(row, Mapping) else None
             if isinstance(value, str | int) and value not in allowed:
                 unplaced.append(f"{table.name} row {number} ({value})")
-    if not unplaced:
-        return None
-    return (
-        f"the version it changes holds {', '.join(unplaced)}, which the form no longer allows, "
-        "so the change would take that off the policy"
-    )
+    return unplaced
 
 
 @dataclass(frozen=True, slots=True)

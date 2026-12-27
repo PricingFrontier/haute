@@ -512,9 +512,9 @@ async def change_priced(
     changes; refused as :meth:`QuoteBook.previous` refuses one."""
 
     def read(book: QuoteBook) -> tuple[WorkbenchValues, Mapping[str, Any]]:
-        previous = book.previous(reference, option)
         quote = book.get(reference, option)
-        return book.written(quote, values, at=book.now(), actor=actor), previous
+        written = book.written(quote, values, at=book.now(), actor=actor)
+        return written, book.previous(reference, option, written)
 
     return await _call(app, read, (reference, option))
 
@@ -528,7 +528,7 @@ async def _amendment_priced(app: QuoteApp, values: WorkbenchValues) -> PricedOut
         if refused.status_code == 503:
             raise
         return str(refused)
-    return PricedOutputs(app.release_id, priced.document, priced.old)
+    return PricedOutputs(app.release_id, priced)
 
 
 def _saved_charge(charge: EntryCharge) -> WorkbenchAppSavedCharge:
@@ -790,10 +790,12 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 previous = (
                     None
                     if current.kind == "quote"
-                    else await _call(app, lambda book: book.previous(reference, option), identity)
+                    else await _call(
+                        app, lambda book: book.previous(reference, option, values), identity
+                    )
                 )
                 pricing = await app.price(values, previous)
-                priced = PricedOutputs(app.release_id, pricing.priced.document, pricing.priced.old)
+                priced = PricedOutputs(app.release_id, pricing.priced)
             saved = await _call(
                 app,
                 lambda book: book.save(

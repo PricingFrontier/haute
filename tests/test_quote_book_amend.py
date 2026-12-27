@@ -32,6 +32,7 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
+from haute._workbench_change import Priced
 from haute._workbench_form import FormSpec, details_home, with_own_tables
 from tests._store_servers import Target
 from tests._workbench_helpers import AMOUNTS, entry_rows
@@ -233,7 +234,7 @@ def priced_at(amount: float = AMOUNTS["full_term_premium"], /, **tables: Any) ->
     """A pricing on the release running whose premium is *amount*, as every quote here is saved
     at unless said, of *tables* over the document it is saved with."""
     amounts = {**AMOUNTS, "full_term_premium": amount}
-    return PricedOutputs(LATER, {**DOCUMENT, "transaction_details": amounts, **tables})
+    return PricedOutputs(LATER, Priced({**DOCUMENT, "transaction_details": amounts, **tables}))
 
 
 #: An amendment and the quote as it is stored both priced where only the rates have moved since.

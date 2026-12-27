@@ -11,6 +11,7 @@ import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { previewBasis, type SamplePrice } from "../../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
 import { basisOf } from "../../utils/sheetVisibility"
+import { dayText } from "../../utils/isoDate"
 import type { SampleRow } from "../../utils/workbenchForm"
 import ChargePanel from "../ChargePanel"
 import { detailsTable, sheetForm, transactionTable } from "./fixtures"
@@ -23,7 +24,7 @@ const CANCELLATION: SampleRow = { transaction_type: "cancellation", effective_da
 
 const line = (given: Partial<EntryCharge["premium"]> = {}): EntryCharge["premium"] => ({ before: null, after: null, worked_out: null, why: null, charged: null, ...given })
 const charge = (kind: "mta" | "cancellation", given: Partial<EntryCharge>): EntryCharge => ({
-  kind, rates_basis: kind === "mta" ? "Inception" : null, rating_date: "2026-01-01", days: 365, days_left: 184, premium: line(), premium_override: null, fee: line(), total: null, reason: null, term: [], other: null, changed: [], notices: [], ...given,
+  kind, rates_basis: kind === "mta" ? "Inception" : null, rating_date: "2026-01-01", days: 365, days_left: 184, premium: line(), premium_override: null, fee: line(), total: null, reason: null, term: [], parts: [], other: null, changed: [], notices: [], ...given,
 })
 const MTA_CHARGE = charge("mta", {
   term: [{ option: 1, from: "2026-01-01", premium_charged: 950, fee_charged: 40 }],
@@ -121,6 +122,30 @@ describe("ChargePanel", () => {
       opened(MTA, MTA_CHARGE)
       key("Fee", "-40")
       expect(transaction()).toMatchObject({ fee: "-40" })
+    })
+
+    it("says under its premium what it charges from its own day and from that of each later MTA, until it is typed over", () => {
+      const premium = line({ before: 15000, after: 16500, worked_out: 753.43, charged: 753.43 })
+      const parts = [
+        { option: null, from: "2027-06-01", before: 10000, after: 11000, charged: 586.3 },
+        { option: 2, from: "2027-09-01", before: 5000, after: 5500, charged: 167.13 },
+      ]
+      const view = opened(MTA, { ...MTA_CHARGE, premium, parts, total: 778.43 })
+
+      expect(shownLines()).toEqual(["premium", "part-own", "part-2", "fee"])
+      expect(screen.getByRole("rowheader", { name: `From ${dayText("2027-06-01")}` })).toBeInTheDocument()
+      expect(screen.getByRole("rowheader", { name: `Option 2, from ${dayText("2027-09-01")}` })).toBeInTheDocument()
+      expect(["premium", "part-own", "part-2"].map(cells)).toEqual([
+        ["950.00", "15,000.00", "16,500.00", "753.43"],
+        ["", "10,000.00", "11,000.00", "586.30"],
+        ["", "5,000.00", "5,500.00", "167.13"],
+      ])
+      expect(within(screen.getByTestId("charge-part-2")).queryByRole("textbox")).toBeNull()
+      view.unmount()
+
+      const over = { ...premium, charged: 700 }
+      opened(MTA, { ...MTA_CHARGE, premium: over, parts, premium_override: 700, total: 725 }, { premium_override: "700", override_reason: "Agreed" })
+      expect(shownLines()).toEqual(["premium", "fee"])
     })
 
     it("says why the premium or the other rates could not be worked out, until it is typed over", () => {

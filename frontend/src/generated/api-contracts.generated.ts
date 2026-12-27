@@ -6421,7 +6421,7 @@ export interface PreviousVersion {
 }
 /**
  * What one bound or actioned entry of a policy's term charged, as a request's
- * :data:`PREVIOUS_KEY` holds it.
+ * :data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from.
  */
 export interface TermEntryOutput {
   fee_charged: number | null;
@@ -6535,6 +6535,7 @@ export interface EntryCharge {
   kind: 'quote' | 'mta' | 'cancellation';
   notices: string[];
   other: OtherRates | null;
+  parts: ChargePart[];
   premium: ChargeLine;
   premium_override: number | null;
   rates_basis: 'Inception' | 'Effective date' | null;
@@ -6571,6 +6572,16 @@ export interface OtherRates {
   rates_basis: 'Inception' | 'Effective date';
   total: number | null;
   why: string | null;
+}
+/**
+ * What the premium of an MTA dated before others charges from one day on.
+ */
+export interface ChargePart {
+  after: number;
+  before: number;
+  charged: number;
+  from: string;
+  option: number | null;
 }
 /**
  * The SQL for each environment the project declares, and the default branch whose form
@@ -7462,9 +7473,10 @@ export interface WorkbenchAppQuoteEntry {
 }
 /**
  * The version of the policy an MTA or a cancellation changes, as a request holds it under
- * ``haute_previous`` (:class:`haute._workbench_form.PreviousVersion`): its inputs, each table's
+ * ``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's
  * under its name, the first day a change of it can take effect on, and what each entry of its
- * term charged. Its whole numbers are as they are, so it is read by no browser.
+ * term charged, with every version of the term for an MTA dated before one of them. Its whole
+ * numbers are as they are, so it is read by no browser.
  */
 export interface WorkbenchAppPreviousVersion {
   /**
@@ -7475,16 +7487,31 @@ export interface WorkbenchAppPreviousVersion {
   inputs: {
     [k: string]: unknown;
   };
+  /**
+   * @maxItems 10000
+   */
+  versions?: WorkbenchAppMadeVersion[];
 }
 /**
  * What one bound or actioned entry of a policy's term charged, as a request's
- * :data:`PREVIOUS_KEY` holds it.
+ * :data:`PREVIOUS_KEY` holds it: an MTA dated before others by each day its charge runs from.
  */
 export interface TermEntry {
   fee_charged?: number | null;
   from: string;
   option: number;
   premium_charged?: number | null;
+}
+/**
+ * A version of a policy's term as a request carries it, its tables bounded.
+ */
+export interface WorkbenchAppMadeVersion {
+  from: string;
+  inputs: {
+    [k: string]: unknown;
+  };
+  option: number;
+  overridden: boolean;
 }
 /**
  * A new quote, made unpriced from the values on the sheets and priced as it opens.

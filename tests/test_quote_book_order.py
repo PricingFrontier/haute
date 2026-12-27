@@ -1,0 +1,573 @@
+"""MTAs made in another order than the one they take effect in (specs/workbench): a term charges
+the same, and refunds the same on a cancellation, whichever order its MTAs are made in. Each is
+priced and saved as the underwriter app does it, on every database the run has, with a pricer
+whose changes multiply; and held to the same sums done here in the order of their dates."""
+
+# The fixtures the files share are imported, and each test names those it takes.
+# ruff: noqa: F401, F811
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
+from datetime import date
+from itertools import permutations
+from typing import Any
+
+import pytest
+
+from haute._quote_store import PricedOutputs, QuoteBook, QuoteNotReadyError, Source, open_book
+from haute._workbench_change import entry_of, price_entry
+from haute._workbench_form import FormSpec
+from haute._workbench_tables import quote_request
+from tests._store_servers import Target
+from tests._workbench_helpers import tables_form
+from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, column, make, op, sql, store
+from tests.test_quote_book_changes import action
+
+INCEPTION, EXPIRY = date(2027, 1, 1), date(2027, 12, 31)
+DAYS = 365
+
+FORM: FormSpec = tables_form(
+    [
+        {"name": "policy", "rows": "one", "inputs": [column("limit", "float")]},
+        {
+            "name": "vessels",
+            "rows": "many",
+            "inputs": [column("vessel", index="typed"), column("worth", "float")],
+        },
+        {
+            "name": "equipment",
+            "rows": "many",
+            "inputs": [
+                column("line", "int", index="numbered"),
+                column("item"),
+                column("port"),
+                column("worth", "float"),
+            ],
+        },
+    ]
+)
+
+Sheets = dict[str, list[dict[str, Any]]]
+Edit = Callable[[Sheets], None]
+
+#: Priced at 10,000: a hundredth of what everything on it is worth.
+POLICY: Sheets = {
+    "quote_details": [
+        {
+            "quote_name": "Harbour",
+            "inception_date": INCEPTION.isoformat(),
+            "expiry_date": EXPIRY.isoformat(),
+        }
+    ],
+    "policy": [{"limit": "1000000"}],
+    "vessels": [{"vessel": "Ferry", "worth": "300000"}, {"vessel": "Tug", "worth": "200000"}],
+    "equipment": [
+        {"item": "Winch", "port": "Leith", "worth": "100000"},
+        {"item": "Barge", "port": "Hull", "worth": "250000"},
+        {"item": "Pump", "port": "Leith", "worth": "150000"},
+    ],
+}
+
+
+def rated(request: Mapping[str, Any]) -> dict[str, Any]:
+    """The full-term premium of *request*: a hundredth of all it holds, a tenth dearer above a
+    limit of a million and by another hundredth for each month of the day whose rates price it."""
+    worth = sum(row["worth"] for name in ("vessels", "equipment") for row in request[name])
+    month = int(str(request["transaction_details"]["rating_date"])[5:7])
+    limit = 1.1 if request["policy"]["limit"] > 1_000_000 else 1.0
+    premium = worth * 0.01 * limit * (1 + (month - 1) / 100)
+    return {"transaction_details": {"full_term_premium": round(premium, 2), "fee": 0.0}}
+
+
+@dataclass(frozen=True)
+class Mta:
+    """An MTA as an underwriter makes it: the day it takes effect, what they type over the policy
+    as it stands, and the rates and any premium they choose."""
+
+    on: str
+    edit: Edit
+    rates: str = "Inception"
+    override: str = ""
+    fee: str = ""
+
+    @property
+    def left(self) -> int:
+        return (EXPIRY - date.fromisoformat(self.on)).days + 1
+
+
+def _row(sheets: Sheets, table: str, **held: str) -> dict[str, Any]:
+    """The one row of *table* holding *held*."""
+    [row] = [each for each in sheets[table] if held.items() <= each.items()]
+    return row
+
+
+def _set(table: str, held: dict[str, str], **typed: str) -> Edit:
+    return lambda sheets: _row(sheets, table, **held).update(typed)
+
+
+def _add(table: str, **row: str) -> Edit:
+    return lambda sheets: sheets[table].append(dict(row))
+
+
+def _drop(table: str, **held: str) -> Edit:
+    return lambda sheets: sheets[table].remove(_row(sheets, table, **held))
+
+
+def _all(*edits: Edit) -> Edit:
+    def done(sheets: Sheets) -> None:
+        for edit in edits:
+            edit(sheets)
+
+    return done
+
+
+def _nothing(sheets: Sheets) -> None:
+    pass
+
+
+#: A tenth dearer from the day it does.
+DEARER = _set("policy", {}, limit="2000000")
+CRANE = _add("equipment", item="Crane", port="Hull", worth="500000")
+
+
+# ── The same sums, done here in the order of the dates ──────────────────────
+
+
+def _typed(sheets: Sheets, mta: Mta | None = None) -> dict[str, Any]:
+    """*sheets* as a request that prices them for the full term on the rates of *mta*."""
+    day = mta.on if mta is not None and mta.rates == "Effective date" else INCEPTION.isoformat()
+    return {**quote_request(FORM, sheets), "transaction_details": {"rating_date": day}}
+
+
+def _premium(sheets: Sheets, mta: Mta | None = None) -> float:
+    premium: float = rated(_typed(sheets, mta))["transaction_details"]["full_term_premium"]
+    return premium
+
+
+def in_date_order(*mtas: Mta) -> list[tuple[float, int]]:
+    """What the policy and each of *mtas*, made as they take effect, charges, and the days left
+    of it from then."""
+    charged = [(_premium(POLICY), DAYS)]
+    sheets = copy.deepcopy(POLICY)
+    for mta in sorted(mtas, key=lambda each: each.on):
+        before = _premium(sheets, mta)
+        mta.edit(sheets)
+        own = round((_premium(sheets, mta) - before) * mta.left / DAYS, 2)
+        charged.append((float(mta.override) if mta.override else own, mta.left))
+    return charged
+
+
+def total(charged: list[tuple[float, int]]) -> float:
+    return round(sum(premium for premium, _ in charged), 2)
+
+
+def refund(charged: list[tuple[float, int]], on: str) -> float:
+    """What cancelling *on* that day gives back of *charged*."""
+    left = (EXPIRY - date.fromisoformat(on)).days + 1
+    return -round(sum(premium * min(1.0, left / own) for premium, own in charged), 2)
+
+
+# ── The same made in the app ────────────────────────────────────────────────
+
+
+@pytest.fixture
+def book(store: Target) -> Iterator[QuoteBook]:
+    store.make(FORM)
+    with open_book(
+        store.url,
+        FORM,
+        environment=store.environment,
+        haute_version=HAUTE,
+        clock=Clock(),
+        sign_in=store.sign_in,
+    ) as opened:
+        yield opened
+
+
+def saved(book: QuoteBook, quote: Any, sheets: Sheets) -> Any:
+    """*quote* priced and saved holding *sheets*, as the app does it."""
+    written = book.written(quote, sheets, at=book.now(), actor=ANA)
+    request = quote_request(FORM, written)
+    if quote.kind != "quote":
+        request["haute_previous"] = book.previous(quote.reference, quote.option, written)
+    priced = price_entry(entry_of(FORM, request), rated, str)
+    return book.save(
+        quote.reference,
+        quote.option,
+        operation=op(),
+        version=quote.version,
+        actor=ANA,
+        values=sheets,
+        priced=None if quote.kind == "cancellation" else PricedOutputs(RELEASE, priced),
+        at=book.now(),
+    ).quote
+
+
+def bound(book: QuoteBook, reference: str = "A-1") -> Any:
+    quote = saved(book, make(book, reference, values=POLICY), POLICY)
+    return bind(
+        book, book.finalise(reference, 1, version=quote.version, actor=ANA, release=RELEASE)
+    )
+
+
+def _changed(book: QuoteBook, stands: Any, relation: str, details: dict[str, str]) -> Any:
+    """A change of the version its policy *stands* at, with *details* of its own, at quote."""
+    sheets = _held(book, stands)
+    sheets["transaction_details"] = [details]
+    source = Source(stands.reference, stands.option, relation, stands.content_version)  # type: ignore[arg-type]
+    return make(book, None, source=source, values=sheets)  # type: ignore[arg-type]
+
+
+def _held(book: QuoteBook, quote: Any) -> Sheets:
+    held = book.read(quote.reference, quote.option).values
+    return {name: [dict(row) for row in rows] for name, rows in held.items()}
+
+
+def at_quote(book: QuoteBook, stands: Any, mta: Mta) -> Any:
+    """*mta* made of the version the policy *stands* at, typed on it, priced and saved."""
+    quote = _changed(book, stands, "mta", {"effective_date": mta.on, "rates_basis": mta.rates})
+    sheets = _held(book, quote)
+    mta.edit(sheets)
+    sheets["transaction_details"][0]["fee"] = mta.fee
+    if mta.override:
+        typed = {"premium_override": mta.override, "override_reason": "Agreed"}
+        sheets["transaction_details"][0].update(typed)
+    return saved(book, quote, sheets)
+
+
+def made(book: QuoteBook, *mtas: Mta, reference: str = "A-1") -> Any:
+    """The policy with *mtas* made and actioned in that order; the version it stands at."""
+    stands = bound(book, reference)
+    for mta in mtas:
+        stands = action(book, at_quote(book, stands, mta))
+    return stands
+
+
+def charges(store: Target, reference: str = "A-1") -> list[float]:
+    """The premium each option of *reference* charged."""
+    rows = sql(
+        store,
+        "SELECT premium_charged FROM transaction_details "
+        f"WHERE quote_reference = '{reference}' ORDER BY quote_option",
+    )
+    return [premium for (premium,) in rows]
+
+
+def refunded(book: QuoteBook, stands: Any, *days: str) -> list[float | None]:
+    """What cancelling the policy as it *stands* gives back on each of *days*."""
+    reason = {"cancellation_reason": "Sold"}
+    quote = _changed(book, stands, "cancellation", {"effective_date": days[0], **reason})
+    back = []
+    for day in days:
+        sheets = _held(book, quote)
+        sheets["transaction_details"][0]["effective_date"] = day
+        quote = saved(book, quote, sheets)
+        charge = book.read(quote.reference, quote.option).charge
+        assert charge is not None
+        back.append(charge.premium.charged)
+    return back
+
+
+def test_an_mta_dated_before_another_charges_what_it_would_have_made_first(
+    book: QuoteBook, store: Target
+) -> None:
+    """The example of the specification: a crane from 1 September, then a higher limit from
+    1 June, on a policy of 10,000."""
+    crane, limit = Mta("2027-09-01", CRANE), Mta("2027-06-01", DEARER)
+
+    stands = made(book, crane, limit)
+
+    assert charges(store) == [10_000.0, 1_671.23, 753.43]
+    charge = book.read("A-1", 3).charge
+    assert charge is not None
+    # The policy as it now stands, and what the whole is made of.
+    assert (charge.premium.before, charge.premium.after) == (15_000.0, 16_500.0)
+    assert [part.model_dump(mode="json") for part in charge.parts] == [
+        {"option": None, "from": "2027-06-01", "before": 10_000, "after": 11_000, "charged": 586.3},
+        {"option": 2, "from": "2027-09-01", "before": 5_000, "after": 5_500, "charged": 167.13},
+    ]
+    # Made in the order of their dates, the same to the penny, and so is what is given back.
+    other = made(book, limit, crane, reference="B-1")
+    assert charges(store, "B-1") == [10_000.0, 586.3, 1_838.36]
+    assert sum(charges(store)) == pytest.approx(12_424.66) == sum(charges(store, "B-1"))
+    days = ("2027-01-01", "2027-06-01", "2027-07-15", "2027-09-01", "2027-11-30", "2027-12-31")
+    back = refunded(book, stands, *days)
+    assert back == refunded(book, other, *days)
+    assert back == [refund(in_date_order(crane, limit), day) for day in days]
+    # The days it charged each part from, as the request of a change of it holds them.
+    said = book.previous("A-1", 4)["charges"]
+    assert [(each["option"], each["from"], each["premium_charged"]) for each in said] == [
+        (1, "2027-01-01", 10_000.0),
+        (2, "2027-09-01", 1_671.23),
+        (3, "2027-06-01", 586.3),
+        (3, "2027-09-01", 167.13),
+    ]
+
+
+#: Three that touch every kind of table, each on rates of its own: the limit, which moves what
+#: every other is charged; a line taken off with one put on and the next moved up; and one of the
+#: lines after it dearer, with a vessel renamed, which is one off and one on.
+THREE = (
+    Mta("2027-05-14", DEARER, rates="Effective date"),
+    Mta(
+        "2027-07-20",
+        _all(
+            _drop("equipment", item="Barge"), CRANE, _set("vessels", {"vessel": "Tug"}, worth="1")
+        ),
+    ),
+    Mta(
+        "2027-10-02",
+        _all(
+            _set("equipment", {"item": "Pump"}, worth="175000"),
+            _set("vessels", {"vessel": "Ferry"}, vessel="Second ferry"),
+        ),
+        rates="Effective date",
+    ),
+)
+
+
+def test_three_mtas_charge_and_refund_the_same_in_whatever_order_they_are_made(
+    book: QuoteBook, store: Target
+) -> None:
+    expected = in_date_order(*THREE)
+    days = ("2027-01-01", "2027-06-30", "2027-08-01", "2027-12-31")
+
+    for place, mtas in enumerate(permutations(THREE)):
+        reference = f"A-{place}"
+        stands = made(book, *mtas, reference=reference)
+
+        # Each order puts them down otherwise, and all come to one total.
+        assert round(sum(charges(store, reference)), 2) == total(expected)
+        assert refunded(book, stands, *days) == [refund(expected, day) for day in days]
+        # The policy is the same one, whichever way it came to be.
+        worth = f"SELECT item, worth FROM equipment WHERE quote_reference = '{reference}' "
+        assert sorted(sql(store, worth + "AND quote_option = 4")) == [
+            ("Crane", 500_000.0),
+            ("Pump", 175_000.0),
+            ("Winch", 100_000.0),
+        ]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "as_dated"),
+    [
+        pytest.param(
+            Mta("2027-09-01", _set("vessels", {"vessel": "Tug"}, worth="400000")),
+            Mta("2027-06-01", _set("vessels", {"vessel": "Tug"}, worth="350000")),
+            # What is made later holds, from its own day on.
+            [Mta("2027-06-01", _set("vessels", {"vessel": "Tug"}, worth="350000"))],
+            id="one cell",
+        ),
+        pytest.param(
+            Mta("2027-09-01", CRANE),
+            Mta("2027-06-01", _all(DEARER, _set("equipment", {"item": "Crane"}, worth="700000"))),
+            # There is no crane to change before it is on the policy.
+            [
+                Mta("2027-06-01", DEARER),
+                Mta("2027-09-01", _add("equipment", item="Crane", port="Hull", worth="700000")),
+            ],
+            id="a row the later one put on",
+        ),
+        pytest.param(
+            Mta("2027-09-01", _drop("equipment", item="Winch")),
+            Mta("2027-06-01", _set("equipment", {"item": "Barge"}, worth="260000", port="Leith")),
+            [
+                Mta("2027-06-01", _set("equipment", {"item": "Barge"}, worth="260000")),
+                Mta("2027-09-01", _drop("equipment", item="Winch")),
+            ],
+            id="the row under one the later took off",
+        ),
+        pytest.param(
+            Mta("2027-09-01", _set("vessels", {"vessel": "Tug"}, worth="400000")),
+            Mta("2027-06-01", _drop("vessels", vessel="Tug")),
+            [Mta("2027-06-01", _drop("vessels", vessel="Tug"))],
+            id="a row the later one changed taken off",
+        ),
+        pytest.param(
+            Mta("2027-09-01", _drop("vessels", vessel="Tug")),
+            Mta("2027-06-01", _add("vessels", vessel="Tug", worth="900000")),
+            [
+                # Taken off in September and put back in June, it never went.
+                Mta("2027-06-01", _set("vessels", {"vessel": "Tug"}, worth="900000")),
+            ],
+            id="a row the later one took off put back",
+        ),
+        pytest.param(
+            Mta("2027-09-01", CRANE, override="1000"),
+            Mta("2027-06-01", DEARER),
+            # What is typed over is what was agreed, and nothing made since moves it.
+            [Mta("2027-06-01", DEARER), Mta("2027-09-01", CRANE, override="1000")],
+            id="the later one's premium typed over",
+        ),
+        pytest.param(
+            Mta("2027-09-01", CRANE, rates="Effective date"),
+            Mta("2027-06-01", _nothing),
+            [Mta("2027-09-01", CRANE, rates="Effective date")],
+            id="nothing changed",
+        ),
+        pytest.param(
+            Mta("2027-06-01", CRANE, rates="Effective date"),
+            Mta("2027-06-01", DEARER),
+            [Mta("2027-06-01", CRANE, rates="Effective date"), Mta("2027-06-01", DEARER)],
+            id="the same day",
+        ),
+    ],
+)
+def test_two_that_touch_the_same_things_charge_as_the_policy_they_leave_on_each_day(
+    book: QuoteBook, store: Target, first: Mta, second: Mta, as_dated: list[Mta]
+) -> None:
+    expected = in_date_order(*as_dated)
+
+    stands = made(book, first, second)
+
+    assert round(sum(charges(store)), 2) == total(expected)
+    days = ("2027-02-01", "2027-06-01", "2027-08-10", "2027-10-01")
+    assert refunded(book, stands, *days) == [refund(expected, day) for day in days]
+
+
+@pytest.mark.parametrize("mta", THREE, ids=["one cell", "rows of both kinds", "rows renamed"])
+def test_one_dated_before_an_mta_that_changed_nothing_charges_what_it_would_without_it(
+    book: QuoteBook, store: Target, mta: Mta
+) -> None:
+    """The policy it changes is rebuilt for its day where the other is dated after it, and is the
+    version it was made of where none is: the same policy, so the same charge."""
+    made(book, mta, reference="A-1")
+    made(book, Mta("2027-12-01", _nothing, rates="Effective date"), mta, reference="B-1")
+
+    [_, alone] = charges(store, "A-1")
+    assert charges(store, "B-1") == [10_000.0, 0.0, alone]
+    assert "versions" in book.previous("B-1", 3) and "versions" not in book.previous("A-1", 2)
+
+
+def test_a_premium_typed_over_one_dated_before_another_is_all_it_charges_from_its_own_day(
+    book: QuoteBook, store: Target
+) -> None:
+    crane = Mta("2027-09-01", CRANE)
+    limit = Mta("2027-06-01", DEARER, override="100")
+
+    stands = made(book, crane, limit)
+
+    assert charges(store) == [10_000.0, 1_671.23, 100.0]
+    charge = book.read("A-1", 3).charge
+    assert charge is not None and charge.premium.worked_out == 753.43
+    day = "2027-09-15"
+    crane_left, limit_left = crane.left, limit.left
+    given = refund([(10_000.0, DAYS), (1_671.23, crane_left), (100.0, limit_left)], day)
+    assert refunded(book, stands, day) == [given]
+
+
+def test_one_dated_the_day_another_is_takes_effect_after_it(book: QuoteBook, store: Target) -> None:
+    """So it charges for what that one put on the policy, whose premium was typed over, and moves
+    only what is dated after both."""
+    crane = Mta("2027-06-01", CRANE, override="1000")
+    tug = Mta("2027-09-01", _set("vessels", {"vessel": "Tug"}, worth="400000"))
+    limit = Mta("2027-06-01", DEARER)
+
+    made(book, crane, tug, limit)
+
+    assert round(sum(charges(store)), 2) == total(in_date_order(crane, limit, tug))
+    charge = book.read("A-1", 4).charge
+    assert charge is not None
+    said = [(part.option, part.before, part.after) for part in charge.parts]
+    assert said == [(None, 15_000.0, 16_500.0), (3, 2_000.0, 2_200.0)]
+
+
+def test_its_fee_is_charged_once_and_refunded_once(book: QuoteBook, store: Target) -> None:
+    stands = made(book, Mta("2027-09-01", CRANE, fee="30"), Mta("2027-06-01", DEARER, fee="25"))
+
+    quote = _changed(
+        book,
+        stands,
+        "cancellation",
+        {"effective_date": "2027-10-01", "cancellation_reason": "Sold", "refund_fees": True},
+    )
+
+    assert [each["fee_charged"] for each in book.previous("A-1", 4)["charges"]] == [0, 30, 25, 0]
+    saved(book, quote, _held(book, quote))
+    [(fees,)] = sql(store, "SELECT fee_charged FROM transaction_details WHERE quote_option = 4")
+    assert fees == -55.0
+
+
+def test_what_each_later_one_is_moved_by_is_said_of_those_it_moves(
+    book: QuoteBook, store: Target
+) -> None:
+    crane, nothing = Mta("2027-09-01", CRANE), Mta("2027-10-01", _nothing)
+
+    made(book, nothing, crane, Mta("2027-06-01", DEARER))
+
+    charge = book.read("A-1", 4).charge
+    assert charge is not None
+    assert [(part.option, part.charged) for part in charge.parts] == [(None, 586.3), (3, 167.13)]
+
+
+def test_one_whose_history_does_not_say_what_runs_from_when_holds_no_amounts_to_refund(
+    book: QuoteBook, store: Target
+) -> None:
+    """Never all of it from its own day, which would refund another amount and say nothing."""
+    stands = made(book, Mta("2027-09-01", CRANE), Mta("2027-06-01", DEARER))
+    store.script("UPDATE haute_activity SET charge = '{}' WHERE quote_option = 3;")
+
+    assert refunded(book, stands, "2027-10-01") == [None]
+
+    charge = book.read("A-1", 4).charge
+    assert charge is not None and charge.premium.why == "A-1/3 holds no amounts"
+    # One made in order of its date is all from that day, whatever its history says.
+    store.script("UPDATE haute_activity SET charge = '{}' WHERE quote_option = 2;")
+    [_, crane, limit] = book.previous("A-1", 4)["charges"]
+    assert (crane["premium_charged"], limit) == (1_671.23, {"option": 3, "from": "2027-06-01"})
+
+
+def test_an_mta_moved_to_a_day_before_another_is_charged_so_from_its_next_save(
+    book: QuoteBook, store: Target
+) -> None:
+    """Its date is typed on its sheets, so it is what they say as it is priced and saved, not
+    the day it was made with."""
+    stands = made(book, Mta("2027-09-01", CRANE))
+    quote = at_quote(book, stands, Mta("2027-10-01", DEARER))
+    after = charges(store)[-1]
+
+    sheets = _held(book, quote)
+    sheets["transaction_details"][0]["effective_date"] = "2027-06-01"
+    quote = saved(book, quote, sheets)
+
+    assert (after, charges(store)[-1]) == (round(1_500 * 92 / DAYS, 2), 753.43)
+    assert [each["option"] for each in book.previous("A-1", 3)["versions"]] == [1, 2]
+    # And back, when it holds no version it does not need.
+    sheets["transaction_details"][0]["effective_date"] = "2027-10-01"
+    saved(book, quote, sheets)
+    assert charges(store)[-1] == after
+    assert "versions" not in book.previous("A-1", 3)
+
+
+def test_rows_that_cannot_be_told_apart_leave_the_premium_to_be_typed(
+    book: QuoteBook, store: Target
+) -> None:
+    """The later one made two lines of the winch's, and either could be the one the policy held in
+    June."""
+
+    def split(sheets: Sheets) -> None:
+        winch = _row(sheets, "equipment", item="Winch")
+        place = sheets["equipment"].index(winch)
+        two = [{**winch, "worth": "40000"}, {**winch, "worth": "60000"}]
+        sheets["equipment"][place : place + 1] = two
+
+    stands = made(book, Mta("2027-09-01", split))
+    typed = Mta("2027-06-01", _set("equipment", {"worth": "60000"}, port="Hull"))
+
+    quote = at_quote(book, stands, typed)
+
+    assert charges(store)[-1] is None
+    charge = book.read("A-1", 3).charge
+    assert charge is not None
+    assert charge.premium.why == "which rows of equipment an MTA changed cannot be told apart"
+    with pytest.raises(QuoteNotReadyError) as refused:
+        action(book, quote)
+    assert refused.value.failing == ["its premium could not be worked out: type what it charges"]
+
+    sheets = _held(book, quote)
+    sheets["transaction_details"][0] |= {"premium_override": "12", "override_reason": "Agreed"}
+    assert action(book, saved(book, quote, sheets)).stage == "actioned"
+    assert charges(store)[-1] == 12.0

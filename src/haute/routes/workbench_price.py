@@ -176,7 +176,8 @@ def _price(
 def _compare(
     pipeline: _Pipeline, entry: Entry, context: ExecutionContext, staging_token: str | None
 ) -> OtherRates | None:
-    return compare_rates(entry, pipeline.pricing(context, staging_token), failure_text)
+    # A sample is a change of the one version it holds, so no MTA is dated after it.
+    return compare_rates(entry, pipeline.pricing(context, staging_token), failure_text, later=())
 
 
 _T = TypeVar("_T")

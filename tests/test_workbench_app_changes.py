@@ -476,6 +476,55 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
     assert refused.status_code == 422 and "changes no policy" in refused.text
 
 
+def test_an_mta_dated_before_another_is_priced_and_saved_on_every_version_of_the_policy(
+    page: Page,
+) -> None:
+    bound = _bound(page)
+    # Of the 1,000 insured: 1,600 from 1 June, then 2,000 from 1 March.
+    june, march = changed("1600", effective_date="2027-06-01"), changed("2000")
+    first = _ok(_change(page, bound, june, "mta"))["quote"]
+    first = _ok(page.save(first, values=june, shown=shown(800.0)))["quote"]
+    first = _ok(page.change(first, "action", operation=page.key()))["quote"]
+    # Made for a day after the other, its date is moved before it on its sheets.
+    july = {**march, "transaction_details": june["transaction_details"]}
+    made = _ok(_change(page, first, july, "mta"))["quote"]
+    assert _ok(_price(page, july, entry=_entry(made)))["charge"]["parts"] == []
+
+    priced = _ok(_price(page, march, entry=_entry(made)))
+
+    # From June the policy holds 2,000 whichever came first, so what June charged goes back.
+    own, back = round(500 * LEFT, 2), -round(300 * 153 / 365, 2)
+    assert _charged(priced) == charging(premium=round(own + back, 2))
+    assert priced["charge"]["parts"] == [
+        {"option": None, "from": "2027-03-01", "before": 500, "after": 1000, "charged": own},
+        {"option": 2, "from": "2027-06-01", "before": 300, "after": 0, "charged": back},
+    ]
+    # The rates it is not at move its own part, a tenth dearer, and not what goes back of June's.
+    dearer = round(round(550 * LEFT, 2) + back, 2)
+    assert priced["charge"]["other"]["total"] == dearer
+    assert "haute_previous" not in priced["request"]
+    sent = {"shown": priced["tables"], "shown_charge": as_shown(priced)}
+    saved = _ok(page.save(made, values=march, **sent))
+    assert (saved["moved"], saved["charge"]["parts"]) == (False, priced["charge"]["parts"])
+
+    # An app that keeps neither is given every version, and charges the same of them.
+    previous = _ok(page.client.get(f"{address(made)}/previous", headers=ANA))
+    held = [(each["option"], each["from"], each["overridden"]) for each in previous["versions"]]
+    assert held == [(1, YEAR["inception_date"], False), (2, "2027-06-01", False)]
+    exposed = [each["inputs"]["policy_details"]["exposure"] for each in previous["versions"]]
+    assert exposed == [1000.0, 1600.0]
+    sheets = {**_identified(made), "policy_details": march["policy_details"]}
+    # Each is read as this release holds it: a form before it held the exposure as text.
+    for each in previous["versions"]:
+        details = each["inputs"]["policy_details"]
+        details["exposure"] = str(details["exposure"])
+    given = _ok(_price(page, sheets, previous=previous))
+    assert given["charge"]["parts"] == priced["charge"]["parts"]
+    without = {name: part for name, part in previous.items() if name != "versions"}
+    refused = _price(page, sheets, previous=without)
+    assert refused.status_code == 422 and "haute_previous.versions is not given" in refused.text
+
+
 def _covering(*covers: str) -> dict[str, Any]:
     """The form with a row for each of *covers*."""
     listed = {"options": list(covers), "options_source": {"file": "covers.csv", "column": "cover"}}

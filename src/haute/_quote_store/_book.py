@@ -69,7 +69,13 @@ from haute._quote_store._amend_check import (
     PricedRows,
     checked,
 )
-from haute._quote_store._history import EntryStep, kept_charge, policy_steps, read_charge
+from haute._quote_store._history import (
+    EntryStep,
+    kept_charge,
+    policy_steps,
+    read_charge,
+    read_parts,
+)
 from haute._quote_store._policy_list import (
     POLICY_STATUSES,
     PolicyFilter,
@@ -122,8 +128,15 @@ from haute._quote_store._store import (
     store_mismatch,
     writing,
 )
-from haute._workbench_change import EntryCharge, Priced, Worked, entry_of, work_out
-from haute._workbench_charge import OldPremium
+from haute._workbench_change import (
+    EntryCharge,
+    Priced,
+    Worked,
+    dated_before,
+    entry_of,
+    work_out,
+)
+from haute._workbench_charge import summed
 from haute._workbench_checks import (
     Check,
     check_text,
@@ -278,12 +291,23 @@ class Source:
 
 @dataclass(frozen=True, slots=True)
 class PricedOutputs:
-    """A save's pricing: the release that priced it, the response's typed document and, for an
-    MTA, what the details it changes price at."""
+    """A save's pricing: the release that priced it and all that was priced of it."""
 
     release: str
-    document: Mapping[str, Any]
-    old: OldPremium | None = None
+    priced: Priced
+
+
+@dataclass(frozen=True, slots=True)
+class _MadeEntry:
+    """A bound or actioned entry of a term: the day it took effect and what it charged, both None
+    where its amounts do not count."""
+
+    option: int
+    effective: date
+    premium: float | None
+    fee: float | None
+    #: Its premium was typed over the one worked out.
+    overridden: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -926,12 +950,13 @@ class QuoteBook:
             f"{identity_label(reference, option)} kept changing while it was read: open it again."
         )
 
-    def previous(self, reference: str, option: int) -> dict[str, Any]:
+    def previous(self, reference: str, option: int, values: Values | None = None) -> dict[str, Any]:
         """The version of the policy the MTA or the cancellation *reference*/*option* changes, with
         what its term was charged, as a request holds it (:meth:`_version_held`), read from the
         store's rows, never from its sheets: refused for a quote that changes none, and while the
-        one asked about is out of date. It is read again, :data:`READS` times at most, when what
-        it reads changed while it was read."""
+        one asked about is out of date. The day it takes effect is the one *values* say, as a save
+        would keep them (:meth:`written`), or the one it was saved with. It is read again,
+        :data:`READS` times at most, when what it reads changed while it was read."""
         for _ in range(READS):
             with self._engine.begin() as connection:
                 quote = self._get(connection, reference, option)
@@ -941,7 +966,12 @@ class QuoteBook:
                         f"{quote.label} changes no policy, so it has no previous version."
                     )
                 _refuse_out_of_date(quote)
-                held = self._version_held(connection, source, quote.term)
+                said = (
+                    quote.details
+                    if values is None
+                    else entry_details(quote_request(self._form, values))
+                )
+                held = self._version_held(connection, quote.kind, source, quote.term, said)
                 # The version read is its term's last, so a write of any since says so here.
                 if self._get(connection, reference, option).out_of_date is None:
                     return held
@@ -950,29 +980,87 @@ class QuoteBook:
             "open it again."
         )
 
-    def _version_held(self, connection: Connection, source: Source, term: int) -> dict[str, Any]:
+    def _version_held(
+        self,
+        connection: Connection,
+        kind: TransactionType,
+        source: Source,
+        term: int,
+        details: Mapping[str, Any],
+    ) -> dict[str, Any]:
         """The version of the policy that *source* names, an entry of *term*, as the request of a
-        change of it holds it under ``haute_previous``
-        (:class:`haute._workbench_form.PreviousVersion`): its inputs, the earliest day a change of
+        change of it, *kind*, whose details are *details*, holds it under ``haute_previous``
+        (:class:`haute._workbench_form.ChangedVersion`): its inputs, the earliest day a change of
         it can take effect on, and what each entry of the term charged up to it, so all of it is
-        the same once that change, or one after it, is actioned."""
+        the same once that change, or one after it, is actioned; and for an MTA dated before one
+        of those, each version of the policy."""
         rows = self._rows(connection, source.reference, source.option)
-        return {
+        made = self._made_entries(connection, source, term)
+        held: dict[str, Any] = {
             "inputs": version_inputs(self._form, rows),
             "earliest": earliest_change(entry_details(rows)),
-            "charges": self._term_charges(connection, source, term),
+            "charges": self._term_charges(connection, source.reference, made),
         }
+        if dated_before(kind, details, (entry.effective for entry in made)):
+            held["versions"] = [
+                {
+                    "option": entry.option,
+                    "from": entry.effective.isoformat(),
+                    "overridden": entry.overridden,
+                    "inputs": held["inputs"]
+                    if entry.option == source.option
+                    else version_inputs(
+                        self._form, self._rows(connection, source.reference, entry.option)
+                    ),
+                }
+                for entry in made
+            ]
+        return held
 
     def _term_charges(
-        self, connection: Connection, source: Source, term: int
+        self, connection: Connection, reference: str, made: Sequence[_MadeEntry]
     ) -> list[dict[str, Any]]:
-        """What each bound and actioned entry of *term* charged, in order, to the one *source*
-        names, as a request holds them (:class:`haute._workbench_form.TermEntry`): one that holds
-        no amounts its option and day alone. A change is made only of the version its
-        term stands at, and is given an option after it, so they are actioned in option order."""
+        """What each of the entries *made* of a term of *reference* charged, in order, as a request
+        holds them (:class:`haute._workbench_form.TermEntry`): one that holds no amounts its option
+        and day alone, and an MTA dated before one made already by each day that its save worked
+        out its premium to run from. Where that is not known, its amounts are not."""
+        held: list[dict[str, Any]] = []
+        latest = date.min
+        for entry in made:
+            own: dict[str, Any] = {"option": entry.option, "from": entry.effective.isoformat()}
+            held.append(own)
+            later: list[tuple[date, float]] | None = []
+            if entry.effective < latest and not entry.overridden:
+                kept = self._charge_of_last_save(connection, reference, entry.option)
+                parts = read_parts(kept, identity_label(reference, entry.option))
+                later = (
+                    None
+                    if parts is None
+                    else [(each.effective, each.charged) for each in parts if each.option]
+                )
+            latest = max(latest, entry.effective)
+            if entry.premium is None or later is None:
+                continue
+            own[PREMIUM_CHARGED] = summed((entry.premium, *(-amount for _, amount in later)))
+            own[FEE_CHARGED] = entry.fee
+            held += [
+                {
+                    "option": entry.option,
+                    "from": day.isoformat(),
+                    PREMIUM_CHARGED: amount,
+                    FEE_CHARGED: 0.0,
+                }
+                for day, amount in later
+            ]
+        return held
+
+    def _made_entries(self, connection: Connection, source: Source, term: int) -> list[_MadeEntry]:
+        """Each bound and actioned entry of *term*, in order, to the one *source* names. A change
+        is made only of the version its term stands at, and is given an option after it, so they
+        are actioned in option order."""
         reference = source.reference
         details, amounts = self._details, self._schema.by_name(TRANSACTION_NAME).table
-        charges = (PREMIUM_CHARGED, FEE_CHARGED)
+        names = (PREMIUM_CHARGED, FEE_CHARGED, TOTAL_CHARGED, PREMIUM_OVERRIDE)
         entries = connection.execute(
             select(
                 details.c.quote_option,
@@ -992,23 +1080,28 @@ class QuoteBook:
         charged = {
             int(row.quote_option): row._mapping
             for row in connection.execute(
-                select(amounts.c.quote_option, *(amounts.c[name] for name in charges)).where(
+                select(amounts.c.quote_option, *(amounts.c[name] for name in names)).where(
                     amounts.c[self._reference] == reference,
                     amounts.c.quote_option.in_([int(entry.quote_option) for entry in entries]),
-                    amounts.c[TOTAL_CHARGED].is_not(None),
                 )
             )
         }
-        held: list[dict[str, Any]] = []
+        made = []
         for entry in entries:
             option = int(entry.quote_option)
             changes = entry.source_relation in ("mta", "cancellation")
-            day = entry.change_date if changes else entry.inception_date
-            said: dict[str, Any] = {"option": option, "from": day.isoformat()}
-            if option in charged:
-                said.update({name: charged[option][name] for name in charges})
-            held.append(said)
-        return held
+            held = charged.get(option)
+            counted = held if held is not None and held[TOTAL_CHARGED] is not None else None
+            made.append(
+                _MadeEntry(
+                    option,
+                    entry.change_date if changes else entry.inception_date,
+                    None if counted is None else counted[PREMIUM_CHARGED],
+                    None if counted is None else counted[FEE_CHARGED],
+                    held is not None and held[PREMIUM_OVERRIDE] is not None,
+                )
+            )
+        return made
 
     def _worked(
         self,
@@ -1029,7 +1122,9 @@ class QuoteBook:
         request = quote_request(self._form, written)
         if kind != "quote":
             assert source is not None
-            request[PREVIOUS_KEY] = self._version_held(connection, source, term)
+            request[PREVIOUS_KEY] = self._version_held(
+                connection, kind, source, term, entry_details(request)
+            )
         return work_out(entry_of(self._form, request), priced)
 
     def _open(
@@ -1802,7 +1897,7 @@ class QuoteBook:
         outputs of *priced*'s document, none of them when it is unpriced, and with what it charges,
         which is answered too, as worked out here (:meth:`_worked`)."""
         identity = (quote.reference, quote.option)
-        document = None if priced is None else priced.document
+        document = None if priced is None else priced.priced.document
         rows = with_outputs(
             self._form,
             {
@@ -1811,7 +1906,7 @@ class QuoteBook:
             },
             document,
         )
-        given = None if priced is None else Priced(priced.document, priced.old)
+        given = None if priced is None else priced.priced
         worked = self._worked(connection, quote.kind, quote.source, quote.term, written, given)
         return with_charges(rows, None if worked is None else worked.charges), worked
 

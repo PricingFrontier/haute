@@ -15,13 +15,14 @@ from datetime import datetime
 from itertools import groupby
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import Connection, Row, Table, func, or_, select
 
 from haute._logging import get_logger
 from haute._quote_store._schema import QUOTE_OPTION, Stage
 from haute._workbench_change import EntryCharge, Worked
 from haute._workbench_charge import summed
+from haute._workbench_form import Day
 from haute._workbench_transaction import FULL_TERM_PREMIUM, PREMIUM_CHARGED
 
 if TYPE_CHECKING:
@@ -226,6 +227,34 @@ def kept_charge(worked: Worked | None, haute_version: str | None) -> str | None:
         {"haute_version": haute_version, **worked.answer.model_dump(mode="json")},
         ensure_ascii=False,
     )
+
+
+class KeptPart(BaseModel):
+    """What a refund goes by of a :class:`haute._workbench_change.ChargePart`."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    option: int | None
+    effective: Day = Field(alias="from")
+    charged: float
+
+
+class _KeptParts(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    parts: list[KeptPart]
+
+
+def read_parts(kept: str | None, quote: str) -> list[KeptPart] | None:
+    """What the premium that a save of *quote*, its label, charged is made of
+    (:attr:`haute._workbench_change.EntryCharge.parts`), of what the history *kept* of it; None,
+    logged, where that does not say. It is read by itself, so whatever else a release adds to a
+    charge or drops from it, what is refunded is still known."""
+    try:
+        return _KeptParts.model_validate_json(kept or "").parts
+    except ValidationError as exc:
+        logger.warning("quote_charge_unreadable", quote=quote, problems=exc.error_count())
+        return None
 
 
 def read_charge(kept: str | None, quote: str) -> EntryCharge | None:
