@@ -2211,21 +2211,20 @@ Out of scope:
   new quote's values alone are not priced (below).
 - **An MTA or a cancellation in Preview.** The toolbar's MTA and Cancel policy make the
   sample a change to the quote it holds. MTA asks for the effective date and the rates, Inception
-  chosen, and Cancel policy for the effective date or **Cancelled from inception**; the date is no
-  earlier than the inception date, or than the effective date of the MTA the sample already is, and no
-  later than the last day covered. It then takes the sample as it was priced as the version changed, and
+  chosen, and Cancel policy for the effective date or **Cancelled from inception**; the date is any the
+  policy covers. It then takes the sample as it was priced as the version changed, and
   makes the sample an MTA or a cancellation from that date, starting with the defaults of what is typed
   of its charges, all in one undo step; the analyst types the change on the sheets, and what it
-  charges in the charge panel (below). The version is what was priced: its inputs, its
-  `full_term_premium`, the earliest day it can be changed from, and the term's charges, which are
-  those the version was given, if it is an MTA itself, and then its own. So a cancellation of an MTA
-  refunds both entries.
+  charges in the charge panel (below). The version is what was priced: its inputs and the term's
+  charges, which are those the version was given, if it is an MTA itself, and then its own. So a
+  cancellation of an MTA refunds both entries.
 
   While the sample is an MTA, its button is Close MTA, and while it is a cancellation Cancel
   policy's is Close cancellation. Closing makes the sample a new quote again, in one undo
   step: the sheets keep what they hold, and what said what the change was, what was typed of its
   charges and the version it changed go. It needs no price, so a change that cannot be priced is closed
-  all the same. So the toolbar makes no MTA of an MTA; the underwriter app does.
+  all the same. So the toolbar makes no MTA of an MTA, nor one dated before another; the underwriter
+  app does.
 
   An MTA's inception date, expiry date and name are the earlier version's and take no
   typing. On a cancellation only what says what it is and what it charges does: no other cell takes
@@ -3976,13 +3975,10 @@ Out of scope:
   output's are always made, whatever the sheets place or show, as the pipeline fills it
   either way, but on a cancellation, which no pipeline fills. An MTA and a cancellation have checks of their own, made whatever the sheets
   hide: that `effective_date` holds a value, and a cancellation's `cancellation_reason` one
-  too; and the period, that the `effective_date` held is no earlier than the earliest day a
-  change of its source can take effect on and no later than the last day covered. The rules of an
-  input the entry takes from its source, which nobody can put right on it, are not checked.
-  The earliest day is the later of the source's inception and, when it is an MTA, its own
-  effective date, so changes are dated in the order they are made. An amendment has no date
-  and holds none back. A
-  final quote takes no save. Amend changes it, its price too, and it stays final;
+  too; and the period, that the `effective_date` held is a day the policy covers, whatever was made
+  before it (An MTA dated before another, below). The rules of an input the entry takes from its
+  source, which nobody can put right on it, are not checked. An amendment has no date.
+  A final quote takes no save. Amend changes it, its price too, and it stays final;
   Reopen takes it back to draft, giving a reason, and its next
   save overwrites what was offered. Assigning works in every stage, and archiving in draft,
   final, the closed stages and quote, and each changes the quote's details alone, its values and
@@ -4809,7 +4805,6 @@ reads and no node does:
     "inputs": {"quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"},
                "transaction_details": {"transaction_type": "quote", "rating_date": "2026-01-01"},
                "policy": {"sum_insured": 400000}},
-    "earliest": "2026-01-01",
     "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 12000, "fee_charged": 100}]
   }
 }
@@ -4817,9 +4812,6 @@ reads and no node does:
 
 - `inputs` is each input table as the version holds it, `transaction_details` holding what the version is
   and the project's own inputs, and nothing of what it charged.
-- `earliest` is the first day a change of the version can take effect on: its inception, or the
-  effective date of the MTA it is. A change made in Preview or a test quote is so
-  refused the same days as one in the app.
 - `charges` is the term's charges, an entry each in the order they were made: its option; the day it
   took effect, which is the inception date on a new quote or a renewal; its `premium_charged` and
   its `fee_charged`. One that holds no amounts holds its option and day alone, and an MTA dated before
@@ -4928,6 +4920,8 @@ charges are worked out as it is made, and again at every save and whenever its p
 
 - Its inputs are the cancelled version's, but for the columns typed on a cancellation.
 - `haute_previous` holds what an MTA's does.
+- Its date is any the policy covers. An MTA dated after it never began, so all the premium it charged is
+  given back.
 - An Export writes its details with its outputs empty, and the workbook names no release.
 - Its validations are the pipeline's, so none is checked.
 - **Fees.** `refund_fees` starts unticked, so fees are kept. Ticked, every fee of the term is refunded
@@ -4940,9 +4934,6 @@ no typing, so the two never disagree. Unticked, the date is emptied to be typed.
 - **Its fees.** Ticking it also ticks `refund_fees` and empties the cancellation's `fee`, and
   unticking it undoes both, putting the fee's default back. Each happens once, as the box is pressed, and
   can be changed after.
-- **Its date** can be before the MTAs already made. It is the one change that can,
-  and only by the tick: the same date typed is refused as before the last change. The version it
-  cancels keeps its own earliest day, so Undo leaves the dates as they were.
 - **The term** reads **Cancelled from inception** as soon as it is actioned, even where its
   inception is still to come, and is in force on no day. So does the policy in the Quotes list where
   that term is the one it is listed by, counted under Cancelled. No other term changes: with next
@@ -5020,8 +5011,7 @@ always fills it, and leaves it alone where the price is kept. A save that
 passes the checks below always fills it, so every bound and actioned entry has it.
 
 The version a change is priced from, `haute_previous`, is read from the store in one transaction: the
-version's inputs, its earliest day and the term's charges, and for an MTA dated before another every
-version of the term.
+version's inputs and the term's charges, and for an MTA dated before another every version of the term.
 
 *Checks.* A change and a quote are held to these beside those there are (Validation, above):
 

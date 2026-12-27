@@ -9,7 +9,6 @@ import type { EntryCharge, FormSpec, SchemaTable } from "../api/types"
 import type { PricedSample } from "../api/workbench"
 import {
   TRANSACTION_NAME,
-  earliestChange,
   ENTRY_DETAILS,
   entryDetails,
   entryType,
@@ -41,11 +40,10 @@ type Row = Readonly<Record<string, unknown>>
 /** A request's rows of a table: one for a one-row table's object, none for a table it holds nothing of. */
 const requestRows = (part: unknown): readonly Row[] => (Array.isArray(part) ? (part as Row[]) : part === null || part === undefined ? [] : [part as Row])
 
-/** The first and last date a change of the quote may take effect on, and its inception, which a cancellation from it takes effect on whatever was changed since, as ISO dates. */
+/** The first and last date a change of the quote may take effect on, as ISO dates: its inception, and the last day it covers. */
 export interface ChangeDates {
   min: string
   max: string
-  inception: string
 }
 
 /** What a change of the sample is asked for as it is made: when it takes effect, or on a cancellation that it is from inception; and an MTA's rates. */
@@ -56,21 +54,17 @@ export interface AskedOfChange {
 }
 
 /**
- * The dates an MTA or a cancellation of `form`'s priced sample may take effect on: from the
- * earliest a change of it can (`earliestChange`) to the last day it covers. Null for a sample
- * without both of its policy's dates, and for a cancellation, which nothing changes.
+ * The dates an MTA or a cancellation of `form`'s priced sample may take effect on: any it
+ * covers. Null for a sample without both of its policy's dates, and for a cancellation, which
+ * nothing changes.
  */
 export function changeDates(form: Pick<FormSpec, "cover_ends">, price: Pick<PricedSample, "sample">): ChangeDates | null {
   if (transactionType(price.sample) === "cancellation") return null
   const details = entryDetails(price.sample)
-  const min = earliestChange(details)
-  const expiry = details[QUOTE_DETAILS.expiry_date]
   const inception = details[QUOTE_DETAILS.inception_date]
-  return typeof inception === "string" && min !== null && typeof expiry === "string" ? { min, max: lastDay(form, expiry), inception } : null
+  const expiry = details[QUOTE_DETAILS.expiry_date]
+  return typeof inception === "string" && typeof expiry === "string" ? { min: inception, max: lastDay(form, expiry) } : null
 }
-
-/** The earliest day the change `form`'s sample is can take effect on; null for a new quote's. */
-export const sampleEarliest = (form: Pick<FormSpec, "previous">): string | null => form.previous?.earliest ?? null
 
 /**
  * The priced sample as the version of the policy a change is made from: what it held, and what
@@ -83,7 +77,6 @@ function pricedVersion({ sample, charge }: PricedSample): PreviousVersion {
   const [entry = {}] = requestRows(transaction)
   return {
     inputs: { ...inputs, [TRANSACTION_NAME]: Object.fromEntries(Object.entries(entry).filter(([name]) => !isChargeColumn({ name: TRANSACTION_NAME }, name))) },
-    earliest: earliestChange(details),
     charges: [...charge.term, ownEntry(charge, details)],
   }
 }

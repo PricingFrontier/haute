@@ -133,7 +133,6 @@ def test_a_change_is_the_next_option_of_its_policy_at_quote_and_unpriced(
     assert (made.label, made.stage, made.kind, made.priced) == ("A-1/2", "quote", relation, False)
     assert made.source == Source("A-1", 1, relation, bound.content_version)
     assert (made.bound_option, made.current_option, made.out_of_date) == (1, 1, None)
-    assert made.earliest == POLICY_YEAR["inception_date"]
     assert sql(
         store,
         "SELECT stage, source_relation, source_version, content_version "

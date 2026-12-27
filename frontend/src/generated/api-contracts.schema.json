@@ -23393,7 +23393,7 @@
     },
     "PreviousVersion": {
       "additionalProperties": false,
-      "description": "The version of the policy an MTA or a cancellation changes, as a request's\n:data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its\ninputs, each table's under its name, an object for a one-row table and a list for a many-row\none; the first day a change of it can take effect on; and what each bound and actioned entry\nof its term charged, in the order they were made. The editor carries it, so a whole number\npast 2^53, which a browser would round, is its text, and\n:func:`haute._workbench_tables.version_in_request` reads it back.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request's\n:data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its\ninputs, each table's under its name, an object for a one-row table and a list for a many-row\none; and what each bound and actioned entry of its term charged, in the order they were made.\nThe editor carries it, so a whole number past 2^53, which a browser would round, is its text,\nand :func:`haute._workbench_tables.version_in_request` reads it back.",
       "properties": {
         "charges": {
           "items": {
@@ -23401,19 +23401,6 @@
           },
           "title": "Charges",
           "type": "array"
-        },
-        "earliest": {
-          "anyOf": [
-            {
-              "maxLength": 10,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Earliest"
         },
         "inputs": {
           "additionalProperties": true,
@@ -23423,7 +23410,6 @@
       },
       "required": [
         "inputs",
-        "earliest",
         "charges"
       ],
       "title": "PreviousVersion",
@@ -30104,18 +30090,6 @@
           "title": "Details",
           "type": "object"
         },
-        "earliest": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Earliest"
-        },
         "failing": {
           "anyOf": [
             {
@@ -30428,7 +30402,6 @@
         "renewed_from_option",
         "previous_ends",
         "next_bound",
-        "earliest",
         "out_of_date",
         "final_by",
         "final_at",
@@ -30870,7 +30843,7 @@
       "type": "object"
     },
     "WorkbenchAppPreviousVersion": {
-      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's\nunder its name, the first day a change of it can take effect on, and what each entry of its\nterm charged, with every version of the term for an MTA dated before one of them. Its whole\nnumbers are as they are, so it is read by no browser.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's\nunder its name, and what each entry of its term charged, with every version of the term for an\nMTA dated before one of them. Its whole numbers are as they are, so it is read by no\nbrowser.",
       "properties": {
         "charges": {
           "items": {
@@ -30879,19 +30852,6 @@
           "maxItems": 10000,
           "title": "Charges",
           "type": "array"
-        },
-        "earliest": {
-          "anyOf": [
-            {
-              "maxLength": 512,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Earliest"
         },
         "inputs": {
           "additionalProperties": true,
@@ -31145,18 +31105,6 @@
           },
           "title": "Details",
           "type": "object"
-        },
-        "earliest": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Earliest"
         },
         "final_at": {
           "anyOf": [
@@ -31443,7 +31391,6 @@
         "renewed_from_option",
         "previous_ends",
         "next_bound",
-        "earliest",
         "out_of_date",
         "final_by",
         "final_at",

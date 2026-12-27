@@ -179,6 +179,7 @@ The higher limit is charged on the tug only from 1 September, when the policy st
 
 - **Each later MTA is priced again** on the rates it was made at. One whose premium was typed over keeps that premium.
 - **What is typed last holds** from its MTA's date to the expiry date, over anything a later-dated MTA put in the same box. To go back to that from its own date, make another MTA from then.
+- **A cancellation** can be dated before an MTA too. All the premium that MTA charged goes back, as its cover never began.
 
 ## Levies, commission and other fees
 

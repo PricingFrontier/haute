@@ -265,7 +265,6 @@
         "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
         "items": [{"row_number": 1, "value": 10.0, "alarmed": false}, {"row_number": 3, "value": 30.0, "alarmed": true}]
       },
-      "earliest": "2026-01-01",
       "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 100.0, "fee_charged": 0.0}]
     }
   }

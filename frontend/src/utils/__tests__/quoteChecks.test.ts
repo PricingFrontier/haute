@@ -18,30 +18,29 @@ interface Case {
   tables: Record<string, PricedRows> | null
   expected: QuoteCheck[]
 }
-/** An MTA or a cancellation, which can take effect from `earliest` and charges `charged`. */
+/** An MTA or a cancellation, which charges `charged`. */
 interface ChangeCase extends Case {
   /** When cover ends on the expiry date, where not as that day ends. */
   cover_ends?: FormSpec["cover_ends"]
   charged: ChargedAmounts | null
-  earliest: string | null
 }
 /** What was priced: nothing, or the tables given and what they were charged. */
 const priced = (tables: Case["tables"], charged: ChargedAmounts | null = null) => (tables === null && charged === null ? null : { tables: tables ?? {}, charged })
 
 describe("quoteChecks", () => {
   it.each(fixture.cases as unknown as Case[])("$name", ({ values, tables, expected }) => {
-    expect(quoteChecks(form, values, priced(tables), null)).toEqual(expected)
+    expect(quoteChecks(form, values, priced(tables))).toEqual(expected)
   })
 
-  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ cover_ends = "end_of_day", values, tables, charged, earliest, expected }) => {
-    expect(quoteChecks({ ...changeForm, cover_ends }, values, priced(tables, charged), earliest)).toEqual(expected)
+  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ cover_ends = "end_of_day", values, tables, charged, expected }) => {
+    expect(quoteChecks({ ...changeForm, cover_ends }, values, priced(tables, charged))).toEqual(expected)
   })
 
   it("checks a typed index's rows by the value typed, read as the index's type", () => {
     const typed = structuredClone(form)
     const drivers = typed.schema.tables.find((table) => table.name === "drivers")!
     drivers.inputs.find((column) => column.name === "row_number")!.index = "typed"
-    const checks = quoteChecks(typed, { drivers: [{ row_number: "07", name: "Ana" }] }, priced({ drivers: [{ row_number: 7, loading: 1, licence_ok: false }] }), null)
+    const checks = quoteChecks(typed, { drivers: [{ row_number: "07", name: "Ana" }] }, priced({ drivers: [{ row_number: 7, loading: 1, licence_ok: false }] }))
     expect(checks.find((check) => check.column === "licence_ok")).toEqual({ kind: "validation", table: "drivers", column: "licence_ok", passed: false, rows: ["7"] })
     expect(checks.find((check) => check.column === "loading")?.passed).toBe(true)
   })
@@ -53,7 +52,7 @@ describe("quoteChecks on a row the store keeps for columns the form no longer ho
     const drivers = ticked.schema.tables.find((table) => table.name === "drivers")!
     const name = drivers.inputs.find((column) => column.name === "name")!
     drivers.inputs.push({ ...name, name: "declared", label: "Declared", type: "bool" })
-    const required = (rows: RowsByTable) => quoteChecks(ticked, rows, null, null).find((check) => check.column === "declared")
+    const required = (rows: RowsByTable) => quoteChecks(ticked, rows, null).find((check) => check.column === "declared")
 
     expect(required({ drivers: [{ name: "Ana" }, { $kept: '{"licence":"B"}' }] })).toEqual({ kind: "required", table: "drivers", column: "declared", passed: false, rows: ["2"] })
     expect(required({ drivers: [{ name: "Ana" }, {}] })?.passed).toBe(true)
@@ -87,11 +86,10 @@ describe("checkLine", () => {
 describe("the period a change can take effect in", () => {
   const dates = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
 
-  it("runs from the later of the policy's inception and the version's own date to the last day covered", () => {
-    expect(changePeriod(changeForm, dates, null)).toEqual(["2026-01-01", "2026-12-31"])
-    expect(changePeriod(changeForm, dates, "2026-08-08")).toEqual(["2026-08-08", "2026-12-31"])
-    expect(changePeriod({ cover_ends: "start_of_day" }, dates, null)).toEqual(["2026-01-01", "2026-12-30"])
-    expect(changePeriod({ cover_ends: "start_of_day" }, { inception_date: " ", expiry_date: "" }, null)).toEqual([null, null])
+  it("runs from the policy's inception to the last day it covers", () => {
+    expect(changePeriod(changeForm, dates)).toEqual(["2026-01-01", "2026-12-31"])
+    expect(changePeriod({ cover_ends: "start_of_day" }, dates)).toEqual(["2026-01-01", "2026-12-30"])
+    expect(changePeriod({ cover_ends: "start_of_day" }, { inception_date: " ", expiry_date: "" })).toEqual([null, null])
   })
 
   it("holds both its days, and no day at all, which Required asks for", () => {

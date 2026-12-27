@@ -1042,7 +1042,7 @@ describe("what the sheets show", () => {
 
   it("carries a rename, a removal and a move out of the inputs to what the version the sample changes was typed", () => {
     const equipment = [{ table_index: 1, item: "A", value: 100 }, { table_index: 2, item: "B", value: null }]
-    const previous = { inputs: { policy: { state: "NY" }, equipment }, earliest: null, charges: [] }
+    const previous = { inputs: { policy: { state: "NY" }, equipment }, charges: [] }
     const spec = { ...sheet(), previous }
     const inputs = (changed: FormSpec) => changed.previous?.inputs
 
@@ -1071,7 +1071,7 @@ describe("what the sheets show", () => {
 
   it("starts the sample again with no version to change, and prices one changing another as another sample", () => {
     const fresh = newQuoteSample(sheet())
-    const previous = { inputs: { equipment: [] }, earliest: null, charges: [] }
+    const previous = { inputs: { equipment: [] }, charges: [] }
     const changing = { ...fresh, previous }
 
     expect(isNewQuoteSample(fresh)).toBe(true)

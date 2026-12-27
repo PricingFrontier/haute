@@ -143,7 +143,7 @@ def test_an_mta_is_made_priced_saved_and_actioned_on_the_version_it_changes(page
         "mta",
     )
     assert (made["bound_option"], made["current_option"]) == (1, 1)
-    assert (made["earliest"], made["out_of_date"]) == (YEAR["inception_date"], None)
+    assert made["out_of_date"] is None
 
     # 1,600 for 1,000: the 800 it is now for a full term less the 500 it was, for the days left.
     priced = _ok(_price(page, changed(), entry=_entry(made)))

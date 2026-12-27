@@ -13,15 +13,15 @@
  * an output's always are; and the premium of `transaction_details` is Required on every entry the
  * pipeline prices, as the fee is on a new quote, which the pipeline fills there. An MTA and a
  * cancellation have checks of their own, made whatever the sheets hide: that its effective date,
- * an MTA's rates and a cancellation's reason hold a value, that the date is in the period a change
- * can take effect in, that the premium it charges is known, and a cancellation's fee, and that a
+ * an MTA's rates and a cancellation's reason hold a value, that the date is a day the policy
+ * covers, that the premium it charges is known, and a cancellation's fee, and that a
  * premium typed over has its reason. The rules of an input either takes from the version it
  * changes are not checked, and none of a cancellation's outputs is, as no pipeline runs on one.
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import type { ChargedAmounts } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
-import { earliestChange, ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, lastDay, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { ENTRY_DETAILS, hasInputs, isOutputColumn, lastDay, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
 import { amountCharged, chargedAmounts, FEE_CHARGED, FULL_TERM_PREMIUM, isMoney, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES, roundedAmount } from "./transactionDetails"
 import { dayText } from "./isoDate"
@@ -128,14 +128,10 @@ const cellText = (row: SampleRow, name: string): string | null => {
   return typeof value === "string" && trimTyped(value) !== "" ? trimTyped(value) : null
 }
 
-/**
- * The days a change whose quote_details are `details` can take effect on: from the later of its
- * policy's inception and `earliest`, the earliest day a change of the version it is made from
- * can (`earliestChange`), to the last day its policy covers.
- */
-export function changePeriod(form: Pick<FormSpec, "cover_ends">, details: SampleRow, earliest: string | null): Period {
+/** The days a change whose quote_details are `details` can take effect on: those its policy covers. */
+export function changePeriod(form: Pick<FormSpec, "cover_ends">, details: SampleRow): Period {
   const expiry = cellText(details, QUOTE_DETAILS.expiry_date)
-  return [earliestChange({ inception_date: cellText(details, QUOTE_DETAILS.inception_date), effective_date: earliest }), expiry === null ? null : lastDay(form, expiry)]
+  return [cellText(details, QUOTE_DETAILS.inception_date), expiry === null ? null : lastDay(form, expiry)]
 }
 
 /** Whether `day` is within the period, an end that is null holding it to nothing; no day at all is, as Required asks for one. */
@@ -153,15 +149,12 @@ export const checkedPrice = (price: Pick<PricedQuote, "tables" | "charge"> | nul
 
 /**
  * Every check of `form` on the `values` typed into its sheets and the `price` they were given
- * (null for none), passed or not; `earliest` is, on an MTA or a cancellation, the earliest day a
- * change of the version it is made from can take effect on, null when it is not known.
+ * (null for none), passed or not.
  */
-export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedPrice | null, earliest: string | null): QuoteCheck[] {
+export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedPrice | null): QuoteCheck[] {
   const hidden = sheetVisibility(form, values).hidden
   const type = transactionType(values)
-  const period = changePeriod(form, values[QUOTE_DETAILS_NAME]?.[0] ?? {}, earliest)
-  // From inception, the date is the app's to set, and before any change made since.
-  const undated = fromInception(entryDetails(values))
+  const period = changePeriod(form, values[QUOTE_DETAILS_NAME]?.[0] ?? {})
   const rows = withPresetRows(form.schema, values)
   // The tables as a request holds them, the columns the sheets hide left out: a value typed
   // into a hidden column is stored nowhere, so it makes no row and fills none.
@@ -201,7 +194,6 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
       const output = isOutputColumn(table, column)
       if (output && type === "cancellation") continue
       for (const kind of own[column.name] ?? []) {
-        if (kind === "period" && undated) continue
         if (kind === "charged" && unpriced && amountCharged(price?.charged ?? null, column.name) === null) continue
         const check = { kind, table: table.name, column: column.name, rows: [] }
         if (kind === "period") checks.push({ ...check, passed: inPeriod(cellText(row, column.name), period), period })

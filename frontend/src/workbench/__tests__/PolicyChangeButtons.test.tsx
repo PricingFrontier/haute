@@ -87,7 +87,7 @@ describe("PolicyChangeButtons", () => {
     priced(changed, { ...fixture.price.sample, transaction_details: { transaction_type: "mta", effective_date: "2026-08-08" } })
     const view = render(<PolicyChangeButtons disabled={false} />)
     fireEvent.click(cancel())
-    expect([date().min, date().max]).toEqual(["2026-08-08", "2026-12-31"])
+    expect([date().min, date().max]).toEqual(["2026-01-01", "2026-12-31"])
     view.unmount()
 
     useWorkbenchFormStore.setState({ form: cancelled })

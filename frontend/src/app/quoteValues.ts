@@ -563,8 +563,6 @@ export interface KeptCreation {
   source: QuoteSource | null
   /** What it makes: a quote of its own, or an MTA or a cancellation. */
   kind: TransactionType
-  /** The earliest day an MTA or a cancellation can take effect on; null for a quote of its own. */
-  earliest: string | null
   /** Whether it is a renewal with nothing to tick: one made with Renew, or an alternative of one. */
   renews: boolean
   /** The window's title, which it is offered back under. */
@@ -588,7 +586,6 @@ const isKeptCreation = (value: unknown): value is KeptCreation => {
     && kept.values !== null
     && typeof kept.title === "string"
     && TRANSACTION_TYPES.some((kind) => kind === kept.kind)
-    && (kept.earliest === null || typeof kept.earliest === "string")
     && typeof kept.renews === "boolean"
     && (kept.source === null || typeof kept.source === "object")
   )

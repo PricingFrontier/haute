@@ -44,7 +44,7 @@ import { answer, changeQuote, release, VALUES } from "./fixtures"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
 const QUOTE: QuoteRoute = { page: "quote", reference: "Q-000001", option: 1, mode: "edit" }
-const BOUND: Partial<WorkbenchAppQuote> = { stage: "bound", locked_by: "jo", locked_at: new Date().toISOString(), earliest: "2026-01-01", details: { expiry_date: "2026-12-31" } }
+const BOUND: Partial<WorkbenchAppQuote> = { stage: "bound", locked_by: "jo", locked_at: new Date().toISOString(), details: { expiry_date: "2026-12-31" } }
 const LONG_AGO = "2026-01-01T10:00:00+00:00"
 const FINAL: Partial<WorkbenchAppQuote> = { stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00" }
 const MOVED: WorkbenchAppQuoteChanged = { table: "transaction_details", row: null, column: "full_term_premium", before: "120", after: "130", added: null, removed: null }

@@ -33,11 +33,6 @@ interface WorkbenchPreviewState {
   readOnly: boolean
   /** What prices the quote in place of the host's quote pricer, as it does one being amended; null for any other. */
   ownPricer: QuotePricer | null
-  /**
-   * The earliest day the quote, an MTA or a cancellation, can take effect on, which its checks
-   * hold its date to, as the app answers it; null for any other quote.
-   */
-  earliest: string | null
   /** Whether the quote is a renewal whatever is typed, as one made with Renew is (`lockedColumns`). */
   renews: boolean
   /**
@@ -64,8 +59,8 @@ interface WorkbenchPreviewState {
   amend: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, ownPricer: QuotePricer | null) => void
   /** Hold the quote read only, or let it change, pricing it then if it has no price. */
   setReadOnly: (readOnly: boolean) => void
-  /** Take what the app knows of the quote that its cells do not say. */
-  setStanding: (standing: { earliest: string | null; renews: boolean }) => void
+  /** Say whether the quote is a renewal whatever is typed, which its cells do not. */
+  setRenews: (renews: boolean) => void
   /** What runs an Export of the quote the sheets show, which the app sets while it may be exported; null while none may run. */
   exporter: CellsExporter | null
   setExporter: (exporter: CellsExporter | null) => void
@@ -151,7 +146,6 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     pricing: false,
     readOnly: false,
     ownPricer: null,
-    earliest: null,
     renews: false,
     opened: 0,
     exporter: null,
@@ -178,7 +172,7 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
       set({ readOnly })
       if (!readOnly) get().schedule()
     },
-    setStanding: ({ earliest, renews }) => set({ earliest, renews }),
+    setRenews: (renews) => set({ renews }),
     setExporter: (exporter) => set({ exporter }),
     setImporter: (importer) => set({ importer }),
     schedule: loop.schedule,

@@ -725,13 +725,13 @@ describe("useOpenQuoteStore", () => {
     expect([await unticked(null), preview().renews]).toEqual([true, false])
   })
 
-  it("lets an MTA at quote change, in the days it can take effect on, and actions and undoes it under keys of their own", async () => {
+  it("lets an MTA at quote change, and actions and undoes it under keys of their own", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({ version: 4 })))
     vi.mocked(changeAppQuoteOnce)
       .mockResolvedValueOnce({ quote: changeQuote({ stage: "actioned", current_option: 2, version: 5 }) })
       .mockResolvedValueOnce({ quote: changeQuote({ version: 6 }) })
     await store().openQuote("ABC-1", 2, "edit")
-    expect([readOnlyReason(store()), preview().readOnly, preview().earliest]).toEqual([null, false, "2026-01-01"])
+    expect([readOnlyReason(store()), preview().readOnly]).toEqual([null, false])
 
     await store().change("action", {})
     expect([readOnlyReason(store()), preview().readOnly]).toEqual(["actioned", true])

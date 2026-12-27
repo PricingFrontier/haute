@@ -41,7 +41,7 @@ const preview = () => useWorkbenchPreviewStore.getState()
 const KEY = amendmentKey("motor", "ana@example.com", "Q-000001/1")
 const kept = () => readAmendment(KEY)
 
-const BOUND: Partial<WorkbenchAppQuote> = { stage: "bound", locked_by: "jo", earliest: "2026-01-01", version: 3, content_version: 2 }
+const BOUND: Partial<WorkbenchAppQuote> = { stage: "bound", locked_by: "jo", version: 3, content_version: 2 }
 const STORED = { policy: [{ state: "NY" }], equipment: [{ item: "Crane" }] }
 const KEYED = { policy: [{ state: "NY" }], equipment: [{ $row: "1", item: "Crane" }] }
 /** What the server answers as `quote` is opened to amend. */

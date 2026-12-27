@@ -23,15 +23,13 @@ interface ValidationButtonProps {
   form: FormSpec | null
   values: RowsByTable
   price: PricedQuote | null
-  /** The earliest day the quote, an MTA or a cancellation, can take effect on; null for any other. */
-  earliest: string | null
   disabled?: boolean
 }
 
 const NO_CHECKS: QuoteCheck[] = []
 
-export default function ValidationButton({ form, values, price, earliest, disabled = false }: ValidationButtonProps) {
-  const checks = useMemo(() => (form === null ? NO_CHECKS : quoteChecks(form, values, checkedPrice(price), earliest)), [form, values, price, earliest])
+export default function ValidationButton({ form, values, price, disabled = false }: ValidationButtonProps) {
+  const checks = useMemo(() => (form === null ? NO_CHECKS : quoteChecks(form, values, checkedPrice(price))), [form, values, price])
   const failing = checks.filter((check) => !check.passed)
   const [open, setOpen] = useState(false)
   if (disabled && open) setOpen(false)

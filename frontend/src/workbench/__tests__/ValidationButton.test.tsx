@@ -21,7 +21,7 @@ const failing = () => within(screen.getByTestId("validation-failing")).getAllByR
 
 describe("ValidationButton", () => {
   it("is outlined green while every check passes, its box saying nothing is failing and listing no check", () => {
-    render(<ValidationButton form={form} {...PASSING} earliest={null} />)
+    render(<ValidationButton form={form} {...PASSING} />)
     const button = screen.getByRole("button", { name: "Validation" })
     expect(button).toHaveAttribute("data-state", "passing")
     expect(button.style.boxShadow).toContain("var(--success)")
@@ -38,7 +38,6 @@ describe("ValidationButton", () => {
         form={form}
         values={{ policy: [{ region: "south", age: "16", agreed: true }], drivers: [{ name: "Ana" }, { age: "30" }] }}
         price={priced({ policy: [{ premium: 250, premium_ok: false }], drivers: [{ row_number: 1, loading: 1, licence_ok: true }, { row_number: 2, loading: 1, licence_ok: true }] })}
-        earliest={null}
       />,
     )
     const button = screen.getByRole("button", { name: "Validation (3)" })
@@ -54,33 +53,30 @@ describe("ValidationButton", () => {
   })
 
   it("fails a priced quote's output checks while it has no price", () => {
-    render(<ValidationButton form={form} values={PASSING.values} price={null} earliest={null} />)
+    render(<ValidationButton form={form} values={PASSING.values} price={null} />)
     fireEvent.click(screen.getByRole("button", { name: "Validation (2)" }))
     expect(failing()).toEqual(["policy · Premium Needs a value", "policy · Premium check The premium is below the minimum"])
   })
 
-  it("holds an MTA's date to the days it can take effect on, saying them, and says what is ruled out", () => {
+  it("holds an MTA's date to the days its policy covers, saying them, and says what is ruled out", () => {
     const changeForm = fixture.change_form as unknown as FormSpec
-    const { values, tables, charged, earliest } = fixture.change_cases[0] as unknown as { values: Record<string, SampleRow[]>; tables: PricedQuote["tables"]; charged: Record<string, number>; earliest: string }
+    const { values, tables, charged } = fixture.change_cases[0] as unknown as { values: Record<string, SampleRow[]>; tables: PricedQuote["tables"]; charged: Record<string, number> }
     const charge = { premium: { charged: charged.premium_charged }, fee: { charged: 0 }, total: 8 } as unknown as PricedQuote["charge"]
     const early = { ...values, transaction_details: [{ ...values.transaction_details[0], effective_date: "2025-12-31" }] }
 
-    const { rerender } = render(<ValidationButton form={changeForm} values={early} price={priced(tables, charge)} earliest={earliest} />)
+    const { rerender } = render(<ValidationButton form={changeForm} values={early} price={priced(tables, charge)} />)
     const button = screen.getByRole("button", { name: "Validation (1)" })
     expect(button).toHaveAttribute("title", "1 check fails: the quote cannot be actioned yet")
     fireEvent.click(button)
     expect(failing()).toEqual([`transaction_details · Effective from ${dayText("2026-01-01")} to ${dayText("2026-12-31")}`])
 
-    rerender(<ValidationButton form={changeForm} values={values} price={priced(tables, charge)} earliest="2026-09-01" />)
-    expect(failing()).toEqual([`transaction_details · Effective from ${dayText("2026-09-01")} to ${dayText("2026-12-31")}`])
-
     // A charge Haute could not work out is typed.
-    rerender(<ValidationButton form={changeForm} values={values} price={priced(tables, { ...charge!, premium: { ...charge!.premium, charged: null } })} earliest={earliest} />)
+    rerender(<ValidationButton form={changeForm} values={values} price={priced(tables, { ...charge!, premium: { ...charge!.premium, charged: null } })} />)
     expect(failing()).toEqual(["transaction_details · Premium charged Could not be worked out: type what it charges"])
   })
 
   it("closes its box on Escape, the focus back on the button, and on a press outside", () => {
-    render(<ValidationButton form={form} {...PASSING} earliest={null} />)
+    render(<ValidationButton form={form} {...PASSING} />)
     const button = screen.getByRole("button", { name: "Validation" })
     fireEvent.click(button)
     fireEvent.keyDown(screen.getByTestId("validation-box"), { key: "Escape" })
@@ -94,7 +90,7 @@ describe("ValidationButton", () => {
 
   it("is green for a form with no rules", () => {
     const plain: FormSpec = { ...form, schema: { tables: [] }, pages: [] }
-    render(<ValidationButton form={plain} values={{}} price={null} earliest={null} />)
+    render(<ValidationButton form={plain} values={{}} price={null} />)
     const button = screen.getByRole("button", { name: "Validation" })
     expect(button).toHaveAttribute("data-state", "passing")
     fireEvent.click(button)
@@ -102,12 +98,12 @@ describe("ValidationButton", () => {
   })
 
   it("is plain and opens nothing while disabled, or before the form is read", () => {
-    const { rerender } = render(<ValidationButton form={form} values={{}} price={null} earliest={null} disabled />)
+    const { rerender } = render(<ValidationButton form={form} values={{}} price={null} disabled />)
     const button = screen.getByRole("button", { name: "Validation" })
     expect(button).toBeDisabled()
     expect(button.style.boxShadow).toBe("")
 
-    rerender(<ValidationButton form={null} values={{}} price={null} earliest={null} />)
+    rerender(<ValidationButton form={null} values={{}} price={null} />)
     expect(screen.getByRole("button", { name: "Validation" })).toBeDisabled()
   })
 })

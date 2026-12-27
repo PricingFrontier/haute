@@ -77,8 +77,6 @@ export interface NewQuoteWindow {
   reference: string
   /** What is made: a quote of its own, or an MTA or a cancellation of a policy. */
   kind: TransactionType
-  /** The earliest day an MTA or a cancellation can take effect on; null for a quote of its own. */
-  earliest: string | null
   /** The window's quote_details cells, by column name: the columns the underwriter types. */
   details: SampleRow
   /** Its `transaction_details` cells, by column name: what a change is, and what a cancellation is charged and refunds. */
@@ -180,8 +178,8 @@ export const asksReference = (shown: Pick<NewQuoteWindow, "source" | "continues"
 export const windowInception = (shown: Pick<NewQuoteWindow, "kind" | "transaction">): boolean => fromInception({ ...shown.transaction, [ENTRY_DETAILS.transaction_type]: shown.kind })
 
 /** The days the window's change can take effect on; null for a quote of its own, and for a cancellation from inception. */
-const windowPeriod = (form: FormSpec, shown: Pick<NewQuoteWindow, "kind" | "earliest" | "details" | "transaction">): Period | null =>
-  shown.kind === "quote" || windowInception(shown) ? null : changePeriod(form, shown.details, shown.earliest)
+const windowPeriod = (form: FormSpec, shown: Pick<NewQuoteWindow, "kind" | "details" | "transaction">): Period | null =>
+  shown.kind === "quote" || windowInception(shown) ? null : changePeriod(form, shown.details)
 
 /**
  * What stops each of the `fields` of the window `shown` fitting, by `cellKey`: the reference's
@@ -190,7 +188,7 @@ const windowPeriod = (form: FormSpec, shown: Pick<NewQuoteWindow, "kind" | "earl
  * it is required, which marking the quote final asks, checked whatever the sheets show and
  * whatever else is typed.
  */
-export function windowProblems(form: FormSpec, fields: readonly ShownField[], shown: Pick<NewQuoteWindow, "kind" | "earliest" | "reference" | "details" | "transaction">): Record<string, string> {
+export function windowProblems(form: FormSpec, fields: readonly ShownField[], shown: Pick<NewQuoteWindow, "kind" | "reference" | "details" | "transaction">): Record<string, string> {
   const problems: Record<string, string> = {}
   const named = referenceName(form)
   const period = windowPeriod(form, shown)
@@ -267,7 +265,6 @@ function opened(title: string, base: Values, source: QuoteSource | null, address
     status: "editing",
     reference: "",
     kind: "quote",
-    earliest: null,
     details: typedDetails(base),
     transaction: {},
     base,
@@ -379,7 +376,6 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         reference: kept.reference,
         continues: kept.source?.relation === "renewal" ? (kept.source.continues ?? false) : null,
         kind: kept.kind,
-        earliest: kept.earliest,
         renews: kept.renews,
         details: typedDetails(kept.values),
         transaction: typedTransaction(kept.values, kept.kind),
@@ -428,7 +424,6 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             status: "editing",
             source: change === null ? source : { ...source, content_version: quote.content_version },
             kind,
-            earliest: kind === "quote" ? null : quote.earliest,
             renews: relation === "renewal" || (relation === "alternative" && isRenewed(quote)),
             continueBlock: continueBlock(quote),
             base,
@@ -495,7 +490,6 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         values: windowValues(shown),
         source: shown.source,
         kind: shown.kind,
-        earliest: shown.earliest,
         renews: shown.renews,
         title: shown.title,
       }

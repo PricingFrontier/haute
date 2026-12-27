@@ -132,7 +132,6 @@ BOUND = {
         "fleet": {"port": "Leith", "worth": 1000},
         "voyages": [{"row_number": 1, "days": 10}, {"row_number": 3, "days": 30}],
     },
-    "earliest": "2026-01-01",
     "charges": [
         {"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0}
     ],

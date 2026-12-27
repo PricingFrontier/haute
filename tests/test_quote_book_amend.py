@@ -753,7 +753,9 @@ def test_the_dates_of_a_policy_change_to_those_it_could_be_bound_with(
     after = amend(book, quote, _dated(book, quote, inception_date="2027-02-01"), **rates).quote
 
     assert after.details["inception_date"] == "2027-02-01"
-    assert (after.stage, after.earliest) == ("bound", "2027-02-01")
+    assert after.stage == "bound"
+    with pytest.raises(QuoteNotReadyError, match="must be from 1 February 2027"):
+        change(book, after, effective_date="2027-01-31")
     assert of(book.activity("A-1", 1).entries[-1].changes, "quote_details") == [
         (None, "inception_date", "2027-01-01", "2027-02-01")
     ]
@@ -828,9 +830,8 @@ def test_an_amendment_holds_back_no_later_change(book: QuoteBook) -> None:
 
     first = amend(book, quote, values).quote
 
-    assert first.earliest == quote.earliest == POLICY_YEAR["inception_date"]
     made = change(book, first, effective_date=POLICY_YEAR["inception_date"])
-    assert (made.earliest, made.out_of_date) == (first.earliest, None)
+    assert (made.stage, made.out_of_date) == ("quote", None)
 
 
 # ── Which quotes take one ───────────────────────────────────────────────────

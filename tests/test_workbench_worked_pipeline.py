@@ -233,7 +233,6 @@ def _version(vessels: list[dict[str, Any]], *entries: dict[str, Any]) -> dict[st
         charges.append({"option": option, "from": start, **amounts})
     return {
         "inputs": {"quote_details": YEAR, "vessels": vessels},
-        "earliest": starts[-1],
         "charges": charges,
     }
 

@@ -1256,15 +1256,13 @@ class PreviousVersion(_Strict):
     """The version of the policy an MTA or a cancellation changes, as a request's
     :data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its
     inputs, each table's under its name, an object for a one-row table and a list for a many-row
-    one; the first day a change of it can take effect on; and what each bound and actioned entry
-    of its term charged, in the order they were made. The editor carries it, so a whole number
-    past 2^53, which a browser would round, is its text, and
-    :func:`haute._workbench_tables.version_in_request` reads it back."""
+    one; and what each bound and actioned entry of its term charged, in the order they were made.
+    The editor carries it, so a whole number past 2^53, which a browser would round, is its text,
+    and :func:`haute._workbench_tables.version_in_request` reads it back."""
 
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
 
     inputs: dict[str, Any]
-    earliest: Day | None = None
     charges: list[TermEntry]
 
     @field_validator("inputs")
@@ -1833,14 +1831,6 @@ def locked_inputs(
     )
 
 
-def earliest_change(details: Mapping[str, Any]) -> str | None:
-    """The earliest day, as ISO text, a change of the version of a policy whose details
-    (:func:`entry_details`) are *details* can take effect on: its inception. None for one holding
-    none."""
-    day = details.get("inception_date")
-    return (day.isoformat() if isinstance(day, date) else day) or None
-
-
 def rating_date(details: Mapping[str, Any]) -> str | None:
     """The day, as ISO text, whose rates price the entry whose details (:func:`entry_details`)
     are *details*, as the store, a sheet or a request holds them: the effective date on an MTA at
@@ -1857,8 +1847,7 @@ def rating_date(details: Mapping[str, Any]) -> str | None:
 def from_inception(details: Mapping[str, Any]) -> bool:
     """Whether the entry whose details (:func:`entry_details`) are *details*, as the store, a
     sheet or a request holds them, cancels its policy from inception, as though it had never
-    begun: the one change dated before those already made. The view holds the same:
-    ``fromInception`` in ``frontend/src/utils/quoteIdentity.ts``."""
+    begun. The view holds the same: ``fromInception`` in ``frontend/src/utils/quoteIdentity.ts``."""
     cancellation = entry_type(details.get(TRANSACTION_TYPE)) == "cancellation"
     return cancellation and details.get("cancelled_from_inception") is True
 

@@ -315,8 +315,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
   // Whether the quote passes its checks is the server's to say as it is marked final, or
   // actioned; Validation says what it would say, of what the sheets hold, and Mark final and
   // Action are off while it says the quote fails one.
-  const earliest = quote === null ? null : quote.earliest
-  const failing = useMemo(() => form !== null && quoteChecks(form, values, checkedPrice(price), earliest).some((check) => !check.passed), [form, values, price, earliest])
+  const failing = useMemo(() => form !== null && quoteChecks(form, values, checkedPrice(price)).some((check) => !check.passed), [form, values, price])
   const finalBlock = !editor
     ? "Changing quotes needs the app's edit role"
     : quote === null
@@ -434,7 +433,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
         </ToolbarButton>
       </ToolbarColumn>
       <ToolbarColumn role="group" aria-label="Validation">
-        <ValidationButton form={form} values={values} price={price} earliest={earliest} disabled={!ready} />
+        <ValidationButton form={form} values={values} price={price} disabled={!ready} />
         {amending !== null ? (
           <ToolbarButton icon={X} onClick={() => void stopAmending()} disabled={working || unanswered !== null} title={unanswered === null ? "Leave the quote as it is" : "The amendment has no answer yet: apply it again"}>
             Cancel

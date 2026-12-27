@@ -63,7 +63,6 @@ from haute._workbench_form import (
     as_dated,
     entry_details,
     entry_type,
-    from_inception,
     managed_details,
     rating_date,
     typed_on,
@@ -229,7 +228,7 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     def amount(name: str) -> float | None:
         return None if (value := own.get(name)) is None else rounded_amount(value, places)
 
-    dates = "" if version is None else _dates(form, details, version)
+    dates = "" if version is None else _dates(form, details)
     if (
         version is not None
         and not version.versions
@@ -301,9 +300,9 @@ def _typed_charge(
     }
 
 
-def _dates(form: FormSpec, details: Mapping[str, Any], version: ChangedVersion) -> Dates | str:
-    """The days a change of *version* whose details are *details* is worked out by, or
-    why there are none: a day missing, or one the change cannot take effect on."""
+def _dates(form: FormSpec, details: Mapping[str, Any]) -> Dates | str:
+    """The days a change whose details are *details* is worked out by, or why there are none: a
+    day missing, or one its policy does not cover."""
     days: dict[str, date] = {}
     for name, said in (
         ("inception_date", "the policy has no inception date"),
@@ -318,10 +317,7 @@ def _dates(form: FormSpec, details: Mapping[str, Any], version: ChangedVersion) 
     effective = days["effective_date"]
     if period.days < 1:
         return "the policy covers no days"
-    # Cancelled from inception it goes back before every change made since, as no other does.
-    earliest = None if from_inception(details) else version.earliest
-    first = max(period.inception, earliest or period.inception)
-    held = (first.isoformat(), period.last.isoformat())
+    held = (period.inception.isoformat(), period.last.isoformat())
     if not in_period(effective.isoformat(), held):
         return f"its effective date {period_text(held)}"
     return Dates(period, effective)

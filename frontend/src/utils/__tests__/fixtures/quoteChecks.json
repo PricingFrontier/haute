@@ -1,5 +1,5 @@
 {
-  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, each with the earliest day a change of its version can take effect on (null when it is not known), and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day.",
+  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day.",
   "form": {
     "version": 1,
     "name": "checks",
@@ -4770,7 +4770,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -4913,7 +4912,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -5013,7 +5011,7 @@
       ]
     },
     {
-      "name": "an MTA on the day it can first take effect",
+      "name": "an MTA on the first day its policy covers",
       "values": {
         "quote_details": [
           {
@@ -5025,7 +5023,7 @@
         "transaction_details": [
           {
             "transaction_type": "mta",
-            "effective_date": "2026-06-01",
+            "effective_date": "2026-01-01",
             "rates_basis": "Inception"
           }
         ],
@@ -5057,7 +5055,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -5073,7 +5070,7 @@
           "passed": true,
           "rows": [],
           "period": [
-            "2026-06-01",
+            "2026-01-01",
             "2026-12-31"
           ]
         },
@@ -5157,7 +5154,7 @@
       ]
     },
     {
-      "name": "an MTA before the change it follows",
+      "name": "an MTA before its policy begins",
       "values": {
         "quote_details": [
           {
@@ -5169,7 +5166,7 @@
         "transaction_details": [
           {
             "transaction_type": "mta",
-            "effective_date": "2026-05-31",
+            "effective_date": "2025-12-31",
             "rates_basis": "Inception"
           }
         ],
@@ -5201,7 +5198,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -5217,7 +5213,7 @@
           "passed": false,
           "rows": [],
           "period": [
-            "2026-06-01",
+            "2026-01-01",
             "2026-12-31"
           ]
         },
@@ -5345,7 +5341,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -5361,7 +5356,7 @@
           "passed": false,
           "rows": [],
           "period": [
-            "2026-06-01",
+            "2026-01-01",
             "2026-12-31"
           ]
         },
@@ -5490,7 +5485,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -5506,7 +5500,7 @@
           "passed": false,
           "rows": [],
           "period": [
-            "2026-06-01",
+            "2026-01-01",
             "2026-12-30"
           ]
         },
@@ -5635,7 +5629,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -5649,154 +5642,10 @@
           "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
-          "rows": [],
-          "period": [
-            "2026-06-01",
-            "2026-12-30"
-          ]
-        },
-        {
-          "kind": "required",
-          "table": "transaction_details",
-          "column": "rates_basis",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "allowed",
-          "table": "transaction_details",
-          "column": "rates_basis",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "range",
-          "table": "transaction_details",
-          "column": "fee",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "premium_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "range",
-          "table": "transaction_details",
-          "column": "surcharge",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "required",
-          "table": "transaction_details",
-          "column": "full_term_premium",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "required",
-          "table": "policy",
-          "column": "region",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "range",
-          "table": "policy",
-          "column": "sum_insured",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "required",
-          "table": "policy",
-          "column": "premium",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "required",
-          "table": "drivers",
-          "column": "age",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "range",
-          "table": "drivers",
-          "column": "age",
-          "passed": true,
-          "rows": []
-        }
-      ]
-    },
-    {
-      "name": "an MTA of a version not known to it is held to the policy's own days",
-      "values": {
-        "quote_details": [
-          {
-            "quote_name": "Fleet",
-            "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31"
-          }
-        ],
-        "transaction_details": [
-          {
-            "transaction_type": "mta",
-            "effective_date": "2025-12-31",
-            "rates_basis": "Inception"
-          }
-        ],
-        "policy": [
-          {
-            "region": "north",
-            "sum_insured": "500000"
-          }
-        ],
-        "drivers": [
-          {
-            "age": "40"
-          }
-        ]
-      },
-      "tables": {
-        "policy": [
-          {
-            "premium": 100.0
-          }
-        ],
-        "transaction_details": [
-          {
-            "full_term_premium": 120.0
-          }
-        ]
-      },
-      "charged": {
-        "premium_charged": 8.0,
-        "fee_charged": 0.0
-      },
-      "earliest": null,
-      "expected": [
-        {
-          "kind": "required",
-          "table": "transaction_details",
-          "column": "effective_date",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "period",
-          "table": "transaction_details",
-          "column": "effective_date",
-          "passed": false,
           "rows": [],
           "period": [
             "2026-01-01",
-            "2026-12-31"
+            "2026-12-30"
           ]
         },
         {
@@ -5916,7 +5765,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": null,
       "expected": [
         {
           "kind": "required",
@@ -6049,7 +5897,6 @@
         "premium_charged": -39.73,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -6147,7 +5994,6 @@
         "premium_charged": -39.73,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -6212,7 +6058,7 @@
       ]
     },
     {
-      "name": "a cancellation from inception goes back before the change it follows",
+      "name": "a cancellation from inception is checked as any other",
       "values": {
         "quote_details": [
           {
@@ -6246,95 +6092,6 @@
         "premium_charged": -39.73,
         "fee_charged": 0.0
       },
-      "earliest": "2026-06-01",
-      "expected": [
-        {
-          "kind": "required",
-          "table": "transaction_details",
-          "column": "effective_date",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "required",
-          "table": "transaction_details",
-          "column": "cancellation_reason",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "allowed",
-          "table": "transaction_details",
-          "column": "cancellation_reason",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "range",
-          "table": "transaction_details",
-          "column": "fee",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "premium_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "charged",
-          "table": "transaction_details",
-          "column": "fee_charged",
-          "passed": true,
-          "rows": []
-        },
-        {
-          "kind": "range",
-          "table": "transaction_details",
-          "column": "surcharge",
-          "passed": true,
-          "rows": []
-        }
-      ]
-    },
-    {
-      "name": "a cancellation dated on the inception without saying it is from inception is held to its period",
-      "values": {
-        "quote_details": [
-          {
-            "quote_name": "Fleet",
-            "inception_date": "2026-01-01",
-            "expiry_date": "2026-12-31"
-          }
-        ],
-        "transaction_details": [
-          {
-            "transaction_type": "cancellation",
-            "effective_date": "2026-01-01",
-            "cancellation_reason": "Sold",
-            "cancelled_from_inception": false
-          }
-        ],
-        "policy": [
-          {
-            "region": "",
-            "sum_insured": "0"
-          }
-        ],
-        "drivers": [
-          {
-            "age": "12"
-          }
-        ]
-      },
-      "tables": null,
-      "charged": {
-        "premium_charged": -39.73,
-        "fee_charged": 0.0
-      },
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -6347,10 +6104,10 @@
           "kind": "period",
           "table": "transaction_details",
           "column": "effective_date",
-          "passed": false,
+          "passed": true,
           "rows": [],
           "period": [
-            "2026-06-01",
+            "2026-01-01",
             "2026-12-31"
           ]
         },
@@ -6431,7 +6188,6 @@
         "premium_charged": -39.73,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -6536,7 +6292,6 @@
         ]
       },
       "charged": null,
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -6651,7 +6406,6 @@
         ]
       },
       "charged": null,
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -6766,7 +6520,6 @@
         ]
       },
       "charged": null,
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -6876,7 +6629,6 @@
         ]
       },
       "charged": null,
-      "earliest": "2026-06-01",
       "expected": [
         {
           "kind": "required",
@@ -6995,7 +6747,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -7140,7 +6891,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -7285,7 +7035,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -7428,7 +7177,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -7572,7 +7320,6 @@
         "premium_charged": null,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -7702,7 +7449,6 @@
       },
       "tables": null,
       "charged": null,
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -7839,7 +7585,6 @@
         "premium_charged": null,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -7978,7 +7723,6 @@
         "premium_charged": 40.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -8130,7 +7874,6 @@
         "premium_charged": 10.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -8283,7 +8026,6 @@
         "premium_charged": 0.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -8436,7 +8178,6 @@
         "premium_charged": 10.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -8577,7 +8318,6 @@
         "premium_charged": null,
         "fee_charged": null
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -8678,7 +8418,6 @@
         "premium_charged": -30.0,
         "fee_charged": 20.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -8786,7 +8525,6 @@
         "premium_charged": -30.0,
         "fee_charged": 25.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -8903,7 +8641,6 @@
         "premium_charged": 8.0,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",
@@ -9037,7 +8774,6 @@
         "premium_charged": -39.73,
         "fee_charged": 0.0
       },
-      "earliest": "2026-01-01",
       "expected": [
         {
           "kind": "required",

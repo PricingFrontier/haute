@@ -18,12 +18,11 @@ never taken for none. The fee's own rules are those of what is typed, on an MTA 
 
 An MTA and a cancellation have checks of their own, made whatever the sheets hide: Required on
 the effective date, an MTA's rates and a cancellation's reason; the period, that the effective
-date is no earlier than the earliest day a change can take effect on and no later than the
-policy's expiry; charged, that Haute worked out the premium the entry charges, or the underwriter
-typed it, and, on a cancellation, the fee; and Required on the reason once the premium is typed
-over. The rules of an input such an entry takes from the version it changes (``locked_inputs``)
-are not checked, as nobody can put it right there either, and none of a cancellation's outputs is,
-as no pipeline runs on one.
+date is a day the policy covers; charged, that Haute worked out the premium the entry charges, or
+the underwriter typed it, and, on a cancellation, the fee; and Required on the reason once the
+premium is typed over. The rules of an input such an entry takes from the version it changes
+(``locked_inputs``) are not checked, as nobody can put it right there either, and none of a
+cancellation's outputs is, as no pipeline runs on one.
 
 The checks read the quote as the store holds it: each table's rows, its inputs and outputs
 together, typed as their columns. The view makes the same checks on what the sheets hold in
@@ -48,7 +47,6 @@ from haute._workbench_form import (
     column_label,
     entry_details,
     entry_type,
-    from_inception,
     locked_inputs,
 )
 from haute._workbench_tables import allowed_values
@@ -170,21 +168,16 @@ def quote_checks(
     form: FormSpec,
     rows: Mapping[str, Sequence[Mapping[str, Any]]],
     hidden: Collection[tuple[str, str]] = frozenset(),
-    earliest: str | None = None,
 ) -> list[Check]:
     """Every check of *form* on a quote's *rows* as the store holds them, by table name,
     passed or not; *hidden* are the input columns the sheets hide for the quote's values
-    (``haute._workbench_visibility.visibility``), each a table's name and a column's, and
-    *earliest*, on an MTA or a cancellation, the earliest day a change of the version it is
-    made from can take effect on (``earliest_change``), None when it is not known."""
+    (``haute._workbench_visibility.visibility``), each a table's name and a column's."""
     details = entry_details(rows)
     entry = entry_type(details.get(TRANSACTION_TYPE)) or "quote"
     locked = locked_inputs(form.data_schema, entry)
-    first, expiry = (_iso(details.get(name)) for name in POLICY_DATES)
+    inception, expiry = (_iso(details.get(name)) for name in POLICY_DATES)
     last = None if expiry is None else form.last_day(date.fromisoformat(expiry)).isoformat()
-    period = (max((day for day in (first, earliest) if day), default=None), last)
-    # From inception, the date is the app's to set, and before any change made since.
-    undated = from_inception(details)
+    period = (inception, last)
     checks: list[Check] = []
     for table in form.data_schema.tables:
         held = list(rows.get(table.name, []))
@@ -203,8 +196,6 @@ def quote_checks(
             if entry == "cancellation" and not is_input:
                 continue
             for kind in own.get(column.name, ()):
-                if kind == "period" and undated:
-                    continue
                 value = tested[0].get(column.name)
                 if kind == "charged" and entry == "mta" and _blank(value) and unpriced:
                     # Not worked out for want of the premium, which is asked for below.

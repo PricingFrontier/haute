@@ -366,7 +366,7 @@ describe("valuesBasis", () => {
     expect(pricingBasis({ ...form, cover_ends: "start_of_day" })).not.toBe(pricingBasis(form))
     // For how long a bound quote is amended changes no price.
     expect(pricingBasis({ ...form, amend_days: 0 })).toBe(pricingBasis(form))
-    expect(pricingBasis({ ...form, previous: { inputs: {}, earliest: null, charges: [] } })).not.toBe(pricingBasis(form))
+    expect(pricingBasis({ ...form, previous: { inputs: {}, charges: [] } })).not.toBe(pricingBasis(form))
     // The columns hidden are a set: the order they were found in changes nothing.
     expect(valuesBasis(form.schema, new Set(["b", "a"]), {})).toBe(valuesBasis(form.schema, new Set(["a", "b"]), {}))
   })

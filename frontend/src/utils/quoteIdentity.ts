@@ -161,18 +161,6 @@ export function managedDetails(reference: string): ReadonlySet<string> {
 export const TRANSACTION_TYPES = ["quote", "mta", "cancellation"] as const
 export type TransactionType = (typeof TRANSACTION_TYPES)[number]
 
-/**
- * The earliest day, as ISO text, a change of the version of a policy whose details
- * (`entryDetails`) are `details` can take effect on: its inception, or its own effective date when it is a change
- * itself, so changes are dated in the order they are made; null for one holding neither
- * (`earliest_change`).
- */
-export function earliestChange(details: Readonly<Record<string, unknown>>): string | null {
-  const days = [details[QUOTE_DETAILS.inception_date], details[ENTRY_DETAILS.effective_date]].filter((day): day is string => typeof day === "string" && day !== "")
-  // ISO dates sort as the days they are.
-  return days.length === 0 ? null : days.reduce((latest, day) => (day > latest ? day : latest))
-}
-
 /** When cover ends on a policy's expiry date: as that day ends, or as it starts (`CoverEnds`). */
 export type CoverEnds = FormSpec["cover_ends"]
 
@@ -204,7 +192,7 @@ export function ratingDate(details: Readonly<Record<string, unknown>>): string |
 export const entryType = (value: unknown): TransactionType | null =>
   value === undefined || value === null ? "quote" : (TRANSACTION_TYPES.find((type) => type === value) ?? null)
 
-/** Whether the entry whose details are `details` cancels its policy from inception, as though it had never begun: the one change dated before those already made (`from_inception`). */
+/** Whether the entry whose details are `details` cancels its policy from inception, as though it had never begun (`from_inception`). */
 export const fromInception = (details: Readonly<Record<string, unknown>>): boolean =>
   entryType(details[ENTRY_DETAILS.transaction_type]) === "cancellation" && details[ENTRY_DETAILS.cancelled_from_inception] === true
 

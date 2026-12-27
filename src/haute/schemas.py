@@ -805,12 +805,11 @@ class WorkbenchAppMadeVersion(MadeVersion):
 class WorkbenchAppPreviousVersion(BaseModel):
     """The version of the policy an MTA or a cancellation changes, as a request holds it under
     ``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's
-    under its name, the first day a change of it can take effect on, and what each entry of its
-    term charged, with every version of the term for an MTA dated before one of them. Its whole
-    numbers are as they are, so it is read by no browser."""
+    under its name, and what each entry of its term charged, with every version of the term for an
+    MTA dated before one of them. Its whole numbers are as they are, so it is read by no
+    browser."""
 
     inputs: RequestEntry
-    earliest: BoundedName | None = None
     charges: list[TermEntry] = Field(max_length=MAX_REQUEST_ITEMS)
     versions: list[WorkbenchAppMadeVersion] = Field(
         default_factory=list, max_length=MAX_REQUEST_ITEMS
@@ -907,9 +906,6 @@ class WorkbenchAppQuote(BaseModel):
     previous_ends: str | None = None
     #: The option bound in the term after its own; null while none is.
     next_bound: int | None = None
-    #: The earliest day a change can take effect on: this one's own, at quote, and otherwise one
-    #: made of it; null when it is not known.
-    earliest: str | None = None
     #: What was done since an MTA or a cancellation at quote was made that it would undo, said
     #: as a clause; null while it can still be priced, saved and actioned, and for any other.
     out_of_date: str | None = None

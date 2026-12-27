@@ -212,7 +212,6 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         renewed_from_option=renewed_option,
         previous_ends=quote.previous_ends,
         next_bound=quote.next_bound,
-        earliest=quote.earliest,
         out_of_date=quote.out_of_date,
         final_by=quote.final_by,
         final_at=_iso(quote.final_at),

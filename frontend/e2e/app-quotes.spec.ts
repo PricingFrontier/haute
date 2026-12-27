@@ -7,9 +7,10 @@
  * option; marked final, bound, the bind undone giving a reason, reopened giving a reason and saved again, read again as a draft with
  * the new value and the activity of each step; bound again and renewed under its own reference,
  * its policy one row of the Quotes page and both terms on its own page; its details amended at
- * the agreed price once bound; changed by an MTA whose date is sent from its own calendar button and
- * cancelled from inception, each charge typed over on its panel and kept; another quote archived, and its
- * reference keyed again; and a column added to the form, in its table
+ * the agreed price once bound; changed by an MTA whose date is sent from its own calendar button, by
+ * one after it and by one dated between the two, charged from each day it changes the premium, and
+ * cancelled from inception, two charges typed over on their panel and kept; another quote archived, and
+ * its reference keyed again; and a column added to the form, in its table
  * once the app starts again, the quote opening at its address.
  */
 import { writeFileSync } from "node:fs"
@@ -325,7 +326,7 @@ test.describe("the underwriter app's quotes", () => {
       expect(amended.activity.at(-1)).toEqual({ action: "amended", reason: AMENDED_BECAUSE })
     })
 
-    await test.step("the policy changed by an MTA charged for the days left, one amount typed over, then cancelled from inception, all it was charged refunded", async () => {
+    await test.step("the policy changed by an MTA charged for the days left, one amount typed over, by two made out of the order of their dates, then cancelled from inception, all it was charged refunded", async () => {
       const panel = page.getByTestId("charge-panel")
       const total = panel.getByTestId("charge-total")
       const change = async (option: number, name: string) => {
@@ -365,27 +366,50 @@ test.describe("the underwriter app's quotes", () => {
       await expect(total).toHaveText("40.00", { timeout: 60_000 })
       await saveAndAction()
 
-      const cancel = await change(3, "Cancel policy")
+      const newLimit = async (option: number, day: string, to: string) => {
+        const next = await change(option, "MTA")
+        await next.getByLabel("Effective date", { exact: true }).fill(day)
+        await next.getByRole("button", { name: "Create" }).click()
+        await expect(page.getByTestId("quote-reference")).toHaveText(`${REFERENCE}/${option + 1}`)
+        await limit.fill(to)
+        await limit.press("Enter")
+      }
+      // 50 more from 1 August, for 92 days; then 100 more from 15 June, which leaves that one nothing to charge.
+      await newLimit(3, "2027-08-01", "4000")
+      await expect(total).toHaveText("12.60", { timeout: 60_000 })
+      await expect(panel.getByTestId("charge-part-own")).toHaveCount(0)
+      await saveAndAction()
+      await newLimit(4, "2027-06-15", "4500")
+      await expect(total).toHaveText("25.48", { timeout: 60_000 })
+      // The full term before and after, and what is charged, from each day, however the browser writes one.
+      await expect(panel.getByTestId("charge-part-own")).toHaveText(/^From .*2027350\.00450\.0038\.08$/)
+      await expect(panel.getByTestId("charge-part-4")).toHaveText(/^Option 4, from .*202750\.000\.00-12\.60$/)
+      await page.screenshot({ path: testInfo.outputPath("app-mta-out-of-order.png") })
+      await saveAndAction()
+
+      const cancel = await change(5, "Cancel policy")
       await cancel.getByRole("checkbox", { name: "Cancelled from inception" }).check()
       await expect(cancel.getByLabel("Effective date", { exact: true })).toHaveValue("2026-11-01")
       await cancel.getByLabel(/Cancellation reason/).fill("Not wanted")
       await cancel.getByRole("button", { name: "Create" }).click()
-      await expect(page.getByTestId("quote-reference")).toHaveText(`${REFERENCE}/4`)
-      await expect(total).toHaveText("300.00", { timeout: 60_000 })
+      await expect(page.getByTestId("quote-reference")).toHaveText(`${REFERENCE}/6`)
+      await expect(total).toHaveText("338.08", { timeout: 60_000 })
       await page.screenshot({ path: testInfo.outputPath("app-cancellation.png") })
       // Its window's values are what it was made with, so only what it charges is new to save.
-      await panel.getByLabel("Premium override").fill("300")
+      await panel.getByLabel("Premium override").fill("338.08")
       await panel.getByLabel("Premium override").press("Enter")
       await panel.getByLabel(/Override reason/).fill("In full")
       await panel.getByLabel(/Override reason/).press("Enter")
-      await expect(total).toHaveText("300.00", { timeout: 60_000 })
+      await expect(total).toHaveText("338.08", { timeout: 60_000 })
       await saveAndAction()
 
       const { charged } = readStore({ charged: { sql: "SELECT quote_option, premium_override, premium_charged, total_charged FROM transaction_details WHERE quote_reference = ? AND quote_option <> 2 ORDER BY quote_option", params: [REFERENCE] } })
       expect(charged).toEqual([
         { quote_option: 1, premium_override: null, premium_charged: 260, total_charged: 260 },
         { quote_option: 3, premium_override: 40, premium_charged: 40, total_charged: 40 },
-        { quote_option: 4, premium_override: -300, premium_charged: -300, total_charged: -300 },
+        { quote_option: 4, premium_override: null, premium_charged: 12.6, total_charged: 12.6 },
+        { quote_option: 5, premium_override: null, premium_charged: 25.48, total_charged: 25.48 },
+        { quote_option: 6, premium_override: -338.08, premium_charged: -338.08, total_charged: -338.08 },
       ])
       await page.goto(`${app.url}/policies/${REFERENCE}`)
       await expect(page.getByTestId("term-1")).toContainText("Cancelled from inception")
@@ -396,8 +420,10 @@ test.describe("the underwriter app's quotes", () => {
       await expect(page.getByTestId(`entry-${LABEL}`)).toContainText(`Amended: ${AMENDED_BECAUSE}`)
       await expect(page.getByTestId(`entry-${LABEL}`)).toContainText("260.00+10.00260.00+10.00")
       await expect(page.getByTestId(`entry-${REFERENCE}/3`)).toContainText("350.00+90.00300.00+40.00")
-      await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("0.00-300.00")
-      await page.getByTestId(`entry-${REFERENCE}/4`).scrollIntoViewIfNeeded()
+      await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("400.00+50.00312.60+12.60")
+      await expect(page.getByTestId(`entry-${REFERENCE}/5`)).toContainText("450.00+50.00338.08+25.48")
+      await expect(page.getByTestId(`entry-${REFERENCE}/6`)).toContainText("0.00-338.08")
+      await page.getByTestId(`entry-${REFERENCE}/6`).scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath("app-policy.png") })
 
       // Archived, the renewal leaves the page for the archive's screen, until it is restored there.

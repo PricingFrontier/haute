@@ -414,7 +414,7 @@ describe("PolicyPage", () => {
   })
 
   it("makes an MTA of an entry in the window over the page", async () => {
-    vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01" }))
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound" }))
     await show(policyOf([BOUND]))
 
     pick("ABC-1/1", "MTA")

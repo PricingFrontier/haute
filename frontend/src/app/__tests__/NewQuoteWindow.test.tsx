@@ -174,7 +174,7 @@ describe("NewQuoteWindow", () => {
     const FEE = { fee: { default_value: "25", cancellation_default: "35" } }
     const policy = (details: Record<string, string | boolean> = HELD, quote: Parameters<typeof answer>[0] = {}, dropped: string[] = [], transaction: Record<string, string> = { transaction_type: "quote" }) =>
       vi.mocked(openAppQuote).mockResolvedValue(
-        answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01", content_version: 3, version: 7, ...quote }, { values: { policy: [{ state: "NY" }], quote_details: [details], transaction_details: [transaction] }, dropped }),
+        answer({ reference: "ABC-1", stage: "bound", content_version: 3, version: 7, ...quote }, { values: { policy: [{ state: "NY" }], quote_details: [details], transaction_details: [transaction] }, dropped }),
       )
     const open = (relation: "mta" | "cancellation" | "alternative", option = 1) => act(() => store().openDerived({ reference: "ABC-1", option, relation }, { label: `ABC-1/${option}` }))
 
@@ -265,19 +265,22 @@ describe("NewQuoteWindow", () => {
       expect(values.transaction_details).toEqual([{ cancelled_from_inception: true, effective_date: DATES.inception_date, cancellation_reason: "Not wanted", fee: "", refund_fees: true }])
     })
 
-    it("dates an MTA of an MTA afresh, no earlier than the one before it, and keeps an alternative's date", async () => {
+    it("dates an MTA of an MTA afresh, on any day the policy covers, and keeps an alternative's date", async () => {
       const mta = { ...HELD, quote_option: "2" }
       const priced = { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Effective date" }
-      policy(mta, { option: 2, stage: "actioned", earliest: "2026-08-08" }, [], priced)
+      policy(mta, { option: 2, stage: "actioned" }, [], priced)
       shown()
       await open("mta", 2)
       expect(field("Effective date")).toHaveValue("")
       expect(field("Rates basis")).toHaveValue("Inception")
+      key("Effective date", "2025-12-31")
+      expect(field("Effective date")).toHaveAttribute("title", `${dayText("2026-01-01")} to ${dayText("2026-12-31")}`)
+      // The day before the MTA it is made of.
       key("Effective date", "2026-08-07")
-      expect(field("Effective date")).toHaveAttribute("title", `${dayText("2026-08-08")} to ${dayText("2026-12-31")}`)
+      expect(create()).toBeEnabled()
       act(() => store().close())
 
-      const at = changeQuote({ earliest: "2026-01-01" })
+      const at = changeQuote()
       policy(mta, { option: 2, stage: "quote", details: at.details, relation: "mta" }, [], priced)
       vi.mocked(createAppQuote).mockResolvedValue(made({ option: 3, stage: "quote" }))
       await open("alternative", 2)
@@ -341,14 +344,14 @@ describe("NewQuoteWindow", () => {
       expect(create()).toBeEnabled()
     })
 
-    it("offers back a kept MTA as the window it was, its date still held to its days", async () => {
+    it("offers back a kept MTA as the window it was", async () => {
       policy()
       vi.mocked(createAppQuote).mockRejectedValue(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
       shown()
       await open("mta")
       key("Effective date", "2026-08-08")
       fireEvent.click(create())
-      await vi.waitFor(() => expect(readKeptCreation(KEPT)).toMatchObject({ kind: "mta", earliest: "2026-01-01", source: { content_version: 3 } }))
+      await vi.waitFor(() => expect(readKeptCreation(KEPT)).toMatchObject({ kind: "mta", source: { content_version: 3 } }))
       useNewQuoteStore.setState({ shown: null })
 
       act(() => store().offerKept())
@@ -841,7 +844,7 @@ describe("NewQuoteWindow", () => {
     const fields = windowFields(bare, "quote")
     // quote_option, now first, is Haute's own and no reference.
     expect(fields.map((field) => field.found?.column.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
-    expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], { kind: "quote", earliest: null, reference: "", details: { quote_name: "Fleet" }, transaction: {} })).toEqual({})
+    expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], { kind: "quote", reference: "", details: { quote_name: "Fleet" }, transaction: {} })).toEqual({})
   })
 
   it("holds a change's date to the last day its policy covers", () => {
@@ -849,7 +852,7 @@ describe("NewQuoteWindow", () => {
     const released = { ...sheets, schema: { tables: [detailsTable(), transactionTable(), ...sheets.schema.tables] } }
     const policy = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
     const problem = (cover_ends: FormSpec["cover_ends"], effective_date: string) =>
-      windowProblems({ ...released, cover_ends }, windowFields(released, "mta"), { kind: "mta", earliest: "2026-01-01", reference: "", details: policy, transaction: { effective_date, rates_basis: "Inception" } })
+      windowProblems({ ...released, cover_ends }, windowFields(released, "mta"), { kind: "mta", reference: "", details: policy, transaction: { effective_date, rates_basis: "Inception" } })
 
     expect(problem("end_of_day", "2026-12-31")).toEqual({})
     expect(problem("start_of_day", "2026-12-31")).toEqual({ "transaction_details:0:effective_date": `${dayText("2026-01-01")} to ${dayText("2026-12-30")}` })

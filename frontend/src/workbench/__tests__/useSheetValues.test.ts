@@ -181,7 +181,7 @@ describe("validation_passed on the sheets", () => {
     const locked = () => result.current.locked.has(columnKey("quote_details", "is_renewal"))
     expect(locked()).toBe(false)
 
-    act(() => useWorkbenchPreviewStore.getState().setStanding({ earliest: null, renews: true }))
+    act(() => useWorkbenchPreviewStore.getState().setRenews(true))
     expect(locked()).toBe(true)
   })
 

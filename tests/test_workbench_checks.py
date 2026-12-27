@@ -91,7 +91,7 @@ def test_a_stored_quotes_checks_are_what_the_shared_cases_say(
     rows = stored(case["values"], case["tables"], on, case.get("charged"))
     hidden = visibility(on, case["values"]).hidden
 
-    checks = quote_checks(on, rows, hidden, case.get("earliest"))
+    checks = quote_checks(on, rows, hidden)
 
     assert [said(check) for check in checks] == case["expected"]
 
@@ -131,13 +131,6 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
     document = on.model_dump(mode="json")
     document["pages"][0]["sections"][0]["widgets"].append(SLIP)
     document["sample"] = case["values"]
-    if case.get("earliest") is not None:
-        # The version the sample changes says the first day it can take effect on.
-        document["previous"] = {
-            "inputs": {"quote_details": {}},
-            "earliest": case["earliest"],
-            "charges": [],
-        }
     form = FormSpec.model_validate(document)
     priced = to_json_safe(previewed_quote(with_own_tables(form)))
     # A form without Haute's transaction_details is given it, and so its pipeline's answer.

@@ -486,7 +486,6 @@ describe("a kept creation", () => {
     values: { quote_details: [{ insured: "Acme" }] },
     source: null,
     kind: "quote",
-    earliest: null,
     renews: false,
     title: "New quote",
   }

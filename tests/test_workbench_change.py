@@ -127,7 +127,6 @@ def version(*vessels: Mapping[str, Any], charges: list[dict[str, Any]] | None = 
             "transaction_details": {"transaction_type": "quote", "rating_date": "2026-01-01"},
             "vessels": [dict(vessel) for vessel in vessels],
         },
-        "earliest": "2026-01-01",
         "charges": [BOUND] if charges is None else charges,
     }
 
@@ -454,10 +453,9 @@ class TestTheExamples:
         assert answer.premium.charged == refund
 
     def test_cancelled_from_inception_the_policy_costs_the_fees_or_nothing(self) -> None:
-        """Dated by the tick, whatever date came with it, and before the MTA it cancels."""
+        """Dated by the tick, whatever date came with it."""
         change = worked(mta(FERRY, TUG, SECOND_TUG))
         made = cancellation([BOUND, saved(2, CHANGED, change)], amounts={"fee": 0})
-        made["haute_previous"]["earliest"] = CHANGED
         made["transaction_details"].update(
             cancelled_from_inception=True, effective_date="2026-11-01"
         )
@@ -472,12 +470,11 @@ class TestTheExamples:
         assert refunded() == pytest.approx(-charged)
         assert worked(made).answer.days_left == 365
 
-        # The same day typed is as any other before the MTA.
+        # The same day typed gives back the same.
         made["transaction_details"].update(
             cancelled_from_inception=False, effective_date="2026-01-01"
         )
-        assert refunded() is None
-        assert "must be from 8 August 2026" in (worked(made).answer.premium.why or "")
+        assert refunded() == pytest.approx(-charged)
 
 
 #: A day before the MTA from 8 August, and the 183 days of the 365 left of the policy then.
@@ -703,17 +700,14 @@ class TestWhatCannotBeWorkedOut:
         ("on", "why"),
         [
             (None, "it has no effective date"),
-            ("2025-12-31", "its effective date must be from 1 March 2026 to 31 December 2026"),
-            ("2026-02-28", "its effective date must be from 1 March 2026 to 31 December 2026"),
-            ("2027-01-01", "its effective date must be from 1 March 2026 to 31 December 2026"),
+            ("2025-12-31", "its effective date must be from 1 January 2026 to 31 December 2026"),
+            ("2027-01-01", "its effective date must be from 1 January 2026 to 31 December 2026"),
         ],
     )
     def test_a_day_it_cannot_take_effect_on_is_said_and_the_details_are_still_priced(
         self, on: str | None, why: str
     ) -> None:
-        # Amended from 1 March, the version takes no change from before then.
-        previous = {**version(FERRY, TUG), "earliest": "2026-03-01"}
-        answer = worked(mta(FERRY, on=on, previous=previous)).answer
+        answer = worked(mta(FERRY, on=on)).answer
         premium = answer.premium
         assert (premium.after is not None, premium.charged, premium.why) == (True, None, why)
         assert (answer.days, answer.other) == (None, None)

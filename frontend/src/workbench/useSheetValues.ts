@@ -26,7 +26,6 @@ import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewSto
 import { watch, type Part } from "../utils/answers"
 import { checkedPrice, quoteChecks } from "../utils/quoteChecks"
 import { ENTRY_DETAILS, entryDetails, TRANSACTION_NAME, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, transactionType } from "../utils/quoteIdentity"
-import { sampleEarliest } from "../utils/policyChange"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
 import { amountCharged, chargedAmounts, isChargeWorkedOut, isFee, isPricedOn, isTransaction } from "../utils/transactionDetails"
@@ -143,14 +142,13 @@ function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
 /**
  * `rows` with the cells Haute works out from `values` and the price they were given, whatever
  * each held: quote_details' validation_passed, ticked while every check passes (`quoteChecks`,
- * which Validation reads too, with the earliest day a change can take effect on); and in
- * `transaction_details` its rating_date (`ratingDate`), what the entry charges
- * (`chargedAmounts`) and the fee where the pipeline fills it (`isPricedOn`), empty where that is
- * not known. A quote held to reading with no charge worked out shows what it was
- * kept with.
+ * which Validation reads too); and in `transaction_details` its rating_date (`ratingDate`),
+ * what the entry charges (`chargedAmounts`) and the fee where the pipeline fills it
+ * (`isPricedOn`), empty where that is not known. A quote held to reading with no charge worked
+ * out shows what it was kept with.
  */
-function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null, earliest: string | null, readOnly: boolean): RowsByTable {
-  const passed = quoteChecks(form, values, checkedPrice(price), earliest).every((check) => check.passed)
+function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null, readOnly: boolean): RowsByTable {
+  const passed = quoteChecks(form, values, checkedPrice(price)).every((check) => check.passed)
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
   const transaction: SampleRow = { ...rows[TRANSACTION_NAME]?.[0], [ENTRY_DETAILS.rating_date]: ratingDate(entryDetails(rows)) ?? "" }
   const settled = { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, [QUOTE_DETAILS.validation_passed]: passed }, ...rest], [TRANSACTION_NAME]: [transaction] }
@@ -229,7 +227,7 @@ export function useSampleValues(active = true): SheetValues {
   const schema = form?.schema ?? null
   const sample = form?.sample ?? null
   const rows = useMemo(
-    () => (form === null || schema === null || sample === null ? NO_ROWS : withStandIn(form, withWorkedOut(form, sample, withPresetRows(schema, sample), price, sampleEarliest(form), false))),
+    () => (form === null || schema === null || sample === null ? NO_ROWS : withStandIn(form, withWorkedOut(form, sample, withPresetRows(schema, sample), price, false))),
     [form, schema, sample, price],
   )
   // What takes no typing on the sample as in the app: one set for the same schema and change.
@@ -286,14 +284,13 @@ export function useQuoteValues(active = true): SheetValues {
   const setCell = useWorkbenchPreviewStore((s) => s.setCell)
   const setRows = useWorkbenchPreviewStore((s) => s.setRows)
   const readOnly = useWorkbenchPreviewStore((s) => s.readOnly)
-  const earliest = useWorkbenchPreviewStore((s) => s.earliest)
   const renews = useWorkbenchPreviewStore((s) => s.renews)
   const exportCells = useWorkbenchPreviewStore((s) => s.exporter)
   const importer = useWorkbenchPreviewStore((s) => s.importer)
   const schema = form?.schema ?? null
   const rows = useMemo(
-    () => (form === null || schema === null ? quote : withWorkedOut(form, quote, withPresetRows(schema, quote), price, earliest, readOnly)),
-    [form, schema, quote, price, earliest, readOnly],
+    () => (form === null || schema === null ? quote : withWorkedOut(form, quote, withPresetRows(schema, quote), price, readOnly)),
+    [form, schema, quote, price, readOnly],
   )
   const shown = useMemo(() => (form === null ? NO_VISIBILITY : withPrice(form, quote, sheetVisibility(form, quote), price)), [form, quote, price])
   const visibility = useSteadyVisibility(shown)

@@ -1133,7 +1133,7 @@ export function quoteExporter(quote: WorkbenchAppQuote | null, edited: boolean):
 /** The quote the sheets were last told of, and whether they held something of it not saved. */
 let told: { quote: WorkbenchAppQuote | null; edited: boolean; amending: boolean } = { quote: null, edited: false, amending: false }
 
-/** Tell the sheets what they show of the quote open and its cells do not say: what runs an Export of it, the earliest day it can take effect on, and whether it is a renewal whatever is typed. */
+/** Tell the sheets what they show of the quote open and its cells do not say: what runs an Export of it, and whether it is a renewal whatever is typed. */
 function tellSheets(): void {
   const { quote, baseline, amending: typed } = useOpenQuoteStore.getState()
   const sheets = useWorkbenchPreviewStore.getState()
@@ -1144,7 +1144,7 @@ function tellSheets(): void {
   told = { quote, edited, amending }
   // The sheets of a quote being amended show what the store does not hold yet.
   sheets.setExporter(amending ? null : quoteExporter(quote, edited))
-  sheets.setStanding(quote === null ? { earliest: null, renews: false } : { earliest: quote.earliest, renews: isRenewed(quote) })
+  sheets.setRenews(quote !== null && isRenewed(quote))
 }
 
 // Whatever opened, changed or saved the quote, or typed into it.

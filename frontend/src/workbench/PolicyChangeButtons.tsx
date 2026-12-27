@@ -69,7 +69,7 @@ function ChangeWindow({ title, change, dates, onGiven, onCancel }: { title: stri
   const [typed, setTyped] = useState("")
   const [fromInception, setFromInception] = useState(false)
   const [rates, setRates] = useState<RatesBasis>(RATES_BASES[0])
-  const effective = fromInception ? dates.inception : typed
+  const effective = fromInception ? dates.min : typed
   // ISO dates of four-digit years, which a date input gives, compare as text.
   const fits = fromInception || (effective !== "" && effective >= dates.min && effective <= dates.max)
   const input = useRef<HTMLInputElement>(null)

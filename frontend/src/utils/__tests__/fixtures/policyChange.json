@@ -178,7 +178,6 @@
         "policy": {"state": "NY", "limit": 1000.0},
         "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
       },
-      "earliest": "2026-01-01",
       "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0}]
     }
   },
@@ -207,7 +206,6 @@
           "policy": {"state": "NY", "limit": 1000.0},
           "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
         },
-        "earliest": "2026-01-01",
         "charges": [{"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0}]
       }
     },
@@ -255,7 +253,6 @@
         "policy": {"state": "NY", "limit": 2000.0},
         "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
       },
-      "earliest": "2026-08-08",
       "charges": [
         {"option": 1, "from": "2026-01-01", "premium_charged": 1200.0, "fee_charged": 25.0},
         {"option": 2, "from": "2026-08-08", "premium_charged": 480.0, "fee_charged": 10.0}

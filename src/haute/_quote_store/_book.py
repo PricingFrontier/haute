@@ -161,7 +161,6 @@ from haute._workbench_form import (
     as_dated,
     column_label,
     details_columns,
-    earliest_change,
     entry_details,
     entry_type,
     kept_whole,
@@ -356,9 +355,6 @@ class AppQuote:
     previous_ends: str | None
     #: The option bound in the term after its own; None while none is.
     next_bound: int | None
-    #: The earliest day, as ISO text, a change can take effect on: this one's own, at quote, and
-    #: otherwise one made of it. None when it is not known.
-    earliest: str | None
     #: What was done since an MTA or a cancellation at quote was made that it would undo; None
     #: while it can still be actioned, and for any other quote.
     out_of_date: str | None
@@ -397,8 +393,6 @@ class _Version:
     option: int
     stage: Stage
     content_version: int
-    #: The earliest day a change made of it can take effect on.
-    earliest: str | None
     #: The day its term ends while it is the current version: a cancellation's, or its expiry.
     ends: str | None
 
@@ -990,15 +984,13 @@ class QuoteBook:
     ) -> dict[str, Any]:
         """The version of the policy that *source* names, an entry of *term*, as the request of a
         change of it, *kind*, whose details are *details*, holds it under ``haute_previous``
-        (:class:`haute._workbench_form.ChangedVersion`): its inputs, the earliest day a change of
-        it can take effect on, and what each entry of the term charged up to it, so all of it is
-        the same once that change, or one after it, is actioned; and for an MTA dated before one
-        of those, each version of the policy."""
+        (:class:`haute._workbench_form.ChangedVersion`): its inputs, and what each entry of the
+        term charged up to it, so all of it is the same once that change, or one after it, is
+        actioned; and for an MTA dated before one of those, each version of the policy."""
         rows = self._rows(connection, source.reference, source.option)
         made = self._made_entries(connection, source, term)
         held: dict[str, Any] = {
             "inputs": version_inputs(self._form, rows),
-            "earliest": earliest_change(entry_details(rows)),
             "charges": self._term_charges(connection, source.reference, made),
         }
         if dated_before(kind, details, (entry.effective for entry in made)):
@@ -1242,10 +1234,8 @@ class QuoteBook:
                 details.c.stage,
                 details.c.archived,
                 details.c.content_version,
-                details.c.inception_date,
                 details.c.expiry_date,
-                # Under the name the rules of a version's days read it by.
-                details.c.change_date.label("effective_date"),
+                details.c.change_date,
             )
             .where(reference.in_(sorted(references)))
             .order_by(reference, details.c.quote_option)
@@ -1254,13 +1244,12 @@ class QuoteBook:
         for row in held:
             if row.stage not in LOCKED_STAGES:
                 continue
-            ends = row.effective_date if row.source_relation == "cancellation" else row.expiry_date
+            ends = row.change_date if row.source_relation == "cancellation" else row.expiry_date
             versions.setdefault((row[0], int(row.term or 1)), []).append(
                 _Version(
                     option=int(row.quote_option),
                     stage=row.stage,
                     content_version=int(row.content_version or 0),
-                    earliest=earliest_change(dict(row._mapping)),
                     ends=None if ends is None else ends.isoformat(),
                 )
             )
@@ -1357,11 +1346,6 @@ class QuoteBook:
             renewed_from=origin.renewed,
             previous_ends=before[-1].ends if before else None,
             next_bound=next((v.option for v in after if v.stage == "bound"), None),
-            earliest=(
-                earliest_change(details)
-                if changed is None
-                else next((v.earliest for v in held if v.option == changed.option), None)
-            ),
             out_of_date=None if changed is None else _out_of_date(changed, held),
         )
 
@@ -1490,11 +1474,7 @@ class QuoteBook:
                 )
                 # Counted for those alone, by the rules of the form running.
                 failing = {
-                    entry.option: len(
-                        self._failed(
-                            self._rows(connection, reference, entry.option), entry.earliest
-                        )
-                    )
+                    entry.option: len(self._failed(self._rows(connection, reference, entry.option)))
                     for entry in entries
                     if entry.details.get(QUOTE_DETAILS_CHECKED) is False
                 }
@@ -1768,9 +1748,8 @@ class QuoteBook:
             values = as_cancelled(values, made.held, self._reference)
         written = as_written(_starting(values, made, relation, self._form), managed, self._form)
         rows = input_rows(self._form, written, (reference, option), self._schema.kept)
-        earliest = None if made.version is None else made.version.earliest
         if made.version is not None:
-            self._refuse_misdated(made.kind, made.version, rows, earliest)
+            self._refuse_misdated(made.kind, made.version, rows)
         worked = self._worked(connection, made.kind, source, made.term, written, None)
         rows = with_charges(rows, None if worked is None else worked.charges)
         details = rows.pop(QUOTE_DETAILS_NAME)[0]
@@ -1792,7 +1771,7 @@ class QuoteBook:
             )
         )
         self._write_rows(connection, rows)
-        self._set_validation(connection, reference, option, earliest)
+        self._set_validation(connection, reference, option)
         self._record(
             connection,
             operation,
@@ -1944,8 +1923,7 @@ class QuoteBook:
         if moved.rowcount != 1:
             raise _NotMovedError
         self._replace_rows(connection, quote.reference, quote.option, held)
-        earliest = None if quote.kind == "quote" else quote.earliest
-        self._set_validation(connection, quote.reference, quote.option, earliest)
+        self._set_validation(connection, quote.reference, quote.option)
 
     def _refuse_change(self, reference: str, option: int, version: int, what: str) -> None:
         """Raise why the quote took no *what* over *version*: it is gone, moved on, archived,
@@ -2272,7 +2250,6 @@ class QuoteBook:
         kind: TransactionType,
         version: AppQuote,
         rows: Mapping[str, Rows],
-        earliest: str | None,
     ) -> None:
         """Refuse a change of *version*, its new *rows*, whose date, rates, reason or, on a
         cancellation, fee fails a check: what its window asks for, which nothing else would hold
@@ -2280,7 +2257,7 @@ class QuoteBook:
         table = _transaction_table(self._form)
         checks = [
             check
-            for check in self._failed(rows, earliest)
+            for check in self._failed(rows)
             if check.table == TRANSACTION_NAME
             and (kind == "cancellation" or check.column in CHANGE_DETAILS)
             and kind in (typed_on(table, check.column) or ())
@@ -2698,7 +2675,7 @@ class QuoteBook:
                     quote.stage == "final",
                     asked.work,
                     asked.dropped,
-                    PricedRows(asked.rows, self._failed(asked.rows, None)),
+                    PricedRows(asked.rows, self._failed(asked.rows)),
                     new,
                     self._repriced(connection, quote, asked.stored, stored)[0],
                 )
@@ -2763,7 +2740,7 @@ class QuoteBook:
         if isinstance(priced, str):
             return priced, None
         rows, worked = self._as_priced(connection, quote, written, priced)
-        return PricedRows(rows, self._failed(rows, None)), worked
+        return PricedRows(rows, self._failed(rows)), worked
 
     def _write_changes(
         self,
@@ -3040,34 +3017,31 @@ class QuoteBook:
                 f"{release}: save it again before {doing} it{to}."
             )
         rows = self._rows(connection, quote.reference, quote.option)
-        failing = [check_text(self._form, check) for check in self._failed(rows, quote.earliest)]
+        failing = [check_text(self._form, check) for check in self._failed(rows)]
         if failing:
             raise QuoteNotReadyError(
                 f"{quote.label} cannot be {done} yet: " + "; ".join(failing) + ".",
                 failing=failing,
             )
 
-    def _set_validation(
-        self, connection: Connection, reference: str, option: int, earliest: str | None
-    ) -> None:
+    def _set_validation(self, connection: Connection, reference: str, option: int) -> None:
         """Set the quote's ``validation_passed`` from its rows as *connection* has just written
         them: whether they pass every check marking it final or actioning it makes
         (:meth:`_failed`), read back as those read them, so the two never differ. Only a write of
-        the quote's rows changes what it says. *earliest* is the first day a change can take
-        effect on, None for a new quote."""
-        passed = not self._failed(self._rows(connection, reference, option), earliest)
+        the quote's rows changes what it says."""
+        passed = not self._failed(self._rows(connection, reference, option))
         connection.execute(
             update(self._details)
             .where(*self._is(reference, option))
             .values(validation_passed=passed)
         )
 
-    def _failed(self, rows: Mapping[str, Rows], earliest: str | None) -> list[Check]:
+    def _failed(self, rows: Mapping[str, Rows]) -> list[Check]:
         """Each check the quote's stored *rows* fail, in the checks' order; the rules of an input
         the sheets hide for the quote's values are not checked."""
         values, _ = cells(self._form, rows, self._schema.kept)
         hidden = visibility(self._form, values).hidden
-        checks = quote_checks(self._form, rows, hidden, earliest)
+        checks = quote_checks(self._form, rows, hidden)
         return [check for check in checks if not check.passed]
 
     def read_to_export(self, reference: str, option: int, *, release: str) -> OpenQuote:

@@ -728,7 +728,7 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: Char
     hold them and a save stores them, beside its outputs as priced, lined up and typed as the
     workbook's are (:func:`_table_rows`, :func:`_typed_value`, which refuses a value not of
     its column's type); the rules of an input the sheets hide for the sample are not
-    checked. A change's date is held to the version it changes, as the sample holds it."""
+    checked."""
     request, _ = quote_request_rows(spec, spec.sample)
     request = _charging(request, charge)
     rows = {
@@ -739,9 +739,7 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: Char
         for table in spec.data_schema.tables
     }
     hidden = visibility(spec, spec.sample).hidden
-    first = None if spec.previous is None else spec.previous.earliest
-    earliest = None if first is None else first.isoformat()
-    return all(check.passed for check in quote_checks(spec, rows, hidden, earliest))
+    return all(check.passed for check in quote_checks(spec, rows, hidden))
 
 
 def quote_export(

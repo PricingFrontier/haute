@@ -475,11 +475,10 @@ def test_a_change_dated_a_day_it_cannot_take_effect_on_fails_saying_so(project: 
     before = {name: held for name, held in row["input"].items() if name != "quote_details"}
     row["input"]["transaction_details"] = {
         "transaction_type": "cancellation",
-        "effective_date": "2026-03-01",
+        "effective_date": "2025-12-31",
     }
     row["input"]["haute_previous"] = {
         "inputs": {**before, "quote_details": details},
-        "earliest": "2026-06-01",
         "charges": [
             {
                 "option": 1,

@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest"
 import type { FormSpec } from "../../api/types"
 import type { PricedSample } from "../../api/workbench"
-import { changeDates, sampleEarliest, withoutPolicyChange, withPolicyChange, type AskedOfChange } from "../policyChange"
+import { changeDates, withoutPolicyChange, withPolicyChange, type AskedOfChange } from "../policyChange"
 import cancelled from "./fixtures/policyCancelled.json"
 import fixture from "./fixtures/policyChange.json"
 
@@ -137,22 +137,12 @@ describe("withoutPolicyChange", () => {
   })
 })
 
-describe("sampleEarliest", () => {
-  it("is the earliest day a change of the version the sample changes can take effect on, none for a sample that changes nothing", () => {
-    expect(sampleEarliest(form)).toBeNull()
-    const first = withPolicyChange(form, price, "mta", on("2026-08-08"))
-    expect(sampleEarliest(first)).toBe("2026-01-01")
-    const mta = dated({ inception_date: "2026-01-01", expiry_date: "2026-12-31" }, { transaction_type: "mta", effective_date: "2026-08-08" })
-    expect(sampleEarliest(withPolicyChange(first, mta, "mta", on("2026-10-01")))).toBe("2026-08-08")
-  })
-})
-
 describe("changeDates", () => {
   const dates = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
 
   it.each([
-    ["a new quote's from its inception", dates, {}, { min: "2026-01-01", max: "2026-12-31", inception: "2026-01-01" }],
-    ["an MTA's from its own effective date", dates, { transaction_type: "mta", effective_date: "2026-08-08" }, { min: "2026-08-08", max: "2026-12-31", inception: "2026-01-01" }],
+    ["the days a new quote covers", dates, {}, { min: "2026-01-01", max: "2026-12-31" }],
+    ["those of an MTA's policy, whatever its own date", dates, { transaction_type: "mta", effective_date: "2026-08-08" }, { min: "2026-01-01", max: "2026-12-31" }],
     ["none of a cancellation", dates, { transaction_type: "cancellation", effective_date: "2026-08-08" }, null],
     ["none without an inception date", { expiry_date: "2026-12-31" }, {}, null],
     ["none without an expiry date", { inception_date: "2026-01-01" }, {}, null],
@@ -161,6 +151,6 @@ describe("changeDates", () => {
   })
 
   it("end the day before the expiry date where cover ends as that day starts", () => {
-    expect(changeDates({ cover_ends: "start_of_day" }, dated(dates, {}))).toEqual({ min: "2026-01-01", max: "2026-12-30", inception: "2026-01-01" })
+    expect(changeDates({ cover_ends: "start_of_day" }, dated(dates, {}))).toEqual({ min: "2026-01-01", max: "2026-12-30" })
   })
 })

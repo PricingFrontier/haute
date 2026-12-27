@@ -89,7 +89,7 @@ describe("useWorkbenchPreviewStore", () => {
     useWorkbenchPricingStore.setState({ pricer: null, quotePricer: null })
     // Nothing waits or runs from a test before.
     store().open({}, null, true)
-    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, earliest: null })
+    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false })
   })
 
   afterEach(() => {

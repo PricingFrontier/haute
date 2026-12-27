@@ -115,7 +115,8 @@ The quote as it was priced becomes the policy being changed. The button you pres
 | **MTA** | Everything but the inception date, the expiry date and the quote's name |
 | **Cancel policy** | What is in the panel: its date, its reason and what it refunds |
 
-- Press **Cancel policy** on a priced MTA to cancel the policy as the MTA left it, from the MTA's effective date onwards. A cancellation can't be changed.
+- Press **Cancel policy** on a priced MTA to cancel the policy as the MTA left it. A cancellation can't be changed.
+- The sample holds one MTA at a time. To see what one charges after another, make them in the app.
 - **Reset** clears the sheets as well, for an empty new quote.
 - Renaming, moving or removing a table or a column does the same to the policy being changed. After another change to the schema, such as a column's type, that policy may no longer fit it, and pricing says where. Press **Reset** and make the change again.
 
