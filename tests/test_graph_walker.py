@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
 import polars as pl
 import pytest
 
-from haute._execution_context import ExecutionContext, ExecutionProfile
+from haute._execution_context import (
+    ExecutionAdmission,
+    ExecutionContext,
+    ExecutionMemoryLimitExceededError,
+    ExecutionProfile,
+)
 from haute._graph_walker import (
     CollectPolicy,
     MeasuredInput,
@@ -23,6 +28,7 @@ from haute._node_snapshots import NodeSnapshotStore
 from haute._project_context import graph_pipeline_dir
 from haute._seed_plans import SeedPlan, SeedPlanRequest, open_seed_plan
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
+from haute.deploy._scorer import admit_deploy_execution
 from haute.errors import ContractMismatchError, SnapshotPlanInputsChangedError
 from haute.executor import _build_node_fn, _compile_preamble
 from tests._project import use_project
@@ -147,6 +153,300 @@ def test_a_walk_result_needs_only_its_frames() -> None:
     result = WalkResult(frames={})
 
     assert (result.order, result.write_recipes, result.unshaped_frames) == ([], {}, {})
+
+
+# ---------------------------------------------------------------------------
+# A request of one quote: a frame several nodes read is worked out once
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def one_quote() -> Iterator[ExecutionContext]:
+    context = admit_deploy_execution(operation="price", row_count=1)
+    yield context
+    context.release_admission()
+
+
+def _from_request(target: str) -> GraphEdge:
+    """An edge out of the request, which names the table it takes, ``quotes``."""
+    return GraphEdge(
+        id=f"e_request_{target}", source="request", target=target, sourceHandle="quotes"
+    )
+
+
+def _counted(worked_out: list[str], name: str) -> Callable[[pl.LazyFrame], pl.LazyFrame]:
+    """A step that notes *name* each time its rows are worked out, and changes nothing."""
+
+    def noted(frame: pl.DataFrame) -> pl.DataFrame:
+        worked_out.append(name)
+        return frame
+
+    return lambda frame: frame.map_batches(noted)
+
+
+def _asked(
+    edges: list[tuple[str, str]], worked_out: list[str], *sources: str
+) -> tuple[PipelineGraph, Callable[..., Any]]:
+    """A pipeline of a request, any other *sources*, and steps that note when each is worked
+    out and join the rows they are given."""
+    names = list(dict.fromkeys(name for edge in edges for name in edge))
+    kinds = {"request": NodeType.API_INPUT, **dict.fromkeys(sources, NodeType.DATA_INPUT)}
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        counted = _counted(worked_out, node.id)
+        if node.id == "request":
+            return node.id, lambda: {"quotes": pl.LazyFrame({"k": [1], "limit": [10]})}, True
+        if node.id in kinds:
+            return node.id, lambda: counted(pl.LazyFrame({"k": [1], node.id: [10]})), True
+
+        def step(first: pl.LazyFrame, *others: pl.LazyFrame) -> pl.LazyFrame:
+            for other in others:
+                first = first.join(other, on="k", suffix=f"_{node.id}")
+            return counted(first)
+
+        return node.id, step, False
+
+    graph = PipelineGraph(
+        nodes=[_node(name, kinds.get(name, NodeType.POLARS)) for name in names],
+        edges=[
+            _from_request(target) if source == "request" else _edge(source, target)
+            for source, target in edges
+        ],
+    )
+    return graph, build
+
+
+@pytest.mark.parametrize(
+    ("rows", "profile", "at_once", "in_all"),
+    [
+        (1, None, 1, 1),
+        (2, None, 0, 2),
+        (1, ExecutionProfile.DEPLOY_LIVE, 0, 2),
+    ],
+    ids=["one-quote", "several-quotes", "a-named-profile-is-not-a-quote"],
+)
+def test_one_quote_works_out_a_frame_several_nodes_read_once(
+    rows: int, profile: ExecutionProfile | None, at_once: int, in_all: int
+) -> None:
+    worked_out: list[str] = []
+    edges = [("request", "rated"), ("rated", "premiums"), ("rated", "items")]
+    graph, build = _asked(edges, worked_out)
+    context = admit_deploy_execution(operation="price", row_count=rows, profile=profile)
+
+    try:
+        walked = walk_graph(
+            graph,
+            build,
+            policy=CollectPolicy.sink(),
+            enforce_contracts=False,
+            execution_context=context,
+        )
+        assert worked_out.count("rated") == at_once
+        # Each a query of its own, as the tables a Workbench Output answers are.
+        for name in ("premiums", "items"):
+            assert walked.frames[name].collect().to_dicts() == [{"k": 1, "limit": 10}]
+    finally:
+        context.release_admission()
+
+    assert worked_out.count("rated") == in_all
+
+
+def test_one_quote_holds_only_what_several_nodes_below_its_request_read(
+    one_quote: ExecutionContext,
+) -> None:
+    worked_out: list[str] = []
+    edges = [
+        # Reference tables alone, read twice: as large as they are, whatever is asked.
+        ("rates", "loaded"),
+        ("loaded", "priced"),
+        ("loaded", "checked"),
+        # The request, joined to them, read twice.
+        ("request", "typed"),
+        ("typed", "priced"),
+        ("priced", "checked"),
+        ("priced", "premium"),
+        # Read once.
+        ("checked", "answer"),
+    ]
+    graph, build = _asked(edges, worked_out, "rates")
+
+    walked = walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.sink(),
+        enforce_contracts=False,
+        execution_context=one_quote,
+    )
+
+    assert sorted(worked_out) == ["loaded", "priced", "rates", "typed"]
+    assert walked.frames["answer"].collect().height == 1
+    assert worked_out.count("priced") == 1
+    # Still a plan, which `checked` reads for itself.
+    assert worked_out.count("loaded") == 2
+
+
+def test_a_walk_that_only_resolves_schemas_works_nothing_out(one_quote: ExecutionContext) -> None:
+    worked_out: list[str] = []
+    edges = [("request", "rated"), ("rated", "premiums"), ("rated", "items")]
+    graph, build = _asked(edges, worked_out)
+
+    walked = walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.sink(),
+        enforce_contracts=False,
+        execution_context=one_quote,
+        schema_only=True,
+    )
+
+    assert walked.frames["items"].collect_schema().names() == ["k", "limit"]
+    assert worked_out == []
+
+
+def _typed(source: Path, first: str, second: str) -> PipelineGraph:
+    """A request whose columns, one of which cannot be typed, two nodes read by their code."""
+    frame = pl.DataFrame({"limit": ["100"], "built": ["not a year"]})
+    typed = "limit=pl.col('limit').cast(pl.Int64), built=pl.col('built').cast(pl.Int64)"
+    return PipelineGraph(
+        nodes=[
+            _source(source, "rows", frame),
+            _node("request", NodeType.API_INPUT),
+            _node("typed", NodeType.POLARS, code=f"df = quotes.select({typed})"),
+            _node("first", NodeType.POLARS, code=first),
+            _node("second", NodeType.POLARS, code=second),
+        ],
+        edges=[_from_request("typed"), _edge("typed", "first"), _edge("typed", "second")],
+    )
+
+
+def _walk_request(graph: PipelineGraph, context: ExecutionContext, **asked: Any) -> WalkResult:
+    """*graph* walked for one quote, its request the table its ``rows`` hold."""
+    rows = pl.scan_parquet(graph.node_map["rows"].data.config["path"])
+
+    def build(node: GraphNode, **kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "request":
+            return node.id, lambda: {"quotes": rows}, True
+        return _build_node_fn(node, **kwargs)
+
+    return walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.sink(),
+        preamble_ns={},
+        execution_context=context,
+        **asked,
+    )
+
+
+def test_a_held_frame_holds_only_what_its_readers_ask_for(
+    haute_scratch: Path, one_quote: ExecutionContext
+) -> None:
+    graph = _typed(
+        haute_scratch,
+        "df = typed.select(double=pl.col('limit') * 2)",
+        "df = typed.select(half=pl.col('limit') / 2)",
+    )
+
+    walked = _walk_request(graph, one_quote)
+
+    # `built` cannot be worked out, and no node reads it.
+    assert walked.frames["typed"].collect_schema().names() == ["limit"]
+    assert walked.frames["first"].collect().to_dicts() == [{"double": 200}]
+    assert walked.frames["second"].collect().to_dicts() == [{"half": 50.0}]
+
+
+def test_a_frame_that_cannot_be_held_is_refused_only_by_what_reads_it(
+    haute_scratch: Path, one_quote: ExecutionContext
+) -> None:
+    # Code the analysis cannot read asks for every column, among them one that fails.
+    graph = _typed(
+        haute_scratch,
+        "df = typed.pipe(lambda frame: frame.select('limit'))",
+        "df = typed.pipe(lambda frame: frame.select('built'))",
+    )
+
+    walked = _walk_request(graph, one_quote)
+
+    assert walked.frames["first"].collect().to_dicts() == [{"limit": 100}]
+    with pytest.raises(pl.exceptions.InvalidOperationError, match="not a year"):
+        walked.frames["second"].collect()
+
+
+def test_a_reader_is_told_what_a_held_frames_node_puts_out(
+    haute_scratch: Path, one_quote: ExecutionContext
+) -> None:
+    # What a join puts out is known only once its inputs are.
+    graph = PipelineGraph(
+        nodes=[
+            _source(haute_scratch, "rows", pl.DataFrame({"state": ["TX"], "built": [1990]})),
+            _source(haute_scratch, "rates", pl.DataFrame({"state": ["TX"], "rate": [0.5]})),
+            _node("request", NodeType.API_INPUT),
+            _node(
+                "rated", NodeType.EDGE_JOIN, how="left", on=["state"], maintain_order="left_right"
+            ),
+            _node("first", NodeType.POLARS, code="df = rated.select(double=pl.col('rate') * 2)"),
+            _node("second", NodeType.POLARS, code="df = rated.select(year=pl.col('biult'))"),
+        ],
+        edges=[
+            _from_request("rated").model_copy(update={"targetHandle": "base"}),
+            _edge("rates", "rated", "join"),
+            _edge("rated", "first"),
+            _edge("rated", "second"),
+        ],
+    )
+
+    with pytest.raises(ContractMismatchError) as refused:
+        _walk_request(graph, one_quote)
+
+    # `built` is the column meant, and no node reads it.
+    assert str(refused.value) == (
+        "'second' needs the column 'biult', which is not in its input. "
+        "Its input has a similar column: 'built'."
+    )
+
+
+def test_a_quote_over_its_memory_limit_stops_where_its_frame_is_held() -> None:
+    limit = 1024**3
+    grown: list[int] = []
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "request":
+            return node.id, lambda: {"quotes": pl.LazyFrame({"k": [1]})}, True
+
+        def grows(frame: pl.DataFrame) -> pl.DataFrame:
+            grown.append(limit + 1)
+            return frame
+
+        return node.id, lambda frame: frame.map_batches(grows), False
+
+    graph, _build = _asked([("request", "rated"), ("rated", "a"), ("rated", "b")], [])
+    context = ExecutionContext(
+        operation="price",
+        profile=ExecutionProfile.DEPLOY_LIVE,
+        memory_limit_bytes=limit,
+        memory_baseline_bytes=0,
+        admission=ExecutionAdmission(
+            operation="price",
+            profile=ExecutionProfile.DEPLOY_LIVE,
+            memory_limit_bytes=limit,
+            rss_at_admission_bytes=0,
+            rss_limit_bytes=None,
+            headroom_bytes=limit,
+            config_key="test",
+            in_memory=True,
+        ),
+        # One reading over the limit, and none after it.
+        memory_sampler=lambda: grown.pop() if grown else 0,
+    )
+
+    with pytest.raises(ExecutionMemoryLimitExceededError):
+        walk_graph(
+            graph,
+            build,
+            policy=CollectPolicy.sink(),
+            enforce_contracts=False,
+            execution_context=context,
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -30,7 +30,7 @@ from haute._node_apply import assemble_workbench_output_from_config
 from haute._node_specs import RESPONSE_NODE_TYPES
 from haute._output_assembler import render_output_document
 from haute._polars_utils import CollectEngine, execution_collect
-from haute._project_context import current_project
+from haute._project_context import current_project, graph_pipeline_dir
 from haute._source_cache import new_staging_token
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from haute._workbench_input import WorkbenchInputError
@@ -50,7 +50,7 @@ from haute.deploy._schema import infer_output_schema
 from haute.deploy._scorer import score_graph
 from haute.errors import ConfigError, ExecutionError, RequestRefusedError
 from haute.execution import ExecutionProfile, execute_lazy_graph
-from haute.executor import execute_graph
+from haute.executor import _compile_preamble, execute_graph
 from haute.parser import parse_pipeline_file
 from haute.routes._save_pipeline import SavePipelineService
 from haute.trace import execute_trace
@@ -788,6 +788,43 @@ def test_deploy_answers_with_a_workbench_output(project: Path) -> None:
         output_fields=["pricing"],
     )
     assert render_output_document(picked) == [{"pricing": {"premium": 50.0, "state": "TX"}}]
+
+
+def test_what_fills_several_of_a_quotes_tables_is_worked_out_once(project: Path) -> None:
+    alone = _one_table_quote()
+    request, priced, response = alone.nodes
+    priced.data.config["code"] += "\ndf = df.map_batches(noted)"
+    response.data.config["tables"].append(_table("location", ("state", "str")))
+    graph = PipelineGraph(
+        nodes=[
+            request,
+            priced,
+            _node("located", NodeType.POLARS, {"code": "df = priced.select('state')"}),
+            response,
+        ],
+        edges=[
+            *alone.edges,
+            _edge("priced", "located"),
+            _edge("located", "workbench_output", table="location_output"),
+        ],
+        preamble=(
+            "worked_out = []\n\n\n"
+            "def noted(frame):\n    worked_out.append(frame.height)\n    return frame\n"
+        ),
+    )
+
+    scored = score_graph(
+        graph=graph,
+        input_df=pl.DataFrame([{"quote": {"state": "TX", "limit": 500}}]),
+        input_node_ids=find_deploy_input_nodes(graph),
+        output_node_id="workbench_output",
+    )
+
+    assert render_output_document(scored) == [
+        {"pricing": {"premium": 50.0, "state": "TX"}, "location": {"state": "TX"}}
+    ]
+    names = _compile_preamble(graph.preamble, pipeline_dir=graph_pipeline_dir(graph))
+    assert names["worked_out"] == [1]
 
 
 def test_deploy_answers_with_nulls_for_what_the_pipeline_does_not_fill(project: Path) -> None:

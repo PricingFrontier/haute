@@ -568,6 +568,7 @@ class _Walk:
         self._read_seeds()
         self.projection = self._plan_projection()
         self.shared_frames = self._frames_to_share() if self.display else frozenset()
+        self.held = self._nodes_to_hold()
         self.boundaries = self._build_boundaries()
         self.captures = _PlannedCaptures(
             self.plan,
@@ -584,6 +585,8 @@ class _Walk:
         with self.captures.budget_check():
             for node_id in self.run_order:
                 self._walk_node(node_id)
+                if node_id in self.held:
+                    self._hold(node_id)
         if self.display:
             self._replan_target_preview()
         return self._result()
@@ -1457,7 +1460,8 @@ class _Walk:
             raise missing_input_columns(
                 self.node_map[edge.target],
                 sorted(missing & required),
-                frozenset(schema_columns),
+                # What the parent put out, where it was held without what no reader wants.
+                self.column_cache.get((edge.source, None), frozenset(schema_columns)),
                 self._name(edge.target),
                 parent_id=edge.source,
                 required_columns=sorted(demand),
@@ -1725,6 +1729,63 @@ class _Walk:
             gc.collect()
             _malloc_trim()
             self.materialisations_since_gc = 0
+
+    def _nodes_to_hold(self) -> frozenset[str]:
+        """The nodes a run that keeps its frames in memory works out once, as it reaches them.
+
+        A lazy frame carries its whole plan into each node that reads it, so what several
+        nodes read is worked out again on every path below it, and again for every table a
+        Workbench Output answers, each a query of its own. A bounded run writes such a node
+        into its snapshots (its seed plan's captures); a request of one quote
+        (``ExecutionContext.in_memory``) has none and is small, so it holds the node's rows.
+
+        Only a node below the request is held. What is worked out from reference tables alone
+        is as large as they are, whatever is asked, and stays a plan that each reader's own
+        filter and columns reach into. A walk that only resolves schemas reads no rows.
+        """
+        if (
+            self.policy.purpose is not WalkPurpose.SINK
+            or self.context is None
+            or not self.context.in_memory
+            or self.decision is not None
+            or self.request.schema_only
+        ):
+            return frozenset()
+        readers = Counter(edge.source for edge in self.graph_plan.relevant_edges)
+        below_request: set[str] = set()
+        held: set[str] = set()
+        for node_id in self.run_order:
+            if node_spec(self.node_map[node_id].data.nodeType).request_input:
+                # Its tables are in memory already.
+                below_request.add(node_id)
+            elif below_request.intersection(self.parents_of.get(node_id, ())):
+                below_request.add(node_id)
+                if readers[node_id] > 1:
+                    held.add(node_id)
+        return frozenset(held)
+
+    def _hold(self, node_id: str) -> None:
+        """Work out the rows of a node several read, and hand them on in place of its plan.
+
+        Holding decides no answer. Only the columns its readers ask for are worked out, as in
+        their own queries, and a frame that cannot be worked out here stays a plan: the query
+        that reads what failed refuses it, in the words it always has, and one that does not
+        read it still answers.
+        """
+        try:
+            frame = self.frames[node_id]
+            names = frame.collect_schema().names()
+            # Whole, so a reader that wants a column the node never had is told what it does have.
+            self.column_cache[(node_id, None)] = frozenset(names)
+            needed = self.projection.needed_by_node.get(node_id)
+            if needed is not None:
+                read = needed.intersection(names)
+                frame = frame.select(projected_or_carrier_columns(names, read))
+            self.frames[node_id] = self._run_collect(node_id, frame).lazy()
+        except Exception as exc:
+            if type(exc) is MemoryError or _is_execution_control(exc):
+                raise
+            logger.info("frame_not_held", node_id=node_id, error_type=type(exc).__name__)
 
     def _release_consumed_parents(self, node_id: str) -> None:
         """Drop parent frames no consumer still needs, so Polars can free their buffers.

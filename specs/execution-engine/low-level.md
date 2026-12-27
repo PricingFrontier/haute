@@ -564,7 +564,8 @@ snapshot, so the lineage stops at it, and a frame the analysis cannot classify i
 recomputed. A shared frame reaches every edge through one `cache()` per source frame,
 picked by port. Polars scopes a cache to one query, so separate collections never share
 one; consumers of a collected node share its DataFrame instead, when it holds every row and
-column they need. A sink or measuring walk shares nothing.
+column they need. A measuring walk shares nothing, and a sink walk only what one quote holds
+(**What one quote holds**, below).
 
 Under a leased `snapshot_plan` (`haute._seed_plans`, resolved for this exact execution
 by `_check_snapshot_plan`) a display walk runs only the plan's seeds and executed nodes,
@@ -965,6 +966,20 @@ kept). Without a plan nothing is captured into shared snapshots and nothing is
 checkpointed. `gc.collect()`/`_malloc_trim()` run every
 `_GC_BATCH_INTERVAL` (3) materialisations, not every one, since Polars/Arrow buffers are
 freed immediately on `del` and full GC only matters for cyclic Python garbage.
+
+**What one quote holds.** A sink walk without a plan whose run keeps its frames in memory
+(`ExecutionContext.in_memory`: a request of one quote) works out a node once, as it reaches
+it, when the node is below the request input and more than one edge of the run reads it
+(`_nodes_to_hold`); its readers then start from its rows (`_hold`). Nothing else is held: a
+node one edge reads, one worked out from reference tables alone, anything in a schema-only
+walk, and anything in a run that bounds its memory, a caller that names its profile among
+them. The held frame has the columns its readers' planned demands name (every column where
+one of them reads the frame whole), and `column_cache` keeps all the node puts out, so a
+reader that lacks a column is told a similar one it does have. It is collected on the
+streaming engine under the run's context, so a cancellation, or a sample over the memory
+limit, ends the walk there. Any other failure leaves the node a plan (`frame_not_held`, its
+error's type alone): the query that reads what failed raises it as it does of any lazy frame,
+naming no node, and one that does not read it answers.
 
 When a seed plan's negotiated demand names a broader concrete column set than the
 immediate runtime request, backward projection is planned from their union, so source
@@ -2702,7 +2717,8 @@ present a structural or schema result as execution evidence.
   never from a generation another run published meanwhile, and every capture is
   written by the bounded sink, never from collected batches.
 - **Materialisation is a capture, never in memory.** No execution path performs an
-  in-memory `.collect().lazy()` materialisation, and a run without a seed plan captures
+  in-memory `.collect().lazy()` materialisation but a request of one quote, of the frames
+  several nodes read (**What one quote holds**), and a run without a seed plan captures
   nothing and writes no checkpoint.
 - **A capture's path is never a node id.** Captures are stored under their slot's
   identity digest, so no node-id spelling can escape or alias the store.
@@ -3471,7 +3487,9 @@ present a structural or schema result as execution evidence.
 Tests live in `tests/` (flat layout, no package-per-component subdirectories).
 
 - **`test_graph_walker.py`** — also that a display walk computes a producer two branches of
-  one collected query read once, with no `cache()` in its consumers' plans.
+  one collected query read once, with no `cache()` in its consumers' plans; and that one quote,
+  and no other run, works out a frame several nodes read once, of what they read, below its
+  request only, leaving one that cannot be worked out a plan.
 - **`test_execute_lazy.py`** — the core suite: a Model Score reading the exposure optionally
   prices without it while a Polars node beside it that requires it is refused at its edge by
   name, `_prune_live_switch_edges`, shared
