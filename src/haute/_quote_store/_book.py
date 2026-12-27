@@ -351,9 +351,10 @@ class AppQuote:
     #: The quote its term was renewed from, by its reference and option, whichever option of the
     #: term it is and whatever change of it; None where no Renew made the term.
     renewed_from: tuple[str, int] | None
-    #: The day, as ISO text, the term before its own ends, its expiry or its cancellation's; None
-    #: in the first term, and while that one has none bound.
-    previous_ends: str | None
+    #: The first day, as ISO text, the term before its own does not cover, as the form ends cover on
+    #: its expiry, or its cancellation's: the earliest its own begins. None in the first term, and
+    #: while that one has none bound.
+    earliest_inception: str | None
     #: The option bound in the term after its own; None while none is.
     next_bound: int | None
     #: What was done since an MTA or a cancellation at quote was made that it would undo; None
@@ -394,8 +395,8 @@ class _Version:
     option: int
     stage: Stage
     content_version: int
-    #: The day its term ends while it is the current version: a cancellation's, or its expiry.
-    ends: str | None
+    #: The first day its term does not cover while it is the current version.
+    free: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1250,13 +1251,16 @@ class QuoteBook:
         for row in held:
             if row.stage not in LOCKED_STAGES:
                 continue
-            ends = row.change_date if row.source_relation == "cancellation" else row.expiry_date
+            free = row.change_date
+            if row.source_relation != "cancellation":
+                expiry = row.expiry_date
+                free = None if expiry is None else self._form.first_day_after(expiry)
             versions.setdefault((row[0], int(row.term or 1)), []).append(
                 _Version(
                     option=int(row.quote_option),
                     stage=row.stage,
                     content_version=int(row.content_version or 0),
-                    ends=None if ends is None else ends.isoformat(),
+                    free=None if free is None else free.isoformat(),
                 )
             )
         entries = {of: list(rows) for of, rows in itertools.groupby(held, key=lambda row: row[0])}
@@ -1350,7 +1354,7 @@ class QuoteBook:
             start=origin.start,
             taken_by=taken,
             renewed_from=origin.renewed,
-            previous_ends=before[-1].ends if before else None,
+            earliest_inception=before[-1].free if before else None,
             next_bound=next((v.option for v in after if v.stage == "bound"), None),
             out_of_date=None if changed is None else _out_of_date(changed, held),
         )
@@ -2335,32 +2339,30 @@ class QuoteBook:
             renewal=True,
         )
 
-    def open_entries(self, reference: str) -> dict[int, int]:
-        """The version of each entry under *reference* that is not archived, by its option: what
-        archiving the reference whole archives (:meth:`archive_reference`)."""
+    def open_entries(self, reference: str) -> list[int]:
+        """The option of each entry under *reference* that is not archived: what archiving the
+        reference whole archives (:meth:`archive_reference`)."""
         with self._engine.connect() as connection:
             entries = self._entries(connection, reference)
         if not entries:
             raise QuoteNotFoundError(f"The app keeps nothing under the reference {reference}.")
-        return _versions(entry for entry in entries if not entry.archived)
+        return [entry.option for entry in entries if not entry.archived]
 
-    def archive_reference(
-        self, reference: str, *, versions: Mapping[int, int], actor: str
-    ) -> dict[int, int]:
-        """Archive every entry under *reference* not archived, *versions* of them by option as
-        they were read, all of them or none: each one's version after, by its option. Only a draft
-        is archived so: refused while an entry is past Draft and not closed, and with no draft
-        among them."""
+    def archive_reference(self, reference: str, *, version: int, actor: str) -> dict[int, int]:
+        """Archive every entry under *reference* not archived, all of them or none: each one's
+        version after, by its option. Refused when anything under it has changed since it was
+        listed at *version* (:attr:`PolicyRow.version`): the reference may be another quote's by
+        now. Only a draft is archived so: refused while an entry is past Draft and not closed, and
+        with no draft among them."""
         actor = _check_principal(actor, "Who changes a quote")
         at = self._clock()
         with self._changing(reference, 1) as connection:
-            entries = [
-                entry for entry in self._entries(connection, reference) if not entry.archived
-            ]
-            if _versions(entries) != dict(versions):
-                raise StaleQuoteError(f"{reference} changed as it was being archived: try again.")
+            under = self._entries(connection, reference)
+            entries = [entry for entry in under if not entry.archived]
             if not entries:
                 raise QuoteLockedError(f"{reference} is archived already.")
+            if sum(entry.version for entry in under) != version:
+                raise StaleQuoteError(f"{reference} has changed since it was listed.")
             stands = next((e for e in entries if e.stage not in ("draft", *CLOSED_STAGES)), None)
             if stands is None and all(entry.stage != "draft" for entry in entries):
                 stands = entries[0]
@@ -2884,15 +2886,15 @@ class QuoteBook:
         """Refuse to bind *quote*, final and its reference held, with the one it was renewed
         from, when another option of its term is bound or none of the term before is, when what it
         was renewed from was undone since, when it has not both policy dates, covering a day at
-        least and the first no earlier than the day the term before ends, or when it holds no
-        amounts from its last save: every refund of the policy is worked out from them. A save
-        that passes its checks always leaves them, so only a quote an earlier Haute saved last,
-        or SQL brought in, is without."""
+        least and the first on no day the term before covers, or when it holds no amounts from its
+        last save: every refund of the policy is worked out from them. A save that passes its
+        checks always leaves them, so only a quote an earlier Haute saved last, or SQL brought in,
+        is without."""
         if quote.bound_option is not None:
             bound = identity_label(quote.reference, quote.bound_option)
             raise QuoteLockedError(f"{bound} is bound already: a term has one bound quote.")
         self._refuse_undone(connection, quote)
-        if quote.term > 1 and quote.previous_ends is None:
+        if quote.term > 1 and quote.earliest_inception is None:
             raise QuoteLockedError(
                 f"{quote.label} is in term {quote.term} of {quote.reference}: bind an option of "
                 f"term {quote.term - 1} first."
@@ -2917,7 +2919,7 @@ class QuoteBook:
     def _misdated(self, quote: AppQuote, details: Mapping[str, Any]) -> str | None:
         """What is wrong with a bound *quote*'s policy dates as *details* give them, in the words
         that say what it is ``with``; None where it has both, covering a day at least, and the
-        first is no earlier than the day the term before ends."""
+        first is on no day the term before it covers."""
         labels = {
             column.name: column_label(column)
             for table in self._form.data_schema.tables
@@ -2933,9 +2935,12 @@ class QuoteBook:
         if str(inception) > self._form.last_day(date.fromisoformat(str(expiry))).isoformat():
             said = "after" if str(inception) > str(expiry) else "on"
             return f"with its {first} {said} its {last}"
-        if quote.previous_ends is not None and str(inception) < quote.previous_ends:
-            ends = day_text(quote.previous_ends)
-            return f"with its {first} before the term before it ends, on {ends}"
+        earliest = quote.earliest_inception
+        if earliest is not None and str(inception) < earliest:
+            return (
+                f"with its {first} before {day_text(earliest)}, the first day the term before it "
+                "does not cover"
+            )
         return None
 
     def _refuse_undo(self, connection: Connection, quote: AppQuote) -> None:
@@ -3101,23 +3106,23 @@ class QuoteBook:
 
     def set_note(self, reference: str, option: int, *, actor: str, note: str) -> AppQuote:
         """Put *note*, the handover note, on the quote with who wrote it and when; a blank one
-        clears it. A note moves no version: it never conflicts with another write."""
+        clears it. A note moves no version: it never conflicts with another write, and one the quote
+        holds already as *actor*'s, sent again when its answer was lost, is not written twice."""
         actor = _check_principal(actor, "Who writes a note")
         note = note.strip()
         at = self._clock()
         with self._changing(reference, option) as connection:
-            held = connection.execute(
-                update(self._details)
-                .where(*self._is(reference, option), self._details.c.archived == false())
-                .values(
-                    handover_note=note or None,
-                    note_by=actor if note else None,
-                    note_at=at if note else None,
-                )
-            )
-            if held.rowcount != 1:
-                quote = self._get(connection, reference, option)
+            quote = self._get(connection, reference, option)
+            if quote.archived:
                 raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
+            writes = (note or None, actor if note else None)
+            if (quote.note, quote.note_by) == writes:
+                return quote
+            connection.execute(
+                update(self._details)
+                .where(*self._is(reference, option))
+                .values(handover_note=writes[0], note_by=writes[1], note_at=at if note else None)
+            )
             self._record(
                 connection, _server_key(), reference, option, None, at, actor, "noted", note=note
             )

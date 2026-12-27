@@ -47,7 +47,7 @@ const undone = requestKind()
 
 /** Archive a reference from its row, everything under it, with Undo on what says it is done: under the `page`'s life, as the row leaves the list. */
 function ArchivePolicy({ policy, page }: { policy: WorkbenchAppPolicyRow; page: RequestKind }) {
-  const { reference } = policy
+  const { reference, version } = policy
   const addToast = useToastStore((s) => s.addToast)
   const [working, setWorking] = useState(false)
   const send = (request: Promise<WorkbenchAppPolicyEntries>, done: (entries: WorkbenchAppPolicyEntries) => void, failed: string, life = page) =>
@@ -62,7 +62,7 @@ function ArchivePolicy({ policy, page }: { policy: WorkbenchAppPolicyRow; page: 
       },
     }, { pending: setWorking })
   const restore = (archived: WorkbenchAppPolicyEntries) => void send(restoreAppPolicy(reference, archived), () => addToast("success", `Restored ${reference}`), `Could not restore ${reference}`, undone)
-  const archive = () => void send(archiveAppPolicy(reference), (archived) => addToast("success", `Archived ${reference}`, { label: "Undo", run: () => restore(archived) }), `Could not archive ${reference}`)
+  const archive = () => void send(archiveAppPolicy(reference, version), (archived) => addToast("success", `Archived ${reference}`, { label: "Undo", run: () => restore(archived) }), `Could not archive ${reference}`)
   const why = archiveAllBlock(policy)
   return <ArchiveRowButton of={reference} title={why ?? "Archive"} disabled={why !== null || working} onPress={archive} />
 }

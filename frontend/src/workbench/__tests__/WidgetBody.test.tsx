@@ -391,6 +391,23 @@ describe("WidgetBody", () => {
     }
   })
 
+  it.each([
+    ["the row above", false, "Delete Row"],
+    ["the column before it, transposed", true, "Delete Column"],
+  ])("leaves the focus in the same field of %s once the last one is deleted", (_name, transposed, entry) => {
+    const form = sheetForm()
+    form.sample = { equipment: [{ item: "Crane" }, { item: "Lift" }] }
+    loadForm(updateWidget(form, "w_grid", { transposed }))
+    renderBody("w_grid")
+    const last = screen.getByRole("textbox", { name: "Value row 2" })
+    last.focus()
+
+    fromRowMenu(last, entry)
+
+    expect(last).not.toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Value row 1" })).toHaveFocus()
+  })
+
   it("shows every row the values hold once they hold any, fewer than the grid starts with too, a grid of fixed rows never fewer than those", () => {
     const form = sheetForm()
     form.sample = { equipment: [{ item: "Crane" }] }

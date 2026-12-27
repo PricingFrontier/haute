@@ -1,7 +1,7 @@
 /** The menu a right-click on a grid's row opens, and the box asking how many rows to insert (specs/workbench). */
 import { ChevronRight, Plus, Trash2 } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
-import { createPortal } from "react-dom"
+import { createPortal, flushSync } from "react-dom"
 import { ModalFormActions, ModalFormHeader, ModalTextInput } from "../../components/ModalForm"
 import { readNumberDraft } from "../../utils/numberRule"
 import ModalShell from "../../components/ModalShell"
@@ -24,6 +24,14 @@ const ITEM = "hover-chrome flex w-full items-center gap-2.5 px-3 py-1.5 text-lef
 const PANEL = { background: "var(--bg-panel)", border: "1px solid var(--border-bright)" }
 
 const noMenu = (event: MouseEvent) => event.preventDefault()
+
+/** The field beside that of a cell holding `held`: in the row above it, or, transposed, in the column before it. */
+function fieldBefore(held: Element | null, transposed: boolean): HTMLElement | null {
+  const cell = held?.closest<HTMLTableCellElement>("td, th") ?? null
+  const above = cell?.closest("tr")?.previousElementSibling
+  const beside = transposed ? cell?.previousElementSibling : above?.children[cell?.cellIndex ?? 0]
+  return beside?.querySelector<HTMLElement>("input, select") ?? null
+}
 
 /**
  * A grid row's menu at the pointer, kept inside the window: Insert, a row or as many as
@@ -132,6 +140,16 @@ export function RowMenu({
     onInsert(side, count)
     giveBack()
   }
+  /** The row deleted, the focus given back where it was in the grid, or, once the last row is gone from under it, to the row before. */
+  const deleteRow = () => {
+    const beside = fieldBefore(before, transposed)
+    flushSync(() => {
+      onDelete()
+      onClose()
+    })
+    const held = before?.isConnected === true ? before : beside
+    if (held instanceof HTMLElement) held.focus({ preventScroll: true })
+  }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const inSubmenu = subitems.current.some((item) => item === document.activeElement)
@@ -229,10 +247,7 @@ export function RowMenu({
         role="menuitem"
         tabIndex={-1}
         onPointerEnter={() => setInserting(false)}
-        onClick={() => {
-          onDelete()
-          giveBack()
-        }}
+        onClick={deleteRow}
         className={`${ITEM} menu-item--danger`}
       >
         <Trash2 size={13} aria-hidden="true" />

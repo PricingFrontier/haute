@@ -6904,6 +6904,7 @@ export interface WorkbenchAppPolicyRow {
   status: 'draft' | 'final' | 'bound' | 'cancelled' | 'declined' | 'not_taken_up';
   term: number;
   title: string;
+  version: number;
 }
 /**
  * An entry in progress under a reference, as the Quotes page names it.
@@ -6936,6 +6937,7 @@ export interface WorkbenchAppPolicyResponse {
   status: 'draft' | 'final' | 'bound' | 'cancelled' | 'declined' | 'not_taken_up';
   term: number;
   title: string;
+  version: number;
 }
 /**
  * An entry of a policy, as the policy's page shows it.
@@ -6954,6 +6956,7 @@ export interface WorkbenchAppPolicyQuote {
   details: {
     [k: string]: string | number | boolean | null;
   };
+  earliest_inception: string | null;
   failing: number | null;
   final_at: string | null;
   final_by: string | null;
@@ -6967,7 +6970,6 @@ export interface WorkbenchAppPolicyQuote {
   note_by: string | null;
   option: number;
   out_of_date: string | null;
-  previous_ends: string | null;
   priced: boolean;
   priced_release: string | null;
   reference: string;
@@ -7081,6 +7083,7 @@ export interface WorkbenchAppQuote {
   details: {
     [k: string]: string | number | boolean | null;
   };
+  earliest_inception: string | null;
   final_at: string | null;
   final_by: string | null;
   label: string;
@@ -7092,7 +7095,6 @@ export interface WorkbenchAppQuote {
   note_by: string | null;
   option: number;
   out_of_date: string | null;
-  previous_ends: string | null;
   priced: boolean;
   priced_release: string | null;
   reference: string;
@@ -7564,6 +7566,12 @@ export interface ChargedAmounts {
   fee_charged: number | null;
   premium_charged: number | null;
   total_charged: number | null;
+}
+/**
+ * Everything under a reference archived, as the list had it at ``version``.
+ */
+export interface WorkbenchAppPolicyArchive {
+  version: number;
 }
 /**
  * A change to a quote, made on ``version`` of it.

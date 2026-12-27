@@ -106,7 +106,7 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     // As the server reads it of a renewal; what is made from one names it itself.
     renewed_from_reference: overrides.relation === "renewal" ? (overrides.source_reference ?? null) : null,
     renewed_from_option: overrides.relation === "renewal" ? (overrides.source_option ?? null) : null,
-    previous_ends: null,
+    earliest_inception: null,
     next_bound: null,
     out_of_date: null,
     final_by: null,
@@ -165,6 +165,7 @@ export function policyRow(overrides: Partial<WorkbenchAppPolicyRow> = {}): Workb
     archived: false,
     in_progress: [{ option: 1, term: 1, kind: "quote", stage: "draft", assignee: "ana@example.com" }],
     saved_at: "2026-10-12T09:00:00+00:00",
+    version: 9,
     ...overrides,
   }
 }

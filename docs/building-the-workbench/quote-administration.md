@@ -143,8 +143,8 @@ At the right stage, an action can still be refused until it has what it needs:
 | **Create alternative** | On a quote, that no option of the term is bound. On an MTA, that it isn't out of date | A new option at **Draft**, or an MTA at **Quote** |
 | **Renew** | That no other option of the term is bound and, to keep the same reference, none of the next term | A new quote at **Draft**, in the next term or under a new reference |
 | **Undo bind**, **Undo action** | That nothing made from it is in use. Archive any MTA, cancellation or renewal of it first, after undoing one that is bound or actioned | It goes back to **Final** or **Quote** |
-| **Archive** | On the Quotes page, which archives everything under a reference, that nothing there is final or bound | It leaves the policy's page for its archive. Once everything under a reference is archived, a new quote can use the reference |
-| **Restore**, in the archive | That no new quote has used the reference, and that what it was made from hasn't been undone | It comes back at the stage it had |
+| **Archive** | On the Quotes page, which archives everything under a reference, that something there is at **Draft** and nothing is final or bound | It leaves the policy's page for its archive. Once everything under a reference is archived, a new quote can use the reference |
+| **Restore**, in the archive | That no new quote has used the reference. An MTA or a cancellation also needs the version it changes to be bound or actioned still, and a renewal of an MTA needs that MTA to be actioned still | It comes back at the stage it had |
 | Run an Export | On an MTA or a cancellation at **Quote**, that it could be actioned | **History** says who ran it |
 
 **Reopen**, **Mark declined**, **Mark not taken up** and the two **Undo** actions ask for a reason. **Amend** asks for one when it moves the premium or the fee, or leaves a bound quote failing a check. **History** keeps them all.

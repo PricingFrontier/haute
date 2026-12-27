@@ -137,8 +137,8 @@ describe("bindBlock", () => {
     ["an expiry before the inception", dated("2026-11-01", "2026-10-31"), "The quote's Inception date is after its Expiry date: amend it first"],
     ["another option bound", dated("2026-11-01", "2027-10-31", { bound_option: 2 }), "Q-000001/2 is bound already"],
     ["the term before with none bound", dated("2026-11-01", "2027-10-31", { term: 2 }), "Bind an option of term 1 first"],
-    ["the term before ending that day", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-01" }), null],
-    ["the term before ending after it", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-02" }), `The quote's Inception date is before the term before it ends, on ${dayText("2026-11-02")}: amend it first`],
+    ["the first day the term before does not cover", dated("2026-11-01", "2027-10-31", { term: 2, earliest_inception: "2026-11-01" }), null],
+    ["a day the term before covers", dated("2026-11-01", "2027-10-31", { term: 2, earliest_inception: "2026-11-02" }), `The quote's Inception date is before ${dayText("2026-11-02")}, the first day the term before it does not cover: amend it first`],
   ])("reads whether a final quote can be bound: %s", (_case, quote, why) => {
     expect(bindBlock(null, quote)).toBe(why)
   })

@@ -184,6 +184,7 @@ Nobody typed a policy that costs 11,000. It is the policy as it was from June to
 
 - **Each later MTA is priced again** on the rates it was made at, so the charge takes longer to show. One whose premium was typed over keeps that premium, and shows no full-term premium.
 - **What is typed last holds** from its MTA's date to the expiry date, over anything a later-dated MTA put in the same box. To go back to that from its own date, make another MTA from then.
+- **MTAs from the same day** take effect in the order they are made.
 - **A cancellation** can be dated before an MTA too. All the premium that MTA charged goes back, as its cover never began.
 
 ## Levies, commission and other fees
@@ -208,7 +209,7 @@ Its line in the app says **Could not be worked out**, with the reason, and the c
 | An error from your pipeline | The policy as it was before the MTA can't be priced any more: the pipeline has dropped its rates, or refuses a value it used to take | Type the premium under **Override**, with a reason |
 | "ABC-1/1 holds no amounts" | Haute has no charges for that quote or MTA, so it can't work out a refund of them | Type the premium under **Override**, with a reason. To refund its fees as well, untick **Refund fees** and type them under **Fee**, below 0 |
 | "ABC-1/2: " and an error from your pipeline | The MTA is [dated before](#mtas-made-out-of-order) that one, which can't be priced again | Type the premium under **Override**, with a reason |
-| "ABC-1/2: it took too long" | The MTA is dated before more MTAs than Haute had time to price again | Save it, or change a value: Haute goes on from where it stopped. Or type the premium under **Override**, with a reason |
+| "ABC-1/2: it took too long" | The MTA is dated before more MTAs than Haute had time to price again | Type the premium under **Override**, with a reason |
 | "which rows of vessels an MTA changed cannot be told apart" | The MTA is dated before another, and Haute can't tell which rows of a **Numbered** table one of them changed, so it doesn't know what the policy covered that day | Type the premium under **Override**, with a reason |
 | "the policy held perils row 2 (War) before, which the form no longer allows" | The MTA is dated before another, and on that day the policy held a value your schema has dropped since | Type the premium under **Override**, with a reason |
 | "The pipeline gave it no value" | The pipeline left **full_term_premium** empty for the MTA itself | Correct the details, or the pipeline, and price it again. An override doesn't stand in for it |

@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -22,11 +22,15 @@ from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
 from haute._workbench_tables import input_tables, key_text, request_columns
 from haute._workbench_transaction import TRANSACTION_NAME
 
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
 #: A value as a request's JSON holds it.
 Value = str | int | float | bool | None
 Row = Mapping[str, Any]
-#: How many pairs of the rows left between two that match are weighed by the cells they share:
-#: 2,000 rows against as many. More are matched in their order.
+#: How many pairs of rows are weighed by the cells they share: 2,000 rows against as many. More
+#: left between two that match are matched in their order, and none of them surely.
 _WEIGHED = 4_000_000
 
 
@@ -156,8 +160,10 @@ def _matched_by_place(
     before: Sequence[Row], after: Sequence[Row], columns: Sequence[str]
 ) -> Matched:
     """The rows holding the same in both, a row that only moved among them, then those between
-    them by the cells they share (:func:`_by_shared_cells`)."""
+    them by the cells they share (:func:`_by_shared_cells`). Those left could be others where they
+    are closer to one elsewhere, as one moved and changed is (:func:`_closer_elsewhere`)."""
     texts = [[held_text(row, columns) for row in rows] for rows in (before, after)]
+    cells = [[[row.get(name) for name in columns] for row in rows] for rows in (before, after)]
     # The rows alike from the top are each its own, whatever holds the same below them.
     top = next(
         (place for place, (old, new) in enumerate(zip(*texts, strict=False)) if old != new),
@@ -169,23 +175,86 @@ def _matched_by_place(
     )
     places, held = {row: place for place, row in enumerate(was)}, set(now)
     pairs: list[tuple[int | None, int | None]] = []
+    left: list[tuple[int | None, int | None]] = []
     unsure: tuple[set[int], set[int]] = (set(), set())
     for tag, a, b, c, d in SequenceMatcher(None, was, now, autojunk=False).get_opcodes():
         if tag != "equal":
             gone = [place for place in range(a, b) if was[place] not in held]
             come = [place for place in range(c, d) if now[place] not in places]
             shared, sure = _by_shared_cells(
-                [[before[place].get(name) for name in columns] for place in gone],
-                [[after[place].get(name) for name in columns] for place in come],
+                [cells[0][place] for place in gone], [cells[1][place] for place in come]
             )
-            pairs.extend(
+            between = [
                 (None if i is None else gone[i], None if j is None else come[j]) for i, j in shared
-            )
+            ]
+            pairs.extend(between)
+            left.extend(between)
             if not sure:
                 unsure[0].update(gone)
                 unsure[1].update(come)
         pairs.extend((places[now[at]], at) for at in range(c, d) if now[at] in places)
+    for old, new in _closer_elsewhere(cells[0], cells[1], left):
+        if old is not None:
+            unsure[0].add(old)
+        if new is not None:
+            unsure[1].add(new)
     return Matched(pairs, (frozenset(unsure[0]), frozenset(unsure[1])))
+
+
+def _closer_elsewhere(
+    before: Sequence[Sequence[Any]],
+    after: Sequence[Sequence[Any]],
+    left: Sequence[tuple[int | None, int | None]],
+) -> list[tuple[int | None, int | None]]:
+    """The pairs of *left*, places of rows of *before* and *after* taken for one row, or for one
+    taken off or added, that could be otherwise: a row of one of them and one of another share
+    more with each other than either does with what it was taken for, and at least half of the
+    cells they fill. More than can be weighed all could."""
+    gone = [(at, old) for at, (old, _) in enumerate(left) if old is not None]
+    come = [(at, new) for at, (_, new) in enumerate(left) if new is not None]
+    if not gone or not come:
+        return []
+    if len(gone) * len(come) > _WEIGHED:
+        return list(left)
+    # Imported here: nothing else the app runs needs it.
+    import numpy as np
+
+    shared, filled = _shared_cells(
+        [before[old] for _, old in gone], [after[new] for _, new in come]
+    )
+    taken = np.zeros(len(left), dtype=shared.dtype)
+    row_of, column_of = ({at: n for n, (at, _) in enumerate(side)} for side in (gone, come))
+    for at in row_of.keys() & column_of.keys():
+        taken[at] = shared[row_of[at], column_of[at]]
+    rows, columns = (np.array([at for at, _ in side]) for side in (gone, come))
+    closer = (
+        (shared > taken[rows][:, None])
+        & (shared > taken[columns][None, :])
+        & (2 * shared >= np.maximum(filled[0][:, None], filled[1][None, :]))
+    )
+    doubted = {*rows[closer.any(axis=1)].tolist(), *columns[closer.any(axis=0)].tolist()}
+    return [left[at] for at in sorted(doubted)]
+
+
+def _shared_cells(
+    gone: Sequence[Sequence[Any]], come: Sequence[Sequence[Any]]
+) -> tuple[NDArray[np.int16], tuple[NDArray[np.int64], NDArray[np.int64]]]:
+    """How many cells each row of *gone* and each of *come* fill alike, and how many each fills. An
+    empty cell, an unticked box and a zero are nothing two rows share."""
+    import numpy as np
+
+    shared = np.zeros((len(gone), len(come)), dtype=np.int16)
+    for old, new in zip(zip(*gone, strict=True), zip(*come, strict=True), strict=True):
+        codes: dict[Any, int] = {}
+        was, now = (
+            np.array(
+                [codes.setdefault(_value(each), len(codes) + 1) if each else 0 for each in cells]
+            )
+            for cells in (old, new)
+        )
+        shared += (was[:, None] == now[None, :]) & (was[:, None] != 0)
+    first, second = (np.array([sum(map(bool, row)) for row in side]) for side in (gone, come))
+    return shared, (first, second)
 
 
 def _by_shared_cells(
@@ -221,18 +290,7 @@ def _most_shared(
     import numpy as np
 
     rows, columns = len(gone), len(come)
-    shared = np.zeros((rows, columns), dtype=np.int16)
-    filled = [np.array([sum(map(bool, row)) for row in side]) for side in (gone, come)]
-    for old, new in zip(zip(*gone, strict=True), zip(*come, strict=True), strict=True):
-        codes: dict[Any, int] = {}
-        # An empty cell, an unticked box and a zero are nothing two rows share.
-        was, now = (
-            np.array(
-                [codes.setdefault(_value(each), len(codes) + 1) if each else 0 for each in cells]
-            )
-            for cells in (old, new)
-        )
-        shared += (was[:, None] == now[None, :]) & (was[:, None] != 0)
+    shared, filled = _shared_cells(gone, come)
     # The most cells shared by the rows of each before a place in both, and by those from it on.
     above = np.zeros((rows + 1, columns + 1), dtype=np.int32)
     below = np.zeros_like(above)

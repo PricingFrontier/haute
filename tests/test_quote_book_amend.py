@@ -35,7 +35,7 @@ from haute._quote_store import (
 from haute._workbench_change import Priced
 from haute._workbench_form import FormSpec, details_home, with_own_tables
 from tests._store_servers import Target
-from tests._workbench_helpers import AMOUNTS, entry_rows
+from tests._workbench_helpers import AMOUNTS, documented_sql, entry_rows
 from tests.test_quote_book import (
     ANA,
     HAUTE,
@@ -608,6 +608,45 @@ def test_what_a_quote_charges_is_what_the_write_that_last_priced_it_worked_out(
     assert charged() is None
 
 
+def test_the_docs_sql_lists_what_an_amendment_adds_on_its_day_and_what_an_undo_takes_back(
+    book: QuoteBook, store: Target
+) -> None:
+    _, _, ledger = documented_sql("What each entry charged", store.backend)
+
+    def amended(quote: Any, worth: str, way: str, **amounts: float) -> Any:
+        values = sheets(book, quote)
+        values["items"][1]["value"] = worth
+        [(stands,)] = sql(store, "SELECT full_term_premium FROM transaction_details")
+        at = {
+            "amended": priced_at(transaction_details={**AMOUNTS, **amounts}),
+            "stored": priced_at(stands),
+        }
+        asked = amend(book, quote, values, **at)
+        return amend(book, quote, values, **at, answer=_answer(asked, way)).quote
+
+    # What is changed while the quote is final is in the charge made as it is bound.
+    quote = amended(final(book), "30", "change", full_term_premium=620.0)
+    quote = bind(book, quote)
+    quote = amended(quote, "40", "change", full_term_premium=700.0, fee=25.0)
+    # Neither of these adds anything: the premium kept, and a wording that moves none.
+    quote = amended(quote, "50", "keep", full_term_premium=800.0, fee=25.0)
+    quote = amend(
+        book, quote, _moved(book, quote), amended=priced_at(700.0), stored=priced_at(700.0)
+    ).quote
+    quote = amended(quote, "15", "change", full_term_premium=610.0, fee=25.0)
+    undo(book, quote)
+
+    listed = sql(store, ledger)
+
+    assert [(row[4], row[5]) for row in listed] == [
+        ("bound", 620.0),
+        ("amended", 105.0),
+        ("amended", -90.0),
+        ("undone", -635.0),
+    ]
+    assert [row[1] for row in listed] == [ANA, JO, JO, ANA]
+
+
 @pytest.mark.parametrize(
     "edit",
     [
@@ -763,7 +802,7 @@ def test_the_dates_of_a_policy_change_to_those_it_could_be_bound_with(
 
 def test_the_dates_of_a_term_meet_those_beside_it(book: QuoteBook) -> None:
     first = bound(book)
-    year = {"inception_date": "2027-12-31", "expiry_date": "2028-12-31"}
+    year = {"inception_date": "2028-01-01", "expiry_date": "2028-12-31"}
     typed = {**VALUES, "quote_details": [{**VALUES["quote_details"][0], **year}]}
     source = Source("A-1", 1, "renewal", continues=True)
     renewed = save(
@@ -778,8 +817,11 @@ def test_the_dates_of_a_term_meet_those_beside_it(book: QuoteBook) -> None:
     ready = book.finalise("A-1", 2, version=renewed.version, actor=ANA, release=RELEASE)
     second = bind(book, ready)
 
-    early = _dated(book, second, inception_date="2027-12-30")
-    before = "with its Inception date before the term before it ends, on 31 December 2027"
+    early = _dated(book, second, inception_date="2027-12-31")
+    before = (
+        "with its Inception date before 1 January 2028, the first day the term before it does not "
+        "cover"
+    )
     _refused(book, second, early, f"A-1/2 is bound, so it cannot be left {before}")
     late = _dated(book, first, expiry_date="2028-01-31")
     stand = "A-1/2 is bound for the next term, so the policy dates of A-1/1 stand"

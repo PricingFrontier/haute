@@ -10,6 +10,7 @@ import type { QuestionAsked } from "../stores/useQuestionStore"
 import type { QuotePricer, SamplePrice } from "../stores/useWorkbenchPricingStore"
 import { canonicalJson } from "../utils/canonicalJson"
 import { bothTexts, cellPlace, columnLabel, columnOf, rowText, valueText } from "../utils/changeWords"
+import { checkedPrice, newlyFailing, quoteChecks } from "../utils/quoteChecks"
 import { hasInputs, tableIndex, TRANSACTION_NAME } from "../utils/quoteIdentity"
 import { indexKey, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, rowFilled, valuesIndex, withPresetRows } from "../utils/sheetValues"
 import { columnKey, enteredValue, lockedColumns, quoteIndexProblems } from "../utils/sheetVisibility"
@@ -44,8 +45,8 @@ const keepsPricedRows = (form: FormSpec, opened: Values, values: Values): boolea
  * What prices an amendment of the quote `opened`, which has the price `agreed`, through the app's
  * own pricer `price`, as the server does once it is applied (`_amend_check.checked`): what is
  * typed shows its new price, unless the quote as it is stored comes to the same premium and fee
- * today, when only the rates have moved and the quote keeps the price it has. That one is priced
- * once, and only where it is needed.
+ * today, when only the rates have moved and the quote keeps the price it has, shown with the checks
+ * what is typed breaks. The quote as it is stored is priced once, and only where it is needed.
  */
 export function amendmentPricer(price: QuotePricer, opened: Values, agreed: SamplePrice): QuotePricer {
   let today: Promise<PricedQuote> | null = null
@@ -53,15 +54,20 @@ export function amendmentPricer(price: QuotePricer, opened: Values, agreed: Samp
     const amended = await price(form, values)
     if (chargesAlike(amended, agreed) || !keepsPricedRows(form, opened, values)) return amended
     today ??= price(form, opened)
+    let stored: PricedQuote
     try {
-      if (!chargesAlike(amended, await today)) return amended
+      stored = await today
     } catch {
       // With no price as it is stored, nothing says the rates moved it: asked again next time.
       today = null
       return amended
     }
+    if (!chargesAlike(amended, stored)) return amended
+    const checks = (held: Values, at: PricedQuote) => quoteChecks(form, held, checkedPrice(at))
+    // What the changes break, and not what the rates did, where the price that stands passes it.
+    const broken = newlyFailing(checks(opened, stored), checks(values, amended))
     const { tables, sample, charge } = agreed
-    return { tables, sample, charge }
+    return { tables, sample, charge, breaks: newlyFailing(checks(values, agreed), broken) }
   }
 }
 

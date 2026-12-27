@@ -24,7 +24,7 @@ import useWorkbenchPreviewStore, { NOTHING_LOCKED } from "../stores/useWorkbench
 import useWorkbenchPricingStore, { previewBasis, usePricingContext, type SamplePrice } from "../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewStore"
 import { watch, type Part } from "../utils/answers"
-import { checkedPrice, quoteChecks } from "../utils/quoteChecks"
+import { shownChecks } from "../utils/quoteChecks"
 import { ENTRY_DETAILS, entryDetails, TRANSACTION_NAME, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, transactionType } from "../utils/quoteIdentity"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
@@ -141,14 +141,14 @@ function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
 
 /**
  * `rows` with the cells Haute works out from `values` and the price they were given, whatever
- * each held: quote_details' validation_passed, ticked while every check passes (`quoteChecks`,
+ * each held: quote_details' validation_passed, ticked while every check passes (`shownChecks`,
  * which Validation reads too); and in `transaction_details` its rating_date (`ratingDate`),
  * what the entry charges (`chargedAmounts`) and the fee where the pipeline fills it
  * (`isPricedOn`), empty where that is not known. A quote held to reading with no charge worked
  * out shows what it was kept with.
  */
 function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null, readOnly: boolean): RowsByTable {
-  const passed = quoteChecks(form, values, checkedPrice(price)).every((check) => check.passed)
+  const passed = shownChecks(form, values, price).every((check) => check.passed)
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
   const transaction: SampleRow = { ...rows[TRANSACTION_NAME]?.[0], [ENTRY_DETAILS.rating_date]: ratingDate(entryDetails(rows)) ?? "" }
   const settled = { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, [QUOTE_DETAILS.validation_passed]: passed }, ...rest], [TRANSACTION_NAME]: [transaction] }

@@ -1336,6 +1336,12 @@ class FormSpec(_Strict):
             return expiry
         return expiry - timedelta(days=1)
 
+    def first_day_after(self, expiry: date) -> date:
+        """The first day a policy that expires on *expiry* does not cover, the earliest its next
+        term begins."""
+        last = self.last_day(expiry)
+        return last if last == date.max else last + timedelta(days=1)
+
     @model_validator(mode="before")
     @classmethod
     def _gives_each_part_an_id(cls, data: Any) -> Any:

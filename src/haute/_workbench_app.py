@@ -1062,14 +1062,20 @@ def create_app(
         return request
 
     async def price_values(
-        values: WorkbenchValues, previous: Mapping[str, Any] | None, *, compare: bool = False
+        values: WorkbenchValues,
+        previous: Mapping[str, Any] | None,
+        *,
+        shown: bool = False,
+        compare: bool = False,
     ) -> Pricing:
         """What a quote holding *values* prices at and charges, through the release's pipeline,
         a change's worked out from the *previous* version of the policy as a request holds it,
-        None for a new quote's; or an HTTP error saying why not. With *compare*, an MTA says too
-        what it would charge on the other rates, priced after it in the time that is left."""
+        None for a new quote's; or an HTTP error saying why not. All of it is priced now, for
+        what keeps it: only what is *shown*, while a quote is typed, takes what was priced a few
+        minutes ago. With *compare*, an MTA says too what it would charge on the other rates,
+        priced after it in the time that is left."""
         until = asyncio.get_running_loop().time() + PRICE_TIMEOUT_SECONDS
-        pricer = Pricer(_in_time(price_one, PRICE_TIMEOUT_SECONDS), said, known)
+        pricer = Pricer(_in_time(price_one, PRICE_TIMEOUT_SECONDS), said, known, afresh=not shown)
         request = typed_request(values)
         sent = request if previous is None else {**request, PREVIOUS_KEY: previous}
         try:
@@ -1160,7 +1166,7 @@ def create_app(
             values, previous = await change_priced(
                 quote_app, named.reference, named.option, values, http.state.principal
             )
-        pricing = await price_values(values, previous, compare=body.entry is not None)
+        pricing = await price_values(values, previous, shown=True, compare=body.entry is not None)
         return WorkbenchAppPriceResponse(
             tables=pricing.tables, request=pricing.request, charge=pricing.charge
         )

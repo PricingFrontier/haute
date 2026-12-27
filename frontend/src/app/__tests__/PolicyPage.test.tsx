@@ -547,7 +547,7 @@ describe("PolicyPage", () => {
   })
 
   it("turns off in a row's menu what an option bound in its term rules out, saying which", async () => {
-    await show(policyOf([option({ bound_option: 2, current_option: 2 }), option({ option: 2, stage: "bound" }), option({ option: 3, term: 2, stage: "final", previous_ends: "2026-01-01" })], { leads: 2 }))
+    await show(policyOf([option({ bound_option: 2, current_option: 2 }), option({ option: 2, stage: "bound" }), option({ option: 3, term: 2, stage: "final", earliest_inception: "2026-01-01" })], { leads: 2 }))
 
     const made = ["MTA", "Cancel policy", "Renew", "Create alternative"]
     const off = (label: string) => menu(label).filter(([item, why]) => why !== null && made.includes(item ?? ""))

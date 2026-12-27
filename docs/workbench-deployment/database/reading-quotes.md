@@ -162,33 +162,45 @@ ORDER BY a.activity_id;
 
 It reads the newest row of each, as a quote can be undone and bound again. Don't use **modified_date** for this: assigning, reopening or amending a quote moves it.
 
-An **Undo** takes what it undoes out of every sum above, whatever month it was in. To report a month that never changes once it is closed, list each charge on the day it was made, and again on the day it was undone with its sign turned round:
+The sums above are of each policy as it now stands. An **Undo** takes a charge out of whatever month it was in, and an **Amend** that changes the premium or the fee changes it there. To report a month that never changes once it is closed, list each charge on the day it was made, what an amendment added to it on the day of the amendment, and what an undo took back on the day it was undone:
 
 ```sql
+WITH done AS (
+  SELECT h.activity_id, h.occurred_at, h.actor, h.quote_reference, h.quote_option, h.action,
+         CAST(JSON_VALUE(h.charge, '$.total') AS FLOAT) AS total,
+         SUM(CASE h.action WHEN 'bound' THEN 1 WHEN 'undone' THEN -1 ELSE 0 END)
+           OVER (PARTITION BY h.quote_reference, h.quote_option
+                 ORDER BY h.activity_id) AS is_bound
+  FROM haute_activity AS h
+)
 SELECT a.occurred_at, a.actor, a.quote_reference, a.quote_option, a.action,
-       CASE WHEN a.action = 'undone' THEN -1 ELSE 1 END
-       * CAST(JSON_VALUE(s.charge, '$.total') AS FLOAT) AS total
-FROM haute_activity AS a
-JOIN haute_activity AS s ON s.quote_reference = a.quote_reference
-                        AND s.quote_option = a.quote_option
-WHERE a.action IN ('bound', 'actioned', 'undone')
+       CASE a.action WHEN 'undone' THEN -s.total
+                     WHEN 'amended' THEN a.total - s.total
+                     ELSE s.total END AS total
+FROM done AS a
+JOIN done AS s ON s.quote_reference = a.quote_reference
+              AND s.quote_option = a.quote_option
+WHERE (a.action IN ('bound', 'actioned', 'undone')
+       OR (a.action = 'amended' AND a.is_bound = 1 AND a.total IS NOT NULL))
   AND s.activity_id = (
     SELECT MAX(x.activity_id)
-    FROM haute_activity AS x
+    FROM done AS x
     WHERE x.quote_reference = a.quote_reference
       AND x.quote_option = a.quote_option
       AND x.activity_id < a.activity_id
-      AND x.charge IS NOT NULL
+      AND x.total IS NOT NULL
   )
 ORDER BY a.activity_id;
 ```
+
+An amendment that keeps the premium adds nothing, so it isn't listed. Nor is one made before the quote was bound, as the charge made at **Bind** already has it.
 
 That is for SQL Server. The premium alone is `$.premium.charged`. Each database reads JSON its own way:
 
 | Database | In place of the `CAST` |
 |---|---|
-| **PostgreSQL** | `CAST(s.charge::json ->> 'total' AS DOUBLE PRECISION)` |
-| **SQLite** | `json_extract(s.charge, '$.total')` |
+| **PostgreSQL** | `CAST(h.charge::json ->> 'total' AS DOUBLE PRECISION)` |
+| **SQLite** | `json_extract(h.charge, '$.total')` |
 
 ## Which policies were renewed
 

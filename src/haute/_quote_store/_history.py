@@ -9,7 +9,7 @@ of all it held then is what it charged.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import groupby
@@ -74,14 +74,18 @@ class EntryStep:
     stage: Stage
     #: What was done to it; None where the history does not say, as of one SQL brought in.
     action: StepAction | None
+    #: The entry's version as that left it, its last save's while it took them: which of its steps
+    #: held what a change of it was made from.
+    version: int
     #: When, and by whom: its last save's, while it took them.
     at: datetime
     by: str
     reason: str | None
     #: What its policy's premium is with it, charged that of the whole term so far.
     premium: Premium
-    #: What that differs by: an MTA's and a cancellation's from the version it changes, so what is
-    #: charged is what it charges itself, and an option's from the step before.
+    #: What that differs by: an MTA's and a cancellation's from the version it changes, as it
+    #: was when the change was made, so what is charged is what it charges itself, and an option's
+    #: from the step before.
     differs: Premium
 
 
@@ -92,6 +96,7 @@ class _Begun:
 
     stage: Stage
     action: StepAction | None
+    version: int
     at: datetime
     by: str
     reason: str | None
@@ -124,15 +129,24 @@ def policy_steps(
         )
     }
     steps: dict[int, list[EntryStep]] = {}
-    stands: dict[int, Premium] = {}
     for entry in entries:
         option, changes = entry.option, None
         if entry.kind != "quote":
             # Always made after the version it changes, so read after it.
-            changes = stands.get(0 if entry.source is None else entry.source.option, Premium())
+            source = entry.source
+            changes = (
+                Premium()
+                if source is None
+                else _as_of(steps.get(source.option, ()), source.content_version or 0)
+            )
         steps[option] = _steps(entry, done.get(option, ()), held.get(option, Premium()), changes)
-        stands[option] = steps[option][-1].premium
     return steps
+
+
+def _as_of(steps: Sequence[EntryStep], version: int) -> Premium:
+    """The premium of the entry whose *steps* these are as its *version* had it, not known where
+    its history begins after that."""
+    return next((step.premium for step in reversed(steps) if step.version <= version), Premium())
 
 
 def _done(
@@ -140,7 +154,16 @@ def _done(
 ) -> list[Row[Any]]:
     """What was done to each entry under *reference*, an entry at a time, in order: its steps, but
     a save that another follows before anything else, which says nothing of how it stands now."""
-    columns = ("activity_id", QUOTE_OPTION, "action", "actor", "occurred_at", "reason", "charge")
+    columns = (
+        "activity_id",
+        QUOTE_OPTION,
+        "quote_version",
+        "action",
+        "actor",
+        "occurred_at",
+        "reason",
+        "charge",
+    )
     after = func.lead(activity.c.action).over(
         partition_by=activity.c[QUOTE_OPTION], order_by=activity.c.activity_id
     )
@@ -164,7 +187,7 @@ def _steps(
     changes: Premium | None,
 ) -> list[EntryStep]:
     """The steps of *entry* from what was *done* to it, *holds* what its tables hold that it
-    charges, and *changes* what the version it changes stands at, None for an option of its own.
+    charges, and *changes* what the version it changes had it at, None for an option of its own.
     One at another stage than its history leaves it at, or with none, has a last step of its own as
     it stands."""
     begun: list[_Begun] = []
@@ -177,13 +200,34 @@ def _steps(
             saved = row
         if row.action == "saved" and begun:
             last = begun[-1]
-            last.at, last.by, last.saved = row.occurred_at, row.actor, saved
+            last.version, last.saved = row.quote_version, saved
+            last.at, last.by = row.occurred_at, row.actor
             continue
         left = _LEFT_AT[row.action]
         stage = stage if left is None else left[changes is not None]
-        begun.append(_Begun(stage, row.action, row.occurred_at, row.actor, row.reason, saved))
+        begun.append(
+            _Begun(
+                stage,
+                row.action,
+                row.quote_version,
+                row.occurred_at,
+                row.actor,
+                row.reason,
+                saved,
+            )
+        )
     if not begun or begun[-1].stage != entry.stage:
-        begun.append(_Begun(entry.stage, None, entry.saved_at, entry.saved_by, None, saved))
+        begun.append(
+            _Begun(
+                entry.stage,
+                None,
+                entry.content_version,
+                entry.saved_at,
+                entry.saved_by,
+                None,
+                saved,
+            )
+        )
     steps: list[EntryStep] = []
     before = changes or Premium()
     for each in begun:
@@ -196,7 +240,16 @@ def _steps(
             premium = Premium(own.full_term, _more(changes.charged, own.charged))
             differs = Premium(full_term, own.charged)
         steps.append(
-            EntryStep(each.stage, each.action, each.at, each.by, each.reason, premium, differs)
+            EntryStep(
+                stage=each.stage,
+                action=each.action,
+                version=each.version,
+                at=each.at,
+                by=each.by,
+                reason=each.reason,
+                premium=premium,
+                differs=differs,
+            )
         )
     return steps
 

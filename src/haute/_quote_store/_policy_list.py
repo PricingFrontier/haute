@@ -102,6 +102,9 @@ class PolicyRow:
     archived: bool
     in_progress: list[PolicyEntry]
     saved_at: datetime
+    #: What the versions of its entries, archived ones too, come to: every change of one moves its
+    #: own on and one made adds its own, so nothing under it is as it was where this has moved.
+    version: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,8 +276,7 @@ def policy_page(
             any_of(entries.open == 1, entries.assignee == actor).label("mine"),
             any_of(entries.open == 1, entries.assignee == (assignee or "")).label("theirs"),
             any_of(true(), *words).label("found"),
-            # Every change of an entry moves its version on, and one made adds its own.
-            func.sum(entries.version).label("versions"),
+            func.sum(entries.version).label("version"),
         )
         .group_by(entries.reference)
         .subquery("each_policy")
@@ -298,7 +300,7 @@ def policy_page(
     chosen = select(
         policies.reference,
         key.label("key"),
-        policies.versions,
+        policies.version,
         case((and_(*listed), 1), else_=0).label("listed"),
         *(count.label(f"count_{name}") for name, count in counts.items()),
     ).subquery("each_chosen")
@@ -312,10 +314,10 @@ def policy_page(
     ).all()
     found = [row for row in rows if row.listed == 1]
     held = _rows(connection, details, reference, [row.reference for row in found[:limit]], today)
-    if any(versions != row.versions for row, (_, versions) in zip(found, held, strict=False)):
+    if any(policy.version != row.version for row, policy in zip(found, held, strict=False)):
         return None
     return PolicyPage(
-        policies=[policy for policy, _ in held],
+        policies=held,
         next_cursor=cursor_of(found[limit - 1].key, found[limit - 1].reference)
         if len(found) > limit
         else None,
@@ -325,9 +327,8 @@ def policy_page(
 
 def _rows(
     connection: Connection, details: Table, reference: str, shown: Sequence[str], today: date
-) -> list[tuple[PolicyRow, int]]:
-    """The row of each reference *shown*, in their order, from its entries as they are now, and
-    what their versions come to."""
+) -> list[PolicyRow]:
+    """The row of each reference *shown*, in their order, from its entries as they are now."""
     if not shown:
         return []
     picked = details.c[reference].in_(shown)
@@ -336,7 +337,7 @@ def _rows(
     query = select(entries).order_by(entries.c.reference, entries.c.option)
     for row in connection.execute(query):
         found.setdefault(row.reference, []).append(row)
-    return [(_policy_row(found[name]), sum(e.version for e in found[name])) for name in shown]
+    return [_policy_row(found[name]) for name in shown]
 
 
 def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
@@ -364,6 +365,7 @@ def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
             if e.open == 1
         ],
         saved_at=max(entry.saved_at for entry in entries),
+        version=sum(int(entry.version) for entry in entries),
     )
 
 

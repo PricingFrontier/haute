@@ -22,6 +22,7 @@ vi.mock("../../api/app", () => ({
 }))
 
 import { changeAppQuote, changeAppQuoteOnce, editAppQuote, amendAppQuote, openAppQuote, openToAmend, saveAppQuote } from "../../api/app"
+import { renderHook } from "@testing-library/react"
 import { ApiError } from "../../api/client"
 import { ServerUnreachableError } from "../../api/transportErrors"
 import type { PricedQuote } from "../../api/workbench"
@@ -29,7 +30,8 @@ import type { WorkbenchAppAmendmentCheck, WorkbenchAppQuote, WorkbenchAppQuoteAm
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { type QuotePricer } from "../../stores/useWorkbenchPricingStore"
-import { sheetForm } from "../../workbench/__tests__/fixtures"
+import { column, sheetForm, table } from "../../workbench/__tests__/fixtures"
+import { useQuoteValues } from "../../workbench/useSheetValues"
 import { amendmentKey, readAmendment, type AmendmentOutcome } from "../amending"
 import { draftKey } from "../quoteValues"
 import useAppStore from "../useAppStore"
@@ -118,6 +120,28 @@ describe("amending the open quote", () => {
 
     expect(preview().price).toMatchObject({ tables: TABLES, charge: { premium: { charged: 120 } } })
     expect(quotePricer.mock.calls.map(([, values]) => values)).toEqual([{ ...KEYED, policy: [{ state: "CA" }] }, KEYED])
+  })
+
+  it("fails what is typed breaks, the premium agreed still shown", async () => {
+    const form = sheetForm()
+    form.schema.tables.push(table("checks", { outputs: [column("in_appetite", { type: "bool", validation: true })] }))
+    useAppStore.setState({ form })
+    useWorkbenchFormStore.setState({ form })
+    const passing = (premium: number, held: boolean): PricedQuote => ({ ...at(premium), tables: { ...at(premium).tables, checks: [{ in_appetite: held }] } })
+    vi.mocked(openToAmend).mockResolvedValue(amending())
+    quotePricer.mockImplementation(async (_, values) => passing(150, values.policy[0].state === "NY"))
+    vi.mocked(openAppQuote).mockResolvedValue(answer(BOUND, { values: STORED, tables: { ...TABLES, checks: [{ in_appetite: true }] } }))
+    vi.mocked(openToAmend).mockResolvedValue({ ...amending(), tables: { ...TABLES, checks: [{ in_appetite: true }] } })
+    await store().openQuote("Q-000001", 1, "edit")
+    await store().startAmending()
+    const passes = () => renderHook(() => useQuoteValues()).result.current.rows.quote_details[0].validation_passed
+    expect(passes()).toBe(true)
+
+    preview().setCell("policy", 0, "state", "CA")
+    await preview().settle()
+
+    expect(preview().price).toMatchObject({ charge: { premium: { charged: 120 } }, tables: { checks: [{ in_appetite: true }] } })
+    expect(passes()).toBe(false)
   })
 
   it.each([
@@ -317,6 +341,25 @@ describe("amending the open quote", () => {
     expect(store().heldTyping).toBe("kept")
     expect(kept()?.values.policy).toEqual([{ state: "CA" }])
     expect(preview().readOnly).toBe(true)
+  })
+
+  it("stays read only when someone else takes the quote as its sheets open to one, what was kept still offered", async () => {
+    await typed()
+    store().close()
+    await store().openQuote("Q-000001", 1, "edit")
+    let land: (value: WorkbenchAppQuoteAmending) => void = () => {}
+    vi.mocked(openToAmend).mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
+    const opening = store().startAmending(store().offered ?? undefined)
+    vi.mocked(editAppQuote).mockRejectedValueOnce(refused("quote_being_edited", { editor: "jo" }))
+    await store().keepEditing()
+
+    land(amending())
+    await opening
+
+    expect(readOnlyReason(store())).toBe("editing")
+    expect(preview()).toMatchObject({ readOnly: true, quote: STORED })
+    expect(store()).toMatchObject({ amending: null, changing: false, offered: { contents: 2 } })
+    expect(kept()?.values.policy).toEqual([{ state: "CA" }])
   })
 
   it("keeps a newer amendment of the quote when the answer to an older one comes late", async () => {

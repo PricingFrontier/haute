@@ -93,7 +93,7 @@ Out of scope:
 - Of a policy: undoing an amendment, which another corrects, or any entry but the current
   version; reinstating a policy cancelled; changing the policy's period from a day; a policy
   bound outside the workbench; carrying what was typed on an entry gone out of date onto a new
-  one; fields of a cancellation beyond its date, its reason and what it charges; an amount for each
+  one; typing on a cancellation beyond `transaction_details`; an amount for each
   vessel or other row; short-period scales and minimum retained premiums that Haute works out; an
   override that moves the fields worked out from it; an MTA or a cancellation through a deployed
   endpoint; keeping the file an Export made; and a permission of its own to bind, action or undo.
@@ -2227,7 +2227,8 @@ Out of scope:
   app does.
 
   An MTA's inception date, expiry date and name are the earlier version's and take no
-  typing. On a cancellation only what says what it is and what it charges does: no other cell takes
+  typing. On a cancellation only the inputs of `transaction_details` do, what says what it is, what it
+  charges and the project's own: no other cell takes
   typing, no row is added or deleted and no Import runs. The version it changes is part of the form:
   saved with the sample, undone as any edit, following a rename of a table or a column and
   losing one removed, as the sample does; a column moved between its table's inputs and
@@ -2276,7 +2277,7 @@ Out of scope:
   MTA on both choices of rates within the one time limit the pipeline has (What each entry charges,
   below). A table of over 10,000 rows fails the pricing,
   naming the table, rather than being priced
-  from its first rows, and a step that fails is named. One pricing runs at a time; asked again meanwhile,
+  from its first rows, and is read no further than tells it. A step that fails is named. One pricing runs at a time; asked again meanwhile,
   it prices once more when it finishes, on the form as it is then. A Collection's output
   column shows its table's value in the answer in its column's format, or as the data
   preview formats a value while that format is General with automatic decimal places,
@@ -2862,7 +2863,8 @@ Out of scope:
   reads a page of policies (`GET /api/app/policies`: the filters on, search, assignee,
   order, cursor and size) and the policy's page one (`GET /api/app/policies/{reference}`:
   its entries, each with its number, which of them leads, and the references it was renewed
-  to), archives everything under one (`POST /api/app/policies/{reference}/archive`, answering
+  to), archives everything under one as it was listed (`POST /api/app/policies/{reference}/archive`,
+  sent the version its row had, answering
   with the entries it archived and their versions) and restores what that answer names
   (`.../restore`), each one write of the store. The quote routes name the entries at any of the stages
   asked for, archived ones left out, newest saved first and a page at a time, for the impact
@@ -2936,7 +2938,9 @@ Out of scope:
   It is for a reference at Draft (decided 2026-12-24): off, saying why, while the row's status is
   any other, while an entry in progress is past Draft, or once all of it is archived. Pressed, the
   entries not archived are archived together, a declined or not taken up one with the rest, or none
-  is: refused while one is past Draft by then or anyone else is editing one, naming it. Undo restores
+  is: refused while anyone else is editing one, naming it, while one is past Draft by then, and where
+  anything under the reference, an archived entry among it, was made or changed since it was listed, so
+  that nothing is put by that whoever pressed it had not seen. Undo restores
   the entries it archived and no other, together too, refused once one of them has changed since.
   Relative times in the app read as everywhere in Haute: "just now" under a minute, then
   minutes, hours and days ago ("5m ago", "3h ago", "2d ago") below a week, then the day and
@@ -3988,7 +3992,9 @@ Out of scope:
   compare-and-swap on the quote's row over
   the version it names, refused with nothing written when the quote has moved on, its
   activity row written in the same transaction. A note moves no version, so it never
-  conflicts with another write, and is refused on an archived quote.
+  conflicts with another write, and is refused on an archived quote. The last written is the
+  quote's, each before it kept by its activity row; the same words sent again by the person whose
+  they are, as after an answer that never came, write nothing.
 
   Bind makes a final quote `bound`: the policy as it was sold. It changes the stage and
   nothing the quote holds, pricing nothing and making no check again, whichever release is
@@ -4035,9 +4041,9 @@ Out of scope:
   there. On any other quote, a duplicate of a renewal included, it is the underwriter's to say.
   Terms are bound in order: an option of a later
   one can be drafted and marked final, but is not bound until the term before it has a bound
-  option, nor when its inception is before the day that term ends, its expiry or its
-  actioned cancellation's date. The same day is taken whenever cover ends, as some policies run
-  to the day the next begins and some to the day before.
+  option, nor when its inception is before the first day that term does not cover: the date of its
+  actioned cancellation, else the day after its last day of cover, which is its expiry date itself
+  where cover ends as that day starts. So no day is covered, or charged for, by two terms.
 
   An MTA and a cancellation each change a policy, and each is an entry of its own under the
   policy's reference, its next option, charged against the version of the policy it was made
@@ -4194,13 +4200,17 @@ Out of scope:
     quote is the policy whatever it now fails, so what fails is asked about.
   - *A check the changes break* is one that fails as amended and not as stored, or on rows it did not
     fail on, so what the rates alone have done since is not laid at the amendment's door.
+  - *While it is typed*, the sheets show the price agreed where only the rates have moved, and the
+    cells and Validation count failing beside it each check the changes break, whichever price breaks
+    it. So nothing is first said to fail as Apply is pressed.
   - *An app too busy to price* is an error to try again, and says nothing of the quote.
 
   What is asked is answered with the way chosen and a reason. The question carries a digest of what
   it asks: the changes, both premiums and both fees, what fails, whether there was a price and the
   ways offered. The amendment is sent again with it, and priced again: one that would now be asked
-  something else, as after a release between the two, is asked anew. So the history never says that
-  someone agreed to a premium they were not shown.
+  something else, or nothing at all, as after a release between the two, is asked anew. So the history
+  never says that someone agreed to a premium they were not shown, nor is a premium they chose to keep
+  given another release's outputs.
 
   *What it writes*, in one transaction that finds the entry at the version opened and still one
   that takes an amendment, is what the way it is made says, above. A row of a numbered index moves up as
@@ -4584,7 +4594,7 @@ and never sees the version before, the days left or the refund. Settled with the
   date's. Haute prices the old and the new details on those rates and charges the difference for the
   days left.
 - MTAs can be made in any order. One dated before another already made is charged as though it had been
-  made first, so a term charges the same in whatever order its MTAs are made.
+  made first, so a term charges the same in whatever order MTAs of different dates are made.
 - A cancellation refunds the unused part of what was charged, which is all of it where it is
   cancelled from inception, with or without the fees.
 - What Haute works out can be typed over, with a reason.
@@ -4848,21 +4858,26 @@ too long". A pricing left running past the limit keeps its place until it ends.
 A save compares nothing. The page keeps the other choice's total from its last pricing, unless the save
 says the price moved: that total is then cleared until the next one.
 
-*Priced once.* An underwriter typing an MTA waits for what they change and not for the policy it
-changes: the app keeps what each policy it has priced came to for the full term. So once an MTA has been
-priced, an edit of it prices the MTA on each of the rates and nothing else, and a save prices it on the
-rates chosen.
+*Shown again, and saved afresh.* An underwriter typing an MTA waits for what they change and not for the
+policy it changes: the app keeps what each policy it has priced came to for the full term. So once an MTA
+has been priced, an edit of it prices the MTA on each of the rates and nothing else.
+
+A save goes by none of that. It prices the MTA, and everything its charge is worked out from, on the rates
+chosen, as a pipeline may read more than its request: what day it is, or a file its own code opens. A
+premium priced before such a rate moved, taken from one priced after, would charge the insured for the
+rate moving. What is shown until then can be ten minutes behind, and the save says so where it moved.
 
 - The MTA itself is always priced, whatever is kept, as its answer is what the quote keeps. Of any other
   request only the premium is kept, never an answer.
 - Two requests are one when they hold the same in `quote_details` and in the tables the pipeline's nodes
   take from the Workbench Input, as nothing else of a request reaches a node. So a pipeline that takes
   nothing of `transaction_details`, which cannot price by either day's rates, is priced once for both.
-- What failed, or that there was no time for, is tried again: a pricing that ran out of time goes on
-  from what is known by then.
-- A premium is kept for ten minutes, as a pipeline may read what day it is, and by the app that worked
-  it out, which prices one release for as long as it runs. Preview keeps none, as the pipeline changes
-  under it, nor does a test quote, which is priced once.
+- What failed, or that there was no time for, is tried again: a pricing on the sheets that ran out of
+  time goes on from what is known by then. A save that runs out of it does so again each time, so the
+  premium is typed.
+- A premium is shown again for ten minutes, by the app that worked it out, which prices one release for
+  as long as it runs. Preview keeps none, as the pipeline changes under it, nor does a test quote, which
+  is priced once. Within one pricing nothing is priced twice, a save's among them.
 
 | What cannot be priced | What happens |
 |---|---|
@@ -4878,10 +4893,12 @@ the effective date's rates `full_term_premium` so holds 16,500: what the policy 
 #### An MTA dated before another
 
 An MTA takes any date its policy covers, whatever was made before it, so it can take effect before one
-already actioned. A term charges the same, to the penny, in whatever order its MTAs are made (asked for by
-the owner on 27 December 2026). The underwriter makes it as any other: what changes is typed over the
-policy as it now stands, which is what its entry holds, and nothing made before it is changed or made
-again.
+already actioned. A term charges the same, to the penny, in whatever order MTAs of different dates are
+made (asked for by the owner on 27 December 2026), so long as they leave the policy the same on each of
+those dates and no premium is typed over: where two change one cell the one made last holds, and an
+override is what was agreed, whatever else is made. The underwriter makes it as any other: what changes
+is typed over the policy as it now stands, which is what its entry holds, and nothing made before it is
+changed or made again.
 
 It charges what the term comes to with its MTAs made in the order of their dates, less what it comes to
 without this one, which is what the term was charged so far. Each is by the policy's full-term premium from
@@ -4894,13 +4911,16 @@ each date, so this one changes two things:
 
 - **The policy in force on a date** is the bound quote with the changes of the MTAs dated by then, in the
   order they were made: where two changed one cell, the one made last holds. MTAs of one date take effect
-  in the order they were made.
+  in the order they were made, each charged on its own rates for what it changes of the policy the one
+  before it left, as no date says which came first. Made the other way round, two of one date on
+  different rates can come to another total, and two on the same rates to one a penny apart.
 - **A later MTA is charged as it was made**: on its own rates, with its own `transaction_details`, for its
   own days left, and rounded by itself. Both of its charges are priced now, so rates that moved since
   move neither alone. One whose premium was typed over keeps it, and is not moved.
 - **The MTA being made charges it all.** Its `premium_charged` is the whole difference, and the later MTAs'
   own rows are as they were. The change to each of theirs is kept with it, and a cancellation gives that
-  back by the later one's days, so it refunds the same in whatever order they were made.
+  back by the later one's days, so it refunds what it would had they been made in the order of their
+  dates.
 - **An override** stands in place of it all, from the MTA's own date.
 - **Between the two dates** no entry holds the policy as it was: this one holds what the later MTA put on
   from its own date too. Its panel says what that policy costs for the full term, and what is charged from when.
@@ -4926,14 +4946,16 @@ comes in September.
 
 *Following a row.* The policy on a date is rebuilt from the versions the term holds. A row is the one its index
 names. In a Numbered table it is followed from each version to the next as What changed matches rows,
-and of rows holding exactly the same, the one an MTA changed is one the policy held. A change to a row that is not
+and of rows holding exactly the same, the one an MTA changed is one the policy held. One both moved and
+changed may look taken off with another put on, so a row is sure only while none elsewhere in the table is
+closer to it. A change to a row that is not
 on the policy yet is left out until it is. Each policy rebuilt is priced as its sheets would send it.
 Haute never guesses a premium: where one of these matters to the policy on a date it is needed for, none is worked
 out, saying why, and the underwriter types it.
 
 | What stops it | Said |
 |---|---|
-| An MTA changed a row that could be one of several, or left less than half of what it held | "which rows of equipment an MTA changed cannot be told apart" |
+| An MTA changed a row that could be one of several, left one with less than half of what it held, or may have both moved and changed one | "which rows of equipment an MTA changed cannot be told apart" |
 | The policy held a row the form no longer allows | "the policy held perils row 2 (War) before, which the form no longer allows" |
 | A later MTA cannot be priced again | "ABC-1/2: " and why |
 | No time is left to price a later MTA again, there being so many | "ABC-1/2: it took too long" |
@@ -4941,7 +4963,9 @@ out, saying why, and the underwriter types it.
 *Its pricings.* Beside **new**, two for its own day and four for each later MTA's, and no **old**, as it is
 not charged from the policy as it now stands. The other rates take two more: what a later MTA charges does
 not go by them. After an edit half of those are known, being the policy without the MTA. Once one of them
-cannot be priced no later MTA is priced after it, as the premium then cannot be worked out.
+cannot be priced no later MTA is priced after it, as the premium then cannot be worked out. Where that was
+one of the two for its own day, the other rates price the later MTAs themselves, so their total is never
+short of what those come to.
 
 #### A cancellation
 
@@ -4960,7 +4984,8 @@ charges are worked out as it is made, and again at every save and whenever its p
 *Cancelled from inception.* Ticked, the server sets `effective_date` to the inception date and it takes
 no typing, so the two never disagree. Unticked, the date is emptied to be typed.
 
-- **The refund** needs no rule of its own: no charge is part used, so every unused share is 1.
+- **The refund** needs no rule of its own: no charge is part used, so every unused share is 1. So it is of
+  a policy left covering no day by a change of **Cover ends**, which no other change can be dated in.
 - **Its fees.** Ticking it also ticks `refund_fees` and empties the cancellation's `fee`, and
   unticking it undoes both, putting the fee's default back. Each happens once, as the box is pressed, and
   can be changed after.
@@ -5257,7 +5282,10 @@ form's file is refused, naming it.
   the app's in its last digit. Preview therefore runs the pipeline as the app's scorer runs
   a release: one quote in memory, answered through the same code. A lazy run cannot always
   say which step failed, since a value that will not convert is only found as the answer is
-  read, so a pricing that fails, and only that one, is run again a step at a time.
+  read, so a pricing that fails, and only that one, is run again a step at a time, and the step
+  that fails of the same is named. One that fails of something else there is not: a step run by
+  itself works out every column, one no price needs among them. A price refused memory is run
+  no second time, as it would be refused again.
 - **What an MTA is worked out from is remembered, not priced as a batch.** An MTA dated before
   others needs the policy priced on many days, most of them as they were before the last value
   typed. One request holding every one of them as its rows would price them together, but a
@@ -6136,7 +6164,7 @@ form's file is refused, naming it.
   hold one twice, is refused before it is priced: "ce_equipment's rows 2 and 5 hold item_number 3;
   each row's item_number is its own." A deployed `/quote` answers it as a quote that does
   not fit (422). A Preview answer longer than a quote's could be fails the pricing:
-  "ce_equipment_output answers 10,001 rows, more than the 10,000 Preview shows: a
+  "ce_equipment_output answers more than the 10,000 rows Preview shows: a
   quote's answer must fit." Allowed values that read as one value in their column's type,
   on a column giving its table's rows, are named among the schema's problems and refused
   by `haute app build` and `haute deploy`.

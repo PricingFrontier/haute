@@ -29925,6 +29925,21 @@
       "title": "WorkbenchAppPoliciesResponse",
       "type": "object"
     },
+    "WorkbenchAppPolicyArchive": {
+      "description": "Everything under a reference archived, as the list had it at ``version``.",
+      "properties": {
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "title": "WorkbenchAppPolicyArchive",
+      "type": "object"
+    },
     "WorkbenchAppPolicyEntries": {
       "description": "Entries of one reference: those archiving it whole archived, as they then are, which its\nUndo sends back to be restored.",
       "properties": {
@@ -30115,6 +30130,18 @@
           "title": "Details",
           "type": "object"
         },
+        "earliest_inception": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Earliest Inception"
+        },
         "failing": {
           "anyOf": [
             {
@@ -30243,18 +30270,6 @@
           ],
           "default": null,
           "title": "Out Of Date"
-        },
-        "previous_ends": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Previous Ends"
         },
         "priced": {
           "default": false,
@@ -30425,7 +30440,7 @@
         "taken_by",
         "renewed_from_reference",
         "renewed_from_option",
-        "previous_ends",
+        "earliest_inception",
         "next_bound",
         "out_of_date",
         "final_by",
@@ -30595,6 +30610,10 @@
         "title": {
           "title": "Title",
           "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
         }
       },
       "required": [
@@ -30611,6 +30630,7 @@
         "archived",
         "in_progress",
         "saved_at",
+        "version",
         "entries",
         "leads",
         "renewed_to"
@@ -30725,6 +30745,10 @@
         "title": {
           "title": "Title",
           "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
         }
       },
       "required": [
@@ -30740,7 +30764,8 @@
         "renews_on",
         "archived",
         "in_progress",
-        "saved_at"
+        "saved_at",
+        "version"
       ],
       "title": "WorkbenchAppPolicyRow",
       "type": "object"
@@ -31131,6 +31156,18 @@
           "title": "Details",
           "type": "object"
         },
+        "earliest_inception": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Earliest Inception"
+        },
         "final_at": {
           "anyOf": [
             {
@@ -31239,18 +31276,6 @@
           ],
           "default": null,
           "title": "Out Of Date"
-        },
-        "previous_ends": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Previous Ends"
         },
         "priced": {
           "default": false,
@@ -31414,7 +31439,7 @@
         "taken_by",
         "renewed_from_reference",
         "renewed_from_option",
-        "previous_ends",
+        "earliest_inception",
         "next_bound",
         "out_of_date",
         "final_by",
@@ -34779,6 +34804,9 @@
     "WorkbenchAppPoliciesResponse": {
       "$ref": "#/$defs/WorkbenchAppPoliciesResponse"
     },
+    "WorkbenchAppPolicyArchive": {
+      "$ref": "#/$defs/WorkbenchAppPolicyArchive"
+    },
     "WorkbenchAppPolicyEntries": {
       "$ref": "#/$defs/WorkbenchAppPolicyEntries"
     },
@@ -34922,6 +34950,7 @@
     "WorkbenchAppPriceRequest",
     "WorkbenchAppQuoteCreateRequest",
     "WorkbenchAppQuoteSaveRequest",
+    "WorkbenchAppPolicyArchive",
     "WorkbenchAppQuoteChange",
     "WorkbenchAppQuoteAssign",
     "WorkbenchAppQuoteReopen",
@@ -35187,6 +35216,7 @@
       "WorkbenchAppPriceRequest",
       "WorkbenchAppQuoteCreateRequest",
       "WorkbenchAppQuoteSaveRequest",
+      "WorkbenchAppPolicyArchive",
       "WorkbenchAppQuoteChange",
       "WorkbenchAppQuoteAssign",
       "WorkbenchAppQuoteReopen",

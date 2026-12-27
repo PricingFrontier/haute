@@ -26,7 +26,7 @@ import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import ChargePanel from "../workbench/ChargePanel"
 import PageTabs from "../workbench/PageTabs"
 import SheetCanvas from "../workbench/SheetCanvas"
-import { checkedPrice, quoteChecks } from "../utils/quoteChecks"
+import { checkedPrice, shownChecks } from "../utils/quoteChecks"
 import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
 import { amendmentQuestion, applyBlock, type AmendmentDraft, type AnsweredAmendment } from "./amending"
@@ -315,7 +315,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
   // Whether the quote passes its checks is the server's to say as it is marked final, or
   // actioned; Validation says what it would say, of what the sheets hold, and Mark final and
   // Action are off while it says the quote fails one.
-  const failing = useMemo(() => form !== null && quoteChecks(form, values, checkedPrice(price)).some((check) => !check.passed), [form, values, price])
+  const failing = useMemo(() => form !== null && shownChecks(form, values, price).some((check) => !check.passed), [form, values, price])
   const finalBlock = !editor
     ? "Changing quotes needs the app's edit role"
     : quote === null

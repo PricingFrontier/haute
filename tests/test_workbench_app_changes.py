@@ -378,10 +378,10 @@ def test_old_details_that_cannot_be_priced_say_why_and_the_mta_is_saved(
     assert _ok(done)["quote"]["stage"] == "actioned"
 
 
-def test_an_edit_of_an_mta_prices_what_it_edits_and_a_save_the_mta_alone(
+def test_an_edit_of_an_mta_prices_what_it_edits_and_a_save_all_it_is_worked_out_from(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The policy it changes is priced once on each of the rates, however often the MTA is."""
+    """The policy it changes is shown priced once on each of the rates, however often the MTA is."""
     made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
     asked: list[tuple[float, str]] = []
 
@@ -412,7 +412,32 @@ def test_an_edit_of_an_mta_prices_what_it_edits_and_a_save_the_mta_alone(
     asked.clear()
     sent = {"shown": other["tables"], "shown_charge": as_shown(other)}
     saved = _ok(page.save(made, values=turned, **sent))
-    assert (saved["moved"], asked) == (False, [(2000.0, effective)])
+    assert (saved["moved"], asked) == (False, [(2000.0, effective), (1000.0, effective)])
+
+
+def test_an_mta_is_saved_with_what_it_charges_at_one_moment_whatever_was_shown(
+    tmp_path: Path,
+) -> None:
+    """A rate the pipeline reads from outside its request moves while the MTA is open. The policy
+    goes from 550 to 880 at it, and is never charged from the 500 shown before it moved."""
+    rates = tmp_path / "rates.csv"
+    rates.write_text("by\n1.0\n", encoding="utf-8")
+    amounts = (
+        f"by = pl.read_csv({rates.as_posix()!r})['by'][0]\n"
+        "df = policy_details_input.select("
+        "full_term_premium=pl.col('exposure') / 2 * by, fee=pl.lit(20.0))"
+    )
+    release = written_release(tmp_path / "release", FORM, CODE, amounts)
+    with client_of(release, tmp_path / "store.sqlite") as client:
+        page = Page(client)
+        made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
+        before = _ok(_price(page, changed(), entry=_entry(made)))
+        rates.write_text("by\n1.1\n", encoding="utf-8")
+        sent = {"shown": before["tables"], "shown_charge": as_shown(before)}
+        saved = _ok(page.save(made, values=changed(), **sent))
+
+    assert _charged(before) == charging(premium=round(300 * LEFT, 2))
+    assert (_charged(saved), saved["moved"]) == (charging(premium=round(330 * LEFT, 2)), True)
 
 
 def test_a_pipeline_that_takes_nothing_of_the_entry_prices_once_for_both_rates(
@@ -616,7 +641,8 @@ def test_an_mta_dated_before_another_is_priced_and_saved_on_every_version_of_the
 def test_an_mta_dated_before_more_than_there_is_time_to_price_has_its_premium_typed(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """So it is answered and not refused, and priced again it goes on from what is known by then."""
+    """So it is answered and not refused. Shown again it goes on from what is known by then, and a
+    save, which prices all of it, runs out of time as before."""
     made = _ok(_change(page, _changed_in_june(page), changed("2000"), "mta"))["quote"]
     passed = 0.0
     asked: list[str] = []
@@ -644,8 +670,12 @@ def test_an_mta_dated_before_more_than_there_is_time_to_price_has_its_premium_ty
     # The MTA itself, whose answer is shown, and what there was no time for.
     assert asked == ["2027-03-01", "2027-06-01"]
     assert _charged(again) == charging(premium=round(round(500 * LEFT, 2) - JUNES, 2))
+    asked.clear()
+    kept = _ok(page.save(made, values=changed("2000"), shown=again["tables"]))
+    assert asked == ["2027-03-01"] * 2 + ["2027-06-01"]
+    assert (kept["charge"]["premium"]["why"], kept["charge"]["total"]) == (slow_one, None)
     values = changed("2000", premium_override="10", override_reason="Agreed")
-    saved = _ok(page.save(made, values=values, shown=priced["tables"]))
+    saved = _ok(page.save(kept["quote"], values=values, shown=priced["tables"]))
     done = _ok(page.change(saved["quote"], "action", operation=page.key()))["quote"]
     assert (saved["charge"]["total"], done["stage"]) == (10.0, "actioned")
 

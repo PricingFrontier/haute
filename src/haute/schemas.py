@@ -900,9 +900,9 @@ class WorkbenchAppQuote(BaseModel):
     #: of it; null where no Renew made the term.
     renewed_from_reference: str | None = None
     renewed_from_option: int | None = None
-    #: The day the term before its own ends; null in the first term, and while that one has none
-    #: bound.
-    previous_ends: str | None = None
+    #: The first day the term before its own does not cover, the earliest its own begins; null in
+    #: the first term, and while that one has none bound.
+    earliest_inception: str | None = None
     #: The option bound in the term after its own; null while none is.
     next_bound: int | None = None
     #: What was done since an MTA or a cancellation at quote was made that it would undo, said
@@ -970,6 +970,9 @@ class WorkbenchAppPolicyRow(BaseModel):
     archived: bool = False
     in_progress: list[WorkbenchAppPolicyEntry]
     saved_at: str
+    #: Moves with every change of anything under it: what archiving it whole names, so that it
+    #: archives what is listed.
+    version: int
 
 
 class WorkbenchAppPoliciesResponse(BaseModel):
@@ -1237,6 +1240,12 @@ class WorkbenchAppEntryVersion(BaseModel):
     """An entry under a reference, by its option, at a version of it."""
 
     option: int = Field(ge=1)
+    version: int = Field(ge=1)
+
+
+class WorkbenchAppPolicyArchive(BaseModel):
+    """Everything under a reference archived, as the list had it at ``version``."""
+
     version: int = Field(ge=1)
 
 

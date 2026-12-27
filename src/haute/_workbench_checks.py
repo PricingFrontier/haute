@@ -18,11 +18,12 @@ never taken for none. The fee's own rules are those of what is typed, on an MTA 
 
 An MTA and a cancellation have checks of their own, made whatever the sheets hide: Required on
 the effective date, an MTA's rates and a cancellation's reason; the period, that the effective
-date is a day the policy covers; charged, that Haute worked out the premium the entry charges, or
-the underwriter typed it, and, on a cancellation, the fee; and Required on the reason once the
-premium is typed over. The rules of an input such an entry takes from the version it changes
-(``locked_inputs``) are not checked, as nobody can put it right there either, and none of a
-cancellation's outputs is, as no pipeline runs on one.
+date is a day the policy covers, but on a cancellation from inception, which is dated by its
+policy; charged, that Haute worked out the premium the entry charges, or the underwriter typed it,
+and, on a cancellation, the fee; and Required on the reason once the premium is typed over. The
+rules of an input such an entry takes from the version it changes (``locked_inputs``) are not
+checked, as nobody can put it right there either, and none of a cancellation's outputs is, as no
+pipeline runs on one.
 
 The checks read the quote as the store holds it: each table's rows, its inputs and outputs
 together, typed as their columns. The view makes the same checks on what the sheets hold in
@@ -47,6 +48,7 @@ from haute._workbench_form import (
     column_label,
     entry_details,
     entry_type,
+    from_inception,
     locked_inputs,
 )
 from haute._workbench_tables import allowed_values
@@ -189,6 +191,9 @@ def quote_checks(
         unpriced = table.name == TRANSACTION_NAME and _blank(tested[0].get(FULL_TERM_PREMIUM))
         if table.name == TRANSACTION_NAME and entry != "quote":
             own = CHANGE_CHECKS[entry]
+            if from_inception(details):
+                # Dated the day its policy begins, whatever days that covers.
+                own = {**own, "effective_date": ("required",)}
             if tested[0].get(PREMIUM_OVERRIDE) is not None:
                 own = {**own, OVERRIDE_REASON: ("required",)}
         for column in table.columns:

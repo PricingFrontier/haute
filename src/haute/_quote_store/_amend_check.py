@@ -77,13 +77,14 @@ class AmendmentCheck:
     confirm: str
 
     def way(self, answer: AmendmentAnswer | None) -> AmendmentWay | None:
-        """How the amendment is made: its one way where there is nothing to ask, else as *answer*
-        chose; None while what is asked is not answered, or what was answered is no longer it."""
-        if not self.charges and not self.fails and self.problem is None:
-            return self.ways[0]
-        if answer is None or answer.asked != self.confirm or answer.way not in self.ways:
-            return None
-        return answer.way
+        """How the amendment is made: its one way where there is nothing to ask and nothing was
+        answered, else as *answer* chose; None while what is asked is not answered, or what was
+        answered is no longer it, though it would now be made with nothing asked: it was agreed
+        to for what it did then."""
+        if answer is None:
+            asks = self.charges or self.fails or self.problem is not None
+            return None if asks else self.ways[0]
+        return answer.way if answer.asked == self.confirm and answer.way in self.ways else None
 
 
 def checked(

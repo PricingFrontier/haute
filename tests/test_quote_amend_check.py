@@ -232,6 +232,12 @@ def test_an_answer_is_of_what_was_asked_and_a_way_it_offers() -> None:
     assert [other.way(answer(asked)) for other in others] == [None] * len(others)
     kept = check(priced(600.0), priced(), dropped=[FIRE])
     assert (kept.way(answer(kept)), kept.way(answer(kept, "keep"))) == (None, "keep")
+    # What moves nothing is made with nothing asked, but never on an answer to something else:
+    # someone agreed to change the premium, or to keep it, and not to this.
+    for now in (check(priced(), priced()), check(priced(600.0), priced(600.0))):
+        assert now.way(None) == now.ways[0]
+        assert [now.way(answer(asked, way)) for way in BOTH] == [None, None]
+        assert now.way(answer(now, now.ways[0])) == now.ways[0]
     # Why there is no price can be said another way each time it is asked.
     unpriced = check("Incident 1", priced())
     assert check("Incident 2", priced()).way(answer(unpriced, "keep")) == "keep"

@@ -494,21 +494,24 @@ def test_the_editor_mirrors_the_forms_limits_and_words() -> None:
 
 
 @pytest.mark.parametrize(
-    ("cover_ends", "expiry", "last"),
+    ("cover_ends", "expiry", "last", "next_day"),
     [
-        ("end_of_day", "2026-12-31", "2026-12-31"),
-        ("start_of_day", "2027-01-01", "2026-12-31"),
-        ("start_of_day", "2028-03-01", "2028-02-29"),
-        # The first day there is has none before it.
-        ("start_of_day", "0001-01-01", "0001-01-01"),
+        ("end_of_day", "2026-12-31", "2026-12-31", "2027-01-01"),
+        ("start_of_day", "2027-01-01", "2026-12-31", "2027-01-01"),
+        ("start_of_day", "2028-03-01", "2028-02-29", "2028-03-01"),
+        # The first day there is has none before it, and the last none after it, as a policy
+        # that runs until it is cancelled may expire on.
+        ("start_of_day", "0001-01-01", "0001-01-01", "0001-01-02"),
+        ("end_of_day", "9999-12-31", "9999-12-31", "9999-12-31"),
     ],
 )
 def test_the_last_day_covered_is_the_expiry_date_or_the_day_before_it(
-    cover_ends: str, expiry: str, last: str
+    cover_ends: str, expiry: str, last: str, next_day: str
 ) -> None:
     form = blank_form("marine").model_copy(update={"cover_ends": cover_ends})
 
     assert form.last_day(date.fromisoformat(expiry)).isoformat() == last
+    assert form.first_day_after(date.fromisoformat(expiry)).isoformat() == next_day
 
 
 def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:

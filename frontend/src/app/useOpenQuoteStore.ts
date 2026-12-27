@@ -576,6 +576,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     if (quote === null || form === null) return
     await answer([under(loads)], openToAmend(quote.reference, quote.option), {
       ok: async (opened) => {
+        // Someone else has it since it was asked for: it stays read only, and what was kept offered.
+        if (readOnlyReason(get()) === "editing") return
         const values = opened.values as Values
         if (kept !== undefined && kept.contents !== opened.quote.content_version) {
           // Its rows are those of contents the quote no longer has, which its opening says.

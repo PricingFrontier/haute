@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { answer, changed, charging } from "../../app/__tests__/fixtures"
 import {
+  validateWorkbenchAppPolicyArchive,
   validateWorkbenchAppPriceRequest,
   validateWorkbenchAppQuoteReopen,
   validateWorkbenchAppQuoteAssign,
@@ -49,11 +50,13 @@ describe("the app's quote routes on the wire", () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it("archives a reference whole, and restores the entries that archived", async () => {
+  it("archives a reference whole as it was listed, and restores the entries that archived", async () => {
     const archived = { entries: [{ option: 1, version: 4 }, { option: 3, version: 2 }] }
     answering(archived)
-    expect(await archiveAppPolicy("Q 1/a")).toEqual(archived)
-    expect(sent()).toEqual({ method: "POST", url: "/api/app/policies/Q%201%2Fa/archive", body: null })
+    expect(await archiveAppPolicy("Q 1/a", 9)).toEqual(archived)
+    const archive = sent()
+    expect(archive).toEqual({ method: "POST", url: "/api/app/policies/Q%201%2Fa/archive", body: { version: 9 } })
+    expect(validateWorkbenchAppPolicyArchive(archive.body)).toBe(true)
 
     fetchMock.mockReset()
     answering({ entries: [{ option: 1, version: 5 }, { option: 3, version: 3 }] })

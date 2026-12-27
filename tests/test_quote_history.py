@@ -289,6 +289,46 @@ def test_an_mta_undone_is_at_quote_again_and_charges_what_it_is_saved_to(book: Q
     ]
 
 
+def test_what_an_mta_came_to_stands_whatever_is_done_since_to_what_it_changed(
+    book: QuoteBook,
+) -> None:
+    """Each of its rows is told from the policy as it was when the MTA was made."""
+    day = {"effective_date": "2027-08-08"}
+    bound = sold(book)
+    done = action(book, adjusted(book, bound, 12_000, 10_000, **day))
+    second = adjusted(book, done, 11_000, 12_000, **day)
+    made, then = said(book, 2), said(book, 3)
+    assert made == [
+        ("quote", "created", (12_000, 2_000), (10_800, 800)),
+        ("actioned", "actioned", (12_000, 2_000), (10_800, 800)),
+    ]
+    assert then == [("quote", "created", (11_000, -1_000), (10_400, -400))]
+
+    # The first is taken back and saved to another premium, which the second was not made from.
+    book.archive("A-1", 3, version=second.version, actor=ANA)
+    quote = undo(book, done, reason="Wrong limit")
+    dearer = priced(book, quote, 13_000, old=FullTerm(10_000), values=change_values(**day))
+    undone = ("quote", "undone", (13_000, 3_000), (11_200, 1_200))
+    assert (said(book, 2), said(book, 3)) == ([*made, undone], then)
+
+    # Then the policy both were made of is amended.
+    book.archive("A-1", 2, version=dearer.version, actor=ANA)
+    repriced(book, book.get("A-1", 1), 11_000, "change")
+    assert said(book)[-1] == ("bound", "amended", (11_000, 1_000), (11_000, 1_000))
+    assert (said(book, 2), said(book, 3)) == ([*made, undone], then)
+    # One made now is told from what it is amended to.
+    adjusted(book, book.get("A-1", 1), 12_000, 11_000, **day)
+    assert said(book, 4) == [("quote", "created", (12_000, 1_000), (11_400, 400))]
+
+
+def test_what_a_change_was_made_from_before_its_history_begins_is_not_known(
+    book: QuoteBook, store: Target
+) -> None:
+    adjusted(book, sold(book), 12_000, 10_000, effective_date="2027-08-08")
+    store.run("DELETE FROM haute_activity WHERE quote_option = 1 AND action <> 'bound'")
+    assert said(book, 2) == [("quote", "created", (12_000, None), (None, 800))]
+
+
 def test_an_entry_its_history_says_nothing_of_has_a_row_as_it_stands(
     book: QuoteBook, store: Target
 ) -> None:

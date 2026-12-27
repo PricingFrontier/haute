@@ -1210,7 +1210,8 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
         book.record_outcome(
             "B-1", 2, outcome="declined", version=beside.version, actor=ANA, reason="Too large"
         )
-        put_by = book.archive_reference("B-1", versions=book.open_entries("B-1"), actor=ANA)
+        listed = book.policy("B-1").row.version
+        put_by = book.archive_reference("B-1", version=listed, actor=ANA)
         book.restore_reference("B-1", versions=put_by, actor=ANA)
 
         amended = book.read("A-1", 1).values

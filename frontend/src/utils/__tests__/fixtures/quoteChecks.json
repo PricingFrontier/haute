@@ -6054,7 +6054,7 @@
       ]
     },
     {
-      "name": "a cancellation from inception is checked as any other",
+      "name": "a cancellation from inception is dated by its policy, so held to no period",
       "values": {
         "quote_details": [
           {
@@ -6097,15 +6097,92 @@
           "rows": []
         },
         {
-          "kind": "period",
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation from inception of a policy covering no day, as cover may be said to end sooner than when it was bound",
+      "cover_ends": "start_of_day",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-01-01",
+            "cancellation_reason": "Sold",
+            "cancelled_from_inception": true
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
           "table": "transaction_details",
           "column": "effective_date",
           "passed": true,
-          "rows": [],
-          "period": [
-            "2026-01-01",
-            "2026-12-31"
-          ]
+          "rows": []
         },
         {
           "kind": "required",

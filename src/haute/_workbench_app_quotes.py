@@ -26,7 +26,7 @@ tables again at once, 503 when they no longer fit.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from typing import Annotated, Any, TypeVar
@@ -111,6 +111,7 @@ from haute.schemas import (
     WorkbenchAppEntryVersion,
     WorkbenchAppPeopleResponse,
     WorkbenchAppPoliciesResponse,
+    WorkbenchAppPolicyArchive,
     WorkbenchAppPolicyEntries,
     WorkbenchAppPolicyEntry,
     WorkbenchAppPolicyQuote,
@@ -210,7 +211,7 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         taken_by=quote.taken_by,
         renewed_from_reference=renewed_from,
         renewed_from_option=renewed_option,
-        previous_ends=quote.previous_ends,
+        earliest_inception=quote.earliest_inception,
         next_bound=quote.next_bound,
         out_of_date=quote.out_of_date,
         final_by=quote.final_by,
@@ -272,6 +273,7 @@ def policy_model(row: PolicyRow) -> WorkbenchAppPolicyRow:
             for entry in row.in_progress
         ],
         saved_at=row.saved_at.isoformat(),
+        version=row.version,
     )
 
 
@@ -656,14 +658,14 @@ def quote_router(app: QuoteApp) -> APIRouter:
     async def change_policy(
         reference: str,
         actor: str,
-        versions: Mapping[int, int],
+        options: Iterable[int],
         work: Callable[[QuoteBook], dict[int, int]],
     ) -> WorkbenchAppPolicyEntries:
-        """*work*, *actor*'s write of the entries of *reference* that *versions* names, with each
-        held as one written alone is (:func:`_writing`): refused, nothing written, while anyone
-        else is editing one."""
+        """*work*, *actor*'s write of the entries *options* of *reference*, with each held as one
+        written alone is (:func:`_writing`): refused, nothing written, while anyone else is
+        editing one."""
         with ExitStack() as held:
-            for option in sorted(versions):
+            for option in sorted(options):
                 held.enter_context(_writing(app, reference, option, actor))
             made = await _call(app, work)
         return WorkbenchAppPolicyEntries(
@@ -675,14 +677,14 @@ def quote_router(app: QuoteApp) -> APIRouter:
 
     @router.post("/policies/{reference}/archive", response_model=WorkbenchAppPolicyEntries)
     async def archive_policy(reference: str, http: Request) -> WorkbenchAppPolicyEntries:
-        """Every entry under the reference archived, all of them or none."""
+        """Every entry under the reference archived as it was listed, all of them or none."""
         actor = _editor(http)
-        versions = await _call(app, lambda book: book.open_entries(reference))
+        body = await app_body(http, WorkbenchAppPolicyArchive)
         return await change_policy(
             reference,
             actor,
-            versions,
-            lambda book: book.archive_reference(reference, versions=versions, actor=actor),
+            await _call(app, lambda book: book.open_entries(reference)),
+            lambda book: book.archive_reference(reference, version=body.version, actor=actor),
         )
 
     @router.post("/policies/{reference}/restore", response_model=WorkbenchAppPolicyEntries)

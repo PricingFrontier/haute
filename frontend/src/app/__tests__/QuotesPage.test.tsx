@@ -311,7 +311,8 @@ describe("QuotesPage", () => {
     fireEvent.click(within(said).getByRole("button", { name: "Undo" }))
     expect(await screen.findByText("Restored Q-000001")).toBeInTheDocument()
 
-    expect(vi.mocked(archiveAppPolicy).mock.calls).toEqual([["Q-000001"]])
+    // As it was listed, so nothing the row does not show is archived with it.
+    expect(vi.mocked(archiveAppPolicy).mock.calls).toEqual([["Q-000001", 9]])
     expect(vi.mocked(restoreAppPolicy).mock.calls).toEqual([["Q-000001", archived]])
     expect(fetchAppPolicies).toHaveBeenCalledTimes(3)
   })

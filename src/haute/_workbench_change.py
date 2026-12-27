@@ -25,6 +25,7 @@ those days is rebuilt from the versions its term holds (``haute._workbench_versi
 from __future__ import annotations
 
 import hashlib
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -69,6 +70,7 @@ from haute._workbench_form import (
     as_dated,
     entry_details,
     entry_type,
+    from_inception,
     managed_details,
     rating_date,
     typed_on,
@@ -308,7 +310,8 @@ def _typed_charge(
 
 def _dates(form: FormSpec, details: Mapping[str, Any]) -> Dates | str:
     """The days a change whose details are *details* is worked out by, or why there are none: a
-    day missing, or one its policy does not cover."""
+    day missing, or one its policy does not cover. Cancelled from inception a policy covers a day
+    at least, as all of it goes back however few it covers since cover was said to end sooner."""
     days: dict[str, date] = {}
     for name, said in (
         ("inception_date", "the policy has no inception date"),
@@ -319,7 +322,8 @@ def _dates(form: FormSpec, details: Mapping[str, Any]) -> Dates | str:
         if day is None:
             return said
         days[name] = day
-    period = Period(days["inception_date"], form.last_day(days["expiry_date"]))
+    inception, last = days["inception_date"], form.last_day(days["expiry_date"])
+    period = Period(inception, max(inception, last) if from_inception(details) else last)
     effective = days["effective_date"]
     if period.days < 1:
         return "the policy covers no days"
@@ -360,7 +364,7 @@ def _details_alone(request: Mapping[str, Any]) -> dict[str, Any]:
 # ── Pricing ───────────────────────────────────────────────────────────────
 
 #: How many premiums are kept, more than every underwriter at work on an MTA needs at once, and for
-#: how many seconds each is.
+#: how many seconds one is shown again.
 _KNOWN, _KNOWN_SECONDS = 4096, 600.0
 
 
@@ -373,25 +377,33 @@ class KnownPremiums:
     (:func:`haute._workbench_nodes.tables_taken`; None when any table may count), and in
     ``quote_details``, whose identity every answer is given. Only the premium is kept, never an
     answer, which is the quote's own; only of a request that was priced, so one that failed, or
-    that there was no time for, is tried again; and for some minutes, as a pipeline may read what
-    day it is."""
+    that there was no time for, is tried again; and with when its pricing began, as a pipeline
+    may read more than its request, what day it is among it, so whoever asks says since when one
+    stands (:class:`Pricer`)."""
 
     def __init__(self, taken: Iterable[str] | None = None) -> None:
         self._read = None if taken is None else frozenset({QUOTE_DETAILS_NAME, *taken})
-        self._held: LRUCache[str, FullTerm] = LRUCache(max_size=_KNOWN, ttl=_KNOWN_SECONDS)
+        #: Each with when its pricing began, on a clock that tells any two pricings apart, as that
+        #: of ``time.monotonic``, which may tick 64 times a second, does not.
+        self._held: LRUCache[str, tuple[float, FullTerm]] = LRUCache(max_size=_KNOWN)
 
-    def full_term(self, request: Mapping[str, Any], price: Price) -> FullTerm:
-        """What *request* prices at: as it is kept, or as *price* answers it now."""
-        key = self._key(request)
-        premium = self._held.get(key)
-        if premium is None:
-            premium = FullTerm(_priced(price(request)).premium)
-            self._held.put(key, premium)
+    def full_term(self, request: Mapping[str, Any], price: Price, since: float) -> FullTerm:
+        """What *request* prices at: as it is kept of a pricing begun at *since* or later, or as
+        *price* answers it now."""
+        kept = self._held.get(self._key(request))
+        if kept is not None and kept[0] >= since:
+            return kept[1]
+        began = time.perf_counter()
+        return self.keep(request, price(request), began)
+
+    def keep(
+        self, request: Mapping[str, Any], document: Mapping[str, Any], began: float
+    ) -> FullTerm:
+        """What *request* prices at, by the *document* that answered it, kept as of when its
+        pricing *began*."""
+        premium = FullTerm(_priced(document).premium)
+        self._held.put(self._key(request), (began, premium))
         return premium
-
-    def keep(self, request: Mapping[str, Any], document: Mapping[str, Any]) -> None:
-        """Keeps what *request* prices at, by the *document* it was answered with."""
-        self._held.put(self._key(request), FullTerm(_priced(document).premium))
 
     def _key(self, request: Mapping[str, Any]) -> str:
         read = {
@@ -409,12 +421,18 @@ class Pricer:
     said: Said
     #: What is already known of them.
     known: KnownPremiums = field(default_factory=KnownPremiums)
+    #: Whether what is known from before this began does not count: what an entry is saved with is
+    #: worked out from premiums priced together, never one from before a rate it reads moved and
+    #: one from after. What is only shown takes any of the last minutes.
+    afresh: bool = False
+    began: float = field(default_factory=lambda: time.perf_counter(), init=False)
 
     def full_term(self, request: Mapping[str, Any]) -> FullTerm:
         """What *request* prices at for the full term, or why it has no price: but a machine too
         busy to price it, when the whole can be asked for again."""
         try:
-            return self.known.full_term(request, self.price)
+            since = self.began if self.afresh else self.began - _KNOWN_SECONDS
+            return self.known.full_term(request, self.price, since)
         except ExecutionAdmissionError:
             raise
         except Exception as exc:
@@ -430,9 +448,10 @@ class Priced:
     old: FullTerm | None = None
     #: On an MTA dated before others, and on one priced only to compare its rates, in place of
     #: *old*: what it changes of the policy as it stood on its day; and what each of those others
-    #: changes, without it and beside it.
+    #: changes, without it and beside it, None where its own is not known, as they then are not
+    #: priced.
     own: Change | None = None
-    later: tuple[LaterMta, ...] = ()
+    later: tuple[LaterMta, ...] | None = ()
 
 
 def price_entry(entry: Entry, pricer: Pricer) -> Priced:
@@ -442,15 +461,16 @@ def price_entry(entry: Entry, pricer: Pricer) -> Priced:
     leaves the premium to be typed, saying why (:meth:`Pricer.full_term`)."""
     if entry.kind == "cancellation":
         return Priced({})
+    began = time.perf_counter()
     document = filled_on(entry.kind, pricer.price(entry.request))
     if entry.kind == "quote" or isinstance(entry.dates, str):
         return Priced(document)
-    pricer.known.keep(entry.request, document)
+    pricer.known.keep(entry.request, document, began)
     if not entry.dated_after:
         return Priced(document, pricer.full_term(entry.request_of_old()))
     term = _Term(entry, pricer)
     own = term.own()
-    return Priced(document, own=own, later=tuple(term.later()) if own.known else ())
+    return Priced(document, own=own, later=tuple(term.later()) if own.known else None)
 
 
 class _Term:
@@ -533,19 +553,23 @@ class OtherRates(BaseModel):
 
 
 def compare_rates(
-    entry: Entry, pricer: Pricer, *, later: tuple[LaterMta, ...]
+    entry: Entry, pricer: Pricer, *, later: tuple[LaterMta, ...] | None
 ) -> OtherRates | None:
     """What *entry* would charge in all on the rates it is not at, only to compare: whatever
     stops it is said, and stops nothing else. None where there are no others. What it moves the
     charge of each MTA dated after it by is on that one's rates, so is the same: *later*, as
-    :attr:`Priced.later` holds it."""
+    :attr:`Priced.later` holds it, and priced here where it was not for want of what *entry*
+    changes itself on the rates it is at."""
     rates = entry.compared
     if rates is None:
         return None
     try:
         other = entry.at(rates)
         if other.dated_after:
-            own = _Term(other, pricer).own()
+            term = _Term(other, pricer)
+            own = term.own()
+            if later is None and own.known:
+                later = tuple(term.later())
         else:
             sides = (other.request_of_old(), other.request)
             own = Change(*(pricer.full_term(side) for side in sides))
@@ -724,12 +748,13 @@ def _by_date(entry: Entry, priced: Priced, worked: Charges) -> list[DatedPremium
         return []
     day = entry.dates.effective if isinstance(entry.dates, Dates) else None
     # A premium typed over is all from its own day, as what is made since takes it to be.
-    own, moved = worked.premium.charged, [0.0] * len(priced.later)
+    laters = priced.later or ()
+    own, moved = worked.premium.charged, [0.0] * len(laters)
     if entry.override is None and worked.parts:
         own, *moved = worked.parts
     beside = {
         later.option: (later.beside, None if own is None else each)
-        for later, each in zip(priced.later, moved, strict=True)
+        for later, each in zip(laters, moved, strict=True)
     }
     unpriced = Change(FullTerm(), FullTerm()), None if own is None else 0.0
     lines = [_dated(None, day, _change(entry, priced), own, 0.0)]
@@ -791,7 +816,7 @@ def _charges(entry: Entry, priced: Priced) -> Charges:
             _change(entry, priced),
             entry.dates,
             places,
-            later=priced.later,
+            later=priced.later or (),
             fee=own.fee,
             override=entry.override,
         )

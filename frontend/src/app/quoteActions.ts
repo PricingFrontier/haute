@@ -211,13 +211,13 @@ export function restingBlock(quote: Pick<WorkbenchAppQuote, "option" | "term">, 
 
 /**
  * Why the final quote `quote` cannot be bound, as the server would refuse it: another option of
- * its term is bound, the term before it has none bound or ends after it begins, or its policy
- * dates are missing or cover no days, each named as `form` labels it. One that holds no
+ * its term is bound, the term before it has none bound or covers the day it begins, or its
+ * policy dates are missing or cover no days, each named as `form` labels it. One that holds no
  * amounts, which no save of this Haute leaves, the server alone refuses.
  */
 export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): string | null {
   if (quote.bound_option !== null) return `${quote.reference}/${quote.bound_option} is bound already`
-  if (quote.term > 1 && quote.previous_ends === null) return `Bind an option of term ${quote.term - 1} first`
+  if (quote.term > 1 && quote.earliest_inception === null) return `Bind an option of term ${quote.term - 1} first`
   const [inception, expiry] = [QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date]
   const missing = [inception, expiry].filter((name) => !quote.details[name]).map((name) => detailLabel(form, name))
   if (missing.length > 0) return `The quote has no ${missing.join(" or ")}: amend it first`
@@ -226,8 +226,8 @@ export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): stri
   if (from > (form === null ? to : lastDay(form, to))) {
     return `The quote's ${detailLabel(form, inception)} is ${from > to ? "after" : "on"} its ${detailLabel(form, expiry)}: amend it first`
   }
-  if (quote.previous_ends !== null && String(quote.details[inception]) < quote.previous_ends) {
-    return `The quote's ${detailLabel(form, inception)} is before the term before it ends, on ${dayText(quote.previous_ends)}: amend it first`
+  if (quote.earliest_inception !== null && from < quote.earliest_inception) {
+    return `The quote's ${detailLabel(form, inception)} is before ${dayText(quote.earliest_inception)}, the first day the term before it does not cover: amend it first`
   }
   return null
 }

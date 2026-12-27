@@ -225,6 +225,7 @@ export type {
   WorkbenchAppQuoteEntry,
   WorkbenchImportResponse,
   WorkbenchAppPoliciesResponse,
+  WorkbenchAppPolicyArchive,
   WorkbenchAppPolicyEntries,
   WorkbenchAppPolicyEntry,
   WorkbenchAppPolicyQuote,

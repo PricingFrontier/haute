@@ -1565,7 +1565,8 @@ def test_every_write_of_a_quote_holds_its_reference_before_anything_else(
         assert read and min(read) > locks[-1]
 
     # Restored whole, it holds what the quote restored was renewed from, and not what option 1 was.
-    versions = book.archive_reference("C-1", versions=book.open_entries("C-1"), actor=ANA)
+    listed = book.policy("C-1").row.version
+    versions = book.archive_reference("C-1", version=listed, actor=ANA)
     ran.clear()
     book.restore_reference("C-1", versions=versions, actor=ANA)
     [statements] = ran
@@ -2130,6 +2131,21 @@ def test_a_quotes_activity_names_who_did_what_and_the_quotes_made_from_it(book: 
     # The people quotes are with, or were made, saved or changed by: a note's author alone
     # is none of them.
     assert book.people() == [ANA]
+
+
+def test_a_note_written_again_as_it_stands_is_no_other_in_the_activity(book: QuoteBook) -> None:
+    """As a page that never heard the answer asks again."""
+    make(book)
+
+    def noted(actor: str, note: str) -> list[str]:
+        book.set_note("A-1", 1, actor=actor, note=note)
+        entries = book.activity("A-1", 1).entries
+        return [entry.actor for entry in entries if entry.action == "noted"]
+
+    assert noted(JO, "Call the broker") == noted(JO, "Call the broker") == [JO]
+    # Another's of the same words is theirs, and another of the same person's is another.
+    assert noted(ANA, "Call the broker") == [JO, ANA]
+    assert noted(ANA, "Called") == [JO, ANA, ANA]
 
 
 # ── The index's kinds ──────────────────────────────────────────────────────

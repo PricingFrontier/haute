@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { FormSpec, WorkbenchAppAmendmentCheck, WorkbenchAppQuoteChanged } from "../../api/types"
 import type { PricedQuote } from "../../api/workbench"
 import type { QuotePricer, SamplePrice } from "../../stores/useWorkbenchPricingStore"
+import { shownChecks } from "../../utils/quoteChecks"
 import { inputRowLayout } from "../../utils/sheetRowAlignment"
 import { withPresetRows } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
@@ -57,7 +58,8 @@ describe("the price an amendment's sheets show", () => {
     return { app, price: amendmentPricer(app, OPENED, agreed) }
   }
   const typed: Values = { ...OPENED, policy: [{ state: "CA", year: "2020" }] }
-  const { basis: _, ...kept } = agreed
+  const { basis: _, ...priced } = agreed
+  const kept = { ...priced, breaks: [] }
 
   it("is the new one where what is typed moves the premium or the fee, on today's rates as on any", async () => {
     for (const changed of [at(120), at(100, 5), at(null)]) {
@@ -75,6 +77,24 @@ describe("the price an amendment's sheets show", () => {
     expect(await price(form, { ...OPENED })).toEqual(kept)
 
     expect(app.mock.calls.filter(([, values]) => values === OPENED)).toHaveLength(1)
+  })
+
+  it("is shown with the checks the changes break, and none that only the rates did", async () => {
+    const checked = amendedForm()
+    checked.schema.tables.push(table("rating", { outputs: [column("in_appetite", { type: "bool", validation: true }), column("in_authority", { type: "bool", validation: true })] }))
+    named(checked, "items").outputs.push(column("insurable", { type: "bool", validation: true }))
+    /** A pricing at `premium`, and whether the policy is in appetite, in authority, and items 7 and 9 insurable. */
+    const passing = (premium: number, appetite: boolean, authority: boolean, seven: boolean, nine: boolean): PricedQuote => ({
+      ...at(premium),
+      tables: { ...at(premium).tables, rating: [{ in_appetite: appetite, in_authority: authority }], items: [{ item_id: "7", insurable: seven }, { item_id: "9", insurable: nine }] },
+    })
+    const app: QuotePricer = async (_, values) => (values === OPENED ? passing(110, true, false, true, false) : passing(110, false, false, false, false))
+
+    const shown = await amendmentPricer(app, OPENED, { basis: "agreed", ...passing(100, true, true, true, true) })(checked, typed)
+
+    expect(shown.charge?.premium.charged).toBe(100)
+    const failing = shownChecks(checked, typed, shown).filter(({ kind, passed }) => kind === "validation" && !passed)
+    expect(failing.map((check) => [check.column, check.rows])).toEqual([["insurable", ["7"]], ["in_appetite", []]])
   })
 
   it("is its own where it charges what was agreed, with nothing more to price", async () => {

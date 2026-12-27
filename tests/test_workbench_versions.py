@@ -128,6 +128,52 @@ def test_a_row_that_could_be_more_than_one_is_unsure_only_where_that_matters(
     assert worths(other, 2) == {"Tug": 5}
 
 
+#: The voyage to Leith gone to Oslo and below the other, or taken off with one put on; then longer.
+MOVED = [voyages(LEITH, HULL), voyages(HULL, ("Oslo", 3)), voyages(HULL, ("Oslo", 6))]
+
+
+def test_a_row_both_moved_and_changed_is_not_surely_taken_off_nor_put_on() -> None:
+    with pytest.raises(UnknownPolicyError, match="which rows of voyages an MTA changed"):
+        sailed(MOVED, 2)
+
+    assert sailed(MOVED, 1) == [HULL, ("Oslo", 3)]
+    assert sailed(MOVED, 1, 2) == [HULL, ("Oslo", 6)]
+
+
+@pytest.mark.parametrize(
+    ("after", "sure"),
+    [
+        # Each where it was, whatever it shares with the other.
+        ([("Leith", 4), ("Leith", 6)], True),
+        ([("Leith", 5), ("Leith", 3)], True),
+        # One taken off, and one put on that shares nothing with it.
+        ([("Leith", 5), OSLO], True),
+        # One put on that is as like the one taken off as that is what it became.
+        ([("Leith", 5), ("Oslo", 3)], False),
+        ([("Leith", 5), ("Leith", 9)], False),
+    ],
+)
+def test_rows_are_surely_what_they_were_unless_one_is_closer_to_another(
+    after: list[Voyage], sure: bool
+) -> None:
+    columns = ("port", "days")
+    table = Compared(name="voyages", columns=columns, key="voyage", numbered=True)
+    was, now = (
+        [dict(zip(columns, row, strict=True)) for row in rows]
+        for rows in ([("Leith", 3), ("Leith", 5)], after)
+    )
+
+    assert (matched(table, was, now).unsure == (frozenset(), frozenset())) is sure
+
+
+def test_two_rows_that_changed_places_and_were_changed_are_neither_of_them_sure() -> None:
+    versions = [voyages(LEITH, HULL), voyages(("Hull", 6), ("Leith", 4)), voyages(("Hull", 6))]
+
+    with pytest.raises(UnknownPolicyError):
+        sailed(versions, 2)
+    assert sailed(versions, 1, 2) == [("Hull", 6)]
+
+
 @pytest.mark.parametrize(
     ("became", "sure"),
     [

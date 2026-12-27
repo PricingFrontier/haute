@@ -13,6 +13,7 @@ import type { PricedQuote } from "../api/workbench"
 import { answer, watch } from "../utils/answers"
 import { canonicalJson } from "../utils/canonicalJson"
 import { appSetColumns, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
+import type { ShownPrice } from "../utils/quoteChecks"
 import { transactionType } from "../utils/quoteIdentity"
 import { pricingBasis, type SampleRow } from "../utils/workbenchForm"
 import useDataEpochStore from "./useDataEpochStore"
@@ -84,10 +85,10 @@ export type Pricer = (form: FormSpec) => Promise<PricedQuote>
  * the underwriter app's, through its own route, which the Preview store's quote is priced
  * through.
  */
-export type QuotePricer = (form: FormSpec, quote: Record<string, SampleRow[]>) => Promise<PricedQuote>
+export type QuotePricer = (form: FormSpec, quote: Record<string, SampleRow[]>) => Promise<ShownPrice>
 
 /** A priced sample, with the basis (the schema and the sample) it was priced for. */
-export interface SamplePrice extends PricedQuote {
+export interface SamplePrice extends ShownPrice {
   basis: string
 }
 

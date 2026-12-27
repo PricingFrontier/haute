@@ -80,6 +80,7 @@ The sample is priced live. There is no **Price** to press.
 - Every output column shows its value. A Collection shows its table's one row. In a Table, each grid row shows the row of the answer that has the same key. Values are dimmed while a newer answer is on its way, and every Chart plots the sample with the prices it gave.
 - A Table of output columns alone, such as a premium by peril, shows a row for each row of the answer, as a Chart of them does. Until it is priced (or while its table has nothing connected) it shows its starting rows of dashes.
 - A sample with nothing typed isn't priced, and its outputs show dashes.
+- An answer with more than 10,000 rows in a table isn't shown: the toolbar says pricing failed, and names the table.
 - A table's outputs with nothing connected, or an output the pipeline doesn't fill, are priced all the same and show dashes ([Workbench Output](../building-models/nodes/workbench-output.md#filling-the-tables)).
 
 Once anything is typed, a cell that breaks its column's rules is outlined, and names the problem when you hover.
@@ -113,7 +114,7 @@ The quote as it was priced becomes the policy being changed. The button you pres
 | | What you can type |
 |---|---|
 | **MTA** | Everything but the inception date, the expiry date and the quote's name |
-| **Cancel policy** | What is in the panel: its date, its reason and what it refunds |
+| **Cancel policy** | What is in the panel, its date, its reason and what it refunds, and any [columns you added to `transaction_details`](schema.md#columns-of-your-own) |
 
 - Press **Cancel policy** on a priced MTA to cancel the policy as the MTA left it. A cancellation can't be changed.
 - The sample holds one MTA at a time. To see what one charges after another, make them in the app.

@@ -190,11 +190,11 @@ Each asks for a reason, which the quote and its **History** show. The quote leav
 
 The renewal is a quote like any other: price it, save it, mark it final and bind it. Each term has its own bound quote, MTAs and cancellations, and you can still make an MTA of a term once the next is bound.
 
-- A renewal that keeps the reference can be bound once the term before it has a bound quote. Its inception date can't be before the day that term ends: its expiry, or its cancellation's date.
+- A renewal that keeps the reference can be bound once the term before it has a bound quote. It must start after that term's [last day of cover](schema.md#when-cover-ends) or, if that term was cancelled, on or after the date it was cancelled from.
 - You can make several options of a renewal, by renewing again or with **Create alternative**. Once one of them is bound, renew that one.
 - A renewal starts from the policy as it stands when you press **Renew**. An MTA actioned after that isn't in it, and the app doesn't say so: before you bind the renewal, type the change into it too, or renew again from the MTA.
 - The Quotes page lists the policy by the term it is in, and moves on to the renewal the day it begins.
-- **To extend a policy,** renew it under its own reference from the day after its [last day of cover](schema.md#when-cover-ends), for the extra days, and check that the premium is for those days alone. A bound policy's own dates can't be changed.
+- **To extend a policy,** renew it under its own reference from the day after its [last day of cover](schema.md#when-cover-ends), for the extra days, and check that the premium is for those days alone. Its own dates change only by [amending](#amending-a-quote) it, to put right dates keyed wrongly.
 - A renewal under a new reference is linked both ways: **Renewed to** on the old policy's page and **Renewed from** on the new one's.
 - **is_renewal** is ticked on every quote made with **Renew**, and on any option or change made from it. It can't be unticked.
 

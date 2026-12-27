@@ -14,14 +14,14 @@
  * pipeline prices, as the fee is on a new quote, which the pipeline fills there. An MTA and a
  * cancellation have checks of their own, made whatever the sheets hide: that its effective date,
  * an MTA's rates and a cancellation's reason hold a value, that the date is a day the policy
- * covers, that the premium it charges is known, and a cancellation's fee, and that a
- * premium typed over has its reason. The rules of an input either takes from the version it
+ * covers, but on a cancellation from inception, which is dated by its policy, that the premium it
+ * charges is known, and a cancellation's fee, and that a premium typed over has its reason. The rules of an input either takes from the version it
  * changes are not checked, and none of a cancellation's outputs is, as no pipeline runs on one.
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import type { ChargedAmounts } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
-import { ENTRY_DETAILS, hasInputs, isOutputColumn, lastDay, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, lastDay, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
 import { amountCharged, chargedAmounts, FEE_CHARGED, FULL_TERM_PREMIUM, isMoney, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES, roundedAmount } from "./transactionDetails"
 import { dayText } from "./isoDate"
@@ -151,6 +151,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
   const hidden = sheetVisibility(form, values).hidden
   const type = transactionType(values)
   const period = changePeriod(form, values[QUOTE_DETAILS_NAME]?.[0] ?? {})
+  const undated = fromInception(entryDetails(values))
   const rows = withPresetRows(form.schema, values)
   // The tables as a request holds them, the columns the sheets hide left out: a value typed
   // into a hidden column is stored nowhere, so it makes no row and fills none.
@@ -181,9 +182,11 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
       for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, priced: row })
     }
     const row = typed[0] ?? {}
+    // From inception, a cancellation is dated the day its policy begins, whatever days that covers.
+    const dated: Record<string, readonly CheckKind[]> = undated ? { [ENTRY_DETAILS.effective_date]: ["required"] } : {}
     // The reason is asked for once a change's premium is typed over.
     const reason: Record<string, readonly CheckKind[]> = type !== "quote" && cellText(row, PREMIUM_OVERRIDE) !== null ? { [OVERRIDE_REASON]: ["required"] } : {}
-    const own: Readonly<Record<string, readonly CheckKind[]>> = isTransaction(table) ? { ...CHANGE_CHECKS[type], ...reason } : {}
+    const own: Readonly<Record<string, readonly CheckKind[]>> = isTransaction(table) ? { ...CHANGE_CHECKS[type], ...dated, ...reason } : {}
     // What an MTA without its premium charges is not worked out for want of it, which is asked for alone.
     const unpriced = type === "mta" && !pricedPasses("required", held[0]?.priced?.[FULL_TERM_PREMIUM])
     for (const column of tableColumns(table)) {
@@ -204,6 +207,33 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
     }
   }
   return checks
+}
+
+/** Whether `a` and `b` are of one rule of one column. */
+const sameRule = (a: QuoteCheck, b: QuoteCheck): boolean => a.kind === b.kind && a.table === b.table && a.column === b.column
+
+/** Each check `after` fails that `before` does not, of the rows that fail it there alone (`_broken` in `src/haute/_quote_store/_amend_check.py`). */
+export const newlyFailing = (before: readonly QuoteCheck[], after: readonly QuoteCheck[]): QuoteCheck[] =>
+  after.flatMap((check) => {
+    if (check.passed) return []
+    const was = before.find((each) => sameRule(each, check))
+    if (was === undefined || was.passed) return [check]
+    const rows = check.rows.filter((row) => !was.rows.includes(row))
+    return rows.length === 0 ? [] : [{ ...check, rows }]
+  })
+
+/** A price as the sheets show it. One an amendment leaves as it is was worked out before what is typed, so it carries the checks that breaks (`breaks`), which its own outputs pass. */
+export interface ShownPrice extends PricedQuote {
+  breaks?: readonly QuoteCheck[]
+}
+
+/** Every check of `form` on the `values` on the sheets and the `price` they show, those it says are broken failing. */
+export function shownChecks(form: FormSpec, values: RowsByTable, price: ShownPrice | null): QuoteCheck[] {
+  const breaks = price?.breaks ?? []
+  return quoteChecks(form, values, checkedPrice(price)).map((check) => {
+    const broken = breaks.find((each) => sameRule(each, check))
+    return broken === undefined ? check : { ...check, passed: false, rows: [...new Set([...check.rows, ...broken.rows])] }
+  })
 }
 
 /** A range's bound as its column shows a number. */

@@ -946,7 +946,7 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
         **{"reference": "Q-000001", "title": "Fleet", "insured": "Acme", "broker": None},
         **{"inception_date": "2026-11-01", "status": "draft", "archived": False},
         **{"cancelled_from": None, "renews_on": None, "saved_at": mine["saved_at"], "term": 1},
-        "cancelled_from_inception": False,
+        **{"cancelled_from_inception": False, "version": mine["version"]},
         "in_progress": [
             {
                 **{"option": 1, "term": 1, "kind": "quote", "stage": "draft"},
@@ -1193,19 +1193,23 @@ def test_a_reference_archived_and_restored_whole_through_the_routes(page: Page) 
     def archived() -> list[bool]:
         return [entry["archived"] for entry in page.client.get(of, headers=ANA).json()["entries"]]
 
+    drafts = page.client.get("/api/app/policies", params={"status": "draft"}, headers=ANA)
+    [row] = drafts.json()["policies"]
+    as_listed = {"version": row["version"]}
     # One of them held by another to edit keeps the whole of it.
     assert page.client.post(f"{beside}/edit", json=session, headers=JO).status_code == 200
-    held = post("archive")
+    held = post("archive", body=as_listed)
     assert (held.status_code, held.json()["detail"]["error_code"]) == (409, "quote_being_edited")
     assert archived() == [False, False]
 
     page.client.post(f"{beside}/edit/release", json=session, headers=JO)
 
-    put_by = post("archive")
+    assert post("archive").status_code == 422
+    put_by = post("archive", body=as_listed)
     assert put_by.status_code == 200, put_by.text
     assert [entry["option"] for entry in put_by.json()["entries"]] == [1, 2]
     assert archived() == [True, True]
-    again = post("archive")
+    again = post("archive", body=as_listed)
     assert (again.status_code, again.json()["detail"]["error_code"]) == (409, "quote_locked")
 
     back = post("restore", body=put_by.json())
@@ -1214,7 +1218,11 @@ def test_a_reference_archived_and_restored_whole_through_the_routes(page: Page) 
     twice = post("restore", body=put_by.json())
     assert (twice.status_code, twice.json()["detail"]["error_code"]) == (409, "stale_quote")
     assert post("restore", body={"entries": []}).status_code == 422
-    missing = page.client.post("/api/app/policies/none/archive", headers=ANA)
+    # What the list showed before is not what it shows now.
+    stale = post("archive", body=as_listed)
+    assert (stale.status_code, stale.json()["detail"]["error_code"]) == (409, "stale_quote")
+    assert archived() == [False, False]
+    missing = page.client.post("/api/app/policies/none/archive", json=as_listed, headers=ANA)
     assert missing.status_code == 404
 
 

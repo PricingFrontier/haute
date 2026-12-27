@@ -94,7 +94,7 @@ Before you start, check whether the release came with a type or key change in th
 **Quotes saved while the wrong release ran keep the prices it gave them.**
 
 - A draft is priced again by the earlier release when it is next opened to edit, and must be saved again before it can be marked final.
-- A final quote keeps its price until someone reopens it.
+- A final quote keeps its price until someone reopens it, or [amends](../building-the-workbench/underwriter-app.md#amending-a-quote) it in a way that changes the premium.
 - A bound quote keeps its price. If it was bound at a wrong one, **Undo bind** and **Reopen** take it back to a draft.
 - An actioned MTA or cancellation keeps its price. If it was actioned at a wrong one, **Undo action** takes it back, and it is priced again when it is next opened to edit.
 

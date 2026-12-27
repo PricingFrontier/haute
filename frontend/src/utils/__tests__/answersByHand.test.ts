@@ -69,6 +69,10 @@ export const NOT_STATE: Record<string, string> = {
     "keeps the canvas as one object while its nodes and edges are the same, so readers can compare it",
   "frontend/src/types/pipelineDocument.ts::loadEditorDocumentValidators":
     "loads the editor document's generated validators once and keeps the module",
+  "frontend/src/utils/sheetVisibility.ts::sheetVisibility":
+    "keeps what a form's sheets show for some values, so reading it again gives the same",
+  "frontend/src/utils/sheetVisibility.ts::unsentColumns":
+    "keeps the columns of a schema no request holds, so reading them again gives the same",
 }
 
 type Finding = { line: number; scope: string; text: string }
