@@ -46,7 +46,7 @@
 | `src/haute/_parent_watch.py` | Workers that end with their server: the worker-isolation spawn helper records the server's pid in the environment variable named by `PARENT_PID_ENV` for every spawn, and each worker entrypoint (one-shot isolated, job protocol, warm pool, dedicated) calls `exit_with_parent`, whose daemon thread waits on the parent *process* (Windows process handle, Linux pidfd, else a `getppid` poll) and exits the worker when it is gone. |
 | `src/haute/_memory_errors.py` | `memory_error_in`: the memory error behind any chain of translated exceptions, so running out of memory is never recorded as something else: a memory error, or one standing for (and caused by) an allocation the operating system refused, an OS error for no memory (ENOMEM) or Windows' commit limit, or a Polars or PyArrow error carrying the operating system's refusal ("Cannot allocate memory (os error 12)"). A Haute error or a user's own exception that mentions memory is none. |
 | `src/haute/_interactive_workers.py` | Warm, killable spawn-worker pool for interactive preview and trace execution (and the optimiser input estimate): validates process/thread mode, resolves the per-worker Polars thread cap (`resolve_interactive_polars_threads()`), runs affinity-bound serialisable jobs, supervises readiness, timeout, cancellation and RSS limits, and replaces failed workers without leaking stale results. |
-| `src/haute/_process_memory.py` | The one process-memory probe, read through psutil on every platform: this process's resident, private (Windows commit) and virtual bytes and thread count, another process's resident bytes, and liveness. A figure the operating system will not give is unobservable (no value), never zero. The execution context, worker supervision, the native caps' baselines and the modelling memory log all read it. |
+| `src/haute/_process_memory.py` | The one process-memory probe, read through psutil on every platform: this process's resident, private (Windows commit) and virtual bytes and thread count, another process's resident bytes, and liveness. A figure the operating system will not give is unobservable (no value), never zero. It keeps one handle on this process, by its id, as a run reads its memory at every step. The execution context, worker supervision, the native caps' baselines and the modelling memory log all read it. |
 
 ## Key types and data structures
 
@@ -1179,7 +1179,9 @@ chunk-proven operation on a frame-derived receiver, returning a `ChunkLocalDecis
 Lazy execution's write recipe (`_execute_lazy.py`) asks it whether a single-input Polars
 node may be written `input_sliced` (its function applied to each row slice of its input);
 an ineligible decision is logged (`write_recipe_refused`) and the node is written natively.
-Trace correlation asks it whether a code edge is row-aligned. `classify_row_local_expression`
+Trace correlation asks it whether a code edge is row-aligned. It reads nothing but the code,
+the frame names and the selector aliases, the registry being fixed at import, so its decision
+is memoised per process by them (`_chunk_local_decision`). `classify_row_local_expression`
 runs the same walk in row-semantics mode for the expression parser's single-row values. No
 caller plans, sizes, or runs chunks: there is no chunk planner, runner, capability registry,
 or chunked map-reduce profile.
@@ -2087,7 +2089,9 @@ present a structural or schema result as execution evidence.
   single-input Polars node whose static lineage fails only with `selector_schema_unknown` or
   `selector_dtypes_unknown`, `_runtime_lineage_demands` resolves the demand from the input
   frame's runtime names and dtypes, projects the input, and records a runtime-inferred
-  edge demand through `with_runtime_inferred_streaming_edges`. The cardinality analysis
+  edge demand through `with_runtime_inferred_streaming_edges`. The walk records every demand
+  it infers on the run's diagnostic at once, when it ends or fails
+  (`_Walk._refine_strategy`): nothing reads the diagnostic before then. The cardinality analysis
   accepts selector-bearing outputs without their names and treats `nth`, `first`, and
   `last` as row-count-safe.
 - **Unsupported syntax stays visible.** Non-literal selectors/keys, dataframe-dependent
@@ -2863,7 +2867,9 @@ present a structural or schema result as execution evidence.
   snapshot seams make the state deterministic.
 - **Version-1 strategy diagnostics are strictly bounded.** Boundary/reason collections
   retain at most 32 entries, provenance at most 128, and remediation/messages at most
-  512 characters with deterministic truncation. Missing/malformed required fields,
+  512 characters with deterministic truncation: entries are ordered by what names them, and
+  those named alike by their content, and only what is retained is checked to be
+  serialisable, as a plan can explain hundreds of columns. Missing/malformed required fields,
   unknown version-1 enums, and higher schema versions are invalid; callers may ignore
   only additive fields within version 1. When a plan contains more than one kind of
   boundary, `blocking_node_id` and `blocking_operator` identify the first boundary of
@@ -2940,7 +2946,7 @@ present a structural or schema result as execution evidence.
   states that the run continued under its full envelope because the estimate was
   unavailable, repeats the proof gap, and asks for readable source metadata or a
   provable rewrite of the blocking operator. The lazy executor's runtime projection
-  rebuilds pass the previous `full-width-conservative` strategy, reason, and
+  rebuild passes the previous `full-width-conservative` strategy, reason, and
   remediation through unchanged; every other strategy is re-derived from the refined
   plan as before. Estimate calibration ignores conservative runs because they carry
   no estimate. Without an active backend the unavailable estimate is the typed

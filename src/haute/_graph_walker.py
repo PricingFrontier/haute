@@ -531,7 +531,6 @@ class _Walk:
         self.output_columns: dict[str, _SchemaItems] = {}
         self.frame_columns: dict[tuple[str, str], _SchemaItems] = {}
         self.runtime_demands: dict[projection_planner.ProjectionEdgeKey, frozenset[str]] = {}
-        self.runtime_resolved: set[str] = set()
         # What a measuring walk reports.
         self.measurements: dict[str, NodeMeasurement] = {}
         self.attributed: dict[str, AttributedFailure] = {}
@@ -582,11 +581,15 @@ class _Walk:
         self._init_walk_state()
         self._bind_plan_sources()
         self._start_step_progress()
-        with self.captures.budget_check():
-            for node_id in self.run_order:
-                self._walk_node(node_id)
-                if node_id in self.held:
-                    self._hold(node_id)
+        try:
+            with self.captures.budget_check():
+                for node_id in self.run_order:
+                    self._walk_node(node_id)
+                    if node_id in self.held:
+                        self._hold(node_id)
+        finally:
+            # A run that fails reports the demands it had proven by then.
+            self._refine_strategy()
         if self.display:
             self._replan_target_preview()
         return self._result()
@@ -1378,7 +1381,7 @@ class _Walk:
         boundary: NodeBoundary,
         inputs: Sequence[_Frame],
     ) -> dict[projection_planner.ProjectionEdgeKey, set[str]]:
-        """Demands only the parents' built schemas prove, folded into the strategy."""
+        """Demands only the parents' built schemas prove."""
         demands = _runtime_lineage_demands(
             boundary.node,
             boundary.incoming_edges,
@@ -1389,24 +1392,24 @@ class _Walk:
             self.graph.submodels,
             self.selector_aliases,
         )
-        if demands and self.context is not None and self.strategy is not None:
-            self._refine_strategy(self.strategy, demands)
+        self.runtime_demands.update((key, frozenset(columns)) for key, columns in demands.items())
         return demands
 
-    def _refine_strategy(
-        self,
-        previous: projection_planner.ExecutionStrategyResult,
-        demands: Mapping[projection_planner.ProjectionEdgeKey, set[str]],
-    ) -> None:
-        """Record runtime-proven edge demands on the execution's strategy diagnostic."""
-        assert self.context is not None
-        resolved = _runtime_projectable_source_ids(demands, self.node_map)
-        self.runtime_demands.update((key, frozenset(columns)) for key, columns in demands.items())
-        self.runtime_resolved.update(resolved)
+    def _refine_strategy(self) -> None:
+        """Record the edge demands the walk proved on the execution's strategy diagnostic.
+
+        Once, for all of them: an edge's demand is proven once, and nothing reads the
+        diagnostic while the walk runs.
+        """
+        previous = self.strategy
+        if not self.runtime_demands or self.context is None or previous is None:
+            return
         refined_plan = projection_planner.with_runtime_inferred_streaming_edges(
             previous.projection_plan,
-            demands_by_edge=demands,
-            resolved_parent_ids=resolved,
+            demands_by_edge=self.runtime_demands,
+            resolved_parent_ids=_runtime_projectable_source_ids(
+                self.runtime_demands, self.node_map
+            ),
             relevant_edges=self.graph_plan.relevant_edges,
         )
         diagnostic = previous.diagnostic
@@ -2315,7 +2318,9 @@ class _Walk:
                 if key[0] not in self.errors
             },
             runtime_edge_demands=self.runtime_demands,
-            runtime_resolved_parent_ids=self.runtime_resolved,
+            runtime_resolved_parent_ids=_runtime_projectable_source_ids(
+                self.runtime_demands, self.node_map
+            ),
             profile=context.profile,
             seeded_node_ids=frozenset(self.seed_frames),
         )

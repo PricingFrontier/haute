@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import itertools
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -184,13 +185,26 @@ def _bounded_item_primary_key(item: Mapping[str, Any], kind: str) -> tuple[Any, 
 
 
 def _bounded_item(item: Mapping[str, Any]) -> Mapping[str, Any]:
+    """*item* with its texts cut to the limit."""
     copied = dict(item)
     for field_name in ("message", "remediation"):
         value = copied.get(field_name)
         if isinstance(value, str):
             copied[field_name] = value[:_DIAGNOSTIC_MESSAGE_LIMIT]
-    canonical_json(copied)
     return MappingProxyType(copied)
+
+
+def _ordered_items(items: Iterable[Mapping[str, Any]], kind: str) -> list[Mapping[str, Any]]:
+    """*items* cut to the limit, in the order of what names each, those alike by their content."""
+
+    def named(item: Mapping[str, Any]) -> tuple[Any, ...]:
+        return _bounded_item_primary_key(item, kind)
+
+    ordered: list[Mapping[str, Any]] = []
+    for _name, group in itertools.groupby(sorted(items, key=named), key=named):
+        alike = [_bounded_item(item) for item in group]
+        ordered += sorted(alike, key=canonical_json) if len(alike) > 1 else alike
+    return ordered
 
 
 @dataclass(frozen=True)
@@ -202,6 +216,8 @@ class BoundedDiagnosticCollection:
     items: tuple[Mapping[str, Any], ...]
 
     def __post_init__(self) -> None:
+        for item in self.items:
+            canonical_json(item)  # Refuses what a payload could not carry.
         if self.state is DiagnosticDetailState.UNAVAILABLE:
             if self.total_count is not None or self.items:
                 raise ValueError("an unavailable collection has null count and no items")
@@ -240,19 +256,13 @@ class BoundedDiagnosticCollection:
             raise ValueError("diagnostic collection cap must be a non-negative integer")
         if retain_one_by is not None and (not isinstance(retain_one_by, str) or not retain_one_by):
             raise ValueError("retain_one_by must be a non-empty field name")
-        copied = [_bounded_item(item) for item in items]
-        copied.sort(
-            key=lambda item: (
-                _bounded_item_primary_key(item, sort_key),
-                canonical_json(item),
-            )
-        )
-        total_count = len(copied)
+        ordered = _ordered_items(items, sort_key)
+        total_count = len(ordered)
         if total_count <= cap or retain_one_by is None:
-            retained = tuple(copied[:cap])
+            retained = tuple(ordered[:cap])
         else:
             representative_indexes: dict[str, int] = {}
-            for index, item in enumerate(copied):
+            for index, item in enumerate(ordered):
                 if retain_one_by not in item:
                     raise ValueError(f"diagnostic item is missing grouping field {retain_one_by!r}")
                 representative_indexes.setdefault(
@@ -270,7 +280,7 @@ class BoundedDiagnosticCollection:
                     :remaining_slots
                 ]
             )
-            retained = tuple(copied[index] for index in sorted(retained_indexes))
+            retained = tuple(ordered[index] for index in sorted(retained_indexes))
         if total_count > len(retained):
             return cls(DiagnosticDetailState.TRUNCATED, total_count, retained)
         return cls(DiagnosticDetailState.AVAILABLE, total_count, retained)

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, cast
 
 import polars as pl
 import pytest
 
+from haute import projection
 from haute._execution_context import (
     ExecutionAdmission,
     ExecutionContext,
@@ -31,6 +33,11 @@ from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from haute.deploy._scorer import admit_deploy_execution
 from haute.errors import ContractMismatchError, SnapshotPlanInputsChangedError
 from haute.executor import _build_node_fn, _compile_preamble
+from haute.projection import (
+    RUNTIME_INFERRED_STREAMING_RULE_NAME,
+    ExecutionStrategyResult,
+    ProjectionEdgeKey,
+)
 from tests._project import use_project
 from tests.test_snapshot_seeding import _context, _identity, _staging_dirs
 
@@ -153,6 +160,82 @@ def test_a_walk_result_needs_only_its_frames() -> None:
     result = WalkResult(frames={})
 
     assert (result.order, result.write_recipes, result.unshaped_frames) == ([], {}, {})
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["the-run-ends", "the-run-fails"])
+def test_what_a_runs_joins_prove_is_recorded_once_however_it_ends(
+    haute_scratch: Path, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    # What each join reads of its inputs is known only from their schemas, once built.
+    graph = PipelineGraph(
+        nodes=[
+            _source(haute_scratch, "quotes", pl.DataFrame({"k": [1], "a": [10], "a_unread": [0]})),
+            _source(haute_scratch, "areas", pl.DataFrame({"k": [1], "b": [20], "b_unread": [0]})),
+            _source(haute_scratch, "claims", pl.DataFrame({"k": [1], "c": [30], "c_unread": [0]})),
+            _node("placed", NodeType.POLARS, code="df = quotes.join(areas, on='k')"),
+            _node("known", NodeType.POLARS, code="df = quotes.join(claims, on='k')"),
+            _node("area", NodeType.POLARS, code="df = placed.select('k', 'a', 'b')"),
+            _node("claim", NodeType.POLARS, code="df = known.select('k', 'c')"),
+            _node("answer", NodeType.POLARS, code="df = area.join(claim, on='k')"),
+        ],
+        edges=[
+            _edge("quotes", "placed"),
+            _edge("areas", "placed"),
+            _edge("quotes", "known"),
+            _edge("claims", "known"),
+            _edge("placed", "area"),
+            _edge("known", "claim"),
+            _edge("area", "answer"),
+            _edge("claim", "answer"),
+        ],
+    )
+
+    def build_node(node: GraphNode, **kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        def refused(*_frames: pl.LazyFrame) -> pl.LazyFrame:
+            raise ZeroDivisionError
+
+        name, run, is_source = _build_node_fn(node, **kwargs)
+        return name, refused if fails and node.id == "answer" else run, is_source
+
+    planned: list[ExecutionStrategyResult] = []
+    build = projection.build_execution_strategy_result
+
+    def built(*args: Any, **kwargs: Any) -> ExecutionStrategyResult:
+        planned.append(build(*args, **kwargs))
+        return planned[-1]
+
+    monkeypatch.setattr(projection, "build_execution_strategy_result", built)
+    context = admit_deploy_execution(operation="price", row_count=2)
+
+    try:
+        with pytest.raises(ZeroDivisionError) if fails else nullcontext():
+            walk_graph(
+                graph,
+                build_node,
+                policy=CollectPolicy.sink(),
+                preamble_ns={},
+                execution_context=context,
+            )
+    finally:
+        context.release_admission()
+
+    assert len(planned) == 1
+    assert context.projection_plan is planned[0]
+    plan = planned[0].projection_plan
+    proven = {
+        (edge.source, edge.target): plan.edge_demands[ProjectionEdgeKey.from_edge(edge)]
+        for edge in graph.edges
+        if plan.diagnostics.edge_reasons[ProjectionEdgeKey.from_edge(edge)].rule
+        == RUNTIME_INFERRED_STREAMING_RULE_NAME
+    }
+    assert proven == {
+        ("quotes", "placed"): {"k", "a"},
+        ("areas", "placed"): {"k", "b"},
+        ("quotes", "known"): {"k"},
+        ("claims", "known"): {"k", "c"},
+    }
+    # Both joins read the quotes, which need what the two read between them.
+    assert plan.needed_by_node["quotes"] == {"k", "a"}
 
 
 # ---------------------------------------------------------------------------

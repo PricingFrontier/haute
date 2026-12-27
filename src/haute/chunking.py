@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from types import MappingProxyType
 
 from haute._column_lineage import SELECT_METHODS, column_free_select_argument
@@ -370,6 +371,16 @@ def classify_chunk_local_polars_code(
     recognises it, and every rejection carries a closed reason, the blocking
     operator, and a 1-based source location.
     """
+    if not isinstance(code, str):
+        code = ""
+    return _chunk_local_decision(code, frozenset(frame_names or ()), frozenset(selector_aliases))
+
+
+@lru_cache(maxsize=512)
+def _chunk_local_decision(
+    code: str, frame_names: frozenset[str], selector_aliases: frozenset[str]
+) -> ChunkLocalDecision:
+    """The decision, memoised per process by all it reads (specs/execution-engine)."""
     return _classify_row_local(
         code,
         frame_names=frame_names,
@@ -400,15 +411,15 @@ def classify_row_local_expression(
 
 
 def _classify_row_local(
-    code: object,
+    code: str,
     *,
-    frame_names: Iterable[str] | None,
+    frame_names: Iterable[str],
     selector_aliases: frozenset[str],
     admission: _RowLocalAdmission,
 ) -> ChunkLocalDecision:
-    if not isinstance(code, str) or not code.strip():
+    if not code.strip():
         return ChunkLocalDecision(eligible=True, reason="empty_code")
-    allowed_frames = {name for name in (frame_names or ()) if name}
+    allowed_frames = {name for name in frame_names if name}
     if not allowed_frames:
         return ChunkLocalDecision(eligible=False, reason="no_frame_names")
     try:

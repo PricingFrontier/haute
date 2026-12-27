@@ -447,6 +447,19 @@ def test_chunk_classifier_defensive_helpers_preserve_their_contracts() -> None:
     assert classify_chunk_local_polars_code("df = df", frame_names=()).reason == "no_frame_names"
 
 
+def test_code_is_classified_once_for_what_the_decision_reads() -> None:
+    code = "df = left.select(cs.numeric())"
+    chosen = {"frame_names": ["left", "right"], "selector_aliases": frozenset({"cs"})}
+
+    decision = classify_chunk_local_polars_code(code, **chosen)
+
+    again = {**chosen, "frame_names": ("right", "left")}
+    assert classify_chunk_local_polars_code(code, **again) is decision
+    # Another frame's name, or no selector's, is another question.
+    for other in ({**chosen, "frame_names": ("right",)}, {"frame_names": ("left", "right")}):
+        assert classify_chunk_local_polars_code(code, **other) is not decision
+
+
 def test_chunk_local_polars_guard_accepts_row_local_and_rejects_global() -> None:
     assert is_chunk_local_polars_code(
         "df = source.with_columns(y=pl.col('x') * 2).filter(pl.col('x') > 0)",

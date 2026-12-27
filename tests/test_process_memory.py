@@ -1,12 +1,23 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from collections.abc import Iterator
+from types import SimpleNamespace
 
 import psutil
 import pytest
 
 import haute._process_memory as memory_mod
+
+
+@pytest.fixture(autouse=True)
+def _asked_afresh() -> Iterator[None]:
+    """Each test asks psutil for this process, and leaves no stand-in behind."""
+    memory_mod._own_process.cache_clear()
+    yield
+    memory_mod._own_process.cache_clear()
 
 
 def test_current_process_readings_are_real_and_positive() -> None:
@@ -101,9 +112,22 @@ def _fake_psutil_process(
     return asked
 
 
-def test_each_reading_comes_from_its_own_memory_field(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
+def test_this_process_is_asked_for_once_and_again_after_a_fork(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = _fake_psutil_process(monkeypatch, SimpleNamespace(rss=11, vms=22, private=33))
 
+    for _ in range(3):
+        memory_mod.current_process_rss_bytes()
+    memory_mod.current_process_thread_count()
+    assert asked == [os.getpid()]
+
+    monkeypatch.setattr(memory_mod, "os", SimpleNamespace(getpid=lambda: 77))
+    memory_mod.current_process_rss_bytes()
+    assert asked == [os.getpid(), 77]
+
+
+def test_each_reading_comes_from_its_own_memory_field(monkeypatch: pytest.MonkeyPatch) -> None:
     asked = _fake_psutil_process(monkeypatch, SimpleNamespace(rss=11, vms=22, private=33))
     monkeypatch.setattr(memory_mod.sys, "platform", "win32")
 
@@ -116,8 +140,6 @@ def test_each_reading_comes_from_its_own_memory_field(monkeypatch: pytest.Monkey
 
 
 def test_private_bytes_are_windows_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
-
     asked = _fake_psutil_process(monkeypatch, SimpleNamespace(rss=11, vms=22, private=33))
     monkeypatch.setattr(memory_mod.sys, "platform", "linux")
 
@@ -129,8 +151,6 @@ def test_private_bytes_are_windows_only(monkeypatch: pytest.MonkeyPatch) -> None
 def test_a_missing_or_invalid_memory_field_is_unobservable(
     monkeypatch: pytest.MonkeyPatch, value: object
 ) -> None:
-    from types import SimpleNamespace
-
     fields = {"vms": 22} if value is None else {"rss": value, "vms": 22}
     _fake_psutil_process(monkeypatch, SimpleNamespace(**fields))
 

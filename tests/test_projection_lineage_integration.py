@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 
 from haute._contracts import Contract
@@ -410,6 +412,29 @@ def test_bounded_diagnostics_retain_every_group_then_fill_capacity() -> None:
     assert collection.total_count == 4
     assert len(collection.items) == 3
     assert {item["node_id"] for item in collection.items} == {"first", "second"}
+
+
+def test_bounded_diagnostics_named_alike_are_ordered_by_their_content() -> None:
+    items = [
+        {"node_id": "first", "reason_code": "a", "message": "z"},
+        {"node_id": "second", "reason_code": "a", "message": "x"},
+        {"node_id": "second", "reason_code": "a", "message": "y"},
+    ]
+
+    for given in itertools.permutations(items):
+        collection = BoundedDiagnosticCollection.from_items(given, cap=2, sort_key="reasons")
+
+        assert collection.total_count == 3
+        assert [item["message"] for item in collection.items] == ["z", "x"]
+
+
+def test_bounded_diagnostics_refuse_what_a_payload_could_not_carry() -> None:
+    item = {"node_id": "first", "reason_code": "a", "remediation": "r" * 600, "at": object()}
+
+    with pytest.raises(TypeError, match="object"):
+        BoundedDiagnosticCollection.from_items([item], cap=1, sort_key="reasons")
+    with pytest.raises(TypeError, match="object"):
+        BoundedDiagnosticCollection.available([item])
 
 
 def test_edge_identity_mapping_accepts_only_complete_edge_keys() -> None:

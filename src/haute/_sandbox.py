@@ -27,6 +27,7 @@ import sys
 import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 from types import CodeType
 from typing import Any
@@ -196,6 +197,12 @@ def compile_project_code(code: str, *, filename: str) -> CodeType:
     ``get_type_hints`` call in node code sees the annotations Python gives a
     module that does not ask for postponement.
     """
+    return _compiled(code, filename)
+
+
+@lru_cache(maxsize=1024)
+def _compiled(code: str, filename: str) -> CodeType:
+    """*code* compiled, kept by its text: every run of a node compiles the same."""
     return compile(code, filename, "exec", dont_inherit=True)
 
 

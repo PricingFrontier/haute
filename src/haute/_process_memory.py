@@ -7,7 +7,9 @@ never zero.
 
 from __future__ import annotations
 
+import os
 import sys
+from functools import lru_cache
 
 import psutil
 
@@ -18,10 +20,18 @@ def _validated_pid(pid: int) -> int:
     return pid
 
 
+@lru_cache(maxsize=1)
+def _own_process(pid: int) -> psutil.Process:
+    """The handle on this process, whose id is *pid*: a run reads it at every step, and a
+    fork has another id."""
+    return psutil.Process(pid)
+
+
 def _memory_field_bytes(pid: int | None, field: str) -> int | None:
     """One ``memory_info()`` field of *pid* (this process when ``None``)."""
     try:
-        memory = (psutil.Process() if pid is None else psutil.Process(pid)).memory_info()
+        process = _own_process(os.getpid()) if pid is None else psutil.Process(pid)
+        memory = process.memory_info()
     except (psutil.Error, OSError):
         return None
     value = getattr(memory, field, None)
@@ -50,7 +60,7 @@ def current_process_virtual_bytes() -> int | None:
 def current_process_thread_count() -> int | None:
     """Return this process's OS thread count, or ``None``."""
     try:
-        return int(psutil.Process().num_threads())
+        return int(_own_process(os.getpid()).num_threads())
     except (psutil.Error, OSError):
         return None
 
