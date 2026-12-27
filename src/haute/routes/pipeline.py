@@ -869,16 +869,24 @@ _Result = TypeVar("_Result")
 
 
 class _InteractiveRun:
-    """One preview, trace, OUTPUT dry run or free-code resolution.
+    """One preview, trace, OUTPUT dry run, free-code resolution or pricing of a sample.
 
     It holds the run's cancellation token and the admission its work takes when it
     starts, given back when the request settles or, for a thread the response stopped
-    waiting for, when that thread ends.
+    waiting for, when that thread ends. *one_quote* says its work is a request of one
+    quote, which keeps its frames in memory whatever the project's previews do.
     """
 
-    def __init__(self, operation: str, token: ExecutionCancellationToken | None = None) -> None:
+    def __init__(
+        self,
+        operation: str,
+        token: ExecutionCancellationToken | None = None,
+        *,
+        one_quote: bool = False,
+    ) -> None:
         self.operation = operation
         self.token = token if token is not None else ExecutionCancellationToken()
+        self._one_quote = one_quote
         # Until it starts, a request queued for a work slot holds nothing.
         self.started = False
         self._context: ExecutionContext | None = None
@@ -889,6 +897,7 @@ class _InteractiveRun:
             operation=self.operation,
             profile=ExecutionProfile.PREVIEW_EAGER,
             cancellation_token=self.token,
+            one_quote=self._one_quote,
         )
         return self._context
 

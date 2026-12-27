@@ -131,14 +131,11 @@ export function keyCollisions(table: SchemaTable): string[] {
 }
 
 /**
- * Whether an answer's value is one the quote store keeps (`holds_output`): neither null nor
- * a number that is not finite, which a JSON answer holds as the sentinel the server's
- * `to_json_safe` writes for it (`{"__haute_type__": "non_finite_float", "value": "nan"}`).
+ * Whether an answer's value is one the quote store keeps (`holds_output`): an answer leaves
+ * out an output with no value and one that is no finite number.
  */
 export function holdsOutput(value: unknown): boolean {
-  if (value === null || value === undefined) return false
-  if (typeof value === "number") return Number.isFinite(value)
-  return !(typeof value === "object" && (value as Record<string, unknown>).__haute_type__ === "non_finite_float")
+  return value !== null && value !== undefined
 }
 
 /**

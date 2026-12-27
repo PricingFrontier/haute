@@ -1,6 +1,7 @@
 """Preview's pricing of the sample (specs/workbench, ``POST /api/workbench/price``): a new
-quote and an MTA priced and charged on the pipeline open in the editor, a cancellation charged
-with none, and what is said of a sample or a pipeline that cannot be priced. The sums are
+quote and an MTA priced and charged on the pipeline open in the editor as the underwriter app
+prices them, a cancellation charged with none, and what is said of a sample or a pipeline that
+cannot be priced. The sums are
 ``tests/test_workbench_charge.py``'s and the requests ``tests/test_workbench_change.py``'s."""
 
 from __future__ import annotations
@@ -8,18 +9,27 @@ from __future__ import annotations
 import copy
 import threading
 from collections.abc import Iterator
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
+from haute import _model_scorer
+from haute._execution_context import ExecutionMemoryLimitExceededError
+from haute._node_snapshots import NodeSnapshotStore
 from haute._project_context import current_project
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
-from haute._workbench_form import FormSpec
+from haute._workbench_app import resolve_release
+from haute._workbench_form import CHARGE_KEY, FormSpec
+from haute._workbench_test_quotes import effective_request, price_request
+from haute.execution import execute_lazy_graph
 from haute.routes import workbench_price
 from tests._project import project_app, use_project
 from tests._workbench_helpers import form_table, tables_form, with_amounts, workbench_project
+from tests.test_run_parity import _model_file
 from tests.test_workbench_output import _write
 
 #: A vessel's owner by what the fleet is worth, and its voyages, a premium for each.
@@ -112,8 +122,8 @@ def _price(
     return (client or TestClient(project_app())).post("/api/workbench/price", json=sent)
 
 
-def _priced(form: FormSpec, graph: PipelineGraph | None = None) -> dict[str, Any]:
-    answer = _price(form, graph)
+def _priced(form: FormSpec, graph: PipelineGraph | None = None, **body: Any) -> dict[str, Any]:
+    answer = _price(form, graph, **body)
     assert answer.status_code == 200, answer.text
     body: dict[str, Any] = answer.json()
     return body
@@ -252,7 +262,7 @@ def test_a_pipeline_that_cannot_price_the_sample_says_why_and_answers_nothing_el
         pipeline(voyages=VOYAGES.replace("'row_number'", "row_number=pl.col('row_number') + 5")),
     )
 
-    # A table longer than the preview it is read from holds.
+    # A table longer than any quote's.
     cut = _priced(
         tables_form(TABLES, NEW),
         pipeline(
@@ -265,7 +275,196 @@ def test_a_pipeline_that_cannot_price_the_sample_says_why_and_answers_nothing_el
         assert (answer["sample"], answer["tables"], answer["charge"]) == ({}, {}, None)
     assert "gone" in failed["error"]
     assert "voyages" in misfit["error"]
-    assert "voyages_output answers more rows than Preview prices whole" in cut["error"]
+    assert "voyages_output answers 10,001 rows, more than the 10,000 Preview" in cut["error"]
+
+
+def _steps(*steps: GraphNode) -> PipelineGraph:
+    """The pipeline with the fleet's factor worked out in *steps*, one after another."""
+    held = pipeline()
+    return held.model_copy(
+        update={
+            "nodes": [*(node for node in held.nodes if node.id != "factor"), *steps],
+            "edges": [
+                *(edge for edge in held.edges if edge.target != "factor"),
+                GraphEdge(
+                    id="s0",
+                    source="workbench_input",
+                    target=steps[0].id,
+                    sourceHandle="fleet_input",
+                ),
+                *(
+                    GraphEdge(id=f"s{place}", source=one.id, target=next_.id)
+                    for place, (one, next_) in enumerate(pairwise(steps), 1)
+                ),
+            ],
+        }
+    )
+
+
+def _scored(model: dict[str, Any]) -> PipelineGraph:
+    """The pipeline with the fleet's factor scored by *model*, on what the fleet is worth."""
+    keys = "'quote_reference', 'quote_option'"
+    return _steps(
+        _node(
+            "aged",
+            NodeType.POLARS,
+            {"code": f"df = fleet_input.select({keys}, age=pl.col('worth') // 25)"},
+        ),
+        _node("scored", NodeType.MODEL_SCORE, model),
+        _node(
+            "factor",
+            NodeType.POLARS,
+            {"code": f"df = scored.select({keys}, factor=(pl.col('dear') * 100).cast(pl.Int64))"},
+        ),
+    )
+
+
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
+    ("factor", "why"),
+    [
+        # Refused when the step's columns are read, and only when its rows are.
+        ("df = fleet_input.select(factor=pl.col('gone'))", 'Column "gone" does not exist.'),
+        ("df = fleet_input.select(factor=pl.col('port').cast(pl.Int64))", "Leith"),
+        ("df = fleet_input.select(factor=pl.lit(1 / 0))", "division by zero"),
+    ],
+)
+def test_what_a_price_fails_on_is_said_with_the_step_it_is_in(factor: str, why: str) -> None:
+    graph = _steps(
+        _node("typed", NodeType.POLARS, {"code": factor}),
+        _node("loaded", NodeType.POLARS, {"code": "df = typed.with_columns(load=pl.lit(1))"}),
+        _node("factor", NodeType.POLARS, {"code": "df = loaded.select('factor')"}),
+    )
+
+    answer = _priced(tables_form(TABLES, NEW), graph)
+
+    assert answer["tables"] == {}
+    assert "typed: " in answer["error"] and why in answer["error"]
+
+
+@pytest.mark.in_process
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
+    "failure",
+    [
+        MemoryError("bad allocation"),
+        ExecutionMemoryLimitExceededError("price", rss_bytes=2, limit_bytes=1),
+    ],
+    ids=["native", "sampled"],
+)
+def test_a_price_past_its_memory_is_no_steps_failure_and_runs_nothing_again(
+    monkeypatch: pytest.MonkeyPatch, failure: MemoryError
+) -> None:
+    def past(*_args: Any, **_options: Any) -> None:
+        raise failure
+
+    again = Mock()
+    monkeypatch.setattr(workbench_price, "execute_lazy_graph", past)
+    monkeypatch.setattr(workbench_price, "execute_graph", again)
+
+    refused = _price(tables_form(TABLES, NEW))
+
+    assert refused.status_code == 507, refused.text
+    again.assert_not_called()
+
+
+def test_a_price_is_the_apps_own_whole_and_nothing_it_leaves_out(project: Path) -> None:
+    tables = [
+        form_table(
+            "fleet",
+            ("port", "str"),
+            ("worth", "int"),
+            outputs=[("factor", "int"), ("load", "float")],
+        ),
+        TABLES[1],
+    ]
+    # A number that is not finite, and of the voyages one with a premium, one with none and one
+    # whose premium is not finite either.
+    graph = pipeline(
+        factor="df = fleet_input.select('quote_reference', 'quote_option', "
+        "factor=pl.col('worth') // 7, load=pl.lit(1.0) / 0)",
+        voyages=VOYAGES.replace(
+            "pl.col('days') * 2.0)",
+            "pl.col('days') * 2.0).when(pl.col('days') == 30).then(pl.lit(1.0) / 0)",
+        ),
+    )
+    _write(graph, project, "main")
+    form = workbench_project(project, tables, NEW)
+    release = resolve_release(project)
+    try:
+        app = price_request(release, effective_request(form))
+    finally:
+        release.close()
+
+    answer = _priced(form, graph)
+
+    app.pop(CHARGE_KEY)
+    assert answer["tables"] == app
+    identity = {"quote_reference": "PREVIEW", "quote_option": 1}
+    assert app["fleet"] == [{**identity, "factor": 142}]
+    assert [row["row_number"] for row in app["voyages"]] == [1]
+
+
+@pytest.mark.in_process
+def test_a_price_is_one_quotes_in_memory_whatever_the_projects_previews_do(
+    project: Path, pipeline_settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pipeline_settings(in_memory=False)
+    kept: list[bool] = []
+
+    def recorded(*args: Any, **options: Any) -> Any:
+        kept.append(options["execution_context"].in_memory)
+        return execute_lazy_graph(*args, **options)
+
+    monkeypatch.setattr(workbench_price, "execute_lazy_graph", recorded)
+
+    # An MTA: itself and what it changes, then both on the other rates.
+    assert _priced(_changed())["charge"]["total"] == 480.0
+
+    assert kept == [True] * 4
+    # Nothing of it is a snapshot for a canvas preview to read.
+    assert not list(NodeSnapshotStore(project).root.rglob("*.parquet"))
+
+
+@pytest.mark.in_process
+def test_a_model_scores_the_sample_as_the_app_does_whichever_source_is_chosen(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source other than live scores a whole dataset a batch at a time, through files."""
+    batches = Mock()
+    monkeypatch.setattr(_model_scorer, "_score_batched_standalone", batches)
+    form = workbench_project(project, TABLES, NEW)
+    graph = _scored(
+        {
+            "source_type": "file",
+            "model_path": _model_file(project),
+            "task": "regression",
+            "output_column": "dear",
+        }
+    )
+    _write(graph, project, "main")
+    release = resolve_release(project)
+    try:
+        app = price_request(release, effective_request(form))
+    finally:
+        release.close()
+
+    answer = _priced(form, graph, source="training")
+
+    assert answer["error"] is None, answer["error"]
+    assert answer["tables"]["fleet"] == app["fleet"]
+    assert app["fleet"][0]["factor"] > 0
+    batches.assert_not_called()
+
+
+@pytest.mark.usefixtures("project")
+def test_a_model_that_is_not_there_says_so() -> None:
+    gone = {"source_type": "run", "run_id": "r", "artifact_path": "model.cbm", "task": "regression"}
+
+    answer = _priced(tables_form(TABLES, NEW), _scored(gone))
+
+    assert (answer["tables"], answer["charge"]) == ({}, None)
+    assert "Run 'r' not found" in answer["error"]
 
 
 @pytest.mark.usefixtures("project")

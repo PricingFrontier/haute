@@ -40,7 +40,6 @@ from haute._workbench_form import (
 from haute._workbench_input import with_stand_in
 from haute._workbench_tables import (
     COLUMN_DTYPES,
-    finite_tables,
     input_tables,
     previewed_quote,
     quote_request_rows,
@@ -676,10 +675,8 @@ def preview_export(
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run on what
     Preview's last pricing gave: *sample*, the server's typing of the sample it priced and
-    of the version it changes (``previewed_quote``), *tables*, the priced rows by table,
-    read as the quote store would keep them (:func:`~haute._workbench_tables.finite_tables`:
-    an output that is no finite number is empty, as on a saved quote), and *charge*, what the
-    sample charges, its amounts in the columns the store keeps them in.
+    of the version it changes (``previewed_quote``), *tables*, the priced rows by table, and
+    *charge*, what the sample charges, its amounts in the columns the store keeps them in.
 
     The sample is no saved quote, so of the details only the app sets its ``quote_details``
     holds the stand-in identity and ``validation_passed``, what the checks come to on the
@@ -691,7 +688,6 @@ def preview_export(
     workbook never holds one sample's outputs beside another's inputs.
     """
     spec = with_own_tables(form)
-    tables = finite_tables(tables)
     typed = previewed_quote(spec)
     if to_json_safe(typed) != to_json_safe(dict(sample)):
         raise StaleExportError(

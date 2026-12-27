@@ -2,9 +2,11 @@
 
 The form the Workbench view holds, saved or not, is priced and charged on the pipeline open in
 the editor as the underwriter app prices and charges a quote (``haute._workbench_change``), so
-an analyst sees while building what an underwriter will be shown. Each pricing previews the
-Workbench Output as the canvas does, on the shared snapshots, and its tables are answered as a
-deployed pipeline answers them: whole, their rows held to the rows priced.
+an analyst sees while building what an underwriter will be shown. Each pricing runs the pipeline
+once to its Workbench Output as the app runs its release's, one quote in memory, no step of it
+kept as a snapshot, and answers the document the app would, to the last digit. A canvas preview
+runs otherwise, for a person looking at one step: only a pricing that fails runs that way too, to
+say which step failed.
 
 An MTA is priced on its own rates first and compared on the other rates after, in what is left
 of the pipeline's one time limit, so whatever stops the comparison is said beside it and the
@@ -19,15 +21,22 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, TypeVar
 
+import polars as pl
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 
+from haute._execute_lazy import node_failure_message
 from haute._execution_admission import IsolatedExecutionBudget, create_isolated_execution_context
-from haute._execution_context import ExecutionCancellationToken, ExecutionContext
+from haute._execution_context import (
+    ExecutionCancellationToken,
+    ExecutionCancelledError,
+    ExecutionContext,
+)
 from haute._flatten import flatten_executable_graph
 from haute._json_safe import to_json_safe
-from haute._node_specs import REQUEST_INPUT_NODE_TYPES
-from haute._source_cache import new_staging_token
+from haute._node_specs import REQUEST_INPUT_NODE_TYPES, node_spec
+from haute._polars_utils import streaming_collect
+from haute._project_context import graph_pipeline_dir
 from haute._types import NodeType, PipelineGraph
 from haute._workbench_change import (
     Entry,
@@ -43,11 +52,15 @@ from haute._workbench_change import (
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_input import read_quote, with_stand_in
 from haute._workbench_nodes import with_tables
-from haute._workbench_output import WorkbenchOutputError, fitted_rows
+from haute._workbench_output import (
+    WorkbenchOutputError,
+    WorkbenchOutputTables,
+    as_response,
+    priced_document,
+)
 from haute._workbench_tables import (
     WorkbenchTables,
     input_tables,
-    port_tables,
     previewed_quote,
     priced_tables,
     workbench_tables,
@@ -60,12 +73,12 @@ from haute.errors import (
     SchemaMismatchError,
     UnprocessableError,
 )
-from haute.executor import execute_graph
+from haute.execution import execute_lazy_graph
+from haute.executor import _build_node_fn, _compile_preamble, execute_graph
 from haute.routes._contract_errors import PUBLIC_CONTRACT_ERROR_TYPES
 from haute.routes._synchronous_analysis import await_until_disconnected
 from haute.routes._timeouts import BlockingWorkTimeoutError
 from haute.routes.pipeline import (
-    _discard_preview_staging,
     _ensure_source_file,
     _interactive_affinity_key,
     _interactive_failures,
@@ -87,7 +100,17 @@ _ROW_LIMIT = 10_000
 
 
 class SamplePricingError(HauteError):
-    """A pricing of the sample that failed: what the Workbench Output's preview says."""
+    """A pricing of the sample that failed, saying which step of the pipeline did."""
+
+
+#: What a pricing raises that says itself what is wrong, or that is no step's fault.
+_SAID: tuple[type[Exception], ...] = (
+    SamplePricingError,
+    WorkbenchOutputError,
+    ExecutionCancelledError,
+    MemoryError,
+    *PUBLIC_CONTRACT_ERROR_TYPES,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,48 +123,84 @@ class _Pipeline:
     output: str
     source: str
 
-    def pricing(self, context: ExecutionContext, staging_token: str | None) -> Price:
+    def pricing(self, context: ExecutionContext) -> Price:
         """Prices one request as the Workbench Input's sample."""
 
         def price(request: Mapping[str, Any]) -> dict[str, Any]:
             given = with_tables(self.graph, replace(self.tables, sample=dict(request)))
-            ports = port_tables(self.tables.response_tables)
-            results = execute_graph(
-                given,
-                target_node_id=self.output,
-                # One more than is answered, so a longer table is refused and never cut short.
-                row_limit=_ROW_LIMIT + 1,
-                max_preview_rows=_ROW_LIMIT,
-                source=self.source,
-                target_preview_only=True,
-                port_labels=[table.port for table in ports],
-                execution_context=context,
-                shared_snapshots=True,
-                staging_token=staging_token,
-                diagnose=False,
-            )
+            try:
+                document = self._answer(given, request, context)
+            except _SAID:
+                raise
+            except Exception as exc:
+                raise SamplePricingError(self._why(given, context, exc)) from exc
             context.metrics_payload(status="completed")
-            answered = results[self.output]
-            if answered.status != "ok":
-                raise SamplePricingError(
-                    answered.error or "The Workbench Output's tables could not be previewed."
-                )
-            quote = read_quote(self.tables.tables, with_stand_in(self.tables.tables, request))
-            document: dict[str, Any] = {}
-            for table in ports:
-                answer = answered.port_previews[table.port]
-                if answer.preview_truncated:
-                    raise SamplePricingError(
-                        f"{table.port} answers more rows than Preview prices whole "
-                        f"({len(answer.preview)} shown): a quote's answer must fit."
-                    )
-                rows = answer.preview
-                if table.key is not None:
-                    rows = fitted_rows(table, rows, quote)
-                document[table.name] = rows[0] if table.one_row else rows
             return document
 
         return price
+
+    def _answer(
+        self, given: PipelineGraph, request: Mapping[str, Any], context: ExecutionContext
+    ) -> dict[str, Any]:
+        """What *given*, the pipeline with *request* as its sample, answers: one run to the
+        Workbench Output, as the underwriter app's scorer makes of its release."""
+        quote = read_quote(self.tables.tables, with_stand_in(self.tables.tables, request))
+        names = _compile_preamble(given.preamble or "", pipeline_dir=graph_pipeline_dir(given))
+        frames, *_ = execute_lazy_graph(
+            given,
+            _build_node_fn,
+            target_node_id=self.output,
+            preamble_ns=names or None,
+            source=self.source,
+            # One quote is scored in memory, as the app scores it, whichever source is chosen.
+            source_by_node={
+                node.id: "live"
+                for node in given.nodes
+                if node_spec(node.data.nodeType).batch_scored
+            },
+            execution_context=context,
+        )
+        filled = frames[self.output]
+        # The node priced to is a Workbench Output, whose result is its tables.
+        assert isinstance(filled, WorkbenchOutputTables)
+        with context.stage("workbench_price_collect", node_id=self.output):
+            answered = _read_whole(filled, context)
+            response = streaming_collect(as_response(answered, quote), execution_context=context)
+            return priced_document(response)
+
+    def _why(self, given: PipelineGraph, context: ExecutionContext, exc: Exception) -> str:
+        """Why *given* has no price, naming the step that failed: the pipeline run again a step
+        at a time, as its preview runs it. A plan that fails only when it is read, as on a value
+        that will not convert, says nothing of the step it came from, which *exc* then lacks."""
+        try:
+            results = execute_graph(
+                given,
+                target_node_id=self.output,
+                row_limit=_ROW_LIMIT,
+                source=self.source,
+                execution_context=context,
+            )
+        except _SAID:
+            raise
+        except Exception:
+            # Nothing ran, so there is no step to name, as when a model is not where it was.
+            return node_failure_message(exc)
+        return results[self.output].error or node_failure_message(exc)
+
+
+def _read_whole(filled: WorkbenchOutputTables, context: ExecutionContext) -> WorkbenchOutputTables:
+    """*filled* read, one table longer than a quote's could be refused: a join gone wrong while
+    the pipeline is being built can answer millions of rows, which no page would show."""
+    read: dict[str, pl.LazyFrame] = {}
+    for table in filled.tables:
+        rows = streaming_collect(filled[table.port], execution_context=context)
+        if rows.height > _ROW_LIMIT:
+            raise SamplePricingError(
+                f"{table.port} answers {rows.height:,} rows, more than the {_ROW_LIMIT:,} "
+                "Preview shows: a quote's answer must fit."
+            )
+        read[table.port] = rows.lazy()
+    return WorkbenchOutputTables(read, filled.tables)
 
 
 # ── In the worker ─────────────────────────────────────────────────────────
@@ -155,11 +214,9 @@ class _Answer:
     failed: str | None = None
 
 
-def _price(
-    pipeline: _Pipeline, entry: Entry, context: ExecutionContext, staging_token: str | None
-) -> _Answer:
+def _price(pipeline: _Pipeline, entry: Entry, context: ExecutionContext) -> _Answer:
     try:
-        return _Answer(price_entry(entry, pipeline.pricing(context, staging_token), failure_text))
+        return _Answer(price_entry(entry, pipeline.pricing(context), failure_text))
     except PUBLIC_CONTRACT_ERROR_TYPES:
         raise
     except (
@@ -173,27 +230,21 @@ def _price(
         return _Answer(failed=failure_text(exc))
 
 
-def _compare(
-    pipeline: _Pipeline, entry: Entry, context: ExecutionContext, staging_token: str | None
-) -> OtherRates | None:
+def _compare(pipeline: _Pipeline, entry: Entry, context: ExecutionContext) -> OtherRates | None:
     # A sample is a change of the one version it holds, so no MTA is dated after it.
-    return compare_rates(entry, pipeline.pricing(context, staging_token), failure_text, later=())
+    return compare_rates(entry, pipeline.pricing(context), failure_text, later=())
 
 
 _T = TypeVar("_T")
-_Work = Callable[[_Pipeline, Entry, ExecutionContext, str | None], _T]
+_Work = Callable[[_Pipeline, Entry, ExecutionContext], _T]
 
 
 def _in_worker(
-    work: _Work[_T],
-    pipeline: _Pipeline,
-    entry: Entry,
-    budget: IsolatedExecutionBudget,
-    staging_token: str,
+    work: _Work[_T], pipeline: _Pipeline, entry: Entry, budget: IsolatedExecutionBudget
 ) -> _T:
     context = create_isolated_execution_context(budget)
     try:
-        return work(pipeline, entry, context, staging_token)
+        return work(pipeline, entry, context)
     finally:
         context.release_admission(preserve_primary_error=True)
 
@@ -251,16 +302,13 @@ async def _run(
     affinity_key: tuple[str, ...],
     timeout: float,
 ) -> _T:
-    # What a killed or superseded worker staged is removed once it settles.
-    staging_token = new_staging_token()
     return await _run_interactive(
         run,
         worker=_in_worker,
-        worker_args=lambda budget: (work, pipeline, entry, budget, staging_token),
-        in_thread=lambda context: work(pipeline, entry, context, None),
+        worker_args=lambda budget: (work, pipeline, entry, budget),
+        in_thread=partial(work, pipeline, entry),
         affinity_key=affinity_key,
         timeout=timeout,
-        after_worker=partial(_discard_preview_staging, staging_token),
     )
 
 
@@ -276,7 +324,7 @@ async def _compared(
     rates = entry.compared
     if rates is None:
         return None
-    run = _InteractiveRun(_OPERATION, token)
+    run = _InteractiveRun(_OPERATION, token, one_quote=True)
     try:
         with _interactive_failures(run, timed_out="it took too long"):
             left = until - asyncio.get_running_loop().time()
@@ -309,7 +357,7 @@ async def price_sample(
         return await answered(Priced({}), None)
     limit = _pipeline_time_limit()
     until = asyncio.get_running_loop().time() + limit
-    run = _InteractiveRun(_OPERATION)
+    run = _InteractiveRun(_OPERATION, one_quote=True)
     with _interactive_failures(run, timed_out=f"Pricing the sample timed out ({limit:.0f}s limit)"):
         try:
             pipeline = await run_in_threadpool(_pipeline, body, form)

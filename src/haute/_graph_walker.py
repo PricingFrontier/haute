@@ -61,7 +61,6 @@ from haute._execute_lazy import (
     _schema_pairs,
     _shapes_output,
     _write_recipe,
-    ensure_boundaries_reached,
     missing_input_columns,
     node_failure_message,
 )
@@ -219,9 +218,6 @@ class CollectPolicy:
     """Record a node's failure against the node and carry on, rather than raise."""
     queries: MeasurementQueries | None = None
     """A measuring walk's aggregates (``WalkPurpose.MEASURE`` only)."""
-    diagnose: bool = True
-    """Re-plan a target-only preview's diagnostic from what it built; without, keep the
-    plan made before the run (a caller that reads no metrics), its boundaries checked."""
 
     def __post_init__(self) -> None:
         for limits in (self.row_limits_by_node, self.column_limits_by_node):
@@ -251,7 +247,6 @@ class CollectPolicy:
         row_limits_by_node: Mapping[str, int] | None = None,
         column_limits_by_node: Mapping[str, int] | None = None,
         record_failures: bool = False,
-        diagnose: bool = True,
     ) -> CollectPolicy:
         """Collect *collect* (every node the walk builds when ``None``) under these limits."""
         return cls(
@@ -261,7 +256,6 @@ class CollectPolicy:
             row_limits_by_node=dict(row_limits_by_node or {}),
             column_limits_by_node=dict(column_limits_by_node or {}),
             record_failures=record_failures,
-            diagnose=diagnose,
         )
 
     @classmethod
@@ -2290,15 +2284,6 @@ class _Walk:
             or self.policy.collect != frozenset({target})
             or not isinstance(context.projection_plan, projection_planner.ExecutionStrategyResult)
         ):
-            return
-        if not self.policy.diagnose:
-            # No metrics are read: keep the plan made before the run, but not a plan made
-            # for another execution.
-            ensure_boundaries_reached(
-                context.projection_plan,
-                order=self.run_order,
-                seeded_node_ids=frozenset(self.seed_frames),
-            )
             return
         required = dict(self.prepared.normalised_required_columns)
         target_output = self.collected.get(target)

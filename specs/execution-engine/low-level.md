@@ -1590,9 +1590,10 @@ staging). Two kinds of run therefore keep in
 memory a frame they would otherwise stage (`_keeps_frames_in_memory`):
 
 - **A request of one quote, always.** Its admission says so (`one_quote`):
-  `admit_deploy_execution` given exactly one row and no profile. A test quote, the
-  underwriter app's price, a deployed pipeline's `/quote` and a served model's one-row
-  request price the same way wherever they run, and a release needs to carry no setting
+  `admit_deploy_execution` given exactly one row and no profile, or the editor's pricing
+  of the workbench's sample (`_InteractiveRun` in `src/haute/routes/pipeline.py`). That
+  sample, a test quote, the underwriter app's price, a deployed pipeline's `/quote` and a
+  served model's one-row request price the same way wherever they run, and a release needs to carry no setting
   (the settings file is this clone's alone, and two clones building one commit build one
   release). No setting turns it off. The profile a quote runs under, `DEPLOY_LIVE`, does
   not say it: the build's lookup check (`check_lookups`) names that profile and reads a
@@ -2122,16 +2123,6 @@ present a structural or schema result as execution evidence.
   keeps its full-width boundary and diagnostic, as does any node that failed to build. Full
   materialisation, trace, and non-preview profiles keep the pre-execution plan because their
   collections and checkpoints consume it.
-- **A preview that reads no diagnostic skips the re-plan.** `execute_graph(diagnose=False)`
-  (Preview's pricing of the workbench's sample, which answers no execution metrics) walks
-  under `CollectPolicy.display(diagnose=False)`, so `_replan_target_preview` keeps the
-  pre-execution strategy. It still makes the re-plan's check that the executed plan's
-  materialisation boundaries were reached (`ensure_boundaries_reached`, seeds aside), so a
-  run that fails it with a diagnosis fails it without one. The run's preview cache entry
-  records `diagnosed: False`; a request that diagnoses (the default) is not satisfied by
-  such an entry and runs as a miss, replacing it, while a request that does not diagnose
-  accepts either. The terminal telemetry of a run without diagnosis describes the
-  pre-execution strategy. Every other caller of the executor and walker diagnoses as before.
 - **The re-planned diagnostic describes the nodes the execution read.** It is planned over
   the execution's own order, so under a seed plan it stops at the seeds: a node above one is
   absent from the plan, its boundaries and demands, because this execution never opened it,

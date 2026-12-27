@@ -128,6 +128,14 @@ ALLOWED_BROAD_CATCHES: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "handed to the request waiting on the price, which raises it on through the module",
     ),
+    ("src/haute/routes/workbench_price.py", "_Pipeline.pricing.price"): (
+        1,
+        "raised on as the pricing's failure, in the words a preview's node says it in",
+    ),
+    ("src/haute/routes/workbench_price.py", "_Pipeline._why"): (
+        1,
+        "the failure being explained is the one said, as there is no step to name",
+    ),
     ("src/haute/routes/workbench_price.py", "_compared"): (
         1,
         "answered through the module already: said beside the price, which stands without it",

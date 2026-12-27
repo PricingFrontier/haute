@@ -246,10 +246,7 @@ describe("holdsOutput", () => {
     for (const value of [0, -1.5, 1e300, "", "text", false, true, "2024-01-01"]) expect(holdsOutput(value)).toBe(true)
   })
 
-  it("holds no null, nothing, and no number that is not finite, as JSON carries one", () => {
-    for (const value of [null, undefined, Number.NaN, Number.POSITIVE_INFINITY]) expect(holdsOutput(value)).toBe(false)
-    for (const token of ["nan", "inf", "-inf"]) {
-      expect(holdsOutput({ __haute_type__: "non_finite_float", value: token })).toBe(false)
-    }
+  it("holds no null and nothing", () => {
+    for (const value of [null, undefined]) expect(holdsOutput(value)).toBe(false)
   })
 })

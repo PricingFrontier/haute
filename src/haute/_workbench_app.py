@@ -47,7 +47,6 @@ from haute._hashing import content_hash, content_hash_bytes
 from haute._json_safe import to_json_safe
 from haute._local_security import DEFAULT_TRUSTED_HOSTS, LocalTrustedHostMiddleware
 from haute._logging import get_logger
-from haute._output_assembler import render_output_document
 from haute._project_context import ProjectContext, ProjectContextMiddleware, project_scope
 from haute._project_settings import settings_path
 from haute._types import PipelineGraph
@@ -77,12 +76,8 @@ from haute._workbench_import import (
     hosted_source,
     run_import,
 )
-from haute._workbench_tables import (
-    finite_document,
-    priced_tables,
-    quote_request,
-    version_as_held,
-)
+from haute._workbench_output import priced_document
+from haute._workbench_tables import priced_tables, quote_request, version_as_held
 from haute.deploy._request_limits import (
     RequestBodyHeaderError,
     RequestBodyLimitError,
@@ -996,19 +991,18 @@ def create_app(
         context = admit_deploy_execution(operation="workbench_app_price", row_count=1)
         failed = False
         try:
-            result = score_graph(
-                graph=graph,
-                input_df=QuoteRequest((request,), of_change=True),
-                input_node_ids=input_node_ids,
-                output_node_id=output_node_id,
-                artifact_paths=artifact_paths,
-                output_fields=output_fields,
-                execution_context=context,
-                retain_admission_on_success=True,
+            return priced_document(
+                score_graph(
+                    graph=graph,
+                    input_df=QuoteRequest((request,), of_change=True),
+                    input_node_ids=input_node_ids,
+                    output_node_id=output_node_id,
+                    artifact_paths=artifact_paths,
+                    output_fields=output_fields,
+                    execution_context=context,
+                    retain_admission_on_success=True,
+                )
             )
-            [document] = render_output_document(result)
-            finite: Mapping[str, Any] = finite_document(document)
-            return finite
         except BaseException:
             failed = True
             raise

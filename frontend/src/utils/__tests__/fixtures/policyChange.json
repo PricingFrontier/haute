@@ -137,7 +137,7 @@
     "tables": {
       "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "full_term_premium": 1200.0, "fee": 25.0}],
       "policy": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "base_premium": 80.0, "loading": {"__haute_type__": "non_finite_float", "value": "nan"}}
+        {"quote_reference": "PREVIEW", "quote_option": 1, "base_premium": 80.0}
       ],
       "items": [{"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "item_premium": 20.0}],
       "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "factor": "1152921504606846977"}],
@@ -212,7 +212,7 @@
     "tables": {
       "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "full_term_premium": 2400.0}],
       "policy": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "base_premium": 80.0, "loading": {"__haute_type__": "non_finite_float", "value": "nan"}}
+        {"quote_reference": "PREVIEW", "quote_option": 1, "base_premium": 80.0}
       ],
       "items": [{"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "item_premium": 20.0}],
       "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "factor": "1152921504606846977"}],

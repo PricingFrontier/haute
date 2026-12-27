@@ -21,7 +21,7 @@ from haute._workbench_change import charged_amounts
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
-from haute._workbench_tables import finite_tables, previewed_quote
+from haute._workbench_tables import previewed_quote
 from haute._workbench_transaction import TRANSACTION_NAME
 from haute._workbench_visibility import visibility
 from tests._workbench_helpers import AMOUNTS, charge_of
@@ -54,13 +54,10 @@ def stored(
     charged: dict[str, float | None] | None = None,
 ) -> dict[str, Any]:
     """The rows the store writes for *values* typed *on* a form, the *tables* their price
-    gave and what they *charged*, as a save makes them: a number the price left not finite, which
-    Preview's rows carry as JSON's marker, kept empty, as the app keeps a pricing
-    (``finite_document``)."""
+    gave and what they *charged*, as a save makes them."""
     form = with_own_tables(on)
     document = None
     if tables is not None:
-        tables = finite_tables(tables)
         one_row = {table.name for table in form.data_schema.tables if table.rows == "one"}
         document = {
             name: rows[0] if name in one_row else rows for name, rows in tables.items() if rows

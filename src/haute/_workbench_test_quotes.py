@@ -25,7 +25,6 @@ from pydantic import ValidationError
 
 from haute._input_files import without_bom
 from haute._json_files import render_json_bytes
-from haute._output_assembler import render_output_document
 from haute._workbench_change import (
     charged_amounts,
     entry_of,
@@ -55,9 +54,9 @@ from haute._workbench_form import (
     identity_names,
 )
 from haute._workbench_input import WorkbenchInputError, with_stand_in
+from haute._workbench_output import priced_document
 from haute._workbench_tables import (
     allowed_values,
-    finite_document,
     input_tables,
     preset_rows,
     previewed_quote,
@@ -339,19 +338,18 @@ def _scored(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[str, A
     context = admit_deploy_execution(operation="workbench_test_quote", row_count=1)
     failed = False
     try:
-        result = score_graph(
-            graph=resolved.pruned_graph,
-            input_df=QuoteRequest((dict(request),), of_change=True),
-            input_node_ids=resolved.input_node_ids,
-            output_node_id=resolved.output_node_id,
-            artifact_paths={name: str(path) for name, path in resolved.artifacts.items()},
-            output_fields=resolved.config.output_fields,
-            execution_context=context,
-            retain_admission_on_success=True,
+        return priced_document(
+            score_graph(
+                graph=resolved.pruned_graph,
+                input_df=QuoteRequest((dict(request),), of_change=True),
+                input_node_ids=resolved.input_node_ids,
+                output_node_id=resolved.output_node_id,
+                artifact_paths={name: str(path) for name, path in resolved.artifacts.items()},
+                output_fields=resolved.config.output_fields,
+                execution_context=context,
+                retain_admission_on_success=True,
+            )
         )
-        [document] = render_output_document(result)
-        finite: dict[str, Any] = finite_document(document)
-        return finite
     except BaseException:
         failed = True
         raise

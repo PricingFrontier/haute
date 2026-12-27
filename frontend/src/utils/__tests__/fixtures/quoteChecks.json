@@ -2263,7 +2263,7 @@
       ]
     },
     {
-      "name": "a required output the price leaves not a finite number fails, as the store keeps it empty",
+      "name": "a required output the price leaves out fails, as one that is no finite number is left out",
       "values": {
         "policy": [
           {
@@ -2276,10 +2276,6 @@
       "tables": {
         "policy": [
           {
-            "premium": {
-              "__haute_type__": "non_finite_float",
-              "value": "nan"
-            },
             "premium_ok": true
           }
         ]

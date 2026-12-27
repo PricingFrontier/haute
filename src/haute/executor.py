@@ -1081,7 +1081,6 @@ def execute_graph(
     execution_context: ExecutionContext | None = None,  # pragma: no mutate
     shared_snapshots: bool = False,
     staging_token: str | None = None,  # pragma: no mutate
-    diagnose: bool = True,
 ) -> dict[str, NodeResult]:
     """Execute a graph and return per-node results.
 
@@ -1130,12 +1129,6 @@ def execute_graph(
             (``preview_seed_plan``). Any other target runs as without it.
         staging_token: The token a plan stages its captures under, so a
             supervising process can discard what a killed worker left.
-        diagnose: Re-plan a target-only preview's execution-strategy diagnostic
-            from the frames it built (the default). ``False``, for a caller that
-            reads no metrics (the workbench's pricing of its sample), keeps
-            the plan made before the run, still checking its boundaries were
-            reached; its cache entry is marked undiagnosed, and a request that
-            diagnoses runs again rather than take it.
 
     Returns:
         Dict mapping node_id → {
@@ -1169,7 +1162,6 @@ def execute_graph(
                 execution_context=admitted_context,
                 shared_snapshots=shared_snapshots,
                 staging_token=staging_token,
-                diagnose=diagnose,
             )
         finally:
             admitted_context.release_admission(preserve_primary_error=True)
@@ -1188,7 +1180,6 @@ def execute_graph(
         port_label=port_label,
         port_labels=None if port_labels is None else tuple(port_labels),
         execution_context=execution_context,
-        diagnose=diagnose,
     )
     execution_context.record_preview_seed_plan(())
     if not shared_snapshots or target_node_id is None or not graph.source_file:
@@ -1240,7 +1231,6 @@ def _execute_graph_core(
     execution_context: ExecutionContext,
     snapshot_plan: SeedPlan | None,  # pragma: no mutate
     seed_plan_request: SeedPlanRequest | None,  # pragma: no mutate
-    diagnose: bool = True,
 ) -> dict[str, NodeResult]:
     """One preview execution, under its leased seed plan when it has one."""
     # The metrics address the nodes they name from the graph executed, also when a cached
@@ -1419,7 +1409,6 @@ def _execute_graph_core(
                 materialize_column_limits_by_node=preview_materialize_column_limits,
                 execution_context=execution_context,
                 snapshot_plan=snapshot_plan,
-                diagnose=diagnose,
             )
 
     # A hit serves the cached entry; anything else (a miss, or an entry that lacks a
@@ -1444,9 +1433,7 @@ def _execute_graph_core(
             else set(preview_materialize_node_ids)
         )
         cache_satisfies_request = (
-            # An entry a run without diagnosis stored serves only another such run.
-            (cached.get("diagnosed", True) or not diagnose)
-            and (target_node_id is None or target_node_id in prev_outputs)
+            (target_node_id is None or target_node_id in prev_outputs)
             and required_materialized_nodes <= set(prev_outputs)
             and _cache_has_required_materialization(
                 graph=graph,
@@ -1520,7 +1507,6 @@ def _execute_graph_core(
                 "frame_columns": frame_cols,
                 "notes": node_notes,
                 "execution_strategy": _current_execution_strategy(),
-                "diagnosed": diagnose,
             }
         )
     execution_context.record_preview_seed_plan(read_generations)
@@ -1762,7 +1748,6 @@ def _eager_execute(
     materialize_column_limits_by_node: dict[str, int] | None = None,  # pragma: no mutate
     execution_context: ExecutionContext | None = None,  # pragma: no mutate
     snapshot_plan: SeedPlan | None = None,  # pragma: no mutate
-    diagnose: bool = True,
 ) -> tuple[
     # Mirrors WalkResult.collected — may carry per-frame dict for multi-frame
     # apiInput sources.
@@ -1822,7 +1807,6 @@ def _eager_execute(
             row_limit=row_limit,
             column_limits_by_node=materialize_column_limits_by_node,
             record_failures=True,
-            diagnose=diagnose,
         ),
         target_node_id=target_node_id,
         preamble_ns=preamble_ns or None,

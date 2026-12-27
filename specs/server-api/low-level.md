@@ -889,7 +889,8 @@ other pool-worker crash logs and returns the redacted internal 500.
 **One interactive run** (`routes/pipeline.py`). Preview, trace, the OUTPUT dry run and
 the free-code columns each do their work through `_run_interactive`, with an
 `_InteractiveRun` holding the operation's name, its cancellation token and its admission.
-It admits a `PREVIEW_EAGER` context under the token. In process mode it calls the
+It admits a `PREVIEW_EAGER` context under the token, as one quote's when the run says so
+(`one_quote`, the pricing of the workbench's sample, which runs this way too: specs/workbench). In process mode it calls the
 operation's worker function with the arguments it builds for the admitted budget, under
 the run's affinity key and time limit, a `stop_reason` that reads the token, the budget's
 process and growth limits and the required-memory policy, then runs the operation's

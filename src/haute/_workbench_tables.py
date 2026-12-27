@@ -30,7 +30,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from haute._graph_utils import is_frame_label
-from haute._json_safe import carried_whole, non_finite_float_token, to_json_safe
+from haute._json_safe import carried_whole, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
 from haute._workbench_charge import rounded_amount
@@ -977,11 +977,8 @@ def stored_quote(spec: FormSpec, values: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _finite(value: Any) -> Any:
-    """*value* with every number that is not finite as null: a float, or JSON's marker for
-    one (``haute._json_safe``), as a preview's rows carry it."""
+    """*value* with every float that is not finite as null."""
     if isinstance(value, dict):
-        if non_finite_float_token(value) is not None:
-            return None
         return {key: _finite(each) for key, each in value.items()}
     if isinstance(value, list):
         return [_finite(each) for each in value]
@@ -992,13 +989,6 @@ def finite_document(document: Any) -> Any:
     """A priced quote's response *document* with every float that is not finite as null,
     then pruned as a response is: what the quote store keeps, and what a pricing answers."""
     return prune_document(_finite(document))
-
-
-def finite_tables(tables: Mapping[str, list[Any]]) -> dict[str, list[Any]]:
-    """Priced *tables*, each table's rows by name, with every number that is not finite as
-    null, as :func:`finite_document` makes it of a pricing: Preview's rows, which carry one
-    as JSON's marker, read as the quote store would keep them."""
-    return {name: _finite(rows) for name, rows in tables.items()}
 
 
 def priced_tables(document: Mapping[str, Any]) -> dict[str, list[Any]]:

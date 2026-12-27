@@ -23,6 +23,7 @@ from typing import Any
 
 import polars as pl
 
+from haute._output_assembler import render_output_document
 from haute._polars_dtypes import NUMBER_KINDS, TEXT_KINDS, ColumnKind, column_kind
 from haute._polars_utils import execution_collect, limited_python_scan
 from haute._workbench_charge import rounded_amount
@@ -31,6 +32,7 @@ from haute._workbench_tables import (
     WorkbenchColumn,
     WorkbenchTable,
     carries_identity,
+    finite_document,
     holds_output,
     identity_of,
     output_misfit,
@@ -310,6 +312,16 @@ def fitted_rows(
     aside = {table.key, QUOTE_OPTION, table.reference} if carries_identity(table) else {table.key}
     outputs = [column.name for column in table.columns if column.name not in aside]
     return [row for row in rows if any(holds_output(row.get(name)) for name in outputs)]
+
+
+def priced_document(response: pl.DataFrame) -> dict[str, Any]:
+    """The document a pricing of one quote answers, its *response* collected: rendered as a
+    deployed pipeline's answer is, a number that is not finite left empty as the quote store
+    keeps it. Whatever prices a quote whole, the underwriter app, a test quote or Preview,
+    answers through here, so all of them answer alike."""
+    [document] = render_output_document(response)
+    finite: dict[str, Any] = finite_document(document)
+    return finite
 
 
 def as_response(result: Any, quote: Mapping[str, Any] | None = None) -> Any:

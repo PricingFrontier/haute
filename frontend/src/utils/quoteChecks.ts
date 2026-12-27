@@ -104,11 +104,7 @@ function typedPasses(kind: CheckKind, table: SchemaTable, column: SchemaColumn, 
   return (column.min === null || number >= column.min) && (column.max === null || number <= column.max)
 }
 
-/**
- * Whether a priced value passes a rule of its output column, read as the quote store keeps it
- * (`holdsOutput`, the server's `finite_tables` before its checks): a number that is not
- * finite, which a JSON answer carries as a marker, is no value.
- */
+/** Whether a priced value passes a rule of its output column, read as the quote store keeps it (`holdsOutput`). */
 function pricedPasses(kind: CheckKind, value: unknown): boolean {
   if (kind === "validation") return value === true
   // Required, the one other rule an output holds.

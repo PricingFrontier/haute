@@ -2267,14 +2267,16 @@ Out of scope:
   a value in a column the sheets show, other than a column the app sets, a numbered
   index, an index of values and a column's default; a typed index's value is typing. A pricing asks `POST /api/workbench/price`, sending
   the document as the editor holds it, the whole pipeline even while a submodel is open, with the active
-  source and the form as it stands. The server previews the Workbench Output on them: every Workbench
+  source and the form as it stands. The server prices them: every Workbench
   Input and Workbench Output of that request, at the top level or
   inside a submodel, takes the tables and sample the form sent defines, rather than the
-  folder's, and nothing is written. It answers every table whole, with what the entry charges, pricing an
+  folder's, and nothing is written. The pipeline runs once to its Workbench Output as the
+  underwriter app runs a release, so the answer is the one the app would give, to the last
+  digit. It answers every table whole, with what the entry charges, pricing an
   MTA on both choices of rates within the one time limit the pipeline has (What each entry charges,
-  below). A table of over 10,000 rows, or cut short as its rows are too wide to show, fails the pricing,
+  below). A table of over 10,000 rows fails the pricing,
   naming the table, rather than being priced
-  from its first rows. One pricing runs at a time; asked again meanwhile,
+  from its first rows, and a step that fails is named. One pricing runs at a time; asked again meanwhile,
   it prices once more when it finishes, on the form as it is then. A Collection's output
   column shows its table's value in the answer in its column's format, or as the data
   preview formats a value while that format is General with automatic decimal places,
@@ -5084,7 +5086,7 @@ change goes through it, so all of them charge alike:
 |---|---|
 | The app's price route | Answers `charge` beside the tables: the premium's and the fee's amounts, the totals, what changed and the notices. For a new quote, its charges. A cancellation's `tables` are empty |
 | The app's save | The same on the rates chosen, worked out again on the server. What the page shows is never saved: it sends the charges it shows (`shown_charge`) beside its tables, and the save says the price moved when any differs, as when only the old details' price did |
-| Preview | `POST /api/workbench/price` runs each pricing on the pipeline open in the editor and answers the tables and `charge`. Preview prices every sample through it |
+| Preview | `POST /api/workbench/price` runs each pricing on the pipeline open in the editor, as the app runs a release's, and answers the tables and `charge`. Preview prices every sample through it |
 | A test quote | Its `input` holds `haute_previous`, and its `expected` a `haute_charge` of any of `premium_charged`, `fee_charged` and `total_charged`, each compared as any number is, within its tolerance. A cancellation's `expected` holds that alone |
 | `haute app test`, and the test-quote run of a workbench project's CI | Price a change as above |
 | `haute deploy`, `haute smoke` and `haute impact`, which send test quotes to an endpoint | Leave out an MTA or a cancellation, saying how many: "2 test quotes are MTAs or cancellations, which the endpoint does not price: left out". A new quote's expected outputs are compared without `haute_charge`. A folder holding nothing else is refused as an empty one is |
@@ -5231,6 +5233,15 @@ form's file is refused, naming it.
   Preview shows unchanged is one CI shows unchanged, and Preview's row limit never
   cuts a kept answer short. A test quote replays its stored request rather than the sheets
   rebuilding it, so what is accepted is always the answer to the request kept beside it.
+- **Preview prices as the app does, not as the canvas previews.** The canvas previews one
+  step for a person looking at it: every step it works out is kept as a snapshot for the
+  next preview to start from, and stands beside its columns and counts. A price has no use
+  for any of that, and it was most of the time a pricing took, spent again on every value
+  typed; and working the same pipeline out another way could leave a price differing from
+  the app's in its last digit. Preview therefore runs the pipeline as the app's scorer runs
+  a release: one quote in memory, answered through the same code. A lazy run cannot always
+  say which step failed, since a value that will not convert is only found as the answer is
+  read, so a pricing that fails, and only that one, is run again a step at a time.
 - **One file a test quote, in deploy's shape.** A JSON file each, in the folder deploy's test
   quotes already use and the shape they already take, so git diffs and merges test quotes
   as text, a pull request shows an accepted change as the lines of `expected` it changes,
@@ -6101,8 +6112,8 @@ form's file is refused, naming it.
 - A request whose rows of a many-row input table do not each hold its index's value, or
   hold one twice, is refused before it is priced: "ce_equipment's rows 2 and 5 hold item_number 3;
   each row's item_number is its own." A deployed `/quote` answers it as a quote that does
-  not fit (422). A Preview answer cut short by the preview's limits fails the pricing:
-  "ce_equipment_output answers more rows than Preview prices whole (10000 shown): a
+  not fit (422). A Preview answer longer than a quote's could be fails the pricing:
+  "ce_equipment_output answers 10,001 rows, more than the 10,000 Preview shows: a
   quote's answer must fit." Allowed values that read as one value in their column's type,
   on a column giving its table's rows, are named among the schema's problems and refused
   by `haute app build` and `haute deploy`.
