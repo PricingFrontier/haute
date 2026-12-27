@@ -296,9 +296,11 @@ class TestWhatIsAsked:
             asked.append(request)
             return rated(request)
 
-        worked(cancellation([BOUND]), price)
+        refund = worked(cancellation([BOUND]), price).answer
         assert asked == []
-        worked({"quote_details": {"quote_reference": "A", "quote_option": 1, **YEAR}}, price)
+        new = {"quote_details": {"quote_reference": "A", "quote_option": 1, **YEAR}}
+        # Neither is set out by its dates, as an MTA is.
+        assert (refund.by_date, worked(new, price).answer.by_date) == ([], [])
         assert [request["transaction_details"] for request in asked] == [
             {"rating_date": "2026-01-01"}
         ]
@@ -692,12 +694,17 @@ class TestAnMtaDatedBeforeAnother:
         held["versions"].append(
             {"option": 3, "from": SEPTEMBER, "overridden": False, "inputs": third}
         )
+        held["charges"].append(
+            {"option": 3, "from": SEPTEMBER, "premium_charged": 0, "fee_charged": 0}
+        )
         held["inputs"] = third
         answer = worked(request, price, compared=False).answer
 
         assert asked == priced
         named = {EARLIER: "", CHANGED: "ABC-1/2: ", SEPTEMBER: "ABC-1/3: "}[missing]
         assert answer.premium.why == f"{named}no rate that day"
+        # So what the term is charged is known of its quote alone, not of one it never got to.
+        assert [line.total for line in answer.by_date] == [12000, None, None, None]
 
     def test_a_machine_too_busy_for_any_of_it_refuses_the_whole(self) -> None:
         def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -799,6 +806,7 @@ class TestWhatCannotBeWorkedOut:
         premium = answer.premium
         assert (premium.after is not None, premium.charged, premium.why) == (True, None, why)
         assert (answer.days, answer.other) == (None, None)
+        assert by_date(answer) == [QUOTE, (None, None, None, premium.after, None, None)]
 
     def test_a_change_is_dated_to_the_last_day_covered(self) -> None:
         def why(form: FormSpec, on: str, **dates: str) -> str | None:
@@ -823,6 +831,20 @@ class TestWhatCannotBeWorkedOut:
         assert (answer.premium.before, answer.fee.before) == (None, None)
         # The fees are kept until the box is ticked, so the cancellation's own is all there is.
         assert answer.fee.charged == 50
+
+    def test_an_entry_whose_amounts_do_not_count_has_no_total_beside_an_mta(self) -> None:
+        """What the MTA charges is known all the same, dated before the entry or after it."""
+        unknown = {"option": 2, "from": CHANGED}
+        after = mta(FERRY, TUG, SECOND_TUG, on=SEPTEMBER)
+        after["haute_previous"]["charges"] = [BOUND, unknown]
+        before = before_another()
+        before["haute_previous"]["charges"][1] = unknown
+
+        for request, place in ((after, 1), (before, 2)):
+            answer = worked(request, dearer).answer
+            totals = [line.total for line in answer.by_date]
+            assert [at for at, total in enumerate(totals) if total is None] == [place]
+            assert answer.premium.charged is not None
 
 
 class TestWhatIsRefused:

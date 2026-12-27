@@ -532,6 +532,9 @@ def test_a_premium_typed_over_one_dated_before_another_is_all_it_charges_from_it
     crane_left, limit_left = crane.left, limit.left
     given = refund([(10_000.0, DAYS), (1_671.23, crane_left), (100.0, limit_left)], day)
     assert refunded(book, stands, day) == [given]
+    # Its history has nothing to say of that, so it is not asked.
+    store.script("UPDATE haute_activity SET charge = '{}' WHERE quote_option = 3;")
+    assert refunded(book, stands, day) == [given]
 
 
 def test_one_dated_after_it_whose_premium_was_typed_over_shows_what_it_charged_alone(
@@ -615,6 +618,24 @@ def test_one_whose_history_does_not_say_what_runs_from_when_holds_no_amounts_to_
     [_, crane, limit] = book.previous("A-1", 4)["charges"]
     assert (crane["premium_charged"], limit) == (1_671.23, {"option": 3, "from": "2027-06-01"})
     assert "full_term_after" not in crane
+
+
+def test_one_that_holds_no_amounts_is_given_none_by_one_dated_before_it(
+    book: QuoteBook, store: Target
+) -> None:
+    """Only what was charged of it since is known, which would be refunded as though it were all."""
+    stands = made(book, Mta("2027-09-01", CRANE), Mta("2027-06-01", DEARER))
+    store.script("UPDATE haute_activity SET charge = '{}' WHERE quote_option = 3;")
+
+    launch = Mta("2027-03-01", _add("vessels", vessel="Launch", worth="100000"))
+    stands = action(book, at_quote(book, stands, launch))
+
+    assert refunded(book, stands, "2027-10-01") == [None]
+    [_, crane, limit, own] = book.previous("A-1", 5)["charges"]
+    assert "premium_charged" not in limit
+    # What it moved the others by is on their lines, and its own on its own.
+    assert own["premium_charged"] == round(1_000 * launch.left / DAYS, 2)
+    assert crane["premium_charged"] == 1_671.23
 
 
 def test_an_mta_moved_to_a_day_before_another_is_charged_so_from_its_next_save(
