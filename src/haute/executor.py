@@ -112,7 +112,6 @@ from haute.schemas import (
     ColumnInfo,
     ExecutionMetricsPayload,
     NodeResult,
-    PortPreview,
     SchemaWarning,
     WriteOutputResponse,
 )
@@ -1077,7 +1076,6 @@ def execute_graph(
     requested_preview_columns: list[str] | None = None,  # pragma: no mutate
     include_schema_metadata: bool = False,
     port_label: str | None = None,  # pragma: no mutate
-    port_labels: Sequence[str] | None = None,
     execution_context: ExecutionContext | None = None,  # pragma: no mutate
     shared_snapshots: bool = False,
     staging_token: str | None = None,  # pragma: no mutate
@@ -1113,13 +1111,9 @@ def execute_graph(
         port_label: For a multi-frame target (an apiInput emitting 2+ frames,
             stored as ``dict[label, DataFrame]`` in ``eager_outputs``), the
             frame whose rows/columns the flat ``columns`` / ``preview`` should
-            reflect. Single-frame targets ignore it. Threaded into the preview
+            reflect; one the target does not emit fails the target.
+            Single-frame targets ignore it. Threaded into the preview
             cache key so each frame is a distinct cache entry.
-        port_labels: Several frames of a multi-frame target, each previewed
-            from the one run into the target's ``port_previews``, as
-            ``port_label`` previews one; a label the target does not emit
-            fails the target. Not in the cache key: every frame is computed
-            and kept whichever are previewed.
         shared_snapshots: When set (the preview route) and caching is on in
             the project's pipeline settings, a target whose lineage
             ``preview_lineage_admitted`` accepts runs under a seed plan: it
@@ -1158,7 +1152,6 @@ def execute_graph(
                 requested_preview_columns=requested_preview_columns,
                 include_schema_metadata=include_schema_metadata,
                 port_label=port_label,
-                port_labels=port_labels,
                 execution_context=admitted_context,
                 shared_snapshots=shared_snapshots,
                 staging_token=staging_token,
@@ -1178,7 +1171,6 @@ def execute_graph(
         requested_preview_columns=requested_preview_columns,
         include_schema_metadata=include_schema_metadata,
         port_label=port_label,
-        port_labels=None if port_labels is None else tuple(port_labels),
         execution_context=execution_context,
     )
     execution_context.record_preview_seed_plan(())
@@ -1227,7 +1219,6 @@ def _execute_graph_core(
     requested_preview_columns: list[str] | None,  # pragma: no mutate
     include_schema_metadata: bool,
     port_label: str | None,  # pragma: no mutate
-    port_labels: tuple[str, ...] | None,
     execution_context: ExecutionContext,
     snapshot_plan: SeedPlan | None,  # pragma: no mutate
     seed_plan_request: SeedPlanRequest | None,  # pragma: no mutate
@@ -1607,21 +1598,13 @@ def _execute_graph_core(
             }
             is_frame_bundle = isinstance(df, dict)
             is_multi_frame_output = is_frame_bundle and len(df) > 1
-            # Each frame asked for, previewed from this run's bundle as a preview of it
-            # alone would be.
-            port_previews: dict[str, PortPreview] = {}
-            bundle = df if is_frame_bundle else {}
-            asked = [
-                *(port_labels or ()),
-                *((port_label,) if is_multi_frame_output and port_label is not None else ()),
-            ]
-            unknown = next((label for label in asked if label not in bundle), None)
-            if nid == target_node_id and unknown is not None:
-                tables = ", ".join(repr(label) for label in bundle) or "none"
+            chosen = port_label if is_multi_frame_output and nid == target_node_id else None
+            if chosen is not None and chosen not in df:
+                tables = ", ".join(repr(label) for label in df)
                 results[nid] = NodeResult(
                     status="error",
                     error=(
-                        f"{node_display_name(graph, nid)} has no table '{unknown}' to "
+                        f"{node_display_name(graph, nid)} has no table '{chosen}' to "
                         "preview; "
                         f"its tables are {tables}."
                     ),
@@ -1629,19 +1612,6 @@ def _execute_graph_core(
                     memory_bytes=memory_bytes.get(nid, 0),
                 )
                 continue
-            if nid == target_node_id and port_labels is not None:
-                for label in port_labels:
-                    frame = bundle[label]
-                    frame_preview, _, frame_row_limit = _frame_preview(
-                        node_map[nid].data, frame, requested_preview_columns, max_preview_rows
-                    )
-                    port_previews[label] = PortPreview(
-                        row_count=len(frame),
-                        columns=_column_infos_for_node(nid, frame)[0],
-                        preview=frame_preview,
-                        preview_truncated=frame_row_limit is not None
-                        and len(frame) > len(frame_preview),
-                    )
             if is_frame_bundle:
                 if len(df) == 1:
                     # A singleton bundle has exactly one canonical flat frame.
@@ -1651,8 +1621,8 @@ def _execute_graph_core(
                 # Only a labelled target frame has a flat preview when there
                 # are multiple frames. Ancestor schemas remain available
                 # through frame_columns without choosing a representative.
-                elif is_multi_frame_output and nid == target_node_id and port_label is not None:
-                    df = df[port_label]
+                elif chosen is not None:
+                    df = df[chosen]
                 else:
                     df = None
             columns, avail_col_infos = _column_infos_for_node(nid, df)
@@ -1674,7 +1644,6 @@ def _execute_graph_core(
                         columns=columns,
                         available_columns=avail_col_infos,
                         frame_columns=frame_columns,
-                        port_previews=port_previews,
                         timing_ms=timings.get(nid, 0),
                         memory_bytes=memory_bytes.get(nid, 0),
                         schema_warnings=node_warnings,
@@ -1713,7 +1682,6 @@ def _execute_graph_core(
                 preview_row_count=len(preview),
                 preview_row_limit=preview_row_limit,
                 preview_truncated=preview_row_limit is not None and len(df) > len(preview),
-                port_previews=port_previews,
                 timing_ms=timings.get(nid, 0),
                 memory_bytes=memory_bytes.get(nid, 0),
                 schema_warnings=node_warnings,

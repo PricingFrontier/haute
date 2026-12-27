@@ -69,7 +69,7 @@ describe("the request gateway", () => {
     expect(request.graph.preamble).toBe("import polars as pl")
     expect(request.target).toEqual(nodeFrame(rootAddress("workbench_input")))
     // A preview sends the target by address, every field present.
-    expect(request.wireTarget).toEqual({ kind: "node", occurrence: null, node_id: "workbench_input", port_label: null, port_labels: null })
+    expect(request.wireTarget).toEqual({ kind: "node", occurrence: null, node_id: "workbench_input", port_label: null })
     expect(request.source).toBe("live")
     expect(request.document).toEqual({ sourceFile: "rating/main.py", executionGeneration: 7 })
     expect(request.semanticGeneration).toBe(generation)
@@ -83,7 +83,7 @@ describe("the request gateway", () => {
     expect(request.graph.nodes.map((node) => node.id)).toEqual(["workbench_input", OCCURRENCE])
     expect(request.target).toEqual(nodeFrame(childAddress(OCCURRENCE, "bands")))
     // A preview sends the child by its occurrence and local id, never a runtime id.
-    expect(request.wireTarget).toEqual({ kind: "node", occurrence: OCCURRENCE, node_id: "bands", port_label: null, port_labels: null })
+    expect(request.wireTarget).toEqual({ kind: "node", occurrence: OCCURRENCE, node_id: "bands", port_label: null })
   })
 
   it("reads the Input card's port as the occurrence's input", () => {
@@ -123,7 +123,7 @@ describe("the request gateway", () => {
 
     expect(canvasTarget(input.id, "not_a_port")).toEqual(nodeFrame(childAddress(OCCURRENCE, input.id), "not_a_port"))
     expect(prepareNodeRequest(documentRequestScope, canvasTarget(input.id, "not_a_port")).wireTarget)
-      .toEqual({ kind: "node", occurrence: OCCURRENCE, node_id: input.id, port_label: "not_a_port", port_labels: null })
+      .toEqual({ kind: "node", occurrence: OCCURRENCE, node_id: input.id, port_label: "not_a_port" })
   })
 
   it("sends an Input card's port nothing feeds as that port, for the server to refuse by name", () => {

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 #: The runtime key a flat graph runs a node under: a pipeline node's id, or a child's
 #: ``submodel_runtime/<occurrence>/<child>``. Opaque to the browser, which reads it only
@@ -57,8 +57,7 @@ class NodeTargetRequest(BaseModel):
 
 
 class NodeFrameTargetPayload(BaseModel):
-    """A node's output frame: the whole of it, one port, or several ports read in one
-    execution (the Workbench's tables), never one port and several."""
+    """A node's output frame: the whole of it, or one port."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -66,13 +65,6 @@ class NodeFrameTargetPayload(BaseModel):
     occurrence: _Name | None
     node_id: _Name
     port_label: _Name | None
-    port_labels: Annotated[list[_Name], Field(min_length=1, max_length=1000)] | None
-
-    @model_validator(mode="after")
-    def _one_port_or_several(self) -> NodeFrameTargetPayload:
-        if self.port_label is not None and self.port_labels is not None:
-            raise ValueError("port_label and port_labels cannot both be set")
-        return self
 
 
 class OccurrenceInputTargetPayload(BaseModel):

@@ -976,9 +976,8 @@ export function saveNodeScoped(
 export interface PreviewNodeArgs {
   graph: PreparedGraph
   /** The frame previewed, by address (`frameTargetPayload`): a node's output, one of its
-   * frames (a multi-frame producer's `port_label`, part of the backend preview cache key) or
-   * several of them (`port_labels`, each previewed from one run into `port_previews`), or an
-   * occurrence's input or output port. */
+   * frames (a multi-frame producer's `port_label`, part of the backend preview cache key), or
+   * an occurrence's input or output port. */
   target: FrameTargetPayload
   rowLimit: number
   source?: string

@@ -812,7 +812,7 @@ describe("endpoint contracts", () => {
     expect(opts.method).toBe("POST")
     const body = JSON.parse(opts.body)
     expect(body.graph).toEqual(dummyGraph)
-    expect(body.target).toEqual({ kind: "node", occurrence: null, node_id: "node1", port_label: null, port_labels: null })
+    expect(body.target).toEqual({ kind: "node", occurrence: null, node_id: "node1", port_label: null })
     expect(body).not.toHaveProperty("node_id")
     expect(body.row_limit).toBe(50)
     expect(body.source).toBe("live")

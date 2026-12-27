@@ -17667,7 +17667,7 @@
     },
     "NodeFrameTargetPayload": {
       "additionalProperties": false,
-      "description": "A node's output frame: the whole of it, one port, or several ports read in one\nexecution (the Workbench's tables), never one port and several.",
+      "description": "A node's output frame: the whole of it, or one port.",
       "properties": {
         "kind": {
           "const": "node",
@@ -17705,32 +17705,13 @@
             }
           ],
           "title": "Port Label"
-        },
-        "port_labels": {
-          "anyOf": [
-            {
-              "items": {
-                "maxLength": 512,
-                "minLength": 1,
-                "type": "string"
-              },
-              "maxItems": 1000,
-              "minItems": 1,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Port Labels"
         }
       },
       "required": [
         "kind",
         "occurrence",
         "node_id",
-        "port_label",
-        "port_labels"
+        "port_label"
       ],
       "title": "NodeFrameTargetPayload",
       "type": "object"
@@ -22951,44 +22932,6 @@
       "title": "PolarsStepsRenderResponse",
       "type": "object"
     },
-    "PortPreview": {
-      "description": "One frame's preview of a multi-frame target asked for several (``port_labels``):\nwhat a preview of that frame alone (``port_label``) answers in its ``row_count``,\n``columns``, ``preview`` and ``preview_truncated``.",
-      "properties": {
-        "columns": {
-          "items": {
-            "$ref": "#/$defs/ColumnInfo"
-          },
-          "title": "Columns",
-          "type": "array"
-        },
-        "preview": {
-          "items": {
-            "additionalProperties": true,
-            "type": "object"
-          },
-          "title": "Preview",
-          "type": "array"
-        },
-        "preview_truncated": {
-          "default": false,
-          "title": "Preview Truncated",
-          "type": "boolean"
-        },
-        "row_count": {
-          "default": 0,
-          "title": "Row Count",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "row_count",
-        "columns",
-        "preview",
-        "preview_truncated"
-      ],
-      "title": "PortPreview",
-      "type": "object"
-    },
     "PreviewInputsResponse": {
       "description": "Snapshot-backed Data Inputs and structured API Inputs, in execution order, each\naddressed in ``node_addresses``.",
       "properties": {
@@ -23184,13 +23127,6 @@
           "title": "Occurrence Ports",
           "type": "array"
         },
-        "port_previews": {
-          "additionalProperties": {
-            "$ref": "#/$defs/PortPreview"
-          },
-          "title": "Port Previews",
-          "type": "object"
-        },
         "preview": {
           "items": {
             "additionalProperties": true,
@@ -23280,7 +23216,6 @@
         "preview_row_count",
         "preview_row_limit",
         "preview_truncated",
-        "port_previews",
         "error",
         "error_line",
         "timing_ms",

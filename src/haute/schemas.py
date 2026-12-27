@@ -53,7 +53,6 @@ from haute._graph_utils import is_frame_label
 from haute._node_address_schemas import (
     FrameTargetPayload,
     NodeAddressEntry,
-    NodeFrameTargetPayload,
     NodeTargetRequest,
     OccurrencePortProvenance,
     RuntimeNodeKey,
@@ -2556,17 +2555,6 @@ class SchemaWarning(BaseModel):
         return self
 
 
-class PortPreview(BaseModel):
-    """One frame's preview of a multi-frame target asked for several (``port_labels``):
-    what a preview of that frame alone (``port_label``) answers in its ``row_count``,
-    ``columns``, ``preview`` and ``preview_truncated``."""
-
-    row_count: int = 0
-    columns: list[ColumnInfo] = Field(default_factory=list)
-    preview: list[dict[str, Any]] = Field(default_factory=list)
-    preview_truncated: bool = False
-
-
 class NodeResult(BaseModel):
     status: NodeExecutionStatus
     row_count: int = 0
@@ -2585,9 +2573,6 @@ class NodeResult(BaseModel):
     preview_row_count: int = 0
     preview_row_limit: int | None = None
     preview_truncated: bool = False
-    # Each frame asked for (``port_labels``) of a multi-frame target, by label, all from
-    # one run; empty otherwise.
-    port_previews: dict[str, PortPreview] = Field(default_factory=dict)
     error: str | None = None
     error_line: int | None = None
     timing_ms: float = 0
@@ -2693,10 +2678,7 @@ class PreviewNodeRequest(EditorSampleRequest, DocumentRequest):
     graph: Graph
     # The frame previewed, by address (specs/server-api/low-level.md, "Node addresses"). A
     # node target's ``port_label`` picks one frame of a multi-frame node and is part of
-    # the preview cache identity; its ``port_labels`` previews several frames from one run
-    # into ``port_previews`` (the workbench's Preview, a Workbench Output's tables), part of
-    # the supersession identity, not the cache's: every frame of the target is computed and
-    # kept whichever are previewed.
+    # the preview cache identity.
     target: FrameTargetPayload
     row_limit: int = Field(default=100, ge=1, le=10000)
     source: BoundedName = "live"
@@ -2860,8 +2842,7 @@ class TraceRequest(EditorSampleRequest, DocumentRequest):
     # The frame the traced row is from, by address (specs/server-api/low-level.md, "Node
     # addresses"): the target of the preview the row was shown in. A node target's
     # ``port_label`` is one frame of a multi-frame node, or a Workbench Output's table (the
-    # cell is traced from the node connected to it); a trace reads one frame, so never
-    # ``port_labels``.
+    # cell is traced from the node connected to it).
     target: FrameTargetPayload
     row_index: int = Field(default=0, ge=0)
     column: BoundedName | None = None
@@ -2871,12 +2852,6 @@ class TraceRequest(EditorSampleRequest, DocumentRequest):
     # The ``seed_plan`` of the preview this trace explains: the trace reads
     # exactly those generations and nothing else, even if snapshots now exist.
     seed_plan: list[TraceSeedPlanEntry] = Field(max_length=MAX_REQUEST_ITEMS)
-
-    @model_validator(mode="after")
-    def _one_frame(self) -> TraceRequest:
-        if isinstance(self.target, NodeFrameTargetPayload) and self.target.port_labels is not None:
-            raise ValueError("A trace reads one frame: name it with port_label, not port_labels.")
-        return self
 
 
 class SchemaDiffResponse(BaseModel):

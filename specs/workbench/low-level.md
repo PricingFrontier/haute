@@ -5224,8 +5224,7 @@ no longer has; and `InputSource` in
   than one row, the columns cut to the table's in order), the response document and `as_response` for either response node, a pipeline running
   and scoring to it, codegen and parsing of `target_port`, the second response node refused in
   save and deploy, deploy pruning to it and serving its response, the preview's table
-  picker, and three tables previewed from one run (`port_labels`), each as its preview
-  alone answers, through the executor and the route, a table it does not fill named. In the frontend, `frontend/src/utils/__tests__/workbenchTables.test.ts` covers its
+  picker, and a table it does not fill named. In the frontend, `frontend/src/utils/__tests__/workbenchTables.test.ts` covers its
   response tables and their ports from the newest fetch and its connection to a response
   table the fetch no longer has, `frontend/src/nodes/__tests__/PipelineNode.test.tsx` its
   port rows, `frontend/src/utils/__tests__/connectionValidation.test.ts` the connection rules,

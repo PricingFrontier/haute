@@ -58,7 +58,7 @@ token, ``$D`` the data path under the project root):
     curl -sX POST localhost:8000/api/pipeline/preview -H "X-Haute-Session: $T" \
       -H 'content-type: application/json' \
       -d '{"graph":<GRAPH>,"target":{"kind":"node","occurrence":null,
-           "node_id":"quote_response","port_label":null,"port_labels":null}}'
+           "node_id":"quote_response","port_label":null}}'
 """
 
 from __future__ import annotations

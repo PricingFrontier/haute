@@ -538,7 +538,7 @@ describe("client runtime contracts", () => {
     expect(String(url)).toContain("/api/pipeline/preview/inputs")
     expect(JSON.parse(String(init?.body))).toEqual({
       graph: dummyGraph,
-      target: { kind: "node", occurrence: "pricing", node_id: "n1", port_label: "drivers", port_labels: null },
+      target: { kind: "node", occurrence: "pricing", node_id: "n1", port_label: "drivers" },
       source: "batch",
       requested_preview_columns: ["premium"],
     })
@@ -578,14 +578,14 @@ describe("client runtime contracts", () => {
     mockFetch.mockReturnValue(jsonResponse(loadUiContractFixture("preview_node")))
     await previewNode({ graph: dummyGraph, target: nodeTarget("n1", { portLabel: "drivers" }), rowLimit: 10 })
     const sent = JSON.parse(String(mockFetch.mock.calls[0][1]?.body))
-    expect(sent.target).toEqual({ kind: "node", occurrence: null, node_id: "n1", port_label: "drivers", port_labels: null })
-    for (const key of ["node_id", "port_label", "port_labels"]) expect(sent).not.toHaveProperty(key)
+    expect(sent.target).toEqual({ kind: "node", occurrence: null, node_id: "n1", port_label: "drivers" })
+    for (const key of ["node_id", "port_label"]) expect(sent).not.toHaveProperty(key)
 
     mockFetch.mockClear()
     mockFetch.mockReturnValue(jsonResponse(loadUiContractFixture("preview_node")))
     await previewNode({ graph: dummyGraph, target: nodeTarget("n1"), rowLimit: 10 })
     expect(JSON.parse(String(mockFetch.mock.calls[0][1]?.body)).target).toEqual({
-      kind: "node", occurrence: null, node_id: "n1", port_label: null, port_labels: null,
+      kind: "node", occurrence: null, node_id: "n1", port_label: null,
     })
 
     mockFetch.mockClear()

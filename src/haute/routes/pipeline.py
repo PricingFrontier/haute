@@ -641,8 +641,6 @@ def _ensure_printable_target(target: NodeAddressPayload | FrameTargetPayload) ->
     for field_name in ("occurrence", "node_id", "port", "port_label"):
         value = getattr(target, field_name, None)
         _ensure_printable_lookup_id(value, f"target.{field_name}")
-    for label in getattr(target, "port_labels", None) or ():
-        _ensure_printable_lookup_id(label, "target.port_labels")
 
 
 def _validate_runtime_input_paths(graph: PipelineGraph) -> None:
@@ -757,7 +755,6 @@ def _preview_supersession_key(
     row_limit: int,
     requested_preview_columns: list[str] | None,
     port_label: str | None,
-    port_labels: list[str] | None = None,
     *,
     memo: GraphFingerprintMemo | None = None,
 ) -> tuple[str, ...]:
@@ -771,11 +768,9 @@ def _preview_supersession_key(
         "requested_preview_columns",
         *requested_columns,
         # A different frame selection is a distinct request, not a newer
-        # version of the same one: several frames, in their order, too.
+        # version of the same one.
         "port_label",
         repr(port_label),
-        "port_labels",
-        repr(None if port_labels is None else tuple(port_labels)),
     )
 
 
@@ -1542,10 +1537,6 @@ def _preview_response_from_results(
         preview_row_count=node_result.preview_row_count,
         preview_row_limit=node_result.preview_row_limit,
         preview_truncated=node_result.preview_truncated,
-        port_previews={
-            label: port.model_copy(update={"preview": rows_to_json_safe(port.preview)})
-            for label, port in node_result.port_previews.items()
-        },
         error=node_result.error,
         error_line=node_result.error_line,
         timing_ms=node_result.timing_ms,
@@ -1621,7 +1612,6 @@ def _preview_response(
             requested_preview_columns=body.requested_preview_columns,
             include_schema_metadata=True,
             port_label=target.port_label,
-            port_labels=None if target.port_labels is None else list(target.port_labels),
             execution_context=context,
             shared_snapshots=True,
             staging_token=staging_token,
@@ -1851,7 +1841,6 @@ async def _preview_canonical_graph(
                         body.row_limit,
                         body.requested_preview_columns,
                         target.port_label,
-                        None if target.port_labels is None else list(target.port_labels),
                         memo=fingerprint_memo,
                     )
                 )
@@ -2218,7 +2207,6 @@ def _plan_recovery_preview(
             occurrence=None,
             node_id=target.recovery_id,
             port_label=body.port_label,
-            port_labels=None,
         ),
         row_limit=body.row_limit,
         source=body.source,

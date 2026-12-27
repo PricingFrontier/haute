@@ -5133,9 +5133,6 @@ export interface PreviewNodeResponse {
   };
   notes: string[];
   occurrence_ports: OccurrencePortProvenance[];
-  port_previews: {
-    [k: string]: PortPreview;
-  };
   preview: {
     [k: string]: unknown;
   }[];
@@ -5178,19 +5175,6 @@ export interface OccurrencePortProvenance {
 export interface RuntimeEndpointPayload {
   handle: string | null;
   key: RuntimeNodeKey;
-}
-/**
- * One frame's preview of a multi-frame target asked for several (``port_labels``):
- * what a preview of that frame alone (``port_label``) answers in its ``row_count``,
- * ``columns``, ``preview`` and ``preview_truncated``.
- */
-export interface PortPreview {
-  columns: ColumnInfo[];
-  preview: {
-    [k: string]: unknown;
-  }[];
-  preview_truncated: boolean;
-  row_count: number;
 }
 /**
  * One snapshot generation a preview's collected rows were computed from.
@@ -7290,19 +7274,13 @@ export interface NodeAddressPayload {
   occurrence: string | null;
 }
 /**
- * A node's output frame: the whole of it, one port, or several ports read in one
- * execution (the Workbench's tables), never one port and several.
+ * A node's output frame: the whole of it, or one port.
  */
 export interface NodeFrameTargetPayload {
   kind: 'node';
   node_id: string;
   occurrence: string | null;
   port_label: string | null;
-  /**
-   * @minItems 1
-   * @maxItems 1000
-   */
-  port_labels: string[] | null;
 }
 /**
  * The frame feeding a public input port of an occurrence (its Input card's).

@@ -1026,8 +1026,7 @@ Workbench's sample and the cached-data list.
    the saved baseline sent with its saved form, `utils/documentRequest.documentRequestGraph`;
    [codegen](../codegen/high-level.md), "Which parts a request reads"), the document's identity
    (source file and execution generation), its semantic generation, the target, and the data
-   source. A frame read may name several ports of one node, read in one run, as the Workbench
-   prices every table of its sample at once. A request sends the source it was prepared with,
+   source. A request sends the source it was prepared with,
    unless its caller keys state of its own by the source (a request identity, a cached
    result), when it sends the active source it keyed with, read in the same render. A prepared
    node request finds a node an answer addresses (`nodeAt`: one of the pipeline's own, a child

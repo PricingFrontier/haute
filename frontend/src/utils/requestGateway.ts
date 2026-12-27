@@ -67,18 +67,10 @@ export function nodeAddressPayload(address: NodeAddress): NodeAddressPayload {
   return { occurrence: address.occurrence, node_id: address.node }
 }
 
-/**
- * The one conversion of a frame target to the wire's shape. `ports` names several ports of a
- * node read in one run (the Workbench's tables), in place of the target's one port.
- */
-export function frameTargetPayload(target: FrameTarget, ports?: readonly string[] | null): FrameTargetPayload {
+/** The one conversion of a frame target to the wire's shape. */
+export function frameTargetPayload(target: FrameTarget): FrameTargetPayload {
   if (target.kind === "node") {
-    return {
-      kind: "node",
-      ...nodeAddressPayload(target.address),
-      port_label: ports ? null : target.port,
-      port_labels: ports ? [...ports] : null,
-    }
+    return { kind: "node", ...nodeAddressPayload(target.address), port_label: target.port }
   }
   return target.kind === "occurrenceInput"
     ? { kind: "occurrence_input", occurrence: target.occurrence, port: target.port }
