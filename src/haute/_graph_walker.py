@@ -77,6 +77,7 @@ from haute._global_constants import node_code_globals
 from haute._graph_utils import edge_input_name, resolve_orig_source_names, upstream_node_ids
 from haute._input_preparation import preparation_base_dir, prepare_input_snapshots
 from haute._logging import get_logger
+from haute._memory_errors import memory_error_in
 from haute._mlflow_model import model_resolution_scope
 from haute._node_addresses import node_display_name
 from haute._node_apply import resolve_workbench_input_from_config, shape_node_output
@@ -1041,8 +1042,7 @@ class _Walk:
             except _UpstreamFailedError:
                 return
             except Exception as exc:
-                if type(exc) is MemoryError:
-                    raise self._budget_error(exc) from exc
+                self._end_on_memory(exc)
                 if not self._recordable(exc):
                     raise
                 self._record_failure(node_id, exc)
@@ -1769,7 +1769,9 @@ class _Walk:
         Holding decides no answer. Only the columns its readers ask for are worked out, as in
         their own queries, and a frame that cannot be worked out here stays a plan: the query
         that reads what failed refuses it, in the words it always has, and one that does not
-        read it still answers.
+        read it still answers. One longer than a quote's stays a plan too, read no further than
+        it takes to tell: a join that matches a quote to a whole reference table is as large as
+        that is, and each reader's own filter reaches into it.
         """
         try:
             frame = self.frames[node_id]
@@ -1780,11 +1782,17 @@ class _Walk:
             if needed is not None:
                 read = needed.intersection(names)
                 frame = frame.select(projected_or_carrier_columns(names, read))
-            self.frames[node_id] = self._run_collect(node_id, frame).lazy()
+            rows = self._run_collect(node_id, frame.head(_HELD_ROWS + 1))
         except Exception as exc:
-            if type(exc) is MemoryError or _is_execution_control(exc):
+            self._end_on_memory(exc)
+            if _is_execution_control(exc):
                 raise
             logger.info("frame_not_held", node_id=node_id, error_type=type(exc).__name__)
+            return
+        if rows.height > _HELD_ROWS:
+            logger.info("frame_not_held", node_id=node_id, more_rows_than=_HELD_ROWS)
+            return
+        self.frames[node_id] = rows.lazy()
 
     def _release_consumed_parents(self, node_id: str) -> None:
         """Drop parent frames no consumer still needs, so Polars can free their buffers.
@@ -2055,15 +2063,26 @@ class _Walk:
             return False
         return not any(exc is failure for failure in self.store_failures)
 
-    def _budget_error(self, exc: MemoryError) -> MemoryError:
-        """A native allocation failure as the run's memory-budget error.
+    def _end_on_memory(self, exc: Exception) -> None:
+        """End the run where memory refused it is behind *exc*, however many translations wrap it.
 
-        Native code (CatBoost's ``bad allocation``, for one) fails a request
-        the process's memory cap refuses with a bare ``MemoryError``. That is
-        the run exceeding its budget, not a fault of the node that happened to
-        allocate, so it ends the run with the budget named, as a sampled
-        overrun does.
+        Native code fails a request the process's memory cap refuses with a bare
+        ``MemoryError`` (CatBoost's ``bad allocation``, for one) or an error of its
+        own that carries the refusal (``memory_error_in``). That is the run exceeding
+        its budget, not a fault of the node that happened to allocate, so it ends the
+        run with the budget named, as a sampled overrun does.
         """
+        refused = _memory_refused(exc)
+        if refused is None:
+            return
+        named = self._budget_error(refused) if type(refused) is MemoryError else refused
+        if named is refused:
+            raise refused
+        raise named from exc
+
+    def _budget_error(self, exc: MemoryError) -> MemoryError:
+        """A native allocation failure as the run's memory-budget error; itself in a run that
+        has no budget."""
         context = self.context
         limit = context.memory_limit_bytes if context is not None else None
         rss = context.memory_sampler() if context is not None else None
@@ -2131,8 +2150,7 @@ class _Walk:
         except _AttributedError as attributed:
             self._record_attributed(node_id, attributed.failure, progress)
         except Exception as exc:
-            if type(exc) is MemoryError:
-                raise self._budget_error(exc) from exc
+            self._end_on_memory(exc)
             if _is_execution_control(exc):
                 raise
             mark_failing_node(exc, node_id)
@@ -2319,6 +2337,8 @@ _NODE_STAGES = {WalkPurpose.SINK: "lazy_build"}
 # does not share a subplan of its own: its common-subplan elimination caches a simple
 # diamond's producer, which stops a preview's row limit reaching the source.
 _DISPLAY_COLLECT_OPTIMIZATIONS = pl.QueryOptFlags(comm_subplan_elim=False)
+#: The most rows of a frame one quote holds in memory: more than a quote's own tables come to.
+_HELD_ROWS = 100_000
 
 # The Edge Join input a row limit on its output reaches: the side whose rows it keeps.
 _EDGE_JOIN_PROBE_ROLE = {"left": "base", "semi": "base", "anti": "base", "right": "join"}
@@ -2377,6 +2397,15 @@ def _is_execution_control(exc: BaseException) -> bool:
     return isinstance(exc, (ExecutionCancelledError, ExecutionMemoryLimitExceededError))
 
 
+def _memory_refused(exc: BaseException) -> MemoryError | None:
+    """The memory refused to the run behind *exc*, by the machine or by the run's own budget;
+    None for any other failure, another run turned away for want of room among them."""
+    refused = memory_error_in(exc)
+    if type(refused) is MemoryError or isinstance(refused, ExecutionMemoryLimitExceededError):
+        return refused
+    return None
+
+
 def _raising(exc: Exception) -> Callable[..., Any]:
     """A node function that raises its builder's parked failure when invoked."""
 
@@ -2397,7 +2426,7 @@ def _by_producer(item: MeasuredInput, action: Callable[[], Any]) -> Any:
     try:
         return action()
     except Exception as exc:
-        if type(exc) is MemoryError or _is_execution_control(exc):
+        if _memory_refused(exc) is not None or _is_execution_control(exc):
             raise
         raise _AttributedError(AttributedFailure(item.producer, exc, at_or_upstream=True)) from exc
 

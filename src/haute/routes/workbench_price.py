@@ -34,6 +34,8 @@ from haute._execution_context import (
 )
 from haute._flatten import flatten_executable_graph
 from haute._json_safe import to_json_safe
+from haute._memory_errors import memory_error_in
+from haute._node_addresses import node_display_name
 from haute._node_specs import REQUEST_INPUT_NODE_TYPES, node_spec
 from haute._polars_utils import streaming_collect
 from haute._project_context import graph_pipeline_dir
@@ -134,6 +136,10 @@ class _Pipeline:
             except _SAID:
                 raise
             except Exception as exc:
+                # Memory refused the run is no step's fault, however it is said, and nothing to run
+                # again for.
+                if memory_error_in(exc) is not None:
+                    raise
                 raise SamplePricingError(self._why(given, context, exc)) from exc
             context.metrics_payload(status="completed")
             return document
@@ -170,9 +176,12 @@ class _Pipeline:
             return priced_document(response)
 
     def _why(self, given: PipelineGraph, context: ExecutionContext, exc: Exception) -> str:
-        """Why *given* has no price, naming the step that failed: the pipeline run again a step
-        at a time, as its preview runs it. A plan that fails only when it is read, as on a value
-        that will not convert, says nothing of the step it came from, which *exc* then lacks."""
+        """Why *given* has no price: what *exc* says, with the step it came from. A plan that fails
+        only when it is read, as on a value that will not convert, says nothing of that, so the
+        pipeline is run again a step at a time, as its preview runs it, and the first step to fail
+        of the same is named. One that fails of something else there is not: a preview works out
+        every column of each step, and a price only those it needs."""
+        said = node_failure_message(exc)
         try:
             results = execute_graph(
                 given,
@@ -181,24 +190,31 @@ class _Pipeline:
                 source=self.source,
                 execution_context=context,
             )
-        except _SAID:
+        except ExecutionCancelledError:
             raise
-        except Exception:
+        except Exception as again:
+            if memory_error_in(again) is not None:
+                raise
             # Nothing ran, so there is no step to name, as when a model is not where it was.
-            return node_failure_message(exc)
-        return results[self.output].error or node_failure_message(exc)
+            return said
+        for node_id, result in results.items():
+            if result.error is not None and said in result.error:
+                return f"{node_display_name(given, node_id)}: {result.error}"
+        return said
 
 
 def _read_whole(filled: WorkbenchOutputTables, context: ExecutionContext) -> WorkbenchOutputTables:
-    """*filled* read, one table longer than a quote's could be refused: a join gone wrong while
-    the pipeline is being built can answer millions of rows, which no page would show."""
+    """*filled* read, one table longer than a quote's could be refused, and read no further than it
+    takes to tell: a join gone wrong while the pipeline is being built can answer millions of rows,
+    which no page would show."""
     read: dict[str, pl.LazyFrame] = {}
     for table in filled.tables:
-        rows = streaming_collect(filled[table.port], execution_context=context)
+        plan = filled[table.port].head(_ROW_LIMIT + 1)
+        rows = streaming_collect(plan, execution_context=context)
         if rows.height > _ROW_LIMIT:
             raise SamplePricingError(
-                f"{table.port} answers {rows.height:,} rows, more than the {_ROW_LIMIT:,} "
-                "Preview shows: a quote's answer must fit."
+                f"{table.port} answers more than the {_ROW_LIMIT:,} rows Preview shows: a quote's "
+                "answer must fit."
             )
         read[table.port] = rows.lazy()
     return WorkbenchOutputTables(read, filled.tables)
@@ -228,6 +244,8 @@ def _price(pipeline: _Pipeline, entry: Entry, context: ExecutionContext) -> _Ans
         ParseError,
         ConfigError,
     ) as exc:
+        if memory_error_in(exc) is not None:
+            raise
         return _Answer(failed=failure_text(exc))
 
 

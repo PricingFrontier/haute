@@ -7,6 +7,7 @@ cannot be priced. The sums are
 from __future__ import annotations
 
 import copy
+import errno
 import threading
 from collections.abc import Iterator
 from itertools import pairwise
@@ -14,16 +15,19 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
+import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
 from haute import _model_scorer
 from haute._execution_context import ExecutionMemoryLimitExceededError
 from haute._node_snapshots import NodeSnapshotStore
+from haute._polars_utils import streaming_collect
 from haute._project_context import current_project
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from haute._workbench_app import resolve_release
 from haute._workbench_form import CHARGE_KEY, FormSpec
+from haute._workbench_output import WorkbenchOutputError
 from haute._workbench_test_quotes import effective_request, price_request
 from haute.execution import execute_lazy_graph
 from haute.routes import workbench_price
@@ -275,7 +279,7 @@ def test_a_pipeline_that_cannot_price_the_sample_says_why_and_answers_nothing_el
         assert (answer["sample"], answer["tables"], answer["charge"]) == ({}, {}, None)
     assert "gone" in failed["error"]
     assert "voyages" in misfit["error"]
-    assert "voyages_output answers 10,001 rows, more than the 10,000 Preview" in cut["error"]
+    assert "voyages_output answers more than the 10,000 rows Preview shows" in cut["error"]
 
 
 def _steps(*steps: GraphNode) -> PipelineGraph:
@@ -345,15 +349,93 @@ def test_what_a_price_fails_on_is_said_with_the_step_it_is_in(factor: str, why: 
 @pytest.mark.in_process
 @pytest.mark.usefixtures("project")
 @pytest.mark.parametrize(
+    ("step", "late", "said"),
+    [
+        (
+            "priced_voyages",
+            "voyage_premium=pl.col('quote_reference').cast(pl.Float64)",
+            "priced_voyages: conversion from `str` to `f64`",
+        ),
+        # After the one that fails of something else, so a step at a time it never runs.
+        (
+            "factor",
+            "factor=pl.col('quote_reference').cast(pl.Int64)",
+            "conversion from `str` to `i64`",
+        ),
+    ],
+    ids=["beside", "after"],
+)
+def test_what_a_price_fails_on_is_never_said_to_be_a_step_that_failed_of_something_else(
+    step: str, late: str, said: str
+) -> None:
+    """A step at a time, every column of each is worked out, among them one no price needs."""
+    unread = "df = fleet_input.with_columns(unread=pl.col('port').cast(pl.Int64))"
+    graph = _steps(
+        _node("typed", NodeType.POLARS, {"code": unread}),
+        _node(
+            "factor",
+            NodeType.POLARS,
+            {"code": "df = typed.select('quote_reference', 'quote_option', factor=pl.lit(5))"},
+        ),
+    )
+    form = tables_form(TABLES, NEW)
+    assert _priced(form, graph)["error"] is None
+
+    [fails] = [node for node in graph.nodes if node.id == step]
+    fails.data.config["code"] += f"\ndf = df.with_columns({late})"
+
+    answer = _priced(form, graph)
+
+    assert answer["error"].startswith(said) and "PREVIEW" in answer["error"]
+
+
+@pytest.mark.in_process
+@pytest.mark.usefixtures("project")
+def test_an_answer_is_read_no_further_than_what_preview_shows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read: list[int] = []
+
+    def counted(plan: pl.LazyFrame, **options: Any) -> pl.DataFrame:
+        rows = streaming_collect(plan, **options)
+        read.append(rows.height)
+        return rows
+
+    monkeypatch.setattr(workbench_price, "streaming_collect", counted)
+    answer = _priced(
+        tables_form(TABLES, NEW),
+        pipeline(
+            voyages="df = pl.LazyFrame({'row_number': range(50_000)}).with_columns("
+            "quote_reference=pl.lit('PREVIEW'), quote_option=pl.lit(1), voyage_premium=pl.lit(1.0))"
+        ),
+    )
+
+    assert "answers more than the 10,000 rows" in answer["error"]
+    assert max(read) == 10_001
+
+
+def _wrapping(outer: Exception, inner: Exception) -> Exception:
+    """*outer* as raised from *inner*."""
+    outer.__cause__ = inner
+    return outer
+
+
+@pytest.mark.in_process
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
     "failure",
     [
         MemoryError("bad allocation"),
         ExecutionMemoryLimitExceededError("price", rss_bytes=2, limit_bytes=1),
+        OSError(errno.ENOMEM, "Cannot allocate memory"),
+        pl.exceptions.ComputeError("Cannot allocate memory (os error 12)"),
+        _wrapping(WorkbenchOutputError("The answer could not be read"), MemoryError("bad")),
+        _wrapping(ValueError("The model could not be read"), OSError(errno.ENOMEM, "refused")),
     ],
-    ids=["native", "sampled"],
+    ids=["native", "sampled", "the-machine's", "polars", "wrapped", "wrapped-the-machine's"],
 )
 def test_a_price_past_its_memory_is_no_steps_failure_and_runs_nothing_again(
-    monkeypatch: pytest.MonkeyPatch, failure: MemoryError
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
 ) -> None:
     def past(*_args: Any, **_options: Any) -> None:
         raise failure

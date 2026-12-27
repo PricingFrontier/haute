@@ -734,8 +734,10 @@ test as expected failures naming the package, so its delivery turns them green.
   to capture into. Left lazy, it worked out everything above a fork again on each path below
   it, and again for each table a Workbench Output answers, every one a query of its own, so a
   pipeline that forks and joins often spent most of a price repeating itself. Its frames are
-  small, so it works out each frame several nodes read once, in memory, as the walk reaches
-  it, and its readers start from the rows. Two alternatives were set aside. A cache in the
+  small, as a rule, so it works out each frame several nodes read once, in memory, as the walk
+  reaches it, and its readers start from the rows. One of over 100,000 rows, as a quote matched to
+  a whole reference table is, stays a plan that each reader's own filter reaches into, and no more
+  of it is read than tells. Two alternatives were set aside. A cache in the
   plan belongs to one query, so each table still repeated what the last had worked out, and
   each node's schema was still resolved from the request down. Holding every node was no
   faster than holding the forks, and gives up what a lazy chain saves, such as a wide join

@@ -581,11 +581,14 @@ collection, so every capture holds the node's full output — the only builder t
 consumes the limit is Model Score, whose row-local scan scores every row a consumer pulls.
 A capture's `SourceCacheError` or `OSError` is the store's failure and propagates even
 when the walk records failures; any other failure while capturing is the node's own computation
-failing and is recorded at the node like any other. A bare `MemoryError` is never recorded: it
-is native code (CatBoost's `bad allocation`) failing an allocation the process's memory cap
-refused, which is the run exceeding its budget rather than a fault of the node that happened to
-allocate. Under a context with a memory limit and a working sampler it ends the walk as
-`ExecutionMemoryLimitExceededError` naming the budget; otherwise it propagates as it is.
+failing and is recorded at the node like any other. Memory refused is never recorded, however it is
+said: a bare `MemoryError` (CatBoost's `bad allocation`), the operating system's or a library's own
+error for it, or one of those behind a translation (`memory_error_in`, `_memory_refused`). It is an
+allocation the process's memory cap or the machine refused, which is the run exceeding its budget
+rather than a fault of the node that happened to
+allocate. Under a context with a memory limit and a working sampler it ends the walk (`_end_on_memory`) as
+`ExecutionMemoryLimitExceededError` naming the budget; otherwise as the `MemoryError` it is. Another
+run turned away for want of room (`ExecutionAdmissionError`) is no such refusal.
 
 A recorded failure's message (`WalkResult.errors`, which the preview response carries as
 `error`, and which a node below it quotes after `Upstream node(s) failed:`) is the exception's
@@ -968,10 +971,11 @@ walk, and anything in a run that bounds its memory, a caller that names its prof
 them. The held frame has the columns its readers' planned demands name (every column where
 one of them reads the frame whole), and `column_cache` keeps all the node puts out, so a
 reader that lacks a column is told a similar one it does have. It is collected on the
-streaming engine under the run's context, so a cancellation, or a sample over the memory
-limit, ends the walk there. Any other failure leaves the node a plan (`frame_not_held`, its
+streaming engine under the run's context, so a cancellation, a sample over the memory
+limit, or memory refused ends the walk there. Any other failure leaves the node a plan (`frame_not_held`, its
 error's type alone): the query that reads what failed raises it as it does of any lazy frame,
-naming no node, and one that does not read it answers.
+naming no node, and one that does not read it answers. So does one of more rows than a quote's own
+tables come to (`_HELD_ROWS`, 100,000), collected no further than one row past that.
 
 When a seed plan's negotiated demand names a broader concrete column set than the
 immediate runtime request, backward projection is planned from their union, so source
@@ -3478,7 +3482,8 @@ Tests live in `tests/` (flat layout, no package-per-component subdirectories).
 - **`test_graph_walker.py`** — also that a display walk computes a producer two branches of
   one collected query read once, with no `cache()` in its consumers' plans; and that one quote,
   and no other run, works out a frame several nodes read once, of what they read, below its
-  request only, leaving one that cannot be worked out a plan.
+  request only, leaving one that cannot be worked out, or is longer than a quote's, a plan, and
+  ends where memory is refused, trying nothing again.
 - **`test_execute_lazy.py`** — the core suite: a Model Score reading the exposure optionally
   prices without it while a Polars node beside it that requires it is refused at its edge by
   name, `_prune_live_switch_edges`, shared

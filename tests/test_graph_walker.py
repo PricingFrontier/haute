@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any, cast
 import polars as pl
 import pytest
 
-from haute import projection
+from haute import _graph_walker, projection
 from haute._execution_context import (
     ExecutionAdmission,
     ExecutionContext,
@@ -455,6 +456,83 @@ def test_a_frame_that_cannot_be_held_is_refused_only_by_what_reads_it(
         walked.frames["second"].collect()
 
 
+@pytest.mark.parametrize(("rows", "worked"), [(100_000, 1), (100_001, 3), (250_000, 3)])
+def test_a_frame_longer_than_a_quotes_own_stays_a_plan_each_reader_filters(
+    one_quote: ExecutionContext, monkeypatch: pytest.MonkeyPatch, rows: int, worked: int
+) -> None:
+    """A quote matched to a whole reference table is as large as that is, so no more of it is read
+    than tells it from a quote's own."""
+    read: list[int] = []
+    collect = _graph_walker.streaming_collect
+
+    def counted(plan: pl.LazyFrame, **options: Any) -> pl.DataFrame:
+        held = collect(plan, **options)
+        read.append(held.height)
+        return held
+
+    monkeypatch.setattr(_graph_walker, "streaming_collect", counted)
+    worked_out: list[str] = []
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "request":
+            return node.id, lambda: {"quotes": pl.LazyFrame({"k": [1]})}, True
+        if node.id != "matched":
+            return node.id, lambda frame: frame.filter(pl.col("place") == 7), False
+        places = _counted(worked_out, "matched")(pl.LazyFrame({"place": range(rows)}))
+        return node.id, lambda frame: frame.join(places, how="cross"), False
+
+    graph, _build = _asked([("request", "matched"), ("matched", "a"), ("matched", "b")], [])
+    walked = walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.sink(),
+        enforce_contracts=False,
+        execution_context=one_quote,
+    )
+
+    assert read == [min(rows, 100_001)]
+    for name in ("a", "b"):
+        assert walked.frames[name].collect().to_dicts() == [{"k": 1, "place": 7}]
+    assert len(worked_out) == worked
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        MemoryError("bad allocation"),
+        OSError(errno.ENOMEM, "Cannot allocate memory"),
+        pl.exceptions.ComputeError("Cannot allocate memory (os error 12)"),
+    ],
+    ids=["native", "the-machine's", "polars"],
+)
+def test_a_quote_refused_memory_ends_where_its_frame_is_held_and_works_nothing_out_again(
+    one_quote: ExecutionContext, refused: Exception
+) -> None:
+    tried: list[str] = []
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "request":
+            return node.id, lambda: {"quotes": pl.LazyFrame({"k": [1]})}, True
+
+        def fails(frame: pl.DataFrame) -> pl.DataFrame:
+            tried.append(node.id)
+            raise refused
+
+        return node.id, lambda frame: frame.map_batches(fails), False
+
+    graph, _build = _asked([("request", "rated"), ("rated", "a"), ("rated", "b")], [])
+    with pytest.raises(MemoryError):
+        walk_graph(
+            graph,
+            build,
+            policy=CollectPolicy.sink(),
+            enforce_contracts=False,
+            execution_context=one_quote,
+        )
+
+    assert tried == ["rated"]
+
+
 def test_a_reader_is_told_what_a_held_frames_node_puts_out(
     haute_scratch: Path, one_quote: ExecutionContext
 ) -> None:
@@ -860,19 +938,30 @@ def test_a_shaping_node_that_does_not_create_a_promised_column_still_fails(
 
 
 @pytest.mark.parametrize("budgeted", [True, False])
+@pytest.mark.parametrize(
+    "refused",
+    [
+        "MemoryError('bad allocation')",
+        "OSError(12, 'Cannot allocate memory')",
+        "pl.exceptions.ComputeError('Cannot allocate memory (os error 12)')",
+        "ValueError('The table could not be read') from MemoryError('bad allocation')",
+    ],
+    ids=["native", "the-machine's", "polars", "wrapped"],
+)
 def test_a_native_allocation_failure_ends_the_walk_as_a_memory_error(
-    haute_scratch: Path, budgeted: bool
+    haute_scratch: Path, budgeted: bool, refused: str
 ) -> None:
-    """A bare MemoryError is the run exceeding its memory cap, never the node's own failure.
+    """Memory refused is the run exceeding its memory cap, never the node's own failure.
 
     Native code (CatBoost's ``bad allocation``) fails an allocation the
-    process's cap refuses with a bare MemoryError; recorded at the node it
-    read as a fault of whichever node happened to allocate.
+    process's cap refuses with a bare MemoryError, the operating system and
+    Polars with errors of their own; recorded at the node it read as a fault
+    of whichever node happened to allocate.
     """
     from haute._execution_context import ExecutionMemoryLimitExceededError, current_rss_bytes
 
     graph = _chain_graph(haute_scratch)
-    graph.nodes[1] = _node("double", NodeType.POLARS, code="raise MemoryError('bad allocation')")
+    graph.nodes[1] = _node("double", NodeType.POLARS, code=f"raise {refused}")
     limit = 4 * 1024**3
     context = (
         ExecutionContext(
