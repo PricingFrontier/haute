@@ -1115,6 +1115,39 @@ def test_the_recompute_above_a_seed_leaves_the_trace_plan_in_place(
     assert target in planned
 
 
+@pytest.mark.parametrize(
+    "refused",
+    [MemoryError(), pl.exceptions.ComputeError("Cannot allocate memory (os error 12)")],
+    ids=["memory_error", "polars_allocation"],
+)
+@pytest.mark.usefixtures("no_native_memory_cap")
+def test_memory_refused_above_a_seed_ends_the_trace_and_is_no_gap(
+    project: Path,
+    store: NodeSnapshotStore,
+    monkeypatch: pytest.MonkeyPatch,
+    refused: Exception,
+) -> None:
+    from haute import trace
+    from haute._memory_errors import memory_error_in
+
+    graph = _doubling(project)
+    frame = pl.DataFrame({"id": [1, 2], "premium": [200, 220]})
+    generation = _publish(store, graph, "P", frame)
+
+    def short_of_memory(*_args: Any) -> None:
+        raise refused
+
+    monkeypatch.setattr(trace, "_lookup_clicked_row", short_of_memory)
+    with pytest.raises((MemoryError, pl.exceptions.ComputeError)) as raised:
+        trace.execute_trace(
+            graph,
+            target_node_id="T",
+            row_limit=200,
+            seed_plan=[ListedSeed("P", _identity(store, graph, "P").digest, generation)],
+        )
+    assert memory_error_in(raised.value) is not None
+
+
 def test_merging_a_continuation_never_overwrites_a_row_and_drops_superseded_evidence() -> None:
     from haute.trace import _merge_seed_continuations, _SeedContinuation
 

@@ -19,6 +19,7 @@ import polars as pl
 
 from haute._frame_bytes import frame_bytes
 from haute._logging import get_logger
+from haute._memory_errors import memory_error_in
 from haute._polars_utils import bounded_collect_batches, release_freed_memory
 from haute.errors import HauteValidationError
 from haute.modelling._algorithms import (
@@ -424,12 +425,12 @@ def estimate_glm_dispersion(
         n_fits += 1
         try:
             return float(rs.glm_dict(**builder_kwargs).fit().llf())
-        except MemoryError:
+        except Exception as exc:
             # Out of memory is not a bad candidate: the search stops and the job
             # ends memory_limited instead of trying the rest.
-            raise
-        except Exception as exc:  # non-convergence at this candidate
-            last_error = exc
+            if memory_error_in(exc) is not None:
+                raise
+            last_error = exc  # non-convergence at this candidate
             return -math.inf
 
     lo, hi = _DISPERSION_BOUNDS[param]

@@ -69,6 +69,7 @@ from haute._input_preparation import preparation_base_dir, prepare_input_snapsho
 from haute._json_safe import to_json_safe
 from haute._logging import get_logger
 from haute._lru_cache import LRUCache
+from haute._memory_errors import memory_error_in
 from haute._mlflow_model import model_resolution_scope
 from haute._node_addresses import node_display_name
 from haute._node_specs import REQUEST_INPUT_NODE_TYPES, node_type_table
@@ -888,7 +889,7 @@ def _continue_above_seed(
             work=work,
             row_positions=continuation.positions,
         )
-    except (ExecutionCancelledError, MemoryError):
+    except ExecutionCancelledError:
         raise
     except BoundedMemoryUnsupportedError as exc:
         continuation.reason = "seed_recompute_refused"
@@ -898,6 +899,8 @@ def _continue_above_seed(
         }
         return continuation
     except Exception as exc:  # the ancestors become a visible, logged gap
+        if memory_error_in(exc) is not None:
+            raise
         logger.warning(
             "trace_seed_recompute_failed",
             seed=seed_id,

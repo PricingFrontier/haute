@@ -673,7 +673,7 @@ def own_failing_node(exc: BaseException) -> str | None:
     from haute.errors import DataOutputRowsError
 
     node_id = failing_node(exc)
-    if node_id is None or is_public_contract_error(exc):
+    if node_id is None or is_public_contract_error(exc) or memory_error_in(exc) is not None:
         return None
     run_level: tuple[type[BaseException], ...] = (
         ContractMismatchError,
@@ -681,7 +681,6 @@ def own_failing_node(exc: BaseException) -> str | None:
         TraceRequestError,
         DataOutputRowsError,
         *_loaded("haute._execution_context", "ExecutionCancelledError"),
-        MemoryError,
         TimeoutError,
         RequestRefusedError,
     )

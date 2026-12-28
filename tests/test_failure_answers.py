@@ -26,6 +26,8 @@ from haute._failure_answers import (
     answer_from_payload,
     classify_failure,
     failure_payload,
+    node_failed_error,
+    own_failing_node,
     pipeline_failure,
 )
 from haute._file_ops import PathTooLongError
@@ -169,6 +171,17 @@ class TestNamedFailures:
         assert (answer.status, answer.code) == (422, "node_failed")
         assert answer.message == "'rate_step' failed: division by zero"
         assert answer.detail["node_id"] == "rate_step"  # type: ignore[index]
+
+    @pytest.mark.parametrize(
+        "exc",
+        [MemoryError(), pl.exceptions.ComputeError("Cannot allocate memory (os error 12)")],
+        ids=["memory_error", "polars_allocation"],
+    )
+    def test_memory_refused_in_a_node_is_the_runs_not_the_nodes(self, exc: Exception) -> None:
+        mark_failing_node(exc, "rate_step")
+
+        assert own_failing_node(exc) is None
+        assert node_failed_error(exc) is None
 
     def test_a_contract_mismatch_in_a_node_is_the_runs_not_the_nodes(self) -> None:
         exc = ContractMismatchError("columns differ")

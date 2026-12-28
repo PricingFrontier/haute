@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import polars as pl
 import pytest
 
+from haute._execution_context import ExecutionMemoryLimitExceededError
 from tests.conftest import make_edge, make_graph
 
 if TYPE_CHECKING:
@@ -1089,12 +1090,20 @@ def test_a_python_error_a_formula_raises_on_the_data_names_its_cause(
     assert final["failure"]["dimensions"] == {"formula_ids": "formula_1"}
 
 
+@pytest.mark.parametrize(
+    "refused",
+    [
+        ExecutionMemoryLimitExceededError("explore_pivot", rss_bytes=2, limit_bytes=1),
+        pl.exceptions.ComputeError("Cannot allocate memory (os error 12)"),
+    ],
+    ids=["over_its_limit", "polars_allocation"],
+)
 def test_a_memory_limit_during_a_formula_pivot_is_not_blamed_on_the_formula(
     client: TestClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    refused: Exception,
 ) -> None:
-    from haute._execution_context import ExecutionMemoryLimitExceededError
     from haute.routes import _pivot_service as pivot_module
 
     path = tmp_path / "formula-memory-limit.parquet"
@@ -1105,7 +1114,7 @@ def test_a_memory_limit_during_a_formula_pivot_is_not_blamed_on_the_formula(
 
     def limited_aggregation(query: pl.LazyFrame, **kwargs: Any) -> pl.DataFrame:
         if any(name.startswith("__haute_pivot_value_") for name in query.collect_schema()):
-            raise ExecutionMemoryLimitExceededError("explore_pivot", rss_bytes=2, limit_bytes=1)
+            raise refused
         return collect(query, **kwargs)
 
     monkeypatch.setattr(pivot_module, "cancellable_streaming_collect", limited_aggregation)

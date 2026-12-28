@@ -209,9 +209,10 @@ row resolved is continued on its own, never as a union with another seed's ances
    ancestor a continuation resolves after another path failed on it drops that failed
    attempt's evidence.
 
-Any other exception in these steps is `seed_recompute_failed`, logged with its traceback,
-with its type and message in the diagnostic; `ExecutionCancelledError` and
-`ExecutionMemoryLimitExceededError` propagate. A proven seed regains its parents for steps,
+`ExecutionCancelledError` and memory refused, whatever error carries it
+(`memory_error_in`), end the trace. Any other exception in these steps is
+`seed_recompute_failed`, logged with its traceback, with its type and message in the
+diagnostic. A proven seed regains its parents for steps,
 relevance, enrichment, and the waterfall, is not a source, and its step is marked
 `snapshot_reproduced` (not serialised): enrichment explains it from its traced input row,
 and input sources and pass-through origins continue above it. An unproven seed keeps its

@@ -29,17 +29,17 @@ from haute._data_points import (
     PointResolution,
     consumer_point,
 )
-from haute._execution_admission import ExecutionAdmissionError, create_admitted_execution_context
+from haute._execution_admission import create_admitted_execution_context
 from haute._execution_context import (
     ExecutionCancellationToken,
     ExecutionCancelledError,
     ExecutionContext,
-    ExecutionMemoryLimitExceededError,
     ExecutionProfile,
 )
 from haute._explore_pivots import validate_explore_pivots
 from haute._hashing import content_hash_bytes
 from haute._lru_cache import LRUCache
+from haute._memory_errors import memory_error_in
 from haute._node_config_models import (
     ExplorePivotConfig,
     ExplorePivotFormula,
@@ -1000,19 +1000,10 @@ class PivotService:
                 elapsed_seconds=time.monotonic() - started,
                 releasing=context,
             )
-        except (ExecutionAdmissionError, ExecutionMemoryLimitExceededError) as exc:
-            self._lifecycle.transition(
-                job_id,
-                to="memory_limited",
-                message=str(exc),
-                fields={"error": str(exc)},
-                elapsed_seconds=time.monotonic() - started,
-                releasing=context,
-            )
         except Exception as exc:
             self._lifecycle.transition(
                 job_id,
-                to="error",
+                to="error" if memory_error_in(exc) is None else "memory_limited",
                 message=str(exc),
                 fields={"error": str(exc)},
                 elapsed_seconds=time.monotonic() - started,
@@ -1192,12 +1183,12 @@ class PivotService:
         query = query.rename({alias: field for field, alias in group_aliases.items()})
         try:
             return cancellable_streaming_collect(query, execution_context=context)
-        except (ExecutionCancelledError, MemoryError):
-            # Cancellation, admission and memory limits keep their own terminal
-            # states instead of being blamed on a formula.
+        except ExecutionCancelledError:
             raise
         except Exception as exc:
-            if compiled_formulas:
+            # Admission and memory limits keep their own terminal states, as cancellation
+            # does, instead of being blamed on a formula.
+            if compiled_formulas and memory_error_in(exc) is None:
                 names = ", ".join(
                     f'"{formula["display_name"]}"' for formula, _ in compiled_formulas
                 )

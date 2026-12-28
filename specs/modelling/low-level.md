@@ -785,9 +785,9 @@ experiment logs nothing.
    (`method="bounded"`) maximising `rs.glm_dict(**builder_kwargs).fit().llf()` over the
    parameter — `theta` searched in log-space over `_DISPERSION_BOUNDS`. Each candidate
    fit that raises is treated as `-inf` log-likelihood rather than aborting the search;
-   only a search where every candidate fails raises `ValueError`. A candidate that raises
-   `MemoryError` is not a bad candidate: it stops the search, and the job ends
-   `memory_limited`. An `on_fit` callback
+   only a search where every candidate fails raises `ValueError`. A candidate memory refused,
+   whatever error carries it (`memory_error_in`), is not a bad candidate: it stops the search,
+   and the job ends `memory_limited`. An `on_fit` callback
    fires before each candidate fit, checks the child execution budget, and emits a
    bounded progress event (capped visually at fit 30); the parent event handler updates
    `job_id`'s `progress`/`message`.
