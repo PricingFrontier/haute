@@ -195,7 +195,7 @@ function useDerive(quote: WorkbenchAppPolicyQuote) {
 /** A column's title, wrapped in its fixed width: the form names the option, the dates and the amounts, at any length. */
 const HEAD = "h-7 px-2 py-1 font-semibold wrap-anywhere"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [68, 108, null, 92, 112, 112, 86, 90, 154, 285] as const
+const WIDTHS = [68, 108, null, 92, 112, 112, 86, 90, 160, 285] as const
 /** The premiums a step shows, as `transaction_details` names them, each with what it differs by. */
 const PREMIUMS = [
   [FULL_TERM_PREMIUM, "full_term_difference"],
