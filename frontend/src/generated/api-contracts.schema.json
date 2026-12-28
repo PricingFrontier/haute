@@ -31002,7 +31002,7 @@
       "type": "object"
     },
     "WorkbenchAppPriceResponse": {
-      "description": "The quote priced: each output table's rows by name, none for a cancellation, which nothing\nprices, the request its sheets send, whose rows are theirs, and what the quote charges.",
+      "description": "The quote priced: each output table's rows by name, none for a cancellation, which nothing\nprices, the request its sheets send, whose rows are theirs, the rows of each numbered table\nthat were priced, and what the quote charges.",
       "properties": {
         "charge": {
           "$ref": "#/$defs/EntryCharge"
@@ -31010,6 +31010,16 @@
         "request": {
           "additionalProperties": true,
           "title": "Request",
+          "type": "object"
+        },
+        "row_numbers": {
+          "additionalProperties": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "title": "Row Numbers",
           "type": "object"
         },
         "tables": {
@@ -31027,6 +31037,7 @@
       "required": [
         "tables",
         "request",
+        "row_numbers",
         "charge"
       ],
       "title": "WorkbenchAppPriceResponse",
@@ -31803,6 +31814,16 @@
           "title": "Request",
           "type": "object"
         },
+        "row_numbers": {
+          "additionalProperties": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "title": "Row Numbers",
+          "type": "object"
+        },
         "tables": {
           "anyOf": [
             {
@@ -31848,6 +31869,7 @@
         "values",
         "tables",
         "request",
+        "row_numbers",
         "dropped",
         "charge",
         "moved",
@@ -32211,7 +32233,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteResponse": {
-      "description": "A quote with what it holds: its values as on the release's sheets, its output tables\nas the pricing rendered them (null while unpriced), the request its values price as, and\neach row that no longer fits the sheets, ``table row N (value)``. ``charge`` is what its last\nsave worked out that it charges, null when that was nothing. ``moved`` says a save's prices or\ncharges, made again on the server, are not the ones the page showed.",
+      "description": "A quote with what it holds: its values as on the release's sheets, its output tables\nas the pricing rendered them (null while unpriced), the request its values price as, the rows\nit holds of each numbered table, and each row that no longer fits the sheets, ``table row N\n(value)``. ``charge`` is what its last save worked out that it charges, null when that was\nnothing. ``moved`` says a save's prices or charges, made again on the server, are not the ones\nthe page showed.",
       "properties": {
         "charge": {
           "anyOf": [
@@ -32242,6 +32264,16 @@
         "request": {
           "additionalProperties": true,
           "title": "Request",
+          "type": "object"
+        },
+        "row_numbers": {
+          "additionalProperties": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "title": "Row Numbers",
           "type": "object"
         },
         "tables": {
@@ -32289,6 +32321,7 @@
         "values",
         "tables",
         "request",
+        "row_numbers",
         "dropped",
         "charge",
         "moved"
@@ -33294,7 +33327,7 @@
       "type": "object"
     },
     "WorkbenchPriceResponse": {
-      "description": "What pricing a form's sample gave: the sample as the server typed what its sheets send,\nwhose rows are theirs (``sample``), what was priced (``priced``), which is all the sample\nholds, on an MTA or a cancellation what its sheets do not show of the policy and the version\nit changes among it, that in the cells a change of it opens with (``cells``), each output\ntable's rows by its name (``tables``), none for a cancellation, which no pipeline prices, and\nwhat it charges (``charge``). Where the pipeline could not price it they are empty and\n``error`` says why.",
+      "description": "What pricing a form's sample gave: the sample as the server typed what its sheets send,\nwhose rows are theirs (``sample``), what was priced (``priced``), which is all the sample\nholds, on an MTA or a cancellation what its sheets do not show of the policy and the version\nit changes among it, that in the cells a change of it opens with (``cells``), each output\ntable's rows by its name (``tables``), none for a cancellation, which no pipeline prices, the\nrows of each numbered table that were priced (``row_numbers``), and what it charges\n(``charge``). Where the pipeline could not price it they are empty and ``error`` says why.",
       "properties": {
         "cells": {
           "additionalProperties": {
@@ -33344,6 +33377,16 @@
           "title": "Priced",
           "type": "object"
         },
+        "row_numbers": {
+          "additionalProperties": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "title": "Row Numbers",
+          "type": "object"
+        },
         "sample": {
           "additionalProperties": true,
           "title": "Sample",
@@ -33366,6 +33409,7 @@
         "priced",
         "cells",
         "tables",
+        "row_numbers",
         "charge",
         "error"
       ],

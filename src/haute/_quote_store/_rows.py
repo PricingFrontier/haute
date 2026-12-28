@@ -40,7 +40,6 @@ from haute._workbench_form import (
     kept_whole,
 )
 from haute._workbench_tables import (
-    MAX_NUMBERED_GAPS,
     RowGapsError,
     WorkbenchTable,
     check_row_gaps,
@@ -94,13 +93,12 @@ def row_key(value: Any) -> str:
     return value.isoformat() if isinstance(value, date) else str(value)
 
 
-def _too_sparse(table: SchemaTable, index: SchemaColumn, gaps: int) -> QuoteStoreError:
-    """Why rows of a numbered *table* leaving *gaps* empty between them are neither read nor
-    written."""
+def _too_sparse(why: RowGapsError) -> QuoteStoreError:
+    """Why a numbered table's rows are neither read nor written, being as far apart as *why* says,
+    and what to do."""
     return QuoteStoreError(
-        f"{table.name}.{index.name} would create {gaps:,} empty rows in its numbered "
-        f"grid (limit {MAX_NUMBERED_GAPS:,}). Remove empty rows, use a Typed index, or "
-        "migrate the stored keys to consecutive row numbers."
+        f"{why} Remove empty rows, use a Typed index, or migrate the stored keys to consecutive "
+        "row numbers."
     )
 
 
@@ -252,9 +250,9 @@ def input_rows(
         sheet = numbers.get(table.name, [])
         if table.index is not None and table.index.index == "numbered":
             try:
-                check_row_gaps(sheet)
+                check_row_gaps(table, table.index, sheet)
             except RowGapsError as exc:
-                raise _too_sparse(table, table.index, exc.gaps) from None
+                raise _too_sparse(exc) from None
         written: Rows = []
         for place, record in enumerate(records):
             row: dict[str, Any] = {}
@@ -593,9 +591,9 @@ def sheet_rows(table: SchemaTable, held: Rows) -> tuple[list[dict[str, Any] | No
     keys = [row.get(index.name) for row in held]
     if index.index == "numbered":
         try:
-            places = numbered_places(index, keys)
+            places = numbered_places(table, index, keys)
         except RowGapsError as exc:
-            raise _too_sparse(table, index, exc.gaps) from None
+            raise _too_sparse(exc) from None
         return [None if place is None else held[place] for place in places], []
     ordered = [held[place] for place in index_order(index, keys)]
     allowed = set(index_values(index)) if index.index == "values" else None

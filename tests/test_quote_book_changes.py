@@ -34,7 +34,7 @@ from haute._workbench_form import FormSpec, PreviousVersion, with_own_tables
 from haute._workbench_tables import quote_request
 from haute._workbench_versions import opening_cells
 from tests._store_servers import Target
-from tests._workbench_helpers import documented_sql, reading_quotes
+from tests._workbench_helpers import documented_sql, on_sheets, reading_quotes
 from tests.test_quote_book import (
     ANA,
     FORM,
@@ -394,6 +394,65 @@ def test_an_mta_holds_what_its_sheets_hide_but_what_they_hide_for_what_is_typed(
         save_change(book, mta, values=moved)
 
     assert sql(store, f"{held} WHERE quote_option = 2") == [("north", None, kept[2], None, None)]
+
+
+def _passing(shown: dict[str, Any] | None = None) -> FormSpec:
+    """The policy with whether the pipeline passes each vehicle, its vehicles on the sheets while
+    *shown*, or always."""
+    spec = FORM.model_dump(mode="json", by_alias=True)
+    vehicles = next(table for table in spec["schema"]["tables"] if table["name"] == "vehicles")
+    vehicles["outputs"] = [column("safe", "bool", validation=True)]
+    typed = ["reg", "value", "garaged", "mileage"]
+    return on_sheets(
+        with_own_tables(FormSpec.model_validate(spec)),
+        ("policy", ["region"], None),
+        ("vehicles", typed, shown),
+    )
+
+
+@pytest.mark.parametrize(
+    "third",
+    [[{"row_number": 3, "safe": False}], [{"row_number": 3, "safe": None}], []],
+    ids=["failed", "empty", "left out"],
+)
+def test_an_mta_is_actioned_only_once_the_pipeline_passes_every_row_it_holds(
+    store: Target, third: list[dict[str, Any]]
+) -> None:
+    """One its sheets show nothing of is priced all the same, and has not passed where the
+    pipeline gives it nothing."""
+    south = {"table": "policy", "column": "region", "op": "equals", "values": ["south"]}
+    listed, since = _passing(), _passing(south)
+    first = {"row_number": 1, "safe": True}
+
+    def answered(*vehicles: dict[str, Any]) -> dict[str, Any]:
+        return {**document(), "vehicles": [first, *vehicles]}
+
+    passed = answered({"row_number": 3, "safe": True})
+    store.make(listed)
+    with _opened(store, listed) as book:
+        quote = save(
+            book, make(book, values=policy_values()), values=policy_values(), document=passed
+        )
+        bound = bind(
+            book, book.finalise("A-1", 1, version=quote.version, actor=ANA, release=RELEASE)
+        )
+    with _opened(store, since) as book:
+        sheets = {
+            **book.read("A-1", 1).values,
+            "transaction_details": [{"effective_date": MIDYEAR, "rates_basis": "Inception"}],
+        }
+        assert "vehicles" not in quote_request(since, sheets)
+        source = Source("A-1", 1, "mta", bound.content_version)
+        mta = make(book, None, source=source, values=sheets)  # type: ignore[arg-type]
+
+        mta = save_change(book, mta, values=sheets, document=answered(*third))
+
+        assert mta.details["validation_passed"] is False
+        with pytest.raises(QuoteNotReadyError, match="vehicles row 3.safe does not pass"):
+            action(book, mta)
+        mta = save_change(book, mta, values=sheets, document=passed)
+        assert mta.details["validation_passed"] is True
+        assert action(book, mta).stage == "actioned"
 
 
 @pytest.mark.parametrize("case", STARTED["cases"], ids=lambda case: case["name"])

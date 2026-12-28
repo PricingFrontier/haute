@@ -197,8 +197,8 @@ export function policyOf(quotes: WorkbenchAppQuote[], overrides: Partial<Workben
 
 /**
  * A quote's answer as the server gives it: the quote, its values, its prices and what it
- * charges (none while it is unpriced), the request its values price as, and the rows with no
- * place on the sheets.
+ * charges (none while it is unpriced), the request its values price as, the rows it holds of a
+ * numbered table with outputs, here none, and those with no place on the sheets.
  */
 export function answer(quote: Partial<WorkbenchAppQuote> = {}, extra: Partial<Omit<WorkbenchAppQuoteResponse, "quote">> = {}): WorkbenchAppQuoteResponse {
   const made = appQuote(quote)
@@ -208,6 +208,7 @@ export function answer(quote: Partial<WorkbenchAppQuote> = {}, extra: Partial<Om
     tables: made.priced ? TABLES : null,
     charge: made.priced ? charging(120) : null,
     request: { policy: { state: "NY" } },
+    row_numbers: {},
     dropped: [],
     moved: false,
     ...extra,

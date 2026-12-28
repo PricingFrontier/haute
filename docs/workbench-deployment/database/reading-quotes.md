@@ -317,7 +317,7 @@ In your tables a quote is one row of `quote_details`, whatever steps it has been
 The page's [premium columns](../../building-the-workbench/underwriter-app.md#premiums-at-each-step) are without fees:
 
 - **Premium charged** is the transaction's own `premium_charged`.
-- **Total charged** is what the policy has been charged in all by then. No column holds it: add up `premium_charged` over the bound quote and its actioned changes. The `total_charged` column is one transaction's premium and fee together.
+- **Total charged** is what the policy is charged in all with that entry. No column holds it: add up `premium_charged` over the bound quote, the changes actioned before the entry, and the entry itself, which for one not yet actioned is what it would charge. The `total_charged` column is one transaction's premium and fee together.
 
 Your tables hold what a quote says now. What it said before is in **changes**: each value an amendment changed, everything a quote held before an amendment priced it again, and everything a bound quote or an actioned change held when its bind or its action was undone, however it is saved afterwards:
 

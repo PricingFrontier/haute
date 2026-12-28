@@ -583,37 +583,55 @@ MAX_NUMBERED_GAPS = 10_000
 
 
 class RowGapsError(ValueError):
-    """Rows of a numbered table with more than :data:`MAX_NUMBERED_GAPS` empty rows, its *gaps*,
-    between them."""
-
-    def __init__(self, gaps: int) -> None:
-        super().__init__(f"{gaps:,} empty rows between a numbered table's rows")
-        self.gaps = gaps
+    """Rows of a numbered table with more than :data:`MAX_NUMBERED_GAPS` empty rows between them, in
+    words. What to do about it is for whoever lays them out to add."""
 
 
-def check_row_gaps(numbers: Collection[int]) -> None:
-    """:class:`RowGapsError` where rows with these *numbers* leave more empty rows between them than
-    a sheet takes, however many they are themselves."""
+def check_row_gaps(table: SchemaTable, index: SchemaColumn, numbers: Collection[int]) -> None:
+    """:class:`RowGapsError` where rows with these *numbers*, by the *index* of a numbered *table*,
+    leave more empty rows between them than a sheet takes, however many they are themselves."""
     gaps = max(numbers, default=0) - len(numbers)
     if gaps > MAX_NUMBERED_GAPS:
-        raise RowGapsError(gaps)
+        raise RowGapsError(
+            f"{table.name}.{index.name} would create {gaps:,} empty rows in its numbered grid "
+            f"(limit {MAX_NUMBERED_GAPS:,})."
+        )
 
 
-def numbered_places(column: SchemaColumn, values: Sequence[Any]) -> list[int | None]:
-    """A quote's rows as the sheet of a table numbered by *column* holds them, *values* being what
-    each has there: for each row of the sheet the place in *values* of the one numbered so, None
-    for one left empty; then each that has no number from 1, written as Haute writes one, or has
-    another row's, as one saved before the index was numbered can (``"01"`` or ``"Leeds"``)."""
+def numbered_places(
+    table: SchemaTable, index: SchemaColumn, values: Sequence[Any]
+) -> list[int | None]:
+    """A quote's rows as the sheet of a *table* numbered by its *index* holds them, *values* being
+    what each has there: for each row of the sheet the place in *values* of the one numbered so,
+    None for one left empty; then each that has no number from 1, written as Haute writes one, or
+    has another row's, as one saved before the index was numbered can (``"01"`` or ``"Leeds"``).
+    :class:`RowGapsError` where they are further apart than a sheet takes."""
     placed: dict[int, int] = {}
     after: list[int] = []
-    for place in index_order(column, values):
+    for place in index_order(index, values):
         number = index_number(values[place])
         if number is None or number < 1 or number in placed:
             after.append(place)
         else:
             placed[number] = place
-    check_row_gaps(placed.keys())
+    check_row_gaps(table, index, placed.keys())
     return [*map(placed.get, range(1, max(placed, default=0) + 1)), *after]
+
+
+def row_numbers(form: FormSpec, held: Mapping[str, Any]) -> dict[str, list[int]]:
+    """The number on its sheet of each row *held*, all an entry holds by table name, has of a
+    numbered table with inputs and outputs: which of its rows were priced. Neither its sheets nor
+    its priced tables say so. They can show nothing of a row of the policy an MTA changes, and
+    these leave out one the pipeline gave nothing."""
+    numbers: dict[str, list[int]] = {}
+    for table in form.data_schema.tables:
+        index, rows = table.index, held.get(table.name)
+        if not rows or index is None or index.index != "numbered":
+            continue
+        if table.has_inputs and table.has_outputs:
+            read = (index_number(row.get(index.name)) for row in rows)
+            numbers[table.name] = sorted(number for number in read if number is not None)
+    return numbers
 
 
 def key_collisions(table: SchemaTable) -> list[str]:

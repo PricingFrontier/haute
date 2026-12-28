@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest"
 import type { ChargedAmounts, FormSpec, ShowWhen } from "../../api/types"
 import { dayText } from "../isoDate"
-import { changePeriod, checkLine, inPeriod, periodText, quoteChecks, type QuoteCheck } from "../quoteChecks"
+import { changePeriod, checkLine, inPeriod, periodText, quoteChecks, type CheckedPrice, type QuoteCheck } from "../quoteChecks"
 import { ENTRY_DETAILS, hasInputs, isOutputColumn, transactionType } from "../quoteIdentity"
 import { quoteProblems, withPresetRows, type PricedRows, type RowsByTable } from "../sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "../sheetVisibility"
@@ -19,6 +19,8 @@ interface Case {
   name: string
   values: RowsByTable
   tables: Record<string, PricedRows> | null
+  /** The rows priced of a numbered table, which the server says of the quote it stores (`tests/test_workbench_checks.py`): none where not given. */
+  row_numbers?: CheckedPrice["row_numbers"]
   expected: QuoteCheck[]
 }
 /** An MTA or a cancellation, which charges `charged`. */
@@ -29,16 +31,17 @@ interface ChangeCase extends Case {
   pages?: FormSpec["pages"]
   charged: ChargedAmounts | null
 }
-/** What was priced: nothing, or the tables given and what they were charged. */
-const priced = (tables: Case["tables"], charged: ChargedAmounts | null = null) => (tables === null && charged === null ? null : { tables: tables ?? {}, charged })
+/** What was priced: nothing, or the tables given, the rows they are of, and what they were charged. */
+const priced = ({ tables, row_numbers = {}, charged = null }: Pick<Case, "tables" | "row_numbers"> & { charged?: ChargedAmounts | null }): CheckedPrice | null =>
+  tables === null && charged === null ? null : { tables: tables ?? {}, row_numbers, charged }
 
 describe("quoteChecks", () => {
-  it.each(fixture.cases as unknown as Case[])("$name", ({ values, tables, expected }) => {
-    expect(quoteChecks(form, values, priced(tables))).toEqual(expected)
+  it.each(fixture.cases as unknown as Case[])("$name", ({ expected, ...each }) => {
+    expect(quoteChecks(form, each.values, priced(each))).toEqual(expected)
   })
 
-  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ cover_ends = "end_of_day", pages = changeForm.pages, values, tables, charged, expected }) => {
-    expect(quoteChecks({ ...changeForm, cover_ends, pages }, values, priced(tables, charged))).toEqual(expected)
+  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ cover_ends = "end_of_day", pages = changeForm.pages, expected, ...each }) => {
+    expect(quoteChecks({ ...changeForm, cover_ends, pages }, each.values, priced(each))).toEqual(expected)
   })
 
   it("asks for what is worked out on a row holding what its sheets show on a quote alone, which an MTA holds, and not on one they hide for what is typed", () => {
@@ -61,7 +64,7 @@ describe("quoteChecks", () => {
     const typed = structuredClone(form)
     const drivers = typed.schema.tables.find((table) => table.name === "drivers")!
     drivers.inputs.find((column) => column.name === "row_number")!.index = "typed"
-    const checks = quoteChecks(typed, { drivers: [{ row_number: "07", name: "Ana" }] }, priced({ drivers: [{ row_number: 7, loading: 1, licence_ok: false }] }))
+    const checks = quoteChecks(typed, { drivers: [{ row_number: "07", name: "Ana" }] }, priced({ tables: { drivers: [{ row_number: 7, loading: 1, licence_ok: false }] } }))
     expect(checks.find((check) => check.column === "licence_ok")).toEqual({ kind: "validation", table: "drivers", column: "licence_ok", passed: false, rows: ["7"] })
     expect(checks.find((check) => check.column === "loading")?.passed).toBe(true)
   })
@@ -75,11 +78,11 @@ describe("the marks beside the fields", () => {
   /** What an entry is asked for by what it is, which the window made it with and the list say. */
   const asked = new Set<string>([ENTRY_DETAILS.effective_date, ENTRY_DETAILS.rates_basis, ENTRY_DETAILS.cancellation_reason, OVERRIDE_REASON])
 
-  it.each(cases)("are on each value the list says breaks its column's rules, and no other: $name", ({ of, values, tables, charged }) => {
+  it.each(cases)("are on each value the list says breaks its column's rules, and no other: $name", ({ of, values, ...each }) => {
     const { hidden, leftOut } = sheetVisibility(of, values)
     const type = transactionType(values)
     const failing: Record<string, number> = {}
-    for (const check of quoteChecks(of, values, priced(tables, charged))) {
+    for (const check of quoteChecks(of, values, priced(each))) {
       const table = of.schema.tables.find((each) => each.name === check.table)!
       const column = [...table.inputs, ...table.outputs].find((each) => each.name === check.column)!
       if (check.passed || !["required", "range", "allowed"].includes(check.kind) || !hasInputs(table) || isOutputColumn(table, column)) continue

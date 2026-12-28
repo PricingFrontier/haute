@@ -130,6 +130,8 @@ export interface PricedQuote {
   /** A many-row input table's filled rows in order, which lines its output rows up with its input rows by key. An MTA or a cancellation is priced on its policy with these over it. */
   sample: Readonly<Record<string, unknown>>
   tables: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>
+  /** The number of each row priced of a numbered table, by the table's name: `sample` leaves out one the sheets show nothing of, and `tables` one the pipeline gave nothing. */
+  row_numbers: Readonly<Record<string, readonly number[]>>
   /** Null for a saved quote whose history another Haute kept, which this one does not read. */
   charge: EntryCharge | null
 }

@@ -16,12 +16,12 @@ import pytest
 from openpyxl import load_workbook
 
 from haute._json_safe import to_json_safe
-from haute._quote_store._rows import input_rows, output_rows, with_outputs
+from haute._quote_store._rows import input_rows, output_rows, stored_inputs, with_outputs
 from haute._workbench_change import charged_amounts
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
-from haute._workbench_tables import quote_request
+from haute._workbench_tables import quote_request, row_numbers
 from haute._workbench_transaction import TRANSACTION_NAME
 from haute._workbench_versions import sample_request
 from haute._workbench_visibility import visibility
@@ -104,6 +104,19 @@ def test_a_stored_quotes_checks_are_what_the_shared_cases_say(
     checks = quote_checks(on, rows, shown.hidden, shown.left_out)
 
     assert [said(check) for check in checks] == case["expected"]
+
+
+@pytest.mark.parametrize(("on", "case"), SHARED, ids=NAMED)
+def test_a_stored_quote_says_which_of_its_rows_were_priced_as_the_shared_cases_do(
+    on: FormSpec, case: dict[str, Any]
+) -> None:
+    """As a page is told beside its price, which says nothing of a row the pipeline gave nothing."""
+    if case["tables"] is None:
+        return
+    form = with_own_tables(on)
+    rows = stored(case["values"], case["tables"], on, case.get("charged"), case.get("policy"))
+
+    assert row_numbers(form, stored_inputs(form, rows)) == case.get("row_numbers", {})
 
 
 #: An Export writing whether the quote passed its checks, beside the fixture's components.

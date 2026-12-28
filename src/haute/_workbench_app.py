@@ -83,7 +83,12 @@ from haute._workbench_import import (
 )
 from haute._workbench_nodes import tables_taken
 from haute._workbench_output import priced_document
-from haute._workbench_tables import priced_tables, quote_request, version_as_held
+from haute._workbench_tables import (
+    priced_tables,
+    quote_request,
+    row_numbers,
+    version_as_held,
+)
 from haute._workbench_transaction import RatesBasis
 from haute._workbench_versions import entry_request
 from haute.deploy._request_limits import (
@@ -112,6 +117,7 @@ from haute.schemas import (
     WorkbenchAppReleaseResponse,
     WorkbenchImportResponse,
     WorkbenchPricedTables,
+    WorkbenchRowNumbers,
     WorkbenchValues,
 )
 
@@ -208,11 +214,13 @@ class Release:
 @dataclass(frozen=True)
 class Pricing:
     """A quote's values priced through the release's pipeline: the output tables as the page
-    shows them, the request priced, what the pipeline gave, every value that is not finite null,
-    which the quote store works from, and what the quote charges."""
+    shows them, the request its sheets send, the rows priced of each numbered table, what the
+    pipeline gave, every value that is not finite null, which the quote store works from, and what
+    the quote charges."""
 
     tables: WorkbenchPricedTables
     request: dict[str, Any]
+    row_numbers: WorkbenchRowNumbers
     priced: Priced
     charge: EntryCharge
 
@@ -1140,6 +1148,7 @@ def create_app(
         return Pricing(
             tables=priced_tables(priced.document),
             request=to_json_safe(request),
+            row_numbers=row_numbers(form, entry.request),
             priced=priced,
             charge=worked.answer,
         )
@@ -1195,7 +1204,10 @@ def create_app(
             values, previous, shown=body.previous is None, compare=body.entry is not None
         )
         return WorkbenchAppPriceResponse(
-            tables=pricing.tables, request=pricing.request, charge=pricing.charge
+            tables=pricing.tables,
+            request=pricing.request,
+            row_numbers=pricing.row_numbers,
+            charge=pricing.charge,
         )
 
     reach: Callable[[str], Source] = (

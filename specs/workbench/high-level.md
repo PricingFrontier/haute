@@ -4022,8 +4022,9 @@ Out of scope:
   it*, below), which is checked as its sheets show it: a box the policy holds nothing in as unticked;
   a value allowed since it was bound as a row left blank, so a field Required in it fails; and a row
   of a Numbered table on which nothing typed shows any more as no row, so it is asked for nothing. It
-  was priced all the same, so the checks of an output are made of it: a validation the pipeline fails
-  on that row stops the entry, and names it. An
+  was priced all the same, so the checks of an output are made of it: a validation the pipeline does
+  not pass on that row stops the entry, and names it, whether it failed it, left it empty or gave the
+  row nothing at all. An
   empty value passes a range and allowed values, which are Required's to ask for. A
   range is a number column's rule, and the schema view takes one away when a column
   stops being a number, but a form written by hand can give one to a Text or a Date
@@ -4438,7 +4439,9 @@ Out of scope:
   this does not limit the number of populated rows. Opening or saving a grid that would
   exceed that allowance is refused before expanding the gaps, naming the table, index,
   gap count and limit. The message directs the user to remove empty rows, restore a Typed
-  index, or migrate the stored keys to consecutive row numbers. In particular, changing
+  index, or migrate the stored keys to consecutive row numbers. Preview prices no sample holding such
+  a grid either, as the version an MTA changes can, since no change of it could be opened. In
+  particular, changing
   a typed business ID such as 1000000000 to Numbered never allocates a billion rows,
   silently renumbers saved records, or changes stored data on a refused open or save. A
   value comes back as its value,
@@ -5538,6 +5541,13 @@ form's file is refused, naming it.
   would have to tell which rows are missing. Working out in the browser what a change holds, or the
   cells it opens with: the rule would be kept twice. And giving an Import the sheets beside what was
   priced: it would choose between them, as each of those did.
+- **A price's answer does not say which rows were priced.** It leaves out a row the pipeline gave
+  nothing (*Each output row on its input row*, above), so a page that checked the rows answered passed
+  an MTA whose policy holds one its sheets show nothing of and the pipeline never passed. A price, and
+  a quote read back, say which rows of a Numbered table were priced beside the answer (decided 28
+  December 2026). Set aside: answering such a row by its number alone. A Table of output columns alone
+  would draw a line for it, and a condition on every row of the answer would fail, on any quote. And
+  sending the app's page all that was priced, which is the quote again for a list of numbers.
 - **The price decides what shows, never what is priced.** A section of referral reasons
   matters only once the price gives some, but the price is made of what the sheets show:
   letting it hide what takes values would make what is priced depend on its own price. So

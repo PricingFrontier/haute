@@ -12,7 +12,7 @@ import type { SampleRow } from "../../utils/workbenchForm"
 import ValidationButton from "../ValidationButton"
 
 const form = fixture.form as unknown as FormSpec
-const priced = (tables: PricedQuote["tables"], charge: PricedQuote["charge"] = null): PricedQuote => ({ sample: {}, tables, charge })
+const priced = (tables: PricedQuote["tables"], charge: PricedQuote["charge"] = null): PricedQuote => ({ sample: {}, tables, row_numbers: {}, charge })
 const PASSING = { values: { policy: [{ region: "south", age: "40", agreed: true }] }, price: priced({ policy: [{ premium: 250, premium_ok: true }] }) }
 
 afterEach(cleanup)

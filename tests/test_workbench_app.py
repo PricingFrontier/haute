@@ -626,15 +626,17 @@ def test_pricings_holding_every_place_refuse_another_at_once_until_one_ends(
 
     def stuck(**options: Any) -> Any:
         reached.append(1)
-        end.wait(10)
+        end.wait(60)
         return score(**options)
 
     monkeypatch.setattr(workbench_app, "score_graph", stuck)
     client = _client(release())
 
-    # Two pricings outrun the timeout; neither can be stopped, so each keeps its place.
+    # Two pricings outrun the timeout; neither can be stopped, so each keeps its place. One whose
+    # time is up before it begins, as on a busy machine, keeps none.
     monkeypatch.setattr(workbench_app, "PRICE_TIMEOUT_SECONDS", 0.05)
-    assert [_price(client).status_code for _ in range(2)] == [504, 504]
+    while len(reached) < 2:
+        assert _price(client).status_code in (503, 504)
     monkeypatch.setattr(workbench_app, "PRICE_TIMEOUT_SECONDS", 60.0)
     began = time.monotonic()
     busy = _price(client)

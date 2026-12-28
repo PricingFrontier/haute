@@ -49,6 +49,7 @@ describe("the price an amendment's sheets show", () => {
   const at = (premium: number | null, fee = 0, technical = 0): PricedQuote => ({
     tables: { transaction_details: [{ full_term_premium: premium, fee }], rating: [{ technical }] },
     sample: {},
+    row_numbers: {},
     charge: charging(premium, "quote", { fee: { before: null, after: fee, worked_out: fee, why: null, charged: fee } }),
   })
   const agreed: SamplePrice = { basis: "agreed", ...at(100) }

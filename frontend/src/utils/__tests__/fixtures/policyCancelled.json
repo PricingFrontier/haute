@@ -246,6 +246,7 @@
       "transaction_details": [{"quote_reference": "12345", "quote_option": 1, "full_term_premium": 100.0, "fee": 0.0}],
       "pricing": [{"quote_reference": "12345", "quote_option": 1, "premium": 100}]
     },
+    "row_numbers": {},
     "charge": {
       "kind": "quote",
       "rates_basis": null,

@@ -6497,9 +6497,9 @@ export interface WorkbenchParamFileResponse {
  * whose rows are theirs (``sample``), what was priced (``priced``), which is all the sample
  * holds, on an MTA or a cancellation what its sheets do not show of the policy and the version
  * it changes among it, that in the cells a change of it opens with (``cells``), each output
- * table's rows by its name (``tables``), none for a cancellation, which no pipeline prices, and
- * what it charges (``charge``). Where the pipeline could not price it they are empty and
- * ``error`` says why.
+ * table's rows by its name (``tables``), none for a cancellation, which no pipeline prices, the
+ * rows of each numbered table that were priced (``row_numbers``), and what it charges
+ * (``charge``). Where the pipeline could not price it they are empty and ``error`` says why.
  */
 export interface WorkbenchPriceResponse {
   cells: {
@@ -6511,6 +6511,9 @@ export interface WorkbenchPriceResponse {
   error: string | null;
   priced: {
     [k: string]: unknown;
+  };
+  row_numbers: {
+    [k: string]: number[];
   };
   sample: {
     [k: string]: unknown;
@@ -6875,12 +6878,16 @@ export interface WorkbenchAppFormResponse {
 }
 /**
  * The quote priced: each output table's rows by name, none for a cancellation, which nothing
- * prices, the request its sheets send, whose rows are theirs, and what the quote charges.
+ * prices, the request its sheets send, whose rows are theirs, the rows of each numbered table
+ * that were priced, and what the quote charges.
  */
 export interface WorkbenchAppPriceResponse {
   charge: EntryCharge;
   request: {
     [k: string]: unknown;
+  };
+  row_numbers: {
+    [k: string]: number[];
   };
   tables: {
     [k: string]: {
@@ -7052,10 +7059,11 @@ export interface WorkbenchAppEntryVersion {
 }
 /**
  * A quote with what it holds: its values as on the release's sheets, its output tables
- * as the pricing rendered them (null while unpriced), the request its values price as, and
- * each row that no longer fits the sheets, ``table row N (value)``. ``charge`` is what its last
- * save worked out that it charges, null when that was nothing. ``moved`` says a save's prices or
- * charges, made again on the server, are not the ones the page showed.
+ * as the pricing rendered them (null while unpriced), the request its values price as, the rows
+ * it holds of each numbered table, and each row that no longer fits the sheets, ``table row N
+ * (value)``. ``charge`` is what its last save worked out that it charges, null when that was
+ * nothing. ``moved`` says a save's prices or charges, made again on the server, are not the ones
+ * the page showed.
  */
 export interface WorkbenchAppQuoteResponse {
   charge: EntryCharge | null;
@@ -7064,6 +7072,9 @@ export interface WorkbenchAppQuoteResponse {
   quote: WorkbenchAppQuote;
   request: {
     [k: string]: unknown;
+  };
+  row_numbers: {
+    [k: string]: number[];
   };
   tables: {
     [k: string]: {
@@ -7142,6 +7153,9 @@ export interface WorkbenchAppQuoteAmending {
   quote: WorkbenchAppQuote;
   request: {
     [k: string]: unknown;
+  };
+  row_numbers: {
+    [k: string]: number[];
   };
   tables: {
     [k: string]: {

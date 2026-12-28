@@ -65,9 +65,11 @@ from haute._workbench_output import (
     priced_document,
 )
 from haute._workbench_tables import (
+    RowGapsError,
     WorkbenchTables,
     input_tables,
     priced_tables,
+    row_numbers,
     sample_quote,
     workbench_tables,
 )
@@ -284,6 +286,15 @@ def _request(form: FormSpec) -> dict[str, Any]:
     return request
 
 
+def _opening(form: FormSpec, request: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """What a change of *form*'s sample, priced as *request*, opens with, refused where its rows are
+    further apart than a sheet takes, as the app neither opens nor saves one."""
+    try:
+        return opening_cells(form, request)
+    except RowGapsError as exc:
+        raise UnprocessableError(f"{exc} Remove empty rows or use a Typed index.") from None
+
+
 def _entry(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     """*form*'s sample, priced as *request*, as the entry it is."""
     return entry_of(form, with_stand_in(input_tables(form), request))
@@ -383,6 +394,7 @@ async def price_sample(
     charged with no pipeline run, whatever state the one open is in."""
     form = with_own_tables(body.form)
     request = await run_in_threadpool(_request, form)
+    cells = await run_in_threadpool(_opening, form, request)
     entry = await run_in_threadpool(_entry, form, request)
 
     async def answered(priced: Priced, other: OtherRates | None) -> WorkbenchPriceResponse:
@@ -390,8 +402,9 @@ async def price_sample(
         return WorkbenchPriceResponse(
             sample=to_json_safe(await run_in_threadpool(sample_quote, form)),
             priced=to_json_safe(request),
-            cells=await run_in_threadpool(opening_cells, form, request),
+            cells=cells,
             tables=priced_tables(priced.document),
+            row_numbers=row_numbers(form, request),
             charge=worked.answer,
         )
 

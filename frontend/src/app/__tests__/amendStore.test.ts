@@ -57,7 +57,7 @@ const CHECK: WorkbenchAppAmendmentCheck = {
   confirm: "asked",
 }
 /** A pricing of the app's, at `premium`. */
-const at = (premium: number): PricedQuote => ({ tables: { ...TABLES, transaction_details: [{ full_term_premium: premium, fee: 0 }] }, sample: {}, charge: charging(premium) })
+const at = (premium: number): PricedQuote => ({ tables: { ...TABLES, transaction_details: [{ full_term_premium: premium, fee: 0 }] }, sample: {}, row_numbers: {}, charge: charging(premium) })
 const refused = (error_code: string, extra: Record<string, unknown> = {}) => new ApiError("HTTP 409", 409, "no", { detail: {} }, { message: `Refused: ${error_code}.`, error_code, ...extra })
 
 /** The bound quote open to edit, its sheets opened to an amendment of it. */

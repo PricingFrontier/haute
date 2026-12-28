@@ -55,7 +55,7 @@ const transaction = () => quote().transaction_details?.[0] ?? {}
 /** The underwriter app with `entry` open and `typed` of what it charges, priced as it stands unless `charged` is null. */
 function opened(entry: SampleRow, charged: EntryCharge | null, typed: SampleRow = {}, readOnly = false) {
   const values = { quote_details: [DATES], transaction_details: [{ ...entry, ...typed }] }
-  const price = charged === null ? null : ({ basis: basisOf(form, values), sample: {}, tables: {}, charge: charged } as unknown as SamplePrice)
+  const price = charged === null ? null : ({ basis: basisOf(form, values), sample: {}, tables: {}, row_numbers: {}, charge: charged } as unknown as SamplePrice)
   useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: true })
   useWorkbenchPreviewStore.getState().open(values, price, readOnly)
   return render(<ChargePanel />)
@@ -273,7 +273,7 @@ describe("ChargePanel", () => {
     const spec = { ...form, sample }
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: false })
     useWorkbenchFormStore.setState({ form: spec })
-    useWorkbenchPricingStore.setState({ price: { basis: previewBasis(spec), sample: {}, tables: {}, charge: CANCELLATION_CHARGE } as unknown as SamplePrice })
+    useWorkbenchPricingStore.setState({ price: { basis: previewBasis(spec), sample: {}, tables: {}, row_numbers: {}, charge: CANCELLATION_CHARGE } as unknown as SamplePrice })
     render(<ChargePanel />)
     expect(screen.getByTestId("charge-total")).toHaveTextContent("494.11")
 

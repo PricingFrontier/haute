@@ -55,7 +55,7 @@ from haute._workbench_form import (
     kept_whole,
     locked_inputs,
 )
-from haute._workbench_tables import allowed_values, holds_output, holds_typed, index_values
+from haute._workbench_tables import allowed_values, holds_typed, index_values
 from haute._workbench_transaction import (
     FEE_CHARGED,
     FULL_TERM_PREMIUM,
@@ -188,10 +188,10 @@ def quote_checks(
     period = (inception, last)
     checks: list[Check] = []
     for table in form.data_schema.tables:
-        shown, answered = _on_sheets(table, rows.get(table.name, []), left_out)
+        shown, held = _on_sheets(table, rows.get(table.name, []), left_out)
         if table.rows == "one":
             # It is one row whether or not the store holds it yet.
-            shown = answered = shown[:1] or [{}]
+            shown = held = shown[:1] or [{}]
         # A many-row table's rows are named by its index; a one-row table has none.
         index = table.index
         own: Mapping[str, tuple[CheckKind, ...]] = {}
@@ -218,7 +218,7 @@ def quote_checks(
             named = (table.name, column.name)
             off = is_input and (named in hidden or named in locked)
             priced = table.name == TRANSACTION_NAME and column.name in priced_on(entry)
-            tested = shown if is_input else answered
+            tested = shown if is_input else held
             for kind in _kinds(column, hidden=off, priced=priced):
                 failing = [row for row in tested if not _passes(kind, column, row.get(column.name))]
                 checks.append(
@@ -244,9 +244,9 @@ def _on_sheets(
     Haute's own: with one for each value its index allows, blank where the quote holds none, in the
     values' order. A box not ticked is unticked, which is a value, in a row with something typed,
     and holds nothing in any other; and one of a numbered table with nothing typed is no row, but
-    for what it holds in the store's columns outside the form. Beside them, those what was priced
-    is checked on: the same, and any other row priced, as one of the policy an MTA changes is
-    whatever its sheets show of it."""
+    for what it holds in the store's columns outside the form. Beside them, every row it holds,
+    which what was priced is checked on: one of the policy an MTA changes was priced whatever its
+    sheets show of it, and whatever the pipeline gave it, nothing among it."""
     held, index = list(rows), table.index
     if not table.has_inputs:
         return held, held
@@ -265,17 +265,13 @@ def _on_sheets(
     ]
     boxes = [column.name for column in table.own_inputs if column.type == "bool"]
     shown: list[Mapping[str, Any]] = []
-    answered: list[Mapping[str, Any]] = []
     for row in held:
         typed = any(holds_typed(row.get(name)) for name in typing)
         kept = any(value is not None for name, value in row.items() if name not in of_form)
         if typed or kept or not numbered:
             unticked = dict.fromkeys(boxes, False if typed else None)
             shown.append({**row, **{n: value for n, value in unticked.items() if not row.get(n)}})
-            answered.append(shown[-1])
-        elif any(holds_output(row.get(column.name)) for column in table.own_outputs):
-            answered.append(row)
-    return shown, answered
+    return shown, held
 
 
 def in_period(day: str | None, period: tuple[str | None, str | None]) -> bool:

@@ -563,7 +563,7 @@ def _in_places(
     numbers are too far apart to be a sheet's, which then has the rows in the order held."""
     held = [row.get(index.name) if isinstance(row, Mapping) else None for row in rows]
     try:
-        places = numbered_places(index, held)
+        places = numbered_places(table, index, held)
     except RowGapsError:
         not_opened.append(f"{table.name}.{index.name}")
         return cells

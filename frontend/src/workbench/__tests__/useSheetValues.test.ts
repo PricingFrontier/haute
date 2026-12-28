@@ -21,7 +21,7 @@ const checked = fixture.form as unknown as FormSpec
 // Haute's own tables first, as every form holds them.
 const form: FormSpec = { ...checked, schema: { tables: [detailsTable(), transactionTable(), ...checked.schema.tables] } }
 const TYPED = { region: "south", agreed: true }
-const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }], transaction_details: [{ full_term_premium: 250, fee: 0 }] }, charge: null }) as unknown as SamplePrice
+const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }], transaction_details: [{ full_term_premium: 250, fee: 0 }] }, row_numbers: {}, charge: null }) as unknown as SamplePrice
 /** The values typed, with the cell saying `said`, the opposite of what the checks come to. */
 const values = (age: string, said: boolean) => ({ policy: [{ ...TYPED, age }], quote_details: [{ quote_name: "Fleet", validation_passed: said }] })
 const KEY = columnKey("quote_details", "validation_passed")

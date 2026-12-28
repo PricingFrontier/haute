@@ -361,6 +361,63 @@ def test_a_change_is_exported_with_each_row_of_its_policy_whatever_a_release_sin
     assert written == [held, held]
 
 
+def test_a_price_and_a_saved_quote_say_each_row_that_was_priced_whatever_shows_or_came_of_it(
+    tmp_path: Path,
+) -> None:
+    """The pipeline gives no item anything, and the release running now shows none of them: a page
+    told so checks each as the server does, and finds a change it saved as it was worked out. The
+    last holds only a note, which that release has no column for, so it is kept, asked about as
+    the page asks about it, and never priced."""
+    line = {**column("line", "int"), "index": "numbered"}
+    safe = {**column("safe", "bool"), "validation": True}
+
+    def sold(*items: dict[str, Any]) -> dict[str, Any]:
+        gear = {"name": "gear", "rows": "many", "inputs": [line, *items], "outputs": [safe]}
+        return form_of(POLICY_COLUMNS, PREMIUM, gear)
+
+    noted = sold(column("item"), column("note"))
+    typed = {**VALUES, "gear": [{"item": "Winch"}, {}, {"item": "Saw"}, {"note": "On hire"}]}
+    store = tmp_path / "store.sqlite"
+    with client_of(written_release(tmp_path / "before", noted, CODE, RATED), store) as client:
+        page = Page(client)
+        made = _ok(page.create(values=typed))["quote"]
+        opened = _ok(client.get(address(made), headers=ANA))["values"]
+        priced = _ok(_price(page, opened))
+        saved = _ok(page.save(made, values=opened, shown=priced["tables"]))
+        assert priced["row_numbers"] == saved["row_numbers"] == {"gear": [1, 3, 4]}
+        # As a bound policy has passed every check, one that no pipeline has since.
+        with sqlite3.connect(store) as raw:
+            raw.execute("UPDATE gear SET safe = 1")
+        final = _ok(page.change(saved["quote"], "final"))["quote"]
+        bound = _ok(page.change(final, "bind", operation=page.key()))["quote"]
+
+    large = {"table": "policy_details", "column": "exposure", "op": "above", "values": ["9000"]}
+    since = on_sheets(
+        FormSpec.model_validate(sold(column("item"))),
+        ("policy_details", ["state", "exposure", "mileage"], None),
+        ("gear", ["item"], large),
+    ).model_dump(mode="json", by_alias=True)
+    with client_of(written_release(tmp_path / "after", since, CODE, RATED), store) as client:
+        page, page.operations = Page(client), page.operations
+        answers = {}
+        for relation, own in (("mta", {}), ("cancellation", {"cancellation_reason": "Sold"})):
+            made = _ok(_change(page, bound, changed(**own), relation))["quote"]
+            opened = _ok(client.get(address(made), headers=ANA))["values"]
+            priced = _ok(_price(page, opened, entry=_entry(made)))
+            saved = _ok(page.save(made, values=opened, shown=priced["tables"]))
+            read = _ok(client.get(address(made), headers=ANA))
+            assert "gear" not in priced["tables"]
+            assert ("gear" in priced["request"]) == (relation == "cancellation")
+            for answer in (priced, saved, read):
+                assert answer["row_numbers"] == {"gear": [1, 3]}, relation
+            answers[relation] = saved
+        refused = page.change(answers["mta"]["quote"], "action", operation=page.key())
+
+    passed = [answers[relation]["quote"]["details"]["validation_passed"] for relation in answers]
+    assert (passed, answers["mta"]["moved"]) == ([False, True], False)
+    assert refused.status_code == 409 and "gear rows 1, 3, 4.safe does not pass" in refused.text
+
+
 def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

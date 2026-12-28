@@ -126,15 +126,16 @@ export function changePeriod(form: Pick<FormSpec, "cover_ends">, details: Sample
 /** Whether `day` is within the period, an end that is null holding it to nothing; no day at all is, as Required asks for one. */
 export const inPeriod = (day: string | null, [first, last]: Period): boolean => day === null || ((first === null || first <= day) && (last === null || day <= last))
 
-/** What pricing a quote gave, as its checks read it: its output tables by name, and what it charges (`chargedAmounts`). */
+/** What pricing a quote gave, as its checks read it: its output tables by name, which rows of each numbered one were priced, and what it charges (`chargedAmounts`). */
 export interface CheckedPrice {
   tables: Readonly<Record<string, PricedRows>>
+  row_numbers: PricedQuote["row_numbers"]
   charged: ChargedAmounts | null
 }
 
 /** `price`, a pricing's answer, as the checks read it; null for none. */
-export const checkedPrice = (price: Pick<PricedQuote, "tables" | "charge"> | null): CheckedPrice | null =>
-  price === null ? null : { tables: price.tables, charged: price.charge && chargedAmounts(price.charge) }
+export const checkedPrice = (price: Pick<PricedQuote, "tables" | "row_numbers" | "charge"> | null): CheckedPrice | null =>
+  price === null ? null : { tables: price.tables, row_numbers: price.row_numbers, charged: price.charge && chargedAmounts(price.charge) }
 
 /**
  * Every check of `form` on the `values` typed into its sheets and the `price` they were given
@@ -156,6 +157,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
     const written = (row: SampleRow | undefined): boolean => rowFilled(sent.get(table.name) ?? table, row)
     const typed = rows[table.name] ?? []
     const answered = price?.tables[table.name] ?? []
+    const numbers = new Set(price?.row_numbers[table.name])
     // The rows the quote holds: a one-row table's one, a many-row input table's filled
     // rows, each by its name, and a table of outputs alone's rows as pricing gave them.
     // `filled` is whether the store writes the row's cells, a tick box among them, and `asked`
@@ -169,10 +171,11 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
         const name = rowName(index, row, place)
         const priced = answered.find((candidate) => candidate[index.name] !== null && candidate[index.name] !== undefined && String(candidate[index.name]) === name)
         // A row holding values in store columns the form no longer holds is a row the store
-        // keeps too, its cells empty. Any other with nothing typed is one only for what was
-        // priced of it, as a row of the policy an MTA changes is whatever its sheets show of it.
+        // keeps too, its cells empty. Any other with nothing typed is one only where it was
+        // priced, as a row of the policy an MTA changes is whatever its sheets show of it, and
+        // whatever the pipeline gave it.
         const asked = filled || KEPT_KEY in row
-        if (asked || priced !== undefined) held.push({ name, typed: row, filled, asked, priced })
+        if (asked || numbers.has(place + 1)) held.push({ name, typed: row, filled, asked, priced })
       })
     } else if (index !== null) {
       for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, asked: true, priced: row })

@@ -193,6 +193,8 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
     assert answer["tables"]["fleet"] == [{**stand_in, "factor": str(2**53 + 1)}]
     # A row the pipeline gave nothing for is left out, as a deployed pipeline's answer is.
     assert answer["tables"]["voyages"] == [{**stand_in, "row_number": 1, "voyage_premium": 20.0}]
+    # It was priced all the same, as the checks of it are made by.
+    assert answer["row_numbers"] == {"voyages": [1, 3]}
     assert answer["tables"]["transaction_details"] == [
         {**stand_in, "full_term_premium": 1200.0, "fee": 25.0}
     ]
@@ -281,6 +283,33 @@ def test_a_cancellation_refunds_what_is_unused_whatever_the_pipeline_is() -> Non
     assert (answer["tables"], answer["error"]) == ({}, None)
     assert answer["charge"]["total"] == -480.0
     assert _line(answer, "fee")["charged"] == 0.0
+
+
+def _numbered_since(voyage: str) -> FormSpec:
+    """A cancellation of a policy with one voyage, kept under *voyage* when its index was typed in
+    text, and numbered since."""
+    tables = copy.deepcopy(TABLES)
+    tables[1]["inputs"][0]["type"] = "str"
+    previous = copy.deepcopy(BOUND)
+    previous["inputs"]["voyages"] = [{"row_number": voyage, "days": 10}]
+    form = _changed("cancellation", previous).model_dump(mode="json", by_alias=True)
+    return tables_form(tables, form["sample"], previous=form["previous"])
+
+
+@pytest.mark.usefixtures("project")
+def test_a_policy_kept_before_its_rows_were_numbered_is_cancelled_as_the_app_cancels_it() -> None:
+    answer = _priced(_numbered_since("Leith to Oslo"))
+
+    assert answer["charge"]["total"] == -480.0
+    assert answer["cells"]["voyages"] == [{"days": "10"}]
+
+    # Numbered further apart than a sheet takes, it is not opened there, so nor is it here.
+    refused = _price(_numbered_since("10002"))
+    assert (refused.status_code, refused.json()["detail"]) == (
+        422,
+        "voyages.row_number would create 10,001 empty rows in its numbered grid (limit 10,000). "
+        "Remove empty rows or use a Typed index.",
+    )
 
 
 @pytest.mark.usefixtures("project")

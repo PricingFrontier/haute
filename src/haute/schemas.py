@@ -572,6 +572,9 @@ class WorkbenchParamFileResponse(BaseModel):
 WorkbenchValues = dict[str, list[dict[str, Cell]]]
 #: Priced output tables: each table's rows by its name, as Preview's pricing gives them.
 WorkbenchPricedTables = dict[str, list[dict[str, Any]]]
+#: The number of each row priced of each numbered table, by its name, one the pipeline gave
+#: nothing and one its sheets show nothing of among them, which the two above leave out.
+WorkbenchRowNumbers = dict[str, list[int]]
 #: The two as a request carries them: every table, row, cell and text bounded.
 _RequestCell = Annotated[BoundedText, Strict()] | StrictBool
 RequestWorkbenchValues = dict[
@@ -595,14 +598,15 @@ class WorkbenchPriceResponse(BaseModel):
     whose rows are theirs (``sample``), what was priced (``priced``), which is all the sample
     holds, on an MTA or a cancellation what its sheets do not show of the policy and the version
     it changes among it, that in the cells a change of it opens with (``cells``), each output
-    table's rows by its name (``tables``), none for a cancellation, which no pipeline prices, and
-    what it charges (``charge``). Where the pipeline could not price it they are empty and
-    ``error`` says why."""
+    table's rows by its name (``tables``), none for a cancellation, which no pipeline prices, the
+    rows of each numbered table that were priced (``row_numbers``), and what it charges
+    (``charge``). Where the pipeline could not price it they are empty and ``error`` says why."""
 
     sample: dict[str, Any] = Field(default_factory=dict)
     priced: dict[str, Any] = Field(default_factory=dict)
     cells: WorkbenchValues = Field(default_factory=dict)
     tables: WorkbenchPricedTables = Field(default_factory=dict)
+    row_numbers: WorkbenchRowNumbers = Field(default_factory=dict)
     charge: EntryCharge | None = None
     error: str | None = None
 
@@ -850,10 +854,12 @@ class WorkbenchAppPriceRequest(BaseModel):
 
 class WorkbenchAppPriceResponse(BaseModel):
     """The quote priced: each output table's rows by name, none for a cancellation, which nothing
-    prices, the request its sheets send, whose rows are theirs, and what the quote charges."""
+    prices, the request its sheets send, whose rows are theirs, the rows of each numbered table
+    that were priced, and what the quote charges."""
 
     tables: WorkbenchPricedTables
     request: dict[str, Any]
+    row_numbers: WorkbenchRowNumbers
     charge: EntryCharge
 
 
@@ -1053,15 +1059,17 @@ class WorkbenchAppPolicyResponse(WorkbenchAppPolicyRow):
 
 class WorkbenchAppQuoteResponse(BaseModel):
     """A quote with what it holds: its values as on the release's sheets, its output tables
-    as the pricing rendered them (null while unpriced), the request its values price as, and
-    each row that no longer fits the sheets, ``table row N (value)``. ``charge`` is what its last
-    save worked out that it charges, null when that was nothing. ``moved`` says a save's prices or
-    charges, made again on the server, are not the ones the page showed."""
+    as the pricing rendered them (null while unpriced), the request its values price as, the rows
+    it holds of each numbered table, and each row that no longer fits the sheets, ``table row N
+    (value)``. ``charge`` is what its last save worked out that it charges, null when that was
+    nothing. ``moved`` says a save's prices or charges, made again on the server, are not the ones
+    the page showed."""
 
     quote: WorkbenchAppQuote
     values: WorkbenchValues
     tables: WorkbenchPricedTables | None = None
     request: dict[str, Any]
+    row_numbers: WorkbenchRowNumbers
     dropped: list[str] = Field(default_factory=list)
     charge: EntryCharge | None = None
     moved: bool = False

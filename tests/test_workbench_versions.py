@@ -5,6 +5,7 @@ known."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from itertools import permutations
 from typing import Any
@@ -13,9 +14,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from haute._quote_store import QuoteStoreError
 from haute._quote_store._rows import cells
 from haute._workbench_differences import Compared, matched
 from haute._workbench_form import FormSpec
+from haute._workbench_tables import MAX_NUMBERED_GAPS, RowGapsError
 from haute._workbench_versions import (
     UnknownPolicyError,
     Versions,
@@ -533,10 +536,7 @@ def test_a_change_made_in_preview_opens_with_nothing_its_version_took_off_the_po
 
 def test_a_line_numbered_in_text_opens_at_its_number_and_names_in_the_order_priced() -> None:
     """In which the version the change is compared with holds them too."""
-    document = FLEET.model_dump(mode="json")
-    [gear] = [table for table in document["schema"]["tables"] if table["name"] == "gear"]
-    next(each for each in gear["inputs"] if each["name"] == "line")["type"] = "str"
-    form = FormSpec.model_validate(document)
+    form = _in_text()
     version = {
         "gear": [{"line": "2", "item": "Winch"}, {"line": "10", "item": "Pump"}],
         "craft": [{"name": "Tug"}, {"name": "Barge"}],
@@ -546,6 +546,42 @@ def test_a_line_numbered_in_text_opens_at_its_number_and_names_in_the_order_pric
 
     assert sheets["gear"] == [{}, {"item": "Winch"}, *[{}] * 7, {"item": "Pump"}]
     assert sheets["craft"] == [{"name": "Tug"}, {"name": "Barge"}]
+
+
+def _in_text() -> FormSpec:
+    """The fleet with its lines numbered in text."""
+    document = FLEET.model_dump(mode="json")
+    [gear] = [table for table in document["schema"]["tables"] if table["name"] == "gear"]
+    next(each for each in gear["inputs"] if each["name"] == "line")["type"] = "str"
+    return FormSpec.model_validate(document)
+
+
+def test_a_line_kept_under_a_name_before_it_was_numbered_opens_in_preview_as_in_the_app() -> None:
+    """After those with a number of their own, in the order kept."""
+    form = _in_text()
+    lines = [("Leeds", "Winch"), ("2", "Pump"), ("02", "Saw")]
+    version = {"gear": [{"line": line, "item": item} for line, item in lines]}
+
+    sheets = opening_cells(form, version)
+
+    assert sheets["gear"] == [{}, {"item": "Pump"}, {"item": "Winch"}, {"item": "Saw"}]
+    assert {**sheets, **ENTRY} == opened(form, version)
+
+
+def test_lines_too_far_apart_for_a_sheet_open_no_more_in_preview_than_in_the_app() -> None:
+    def version(line: int) -> dict[str, Any]:
+        return {"gear": [{"line": 1, "item": "Winch"}, {"line": line, "item": "Pump"}]}
+
+    furthest = version(MAX_NUMBERED_GAPS + 2)
+    sheets = opening_cells(FLEET, furthest)
+    assert len(sheets["gear"]) == MAX_NUMBERED_GAPS + 2
+    assert {**sheets, **ENTRY} == opened(FLEET, furthest)
+
+    said = "gear.line would create 10,001 empty rows in its numbered grid (limit 10,000)."
+    with pytest.raises(RowGapsError, match=re.escape(said)):
+        opening_cells(FLEET, version(MAX_NUMBERED_GAPS + 3))
+    with pytest.raises(QuoteStoreError, match=re.escape(said)):
+        opened(FLEET, version(MAX_NUMBERED_GAPS + 3))
 
 
 @pytest.mark.parametrize("part", [5, "Winch", [5], [WINCH, None], {}, None])

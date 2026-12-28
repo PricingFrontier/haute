@@ -391,7 +391,7 @@ describe("QuoteView", () => {
     it("asks to action a cancellation by the day it cancels from, off while its changes are unsaved, and saves nothing of it as new", async () => {
       vi.mocked(openAppQuote).mockResolvedValue(held(changeQuote({}, "cancellation")))
       // What it charges is worked out as it opens, and again as it is typed.
-      useWorkbenchPricingStore.setState({ quotePricer: async () => ({ tables: {}, sample: {}, charge: worked("cancellation") }) })
+      useWorkbenchPricingStore.setState({ quotePricer: async () => ({ tables: {}, sample: {}, row_numbers: {}, charge: worked("cancellation") }) })
       vi.mocked(saveAppQuote).mockRejectedValue(new ApiError("HTTP 409", 409, "moved", {}, { message: "ABC-1/2 has changed since you opened it.", error_code: "stale_quote", quote: changeQuote({ version: 2 }, "cancellation") }))
       await opened(MTA)
 

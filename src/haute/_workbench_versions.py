@@ -52,6 +52,7 @@ from haute._workbench_tables import (
     cell_said,
     holds_typed,
     key_text,
+    numbered_places,
     numbered_value,
     preset_rows,
     quote_request,
@@ -110,15 +111,17 @@ def sample_request(spec: FormSpec) -> dict[str, Any]:
 
 def opening_cells(form: FormSpec, version: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """What the sheets hold of *version*, an entry's request, as a change of it is made, by table
-    name: all it holds, whatever its own sheets showed of that, each row of a numbered table at its
-    number, as the quote store opens a change of one it keeps (``_quote_store._rows.cells``)."""
+    name: all it holds, whatever its own sheets showed of that, each row of a numbered table in its
+    place, as the quote store opens a change of one it keeps (``_quote_store._rows.cells``), and
+    refused as that refuses one, its rows further apart than a sheet takes
+    (:class:`haute._workbench_tables.RowGapsError`)."""
     held = sheet_values(form, version)
     for table in form.data_schema.tables:
         index, rows = table.index, held[table.name]
         if rows and index is not None and index.index == "numbered":
-            numbers = [int(row[index.name]) for row in version[table.name]]
-            placed = dict(zip(numbers, rows, strict=True))
-            held[table.name] = [placed.get(number, {}) for number in range(1, max(placed) + 1)]
+            keys = [row.get(index.name) for row in version[table.name]]
+            places = numbered_places(table, index, keys)
+            held[table.name] = [{} if place is None else rows[place] for place in places]
     return {name: rows for name, rows in held.items() if rows}
 
 
