@@ -106,7 +106,7 @@ When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a
 Make the sample a change to the policy it holds, to see what a mid-term adjustment (MTA) or a cancellation charges ([MTAs and Cancellations](mtas-and-cancellations.md) works through an example):
 
 1. In Preview, type a quote with its inception and expiry dates, and wait for its price.
-2. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the policy's [last day of cover](schema.md#when-cover-ends). An MTA asks for its **Rates basis** too, and a cancellation can be **Cancelled from inception** instead.
+2. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the policy's [last day of cover](schema.md#when-cover-ends). An MTA asks for its **Rates basis** too, which starts on **Effective date**, and a cancellation can be **Cancelled from inception** instead.
 3. For an MTA, type the change. The sheets show the changed policy's price for the full term, and the panel above them [what the change charges](underwriter-app.md#what-it-charges), as in the app.
 
 The quote as it was priced becomes the policy being changed. The button you pressed now says **Close MTA** or **Close cancellation**. Press it to make the sample a new quote again, with everything you've typed kept. To go back to the quote as it was before the change, press **Undo** instead.

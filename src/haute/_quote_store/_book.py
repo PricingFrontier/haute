@@ -173,11 +173,11 @@ from haute._workbench_transaction import (
     ENTRY_NAMES,
     FEE,
     FEE_CHARGED,
-    INCEPTION_RATES,
     OVERRIDE_REASON,
     PREMIUM_CHARGED,
     PREMIUM_OVERRIDE,
     REFUND_FEES,
+    STARTING_RATES,
     TOTAL_CHARGED,
     TRANSACTION_NAME,
 )
@@ -711,10 +711,10 @@ def _starting(values: Values, made: _Made, relation: Relation | None, form: Form
     over its premium, with the reason. An MTA, a cancellation and a renewal each start a
     transaction of their own, holding nothing else of that one's: the project's columns and a
     change's fee at their defaults, unless a cancellation's window gives the fee and whether it
-    refunds those charged, and an MTA at inception's rates, unless its rates are given. An
+    refunds those charged, and an MTA at :data:`STARTING_RATES`, unless its rates are given. An
     alternative and a duplicate hold the rest as what they were made from does."""
     if made.kind == "mta" and not details_of(values, form.reference).get("rates_basis"):
-        details = {**details_of(values, form.reference), "rates_basis": INCEPTION_RATES}
+        details = {**details_of(values, form.reference), "rates_basis": STARTING_RATES}
         values = with_details(values, details, form.reference)
     sent = next(iter(values.get(TRANSACTION_NAME) or ()), {})
     if relation not in ("mta", "cancellation", "renewal"):

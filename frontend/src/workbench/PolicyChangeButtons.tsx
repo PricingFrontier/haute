@@ -15,7 +15,7 @@ import { ToolbarButton, ToolbarColumn } from "../haute-ui"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPricingStore, { previewBasis, usePricingContext } from "../stores/useWorkbenchPricingStore"
 import { changeDates, withoutPolicyChange, withPolicyChange, type AskedOfChange, type ChangeDates, type PolicyChange } from "../utils/policyChange"
-import { RATES_BASES, transactionType, type RatesBasis } from "../utils/quoteIdentity"
+import { RATES_BASES, STARTING_RATES, transactionType, type RatesBasis } from "../utils/quoteIdentity"
 
 const CHANGES = [
   { change: "mta", icon: FilePenLine, title: "MTA", close: "Close MTA", makes: "Make the sample a mid-term adjustment of the policy it holds" },
@@ -68,7 +68,7 @@ export default function PolicyChangeButtons({ disabled }: { disabled: boolean })
 function ChangeWindow({ title, change, dates, onGiven, onCancel }: { title: string; change: PolicyChange; dates: ChangeDates; onGiven: (asked: AskedOfChange) => void; onCancel: () => void }) {
   const [typed, setTyped] = useState("")
   const [fromInception, setFromInception] = useState(false)
-  const [rates, setRates] = useState<RatesBasis>(RATES_BASES[0])
+  const [rates, setRates] = useState<RatesBasis>(STARTING_RATES)
   const effective = fromInception ? dates.min : typed
   // ISO dates of four-digit years, which a date input gives, compare as text.
   const fits = fromInception || (effective !== "" && effective >= dates.min && effective <= dates.max)

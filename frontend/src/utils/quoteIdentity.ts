@@ -174,6 +174,8 @@ export const lastDay = (form: Pick<FormSpec, "cover_ends">, expiry: string): str
 /** Which day's rates an MTA is priced at, as `rates_basis` says it: its policy's inception's, or its own effective date's (`RATES_BASES`). */
 export const RATES_BASES = ["Inception", "Effective date"] as const
 export type RatesBasis = (typeof RATES_BASES)[number]
+/** The rates an MTA is made at until others are picked. */
+export const STARTING_RATES: RatesBasis = "Effective date"
 
 /**
  * The day, as ISO text, whose rates price the entry whose details are `details`: the

@@ -259,7 +259,7 @@ test.describe("workbench", () => {
     await expect(panel).toHaveCount(0)
     await page.getByRole("button", { name: "MTA", exact: true }).click()
     const asked = page.getByRole("dialog", { name: "MTA" })
-    await expect(asked.getByRole("radio", { name: "Inception" })).toBeChecked()
+    await expect(asked.getByRole("radio", { name: "Effective date" })).toBeChecked()
     await asked.locator("input[type=date]").fill("2026-08-08")
     await asked.getByRole("button", { name: "Apply" }).click()
     await expect(total).toHaveText("0.00", { timeout: 60_000 })
@@ -270,7 +270,7 @@ test.describe("workbench", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible()
     expect(readFormFile("sample/transaction_details.json")).toEqual([
-      { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Inception", premium_override: "40" },
+      { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Effective date", premium_override: "40" },
     ])
 
     await preview()

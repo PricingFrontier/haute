@@ -3,6 +3,7 @@ import { Info } from "lucide-react"
 import { type CSSProperties, useState } from "react"
 import { CommittedTextField, INPUT_STYLE } from "../../components/form"
 import { formattedNumber } from "../../utils/sheetValues"
+import { ENTRY_DETAILS, TRANSACTION_NAME } from "../../utils/quoteIdentity"
 import { type SampleValue } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 import { BOX_CLASS, type Fillable, type Found, GRID_CELL_CLASS, PROBLEM_STYLE, fieldLabel, isOutputField } from "./fieldCells"
@@ -62,7 +63,7 @@ export function Cell({
   disabled: boolean
 }) {
   const [typing, setTyping] = useState(false)
-  const { column } = found
+  const { table, column } = found
   const text = typeof value === "string" ? value : ""
   const hint = formattedNumber(column, column.placeholder) ?? column.placeholder
   const boxed = box !== null
@@ -102,9 +103,11 @@ export function Cell({
     )
   }
   if (column.options.length > 0) {
+    // An MTA is always at one day's rates or the other's; any other entry is at none, and shows none.
+    const blank = text === "" || table.name !== TRANSACTION_NAME || column.name !== ENTRY_DETAILS.rates_basis
     return (
       <select {...marked} aria-label={label} value={text} onChange={(event) => onChange(event.target.value)} disabled={disabled} className={className} style={style}>
-        <option value="">{hint}</option>
+        {blank && <option value="">{hint}</option>}
         {/* A value held that the options no longer give is priced as held, so it shows, marked. */}
         {text !== "" && !column.options.includes(text) && <option value={text}>{text}</option>}
         {column.options.map((option) => (

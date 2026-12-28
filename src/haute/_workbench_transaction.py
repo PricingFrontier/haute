@@ -33,6 +33,8 @@ TRANSACTION_NAME = "transaction_details"
 RatesBasis = Literal["Inception", "Effective date"]
 RATES_BASES: tuple[RatesBasis, ...] = get_args(RatesBasis)
 INCEPTION_RATES, EFFECTIVE_RATES = RATES_BASES
+#: The rates an MTA is made at unless others are given. The view holds the same.
+STARTING_RATES: RatesBasis = EFFECTIVE_RATES
 
 _ColumnType = Literal["str", "date", "bool", "float"]
 #: The columns of ``transaction_details`` that say what an entry is, which lead it: each one's

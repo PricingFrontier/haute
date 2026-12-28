@@ -47,6 +47,7 @@ describe("PolicyChangeButtons", () => {
       expect(screen.getByTestId("policy-change-apply")).toBeDisabled()
     }
     fireEvent.change(date(), { target: { value: "2026-08-08" } })
+    fireEvent.click(screen.getByRole("radio", { name: "Inception" }))
     fireEvent.click(screen.getByTestId("policy-change-apply"))
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -109,12 +110,11 @@ describe("PolicyChangeButtons", () => {
     expect(useWorkbenchFormStore.getState().form?.sample.transaction_details[0]).toMatchObject({ transaction_type: "cancellation", effective_date: "2026-12-31" })
   })
 
-  it("makes an MTA at the effective date's rates when they are picked", () => {
+  it("makes an MTA at the effective date's rates unless its policy's are picked", () => {
     render(<PolicyChangeButtons disabled={false} />)
     fireEvent.click(mta())
-    expect(screen.getByRole("radio", { name: "Inception" })).toBeChecked()
+    expect(screen.getByRole("radio", { name: "Effective date" })).toBeChecked()
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("radio", { name: "Effective date" }))
     fireEvent.change(date(), { target: { value: "2026-08-08" } })
     fireEvent.click(screen.getByTestId("policy-change-apply"))
 

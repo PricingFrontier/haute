@@ -30,7 +30,7 @@ import { columnKey } from "../utils/sheetVisibility"
 import { startingTransaction } from "../utils/policyChange"
 import { CHANGE_CHECKS, changePeriod, inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { isLockedInput, typedOn } from "../utils/entryTyping"
-import { ENTRY_DETAILS, TRANSACTION_NAME, fromInception, isEntryDetail, RATES_BASES, type TransactionType } from "../utils/quoteIdentity"
+import { ENTRY_DETAILS, TRANSACTION_NAME, fromInception, isEntryDetail, STARTING_RATES, type TransactionType } from "../utils/quoteIdentity"
 import { FEE, isChargeColumn, isTransaction, REFUND_FEES } from "../utils/transactionDetails"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, withTyped, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
@@ -428,7 +428,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             continueBlock: continueBlock(quote),
             base,
             details: typedDetails(base),
-            transaction: change === null ? typedTransaction(base, kind) : change === "mta" ? { [ENTRY_DETAILS.rates_basis]: RATES_BASES[0] } : startingTransaction(useAppStore.getState().form, change),
+            transaction: change === null ? typedTransaction(base, kind) : change === "mta" ? { [ENTRY_DETAILS.rates_basis]: STARTING_RATES } : startingTransaction(useAppStore.getState().form, change),
             dropped,
           })
         },

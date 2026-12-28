@@ -118,6 +118,25 @@ describe("WidgetBody", () => {
     expect(currentForm().sample.policy).toEqual([{ year: "2021" }])
   })
 
+  it("offers an MTA one day's rates or the other's and never none, and shows a quote at none", () => {
+    const form = sheetForm()
+    form.schema.tables.push(transactionTable())
+    const entry = (row: Record<string, string>) => ({ ...form, sample: { ...form.sample, transaction_details: [row] } })
+    const rates = () => screen.getByRole("combobox", { name: "Rates basis" })
+    const choices = () => within(rates()).getAllByRole("option").map((each) => each.textContent)
+
+    loadForm(toggleField(entry({ transaction_type: "mta", rates_basis: "Effective date" }), "w_boxes", { table: "transaction_details", column: "rates_basis" }))
+    renderBody("w_boxes")
+    expect(choices()).toEqual(["Inception", "Effective date"])
+    expect(rates()).toHaveValue("Effective date")
+    cleanup()
+
+    loadForm(toggleField(entry({ transaction_type: "quote" }), "w_boxes", { table: "transaction_details", column: "rates_basis" }))
+    renderBody("w_boxes")
+    expect(rates()).toHaveValue("")
+    expect(choices()).toEqual(["", "Inception", "Effective date"])
+  })
+
   it("types the sample into a Text Box over many lines, committed as it is left, and takes nothing typed while building", () => {
     const form = sheetForm()
     form.schema.tables[0].inputs.push(column("notes"))

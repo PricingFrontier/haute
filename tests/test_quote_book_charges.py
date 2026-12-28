@@ -533,10 +533,10 @@ def test_a_change_starts_with_its_own_charges_and_an_alternative_of_it_with_what
         rates = "SELECT rates_basis, rating_date FROM transaction_details WHERE quote_option ="
         assert sql(store, f"{held} WHERE quote_option = 2") == [(35.0, 7, None)]
         [(basis, day)] = sql(store, f"{rates} 2")
-        assert (basis, str(day)) == ("Inception", "2027-01-01")
+        assert (basis, str(day)) == ("Effective date", "2027-03-01")
 
         typed = {"fee": "20", "premium_override": "1", "override_reason": "Agreed"}
-        later = {"rates_basis": "Effective date"}
+        later = {"rates_basis": "Inception"}
         _price(book, first, typed=typed, details=later)
         sheets_held = book.read("A-1", 2).values
         source = Source("A-1", 2, "alternative")
@@ -546,7 +546,7 @@ def test_a_change_starts_with_its_own_charges_and_an_alternative_of_it_with_what
         reason = "SELECT override_reason FROM transaction_details WHERE quote_option = 3"
         assert sql(store, reason) == [(None,)]
         [(basis, day)] = sql(store, f"{rates} {second.option}")
-        assert (basis, str(day)) == ("Effective date", "2027-03-01")
+        assert (basis, str(day)) == ("Inception", "2027-01-01")
 
         # A cancellation starts with its own fee, which its window can say otherwise.
         for option, sent, own in ((4, {}, 50.0), (5, {"fee": "0", "laid_up_days": "9"}, 0.0)):

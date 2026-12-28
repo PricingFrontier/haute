@@ -47,7 +47,7 @@ from haute._workbench_form import (
     transaction_table,
     with_own_tables,
 )
-from haute._workbench_transaction import ENTRY_COLUMNS, TRANSACTION_NAME
+from haute._workbench_transaction import ENTRY_COLUMNS, STARTING_RATES, TRANSACTION_NAME
 from tests._workbench_helpers import form_files, write_files
 
 
@@ -443,6 +443,8 @@ def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     assert pairs("detailsColumns") == details_columns()
     # What an entry is, which leads transaction_details.
     assert pairs("ENTRY_COLUMNS") == ENTRY_COLUMNS
+    # The rates an MTA is made at, whichever of the two makes it.
+    assert f'export const STARTING_RATES: RatesBasis = "{STARTING_RATES}"\n' in identity
     assert pairs("identityColumns") == identity_columns(DEFAULT_REFERENCE)
     # The columns the app sets: those after the reference, and the reference with them under
     # whatever name the form gives it.

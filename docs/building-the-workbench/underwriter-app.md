@@ -256,7 +256,7 @@ A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellatio
 
 1. On the policy's page, choose **MTA** or **Cancel policy** in **Actions** on the row the policy now stands at: the bound quote or, once it has been changed, its latest actioned MTA.
 2. Key the **Effective date**, any day from the policy's inception to its [last day of cover](schema.md#when-cover-ends). It can be before the date of an MTA already made ([MTAs made out of order](mtas-and-cancellations.md#mtas-made-out-of-order)).
-    - An MTA also asks for its **Rates basis**, which day's rates to price it on.
+    - An MTA also asks for its **Rates basis**, which day's rates to price it on. It starts on **Effective date**.
     - A cancellation needs its **Cancellation reason**, and can take a **Fee**. Tick **Cancelled from inception** for a policy that should never have begun: it needs no date.
 3. **Create** makes the change the policy's next option (`ABC-1/2` from `ABC-1/1`), at the stage **Quote**, and opens it.
 4. For an MTA, type what changes. [What it charges](#what-it-charges) shows above the sheets as you type. **Save** keeps it, as it does a quote.

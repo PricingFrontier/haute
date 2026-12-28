@@ -2213,8 +2213,8 @@ Out of scope:
   nothing else, changing no version of a policy, so each grid shows its starting rows, empty; a
   new quote's values alone are not priced (below).
 - **An MTA or a cancellation in Preview.** The toolbar's MTA and Cancel policy make the
-  sample a change to the quote it holds. MTA asks for the effective date and the rates, Inception
-  chosen, and Cancel policy for the effective date or **Cancelled from inception**; the date is any the
+  sample a change to the quote it holds. MTA asks for the effective date and the rates, Effective
+  date chosen, and Cancel policy for the effective date or **Cancelled from inception**; the date is any the
   policy covers. It then takes the sample as it was priced as the version changed, and
   makes the sample an MTA or a cancellation from that date, starting with the defaults of what is typed
   of its charges, all in one undo step; the analyst types the change on the sheets, and what it
@@ -3173,7 +3173,7 @@ Out of scope:
   leaving the page behind it as it was. MTA's and Cancel policy's are of
   the policy their title names, so they hold neither the reference nor, on an MTA, `is_renewal`,
   each the version's: first the columns saying what the change is
-  that are typed on one (`effective_date` and an MTA's `rates_basis`, on Inception; a cancellation's
+  that are typed on one (`effective_date` and an MTA's `rates_basis`, on Effective date; a cancellation's
   `cancelled_from_inception`, `effective_date`, `cancellation_reason`, `fee` and
   `refund_fees`), and nothing of quote_details, as the insured and broker among it are the policy's
   (decided 2026-12-24): the date required and within the days a change of the version can
@@ -4881,6 +4881,8 @@ where it is not worked out yet, or cannot be. `full_term_premium` takes none, as
 
 - **Amend** changes none of them, as it is of a quote alone.
 - **Import** reads none of them.
+- **An MTA's rates.** An MTA starts on Effective date (decided 2026-12-28), one made with none sent among
+  them, and `rates_basis` offers no blank choice while it holds one of its two, in the window or on a sheet.
 - **A quote made from another.** An alternative of an MTA takes its rates and its fee, and no override.
   An MTA and a cancellation start with the fee's default. None takes a charge. A project's own columns
   start afresh on an MTA, a cancellation and a renewal, and are copied to an alternative and a duplicate.

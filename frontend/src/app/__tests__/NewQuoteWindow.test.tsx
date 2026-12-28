@@ -189,8 +189,9 @@ describe("NewQuoteWindow", () => {
       // ask for them.
       expect(labels()).toEqual(["effective_date", "rates_basis"])
       expect(field("Effective date")).toHaveFocus()
-      // Its policy's rates until the effective date's are picked, as most MTAs are priced.
-      expect(field("Rates basis")).toHaveValue("Inception")
+      // At the effective date's rates until the policy's own are picked, and never at none.
+      expect(field("Rates basis")).toHaveValue("Effective date")
+      expect(within(field("Rates basis")).getAllByRole("option").map((each) => each.textContent)).toEqual(["Inception", "Effective date"])
       fireEvent.blur(field("Effective date"))
       expect(create()).toHaveAttribute("title", "Effective date: Required")
       for (const day of ["2025-12-31", "2027-01-01"]) {
@@ -199,9 +200,7 @@ describe("NewQuoteWindow", () => {
         expect(field("Effective date")).toHaveAttribute("title", `${dayText("2026-01-01")} to ${dayText("2026-12-31")}`)
       }
       key("Effective date", "2026-08-08")
-      fireEvent.change(field("Rates basis"), { target: { value: "" } })
-      expect(create()).toHaveAttribute("title", "Rates basis: Required")
-      fireEvent.change(field("Rates basis"), { target: { value: "Effective date" } })
+      fireEvent.change(field("Rates basis"), { target: { value: "Inception" } })
       fireEvent.click(create())
 
       await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/2/edit"))
@@ -210,7 +209,7 @@ describe("NewQuoteWindow", () => {
       expect(body.values).toEqual({
         policy: [{ state: "NY" }],
         quote_details: [{ quote_name: "Fleet", insured: "Acme", ...DATES, is_renewal: true }],
-        transaction_details: [{ effective_date: "2026-08-08", rates_basis: "Effective date" }],
+        transaction_details: [{ effective_date: "2026-08-08", rates_basis: "Inception" }],
       })
     })
 
@@ -267,12 +266,12 @@ describe("NewQuoteWindow", () => {
 
     it("dates an MTA of an MTA afresh, on any day the policy covers, and keeps an alternative's date", async () => {
       const mta = { ...HELD, quote_option: "2" }
-      const priced = { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Effective date" }
+      const priced = { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Inception" }
       policy(mta, { option: 2, stage: "actioned" }, [], priced)
       shown()
       await open("mta", 2)
       expect(field("Effective date")).toHaveValue("")
-      expect(field("Rates basis")).toHaveValue("Inception")
+      expect(field("Rates basis")).toHaveValue("Effective date")
       key("Effective date", "2025-12-31")
       expect(field("Effective date")).toHaveAttribute("title", `${dayText("2026-01-01")} to ${dayText("2026-12-31")}`)
       // The day before the MTA it is made of.
@@ -287,17 +286,17 @@ describe("NewQuoteWindow", () => {
       expect(screen.getByRole("dialog", { name: "Alternative of ABC-1/2" })).toBeInTheDocument()
       expect(labels()).toEqual(["effective_date", "rates_basis"])
       expect(field("Effective date")).toHaveValue("2026-08-08")
-      expect(field("Rates basis")).toHaveValue("Effective date")
+      expect(field("Rates basis")).toHaveValue("Inception")
       fireEvent.click(create())
       await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
       const [body, source, reference] = vi.mocked(createAppQuote).mock.calls[0]
       expect([source, reference]).toEqual([{ reference: "ABC-1", option: 2, relation: "alternative" }, null])
       expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES }])
-      expect(body.values.transaction_details).toEqual([{ effective_date: "2026-08-08", rates_basis: "Effective date" }])
+      expect(body.values.transaction_details).toEqual([{ effective_date: "2026-08-08", rates_basis: "Inception" }])
     })
 
     it.each([
-      ["none of it to an MTA", "mta", {}, { effective_date: "2026-08-08", rates_basis: "Inception" }],
+      ["none of it to an MTA", "mta", {}, { effective_date: "2026-08-08", rates_basis: "Effective date" }],
       ["none of it to a cancellation", "cancellation", {}, { effective_date: "2026-08-08", cancellation_reason: "Sold" }],
       ["it to an MTA's alternative, with the MTA's fee", "alternative", { transaction_type: "mta", rates_basis: "Inception", fee: "20" }, { effective_date: "2026-08-08", rates_basis: "Inception", fee: "20", laid_up_days: "30" }],
       ["it to a cancellation's alternative, with the fee typed in the window", "alternative", { transaction_type: "cancellation", cancellation_reason: "Sold", fee: "20" }, { effective_date: "2026-08-08", cancellation_reason: "Sold", fee: "40", laid_up_days: "30" }],
