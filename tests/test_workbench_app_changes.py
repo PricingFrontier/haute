@@ -418,6 +418,61 @@ def test_a_price_and_a_saved_quote_say_each_row_that_was_priced_whatever_shows_o
     assert refused.status_code == 409 and "gear rows 1, 3, 4.safe does not pass" in refused.text
 
 
+def test_a_quote_saved_before_its_rows_were_numbered_is_read_by_the_lines_they_are_on(
+    tmp_path: Path,
+) -> None:
+    """Each is stored under what was typed for it, and a release since numbers the table. What was
+    priced of a row, that it was, and an Export of it go by its line of the sheet, so a page shows
+    and checks it beside what that line holds: here one that shows nothing and was never passed,
+    below one kept for a note the release dropped, which holds a line and was not priced."""
+    safe = {**column("safe", "bool"), "validation": True}
+
+    def sold(index: str, *items: dict[str, Any]) -> dict[str, Any]:
+        inputs = [{**column("line"), "index": index}, column("item"), *items]
+        gear = {"name": "gear", "rows": "many", "inputs": inputs, "outputs": [safe]}
+        return form_of(POLICY_COLUMNS, PREMIUM, gear)
+
+    typed = [
+        {"line": "Hull", "item": "Winch"},
+        {"line": "Leeds"},
+        {"line": "2", "item": "Saw"},
+        {"line": "Goole", "note": "On hire"},
+    ]
+    store = tmp_path / "store.sqlite"
+
+    def passes(safe: str, where: str = "") -> None:
+        with sqlite3.connect(store) as raw:
+            raw.execute(f"UPDATE gear SET safe = {safe} {where}")
+
+    noted = sold("typed", column("note"))
+    before = written_release(tmp_path / "before", noted, CODE, RATED)
+    with client_of(before, store) as client:
+        page = Page(client)
+        made = _ok(page.create(values={**VALUES, "gear": typed}))["quote"]
+        opened = _ok(client.get(address(made), headers=ANA))["values"]
+        saved = _ok(page.save(made, values=opened, shown=shown(500.0, fee=20.0)))["quote"]
+        passes("1")
+        final = _ok(page.change(saved, "final"))["quote"]
+        bound = _ok(page.change(final, "bind", operation=page.key()))["quote"]
+        passes("0", "WHERE line = 'Leeds'")
+        passes("NULL", "WHERE line = 'Goole'")
+
+    block = {"sheet": "Slip", "header": "none", "table": "gear", "cell": "A1"}
+    blocks = [{**block, "columns": ["line", "item", "safe"]}]
+    slip = _exporting(sold("numbered"), blocks=blocks)
+    with client_of(written_release(tmp_path / "after", slip, CODE, RATED), store) as client:
+        read = _ok(client.get(address(bound), headers=ANA))
+        workbook = _exported(Page(client), read["quote"])
+
+    lines = [row.get("item", [*row]) for row in read["values"]["gear"]]
+    assert lines == [[], "Saw", ["$kept"], "Winch", []]
+    assert read["row_numbers"] == {"gear": [2, 4, 5]}
+    priced = [(row["line"], row["safe"]) for row in read["tables"]["gear"]]
+    assert priced == [("2", True), ("4", True), ("5", False)]
+    written = [("2", "Saw", True), ("4", "Winch", True), ("5", None, False)]
+    assert [*workbook["Slip"].values] == written
+
+
 def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

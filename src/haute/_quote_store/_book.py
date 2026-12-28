@@ -93,9 +93,11 @@ from haute._quote_store._rows import (
     Rows,
     Values,
     cells,
+    in_sheet_order,
     input_rows,
     output_rows,
     rendered_outputs,
+    sheet_numbered,
     version_inputs,
     with_charges,
     with_hidden_defaults,
@@ -464,7 +466,8 @@ class _Policies:
 @dataclass(frozen=True, slots=True)
 class OpenQuote:
     """A quote with what it holds, read together: its *rows* as the store holds them, by table
-    name, its values as on the sheets, its output tables as the pricing rendered them (None while
+    name, but each of a numbered table under its number on the sheet, its values as on the sheets,
+    its output tables as the pricing rendered them, their rows numbered so too (None while
     unpriced), each row that no longer fits the sheets, and what its last save worked out that it
     charges, None when that was nothing."""
 
@@ -1147,6 +1150,7 @@ class QuoteBook:
         rows = self._rows(connection, reference, option)
         held, dropped = cells(self._form, rows, self._schema.kept, keyed=keyed)
         values = with_hidden_defaults(self._form, held, rows)
+        rows = sheet_numbered(self._form, rows)
         outputs = rendered_outputs(self._form, rows) if quote.priced else None
         charge = self._last_charge(connection, reference, option)
         return OpenQuote(quote, rows, values, outputs, dropped, charge)
@@ -1370,7 +1374,8 @@ class QuoteBook:
 
     def _rows(self, connection: Connection, reference: str, option: int) -> dict[str, Rows]:
         """Every form table's rows of the quote, by table name, in the columns this store reads
-        and writes."""
+        and writes, a many-row table's in the order of its sheet (:func:`in_sheet_order`), which
+        all that reads them goes by."""
         self._check_tables(connection)
         rows: dict[str, Rows] = {}
         for stored in self._schema.tables:
@@ -1380,7 +1385,8 @@ class QuoteBook:
             )
             if stored.index is not None:
                 query = query.order_by(table.c[stored.index])
-            rows[stored.form.name] = [dict(row._mapping) for row in connection.execute(query)]
+            held = [dict(row._mapping) for row in connection.execute(query)]
+            rows[stored.form.name] = in_sheet_order(stored.form, held)
         return rows
 
     def page(
@@ -3054,11 +3060,13 @@ class QuoteBook:
         )
 
     def _failed(self, rows: Mapping[str, Rows]) -> list[Check]:
-        """Each check the quote's stored *rows* fail, in the checks' order; the rules of an input
-        the sheets hide for the quote's values are not checked."""
+        """Each check the quote's stored *rows* fail, in the checks' order, a row of a numbered
+        table named by its number on the sheet; the rules of an input the sheets hide for the
+        quote's values are not checked."""
         values, _ = cells(self._form, rows, self._schema.kept)
         shown = visibility(self._form, values)
-        checks = quote_checks(self._form, rows, shown.hidden, shown.left_out)
+        held = sheet_numbered(self._form, rows)
+        checks = quote_checks(self._form, held, shown.hidden, shown.left_out)
         return [check for check in checks if not check.passed]
 
     def read_to_export(self, reference: str, option: int, *, release: str) -> OpenQuote:

@@ -322,11 +322,12 @@ def all_held(
     quote = (reference, option)
     held: dict[str, list[dict[str, Any]]] = {}
     for stored in schema.tables:
-        order = [] if stored.index is None else [stored.index]
-        every = _whole_rows(connection, stored.table, schema.identity, quote, order)
-        held[stored.form.name] = [
-            {**row, **typed} for row, typed in zip(every, known[stored.form.name], strict=True)
-        ]
+        name, key = stored.form.name, [] if stored.index is None else [stored.index]
+        every = {
+            tuple(row[part] for part in key): row
+            for row in _whole_rows(connection, stored.table, schema.identity, quote, key)
+        }
+        held[name] = [{**every[tuple(row[part] for part in key)], **row} for row in known[name]]
     for found, identity in _dropped(connection, schema):
         named = dict.fromkeys((*identity, *found.primary_key))
         columns: list[Column[Any]] = [Column(name) for name in named]

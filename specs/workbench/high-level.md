@@ -4172,9 +4172,10 @@ Out of scope:
 
   So an MTA with nothing typed on it charges nothing, one saved as it opens is as it was, and the
   same MTAs come to one total in whatever order they are made, but where one types on what another
-  types on, hides what another types on or shows, or leaves nothing of a row another types on. The
-  request the sheets themselves send, which holds the box as unticked and the blank row, is what a
-  price answers with, whose rows are the sheets' own, so each output lines up with its row.
+  types on, hides what another types on or shows, or leaves nothing of a row another types on or
+  shows a box of. The request the sheets themselves send, which holds the box as unticked and the
+  blank row, is what a price answers with, whose rows are the sheets' own, so each output lines up
+  with its row.
   Preview's answers with what it priced beside it, which its Export writes and which a further
   change of the sample is made from, and with that in the cells such a change opens with, so the page
   puts them on the sheets and works out none.
@@ -4427,14 +4428,17 @@ Out of scope:
   Haute writes one (digits with no sign or leading zero, so `"01"` is none), as one saved
   before the index was numbered holds, after them in the order it was stored, so no row
   is lost, a row stored as `"1"` keeps place 1 whichever was stored first, and each keeps
-  its kept values; its stored outputs line up with no grid row until the quote is priced
-  again, since they are held under the value it was saved with, which no grid number
-  matches; typed, in the index's order, by number for
+  its kept values; its number there, not the value it is stored under, is what its stored
+  outputs line up by, and what a check that fails it, a price that lists it and an Export say;
+  typed, in the index's order, by number for
   an Integer and by text for Text, since nothing else keeps the order they were typed in; of
   values, each in its value's place), and its outputs as the pricing answered them: a table
   with inputs gives a row of its answer, its index and its outputs, for each row holding an
   output value, and a table of outputs alone its rows in its index's order as an input
   table's are, a numbered one's by its numbers and one of values' by its value's place.
+  SQL gives numbers held as Text in the order of text, 10 before 2, so a table's rows are put in
+  this order as they are read, for all that goes by them: a line of an MTA is matched with its row
+  of the policy by the order of both.
   A numbered input grid may contain at most 10,000 blank gaps between its stored rows;
   this does not limit the number of populated rows. Opening or saving a grid that would
   exceed that allowance is refused before expanding the gaps, naming the table, index,

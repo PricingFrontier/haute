@@ -421,7 +421,7 @@ def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
     """The outputs held in *rows* (by table name) rendered as the pricing rendered them:
     each output table's rows by name, pruned and JSON-safe. An input table gives its output
     side's columns of each stored row holding an output value, a one-row table its one
-    row's; a table of outputs alone its rows in its index's order, the index among them. An
+    row's; a table of outputs alone its rows, the index among them. An
     amount typed on the entry, where the pipeline fills it on others, is no output of it."""
     sides = {table.name: table for table in output_tables(form)}
     unread = _unread(rows)
@@ -430,10 +430,6 @@ def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
         if not table.has_outputs:
             continue
         held = rows.get(table.name, [])
-        index = table.index
-        if index is not None:
-            order = index_order(index, [row.get(index.name) for row in held])
-            held = [held[place] for place in order]
         if table.has_inputs:
             side = sides[table.name]
             names = [column.name for column in side.columns]
@@ -470,7 +466,7 @@ def version_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
 def stored_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
     """All that a quote whose rows are *rows*, by table name, holds in its tables' inputs, typed as
     a request holds a quote, whatever its sheets show: the details the store keeps alone and what
-    it charges among them, and a many-row table's rows in its index's order. A numbered table's
+    it charges among them. A numbered table's rows
     are those holding anything of the form's (:func:`_of_the_form`). An Export of the quote writes
     it, and no pricing reads it."""
     inputs: dict[str, Any] = {}
@@ -482,11 +478,7 @@ def stored_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
         if index is not None and index.index == "numbered":
             stored = [row for row in stored if _of_the_form(table, row)]
         held = [{name: _sent(row.get(name)) for name in names} for row in stored]
-        if index is None:
-            inputs[table.name] = held[0] if held else {}
-            continue
-        order = index_order(index, [row[index.name] for row in held])
-        inputs[table.name] = [held[place] for place in order]
+        inputs[table.name] = (held[0] if held else {}) if index is None else held
     return inputs
 
 
@@ -580,11 +572,21 @@ def cells(
     return values, dropped
 
 
+def in_sheet_order(table: SchemaTable, held: Rows) -> Rows:
+    """The rows a *table* of the store *held*, as SQL gave them, in the order of its index
+    (:func:`index_order`), which is its sheet's: SQL sorts a number held as Text as text, 10 before
+    2, and any text by its database's own rules."""
+    index = table.index
+    if index is None:
+        return held
+    return [held[place] for place in index_order(index, [row.get(index.name) for row in held])]
+
+
 def sheet_rows(table: SchemaTable, held: Rows) -> tuple[list[dict[str, Any] | None], list[str]]:
-    """The rows a many-row *table* of the store *held* in their places on the sheet, None for a
-    gap, and each that has none, named: in the index's order (:func:`index_order`), a numbered
-    index's at their numbers (:func:`numbered_places`); and a row of an index of values whose value
-    is no longer allowed left out."""
+    """The rows a many-row *table* of the store *held*, which are in the order of its sheet
+    (:func:`in_sheet_order`), in their places on it, None for a gap, and each that has none, named:
+    a numbered index's at their numbers (:func:`numbered_places`); and a row of an index of values
+    whose value is no longer allowed left out."""
     index = table.index
     if index is None:
         raise ValueError(f"{table.name} has many rows and no index")
@@ -595,17 +597,32 @@ def sheet_rows(table: SchemaTable, held: Rows) -> tuple[list[dict[str, Any] | No
         except RowGapsError as exc:
             raise _too_sparse(exc) from None
         return [None if place is None else held[place] for place in places], []
-    ordered = [held[place] for place in index_order(index, keys)]
     allowed = set(index_values(index)) if index.index == "values" else None
     listed: list[dict[str, Any] | None] = []
     dropped: list[str] = []
-    for place, row in enumerate(ordered, 1):
-        value = row.get(index.name)
+    for place, (row, value) in enumerate(zip(held, keys, strict=True), 1):
         if allowed is not None and value not in allowed:
             dropped.append(f"{table.name} row {place} ({value})")
         else:
             listed.append(row)
     return listed, dropped
+
+
+def sheet_numbered(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Rows]:
+    """A quote's stored *rows*, by table name, with each of a numbered table under its number on the
+    sheet (:func:`sheet_rows`): one saved before its index was numbered is stored under another
+    key, which nothing on the sheets is known by."""
+    numbered = dict(rows)
+    for table in form.data_schema.tables:
+        index = table.index
+        if table.has_inputs and index is not None and index.index == "numbered":
+            placed, _ = sheet_rows(table, rows.get(table.name, []))
+            numbered[table.name] = [
+                {**row, index.name: numbered_value(index, number)}
+                for number, row in enumerate(placed, 1)
+                if row is not None
+            ]
+    return numbered
 
 
 def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows]) -> Values:

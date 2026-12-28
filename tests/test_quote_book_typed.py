@@ -48,14 +48,15 @@ def _form(
     gear: Sequence[Mapping[str, Any]] = (),
     perils: Sequence[Mapping[str, Any]] = (),
     deck: Sequence[Mapping[str, Any]] = (),
+    line: str = "int",
     **shown: Mapping[str, Any],
 ) -> FormSpec:
-    """A form of the columns of its tables, *policy* and *deck* of one row, all on its sheet, each
-    of *shown* while its condition holds."""
+    """A form of the columns of its tables, *policy* and *deck* of one row and the lines of gear
+    numbered in the type *line*, all on its sheet, each of *shown* while its condition holds."""
     tables: list[dict[str, Any]] = [{"name": "policy", "rows": "one", "inputs": [*policy]}]
     if gear:
-        line = column("line", "int", index="numbered")
-        tables.append({"name": "gear", "rows": "many", "inputs": [line, *gear]})
+        number = column("line", line, index="numbered")
+        tables.append({"name": "gear", "rows": "many", "inputs": [number, *gear]})
     if perils:
         source = {"file": "perils.csv", "column": "peril"}
         peril = column("peril", options=["Fire", "Storm"], index="values", options_source=source)
@@ -303,6 +304,45 @@ def test_a_line_that_shows_an_unticked_box_alone_is_changed_and_moves_as_any_oth
     ]
     # At 50 for a line, 200 for a box unticked and 300 for one ticked, a twentieth dearer.
     assert policy.charged[1:] == [round(dearer * 1.05, 2)]
+
+
+#: Ten lines, which numbered in text SQL sorts as text: the tenth comes before the second.
+TEN = [{"item": f"Item {at}", "worth": f"{at}"} for at in range(1, 11)]
+
+
+def _dearer(sheets: Sheets) -> None:
+    [tenth] = [row for row in sheets["gear"] if row["item"] == "Item 10"]
+    tenth["worth"] = "20"
+
+
+def test_a_line_sql_sorts_before_those_above_it_is_the_policys_own(
+    sold: Seller, store: Target
+) -> None:
+    """Followed in the order of the sheets: in another, a line typed on would be taken for one put
+    on in place of one taken off, and the box the form has gained since read as unticked on it."""
+    policy = sold(_form([LIMIT], [ITEM, WORTH], line="str"), {"policy": FIVE, "gear": TEN})
+    with _opened(store) as book:
+        others = [bound(book, reference) for reference in ("A-2", "A-3")]
+    policy.released(_form([LIMIT], [ITEM, WORTH, SPARE], line="str"))
+
+    policy.changed(Mta(INCEPTION.isoformat(), _dearer))
+
+    worth = {f"{at}": float(at) for at in range(1, 10)} | {"10": 20.0}
+    assert sorted(policy.held(2)["gear"]) == sorted(
+        (at, f"Item {at}", each, None) for at, each in worth.items()
+    )
+    # At three for each of what one is worth, a twentieth dearer.
+    assert policy.charged[1:] == [round(30 * 1.05, 2)]
+
+    came_to = []
+    mtas = Mta("2027-03-01", _dearer), Mta("2027-09-01", _off(1))
+    for stands, order in zip(others, permutations(mtas), strict=True):
+        policy.stands = stands
+        policy.changed(*order)
+        total = round(sum(charges(store, stands.reference)), 2)
+        came_to.append((policy.held(3, stands.reference), policy.premiums, total))
+    in_date_order, backdated = came_to
+    assert backdated == in_date_order
 
 
 @pytest.mark.parametrize("covered", [True, False], ids=["hides", "shows"])

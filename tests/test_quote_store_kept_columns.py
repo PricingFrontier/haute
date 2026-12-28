@@ -340,12 +340,8 @@ def test_a_row_moved_to_its_values_place_takes_its_kept_value_with_it(store: Tar
     reordered = _by_reg(kept, ["REG2", "REG1", "REG3"])
     identity = (quote.reference, quote.option)
     with _open(store, reordered) as book:
-        held = book.read(*identity)
-        opened = held.values
+        opened = book.read(*identity).values
         assert [row["reg"] for row in opened["vehicles"]] == ["REG2", "REG1", "REG3"]
-        # As an Export writes them, one whose value is no longer allowed after the rest.
-        fewer = stored_inputs(_by_reg(kept, ["REG3", "REG1"]), held.rows)["vehicles"]
-        assert [row["reg"] for row in fewer] == ["REG3", "REG1", "REG2"]
         saved = _save(book, identity, opened, priced=False)
         _save(book, identity, saved.values, priced=False)
 
@@ -354,6 +350,11 @@ def test_a_row_moved_to_its_values_place_takes_its_kept_value_with_it(store: Tar
         ("REG2", 200),
         ("REG3", 300),
     ]
+    # As an Export writes them, one whose value is no longer allowed after the rest.
+    fewer = _by_reg(kept, ["REG3", "REG1"])
+    with _open(store, fewer) as book:
+        written_out = stored_inputs(fewer, book.read(*identity).rows)["vehicles"]
+    assert [row["reg"] for row in written_out] == ["REG3", "REG1", "REG2"]
 
 
 def test_an_mtas_rows_keep_their_kept_values_beside_a_row_it_has_none_of(store: Target) -> None:
@@ -461,6 +462,32 @@ def test_an_undo_keeps_the_outputs_the_form_dropped_since_the_quote_was_bound(
         (1, 300.0),
         (2, 212.4),
     ]
+
+
+def test_an_undo_keeps_each_line_whole_where_sql_sorts_their_numbers_as_text(
+    store: Target,
+) -> None:
+    """The tenth before the second, so what is kept of a line is joined to what the form has
+    dropped of it by its number."""
+    lines = FORM.model_copy(deep=True)
+    [table] = [each for each in lines.data_schema.tables if each.name == "vehicle_premium"]
+    assert table.index is not None
+    table.index.type = "str"
+    priced = [{"line": f"{n}", "reg": f"REG{n}", "premium": float(n)} for n in range(1, 11)]
+    store.make(lines)
+    with _open(store, lines) as book:
+        answer = {**document(), "vehicle_premium": priced}
+        ready = save(book, make(book), values=policy_values(), document=answer)
+        bind(book, book.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE))
+    smaller = _without(lines, {"vehicle_premium": {"premium"}})
+    store.make(smaller, base=lines)
+
+    with _open(store, smaller) as book:
+        undo(book, book.get("A-1", 1))
+
+    [(kept,)] = store.read("SELECT changes FROM haute_activity WHERE action = 'undone'")
+    held = json.loads(kept)["held"]["vehicle_premium"]
+    assert [{name: row[name] for name in priced[0]} for row in held] == priced
 
 
 def test_an_undo_keeps_what_the_tables_the_form_dropped_since_the_quote_was_bound_held(

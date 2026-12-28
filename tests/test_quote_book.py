@@ -2317,6 +2317,60 @@ def test_a_numbered_index_reopens_a_value_no_number_after_the_numbered_rows(
     assert [row.get("item") for row in opened] == ["a", "b", "zero-one", "named"]
 
 
+def test_a_row_saved_before_its_index_was_numbered_is_known_by_the_line_it_is_on(
+    store: Target,
+) -> None:
+    """What was priced of it is read under that, and a check that fails it says it, while the store
+    keeps it under what was typed for it."""
+    form = KINDS.model_copy(deep=True)
+    sites = next(table for table in form.data_schema.tables if table.name == "sites")
+    assert sites.index is not None
+    sites.outputs[0].required = True
+    store.make(form)
+
+    def opened() -> QuoteBook:
+        return open_book(
+            store.url,
+            form,
+            environment=store.environment,
+            haute_version=HAUTE,
+            sign_in=store.sign_in,
+        )
+
+    typed = {"sites": [{"site": "Leeds"}, {"site": "2", "value": "3"}, {"site": "Bath"}]}
+    premiums = {"Leeds": None, "2": 30.0, "Bath": 10.0}
+    document = {
+        "sites": [{"site": site, "site_premium": p} for site, p in premiums.items()],
+        "transaction_details": {"full_term_premium": 60.0, "fee": 0.0},
+    }
+    with opened() as book:
+        made = book.create(
+            operation=op(), actor=ANA, at=book.now(), reference="T-4", values=typed
+        ).quote
+        book.save(
+            "T-4",
+            1,
+            operation=op(),
+            version=made.version,
+            actor=ANA,
+            values=typed,
+            priced=PricedOutputs(RELEASE, Priced(document)),
+            at=book.now(),
+        )
+    sites.index.index = "numbered"
+    with opened() as book:
+        read = book.read("T-4", 1)
+        with pytest.raises(QuoteNotReadyError) as refused:
+            book.finalise("T-4", 1, version=read.quote.version, actor=ANA, release=RELEASE)
+
+    # "2" is on its line and the others follow, as they were stored.
+    assert read.outputs is not None
+    priced = [(row["site"], row["site_premium"]) for row in read.outputs["sites"]]
+    assert priced == [("2", 30.0), ("3", 10.0)]
+    assert refused.value.failing == ["sites row 4.site_premium needs a value"]
+    assert {site for (site,) in sql(store, "SELECT site FROM sites")} == {*premiums}
+
+
 @pytest.mark.parametrize("kind", ["int", "str"])
 def test_switching_a_sparse_typed_index_to_numbered_refuses_gap_expansion(
     store: Target, kind: Literal["int", "str"]
