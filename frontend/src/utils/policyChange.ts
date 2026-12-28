@@ -98,16 +98,16 @@ function ownEntry({ by_date, premium, fee, total, term }: EntryCharge, details: 
 
 /**
  * `form` with its sample, which `price` is the price of, made an MTA or a cancellation as
- * `asked`: its values as they are but for `transaction_details`, which is the change's own and
- * starts afresh (`startingTransaction`), or as ticking **Cancelled from inception** leaves
- * it (`withTyped`), and the sample as priced the version it changes, in place of any it
- * changed itself.
+ * `asked`: its values as the version it changes holds them (`asStarted`, `asCancelled`) but for
+ * `transaction_details`, which is the change's own and starts afresh (`startingTransaction`), or
+ * as ticking **Cancelled from inception** leaves it (`withTyped`), and the sample as priced that
+ * version, in place of any it changed itself.
  */
 export function withPolicyChange(form: FormSpec, price: PricedSample, change: PolicyChange, { effective, fromInception, rates }: AskedOfChange): FormSpec {
   const row: SampleRow = { ...startingTransaction(form, change), [ENTRY_DETAILS.transaction_type]: change, [ENTRY_DETAILS.effective_date]: effective }
   if (change === "mta") row[ENTRY_DETAILS.rates_basis] = rates
   const sample = { ...form.sample, [TRANSACTION_NAME]: [row] }
-  const changed = { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(price) }
+  const changed = { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : asStarted(form, sample), previous: pricedVersion(price) }
   if (change !== "cancellation" || !fromInception) return changed
   return { ...changed, sample: { ...changed.sample, ...withTyped(form.schema, changed.sample, TRANSACTION_NAME, 0, ENTRY_DETAILS.cancelled_from_inception, true) } }
 }
@@ -140,6 +140,24 @@ export function withoutPolicyChange(form: FormSpec): FormSpec {
     else if (Object.keys(own).length > 0) sample[name] = [own]
   }
   return { ...form, sample, previous: null }
+}
+
+/**
+ * `sample`, made of `form`'s as an MTA of it, without what the version it changes left out and an
+ * MTA does not, such as the default on a sheet that quote hid: the policy holds none of it, so it
+ * would be charged for with nothing typed. What an MTA leaves out too stays for when it shows
+ * (`without_hidden_defaults`).
+ */
+function asStarted(form: FormSpec, sample: FormSpec["sample"]): FormSpec["sample"] {
+  const { leftOut } = sheetVisibility(form, sample)
+  const gone = new Set([...sheetVisibility(form, form.sample).leftOut].filter((key) => !leftOut.has(key)))
+  const started: FormSpec["sample"] = { ...sample }
+  for (const table of gone.size === 0 ? [] : form.schema.tables) {
+    const rows = sample[table.name]
+    if (rows === undefined || isTransaction(table)) continue
+    started[table.name] = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([name]) => keptWhole(table, { name }) || !gone.has(columnKey(table.name, name)))))
+  }
+  return started
 }
 
 /**

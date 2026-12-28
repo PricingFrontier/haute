@@ -51,6 +51,7 @@ from haute._workbench_change import (
     compare_rates,
     entry_of,
     failure_text,
+    on_rates,
     price_entry,
     work_out,
 )
@@ -70,6 +71,7 @@ from haute._workbench_tables import (
     priced_tables,
     workbench_tables,
 )
+from haute._workbench_transaction import RatesBasis
 from haute.errors import (
     ConfigError,
     ContractMismatchError,
@@ -251,9 +253,9 @@ def _price(pipeline: _Pipeline, entry: Entry, context: ExecutionContext) -> _Ans
         return _Answer(failed=failure_text(exc))
 
 
-def _compare(pipeline: _Pipeline, entry: Entry, context: ExecutionContext) -> OtherRates | None:
+def _compare(pipeline: _Pipeline, other: Entry, context: ExecutionContext) -> OtherRates:
     # A sample is a change of the one version it holds, so no MTA is dated after it.
-    return compare_rates(entry, Pricer(pipeline.pricing(context), failure_text), later=())
+    return compare_rates(other, Pricer(pipeline.pricing(context), failure_text), later=())
 
 
 _T = TypeVar("_T")
@@ -278,6 +280,12 @@ def _entry(form: FormSpec, sample: Mapping[str, Any]) -> Entry:
     if not sample:
         raise UnprocessableError("Type the quote first")
     return entry_of(form, with_stand_in(input_tables(form), sample))
+
+
+def _entry_on(form: FormSpec, rates: RatesBasis) -> Entry:
+    """*form*'s sample, an MTA, as the entry its sheets send with *rates* chosen on them."""
+    chosen = form.model_copy(update={"sample": on_rates(form.sample, rates)})
+    return _entry(chosen, previewed_quote(chosen))
 
 
 def _output_id(graph: PipelineGraph) -> str | None:
@@ -336,23 +344,25 @@ async def _run(
 async def _compared(
     token: ExecutionCancellationToken,
     pipeline: _Pipeline,
+    form: FormSpec,
     entry: Entry,
     affinity_key: tuple[str, ...],
     until: float,
 ) -> OtherRates | None:
-    """What *entry* would charge on the rates it is not at, priced by *until*, a time of the
-    event loop's clock, or why that is not known, memory refused it among other reasons: its own
-    price stands whatever stops this. None where there are no others."""
+    """What *entry*, *form*'s sample, would charge on the rates it is not at, priced by *until*, a
+    time of the event loop's clock, or why that is not known, memory refused it among other
+    reasons: its own price stands whatever stops this. None where there are no others."""
     rates = entry.compared
     if rates is None:
         return None
     run = _InteractiveRun(_OPERATION, token, one_quote=True)
     try:
         with _interactive_failures(run, timed_out=TOO_LONG):
+            other = await run_in_threadpool(_entry_on, form, rates)
             left = until - asyncio.get_running_loop().time()
             if left <= 0:
                 raise TimeoutError
-            return await _run(run, _compare, pipeline, entry, affinity_key, left)
+            return await _run(run, _compare, pipeline, other, affinity_key, left)
     except Exception as exc:
         stopped = answer_failure(exc, operation=_OPERATION)
         return OtherRates(rates_basis=rates, total=None, why=stopped.message)
@@ -402,7 +412,8 @@ async def price_sample(
             run.release()
             if answer.priced is None:
                 return answer, None
-            return answer, await _compared(run.token, pipeline, entry, affinity_key, until)
+            compared = await _compared(run.token, pipeline, form, entry, affinity_key, until)
+            return answer, compared
 
         answer, other = await await_until_disconnected(
             http_request,

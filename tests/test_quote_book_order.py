@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import sys
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from itertools import permutations
 from typing import Any
@@ -23,7 +23,7 @@ from haute._workbench_change import Pricer, entry_of, price_entry
 from haute._workbench_form import FormSpec
 from haute._workbench_tables import quote_request
 from tests._store_servers import Target
-from tests._workbench_helpers import tables_form
+from tests._workbench_helpers import on_sheets, tables_form, with_details
 from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, column, make, op, sql, store
 from tests.test_quote_book_changes import action
 
@@ -78,7 +78,8 @@ def rated(request: Mapping[str, Any]) -> dict[str, Any]:
     limit of a million and by another hundredth for each month of the day whose rates price it."""
     worth = sum(row["worth"] for name in ("vessels", "equipment") for row in request[name])
     month = int(str(request["transaction_details"]["rating_date"])[5:7])
-    limit = 1.1 if request["policy"]["limit"] > 1_000_000 else 1.0
+    held = request.get("policy", {}).get("limit") or 0
+    limit = 1.1 if held > 1_000_000 else 1.0
     premium = worth * 0.01 * limit * (1 + (month - 1) / 100)
     return {"transaction_details": {"full_term_premium": round(premium, 2), "fee": 0.0}}
 
@@ -206,37 +207,48 @@ def book(store: Target) -> Iterator[QuoteBook]:
         yield opened
 
 
-@pytest.fixture
-def hiding(monkeypatch: pytest.MonkeyPatch) -> None:
+#: What shows on a quote and hides on an MTA about its vessels: by Haute's columns of
+#: ``transaction_details``, and by one the project adds there, empty on a quote.
+HIDDEN_BY: dict[str, dict[str, Any]] = {
+    "what it is": {"column": "transaction_type", "op": "equals", "values": ["quote"]},
+    "its date": {"column": "effective_date", "op": "empty", "values": []},
+    "the project's own column": {"column": "about", "op": "not_equals", "values": ["Vessels"]},
+}
+ABOUT_VESSELS = _set("transaction_details", {}, about="Vessels")
+
+
+@pytest.fixture(params=HIDDEN_BY)
+def hiding(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """The same policy on sheets that show its limit and its equipment, which it is priced on, on
     a quote alone, and its vessels on every entry. Taken before :func:`book`, which opens on it."""
-    on_a_quote = {
-        "table": "transaction_details",
-        "column": "transaction_type",
-        "op": "equals",
-        "values": ["quote"],
-    }
+    on_a_quote = {"table": "transaction_details", **HIDDEN_BY[request.param]}
+    form = on_sheets(
+        with_details(FORM, column("about")),
+        ("transaction_details", ["transaction_type", "effective_date", "about"], None),
+        ("policy", ["limit"], on_a_quote),
+        ("equipment", ["item", "port", "worth"], on_a_quote),
+        ("vessels", ["vessel", "worth"], None),
+    )
+    monkeypatch.setattr(sys.modules[__name__], "FORM", form)
 
-    def widget(at: int, table: str, columns: list[str], *tests: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "id": f"w_{at}",
-            "name": f"w_{at}",
-            "type": "tableInput" if table in ("vessels", "equipment") else "collection",
-            **{"x": 0, "y": at * 120, "w": 400, "h": 100},
-            "fields": [{"table": table, "column": name} for name in columns],
-            "show_when": {"match": "all", "conditions": list(tests)},
-        }
 
+@pytest.fixture
+def waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same policy with a limit that starts at two million, on sheets that show it while the
+    project's own column says the entry is about it. Taken before :func:`book`."""
     spec = FORM.model_dump(mode="json", by_alias=True)
-    [section] = spec["pages"][0]["sections"]
-    section["height"] = 600
-    section["widgets"] = [
-        widget(0, "transaction_details", ["transaction_type"]),
-        widget(1, "policy", ["limit"], on_a_quote),
-        widget(2, "equipment", ["item", "port", "worth"], on_a_quote),
-        widget(3, "vessels", ["vessel", "worth"]),
-    ]
-    monkeypatch.setattr(sys.modules[__name__], "FORM", FormSpec.model_validate(spec))
+    [policy] = [table for table in spec["schema"]["tables"] if table["name"] == "policy"]
+    [limit] = [each for each in policy["inputs"] if each["name"] == "limit"]
+    limit["default_value"] = "2000000"
+    about = {"table": "transaction_details", "column": "about", "op": "equals"}
+    form = on_sheets(
+        with_details(FormSpec.model_validate(spec), column("about")),
+        ("transaction_details", ["about"], None),
+        ("policy", ["limit"], {**about, "values": ["Limit"]}),
+        ("equipment", ["item", "port", "worth"], None),
+        ("vessels", ["vessel", "worth"], None),
+    )
+    monkeypatch.setattr(sys.modules[__name__], "FORM", form)
 
 
 def saved(book: QuoteBook, quote: Any, sheets: Sheets) -> Any:
@@ -547,9 +559,10 @@ def test_what_an_mtas_sheets_hide_for_what_it_is_is_still_priced_and_kept_as_the
     policy holding what it did."""
     tug = Mta("2027-09-01", _set("vessels", {"vessel": "Tug"}, worth="400000"))
     ferry = Mta("2027-06-01", _set("vessels", {"vessel": "Ferry"}, worth="350000"))
+    told = {mta: replace(mta, edit=_all(mta.edit, ABOUT_VESSELS)) for mta in (tug, ferry)}
 
-    made(book, tug, ferry, reference="A-1")
-    made(book, ferry, tug, reference="B-1")
+    made(book, told[tug], told[ferry], reference="A-1")
+    made(book, told[ferry], told[tug], reference="B-1")
 
     [(new, _), (ferrys, _), (tugs, _)] = in_date_order(ferry, tug)
     assert (new, ferrys, tugs) == (10_000.0, 293.15, 668.49)
@@ -559,6 +572,31 @@ def test_what_an_mtas_sheets_hide_for_what_it_is_is_still_priced_and_kept_as_the
         for option in (2, 3):
             held = book.read(reference, option).values
             assert (held["policy"], held["equipment"]) == (POLICY["policy"], POLICY["equipment"])
+
+
+def test_an_mta_holds_what_its_version_does_and_not_the_default_of_what_that_left_out(
+    waiting: None, book: QuoteBook, store: Target
+) -> None:
+    """A limit the quote's sheets hid opens at its default, which is not the policy's; and one an
+    MTA shows and types is, whichever of those after it show it."""
+
+    def limited(sheets: Sheets) -> None:
+        # Its field is empty until typed in, as the policy holds nothing there.
+        assert not sheets.get("policy")
+        sheets["policy"] = [{"limit": "2000000"}]
+
+    about = _set("transaction_details", {}, about="Limit")
+    mtas = (
+        Mta("2027-03-01", _nothing),
+        Mta("2027-06-01", _all(about, limited)),
+        Mta("2027-09-01", _nothing),
+    )
+
+    made(book, *mtas)
+
+    assert charges(store) == [10_000.0, 0.0, 586.3, 0.0]
+    rows = sql(store, 'SELECT "limit" FROM policy ORDER BY quote_option')
+    assert [held for (held,) in rows] == [None, None, 2_000_000.0, 2_000_000.0]
 
 
 def test_a_premium_typed_over_one_dated_before_another_is_all_it_charges_from_its_own_day(

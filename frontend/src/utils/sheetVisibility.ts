@@ -9,7 +9,7 @@
  * __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { detailsHome, ENTRY_DETAILS, entryDetails, entryType, fromInception, hasInputs, isEntryDetail, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, sheetColumns, tableColumns, tableIndex, TRANSACTION_NAME, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
+import { detailsHome, ENTRY_DETAILS, entryDetails, entryType, fromInception, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, sheetColumns, tableColumns, tableIndex, TRANSACTION_NAME, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
 import { isHautes, isLockedInput, isUntested, keptWhole, requestInputs, typedOn } from "./entryTyping"
 import { isDay } from "./isoDate"
 import {
@@ -49,6 +49,9 @@ export const columnKey = (tableId: string, columnId: string): string => `${table
 
 /** A field's key from its component's id and its column's `columnKey`, the `:` between them in no id. */
 const keyOfField = (widgetId: string, column: string): string => `${widgetId}:${column}`
+
+/** No column's, as a set of `columnKey`s. */
+const NONE: ReadonlySet<string> = new Set()
 
 /** A field's key in a set of fields: its component's id and its column's `columnKey`. */
 export const fieldKey = (widgetId: string, tableId: string, columnId: string): string => keyOfField(widgetId, columnKey(tableId, columnId))
@@ -459,8 +462,7 @@ export interface SheetVisibility {
   hidden: ReadonlySet<string>
   /**
    * Those of them the quote leaves out: every one that hides for what is typed. One that hides
-   * only for what the entry is, which a draft of a quote holding the same would show, is held
-   * all the same, as is every one of a cancellation; a column a project adds to
+   * only for what the entry is is held all the same (`heldColumns`); a column a project adds to
    * `transaction_details`, of the entry alone, is left out however it hides.
    */
   leftOut: ReadonlySet<string>
@@ -604,14 +606,16 @@ function conditionTester(spec: FormSpec, rows: RowsByTable, priced = false) {
     return found !== null && COUNTS[condition.op](found, readTypedNumber(trimTyped(condition.value)) as number)
   }
 
-  const holds = (condition: SingleCondition, shown: ReadonlySet<string> | null): boolean => {
+  /** Whether a condition holds: one that tests a column of `which`, or tests against one, while what it reads shows, whatever is there. */
+  const holds = (condition: SingleCondition, shown: ReadonlySet<string> | null, which: ReadonlySet<string> = NONE): boolean => {
     if (!fits(condition)) return false
     // A condition that fits names a table, and the columns of it it tests, the schema has.
     const table = tableOf(spec.schema, condition.table) as SchemaTable
     if (isListCondition(condition)) return listHolds(table, condition, shown)
     const { field } = condition
-    if (shown !== null && !shown.has(columnKey(condition.table, condition.column))) return false
-    if (shown !== null && field !== null && !shown.has(columnKey(field.table, field.column))) return false
+    const tested = [condition, ...(field === null ? [] : [field])].map(({ table: name, column }) => columnKey(name, column))
+    if (shown !== null && !tested.every((key) => shown.has(key))) return false
+    if (tested.some((key) => which.has(key))) return true
     const column = columnOf(spec.schema, condition.table, condition.column) as SchemaColumn
     const other = field === null ? undefined : firstCell(rows, field.table, field.column)
     return passes(column.type, condition, firstCell(rows, condition.table, condition.column), other)
@@ -643,8 +647,12 @@ export function priceProblem(spec: Pick<FormSpec, "schema">, condition: SingleCo
 const placedWidgets = (spec: FormSpec): { section: Section; widget: Widget }[] =>
   spec.pages.flatMap((page) => page.sections.flatMap((section) => section.widgets.map((widget) => ({ section, widget }))))
 
-/** The sheets, sections, components and fields that show for `rows`, and the columns those fields are of, by `columnKey` (`_showing` on the server). */
-function showing(spec: FormSpec, rows: RowsByTable): Pick<SheetVisibility, "pages" | "sections" | "widgets" | "fields"> & { columns: ReadonlySet<string> } {
+/**
+ * The sheets, sections, components and fields that show for `rows`, and the columns those fields
+ * are of, by `columnKey`; a condition on any column of `which` holds while that shows (`_showing`
+ * on the server).
+ */
+function showing(spec: FormSpec, rows: RowsByTable, which: ReadonlySet<string> = NONE): Pick<SheetVisibility, "pages" | "sections" | "widgets" | "fields"> & { columns: ReadonlySet<string> } {
   const tester = conditionTester(spec, rows)
 
   const placed = placedWidgets(spec)
@@ -662,7 +670,7 @@ function showing(spec: FormSpec, rows: RowsByTable): Pick<SheetVisibility, "page
   while (hiding) {
     const shown = shownColumns()
     // The price never decides what is priced: a condition on it holds here, while it fits.
-    const holds = (condition: SingleCondition): boolean => (onPrice(spec, condition) ? tester.fits(condition) : tester.holds(condition, shown))
+    const holds = (condition: SingleCondition): boolean => (onPrice(spec, condition) ? tester.fits(condition) : tester.holds(condition, shown, which))
     const nextPages = new Set(spec.pages.filter((page) => pages.has(page.id) && showWhenPasses(page.show_when, holds)).map((page) => page.id))
     const nextSections = new Set(
       spec.pages.flatMap((page) =>
@@ -689,20 +697,34 @@ function showing(spec: FormSpec, rows: RowsByTable): Pick<SheetVisibility, "page
 }
 
 /**
- * `rows` as a draft of a quote's holding the same, without what says which entry they are of:
- * what a change is, and a stage past draft; null where they already are (`_as_draft`).
+ * The columns, by `columnKey`, that say which entry of its policy an MTA is, and are its own
+ * whatever the policy holds: the details the app sets, and the whole of `transaction_details`
+ * (`_which_entry`).
  */
-function asDraft(rows: RowsByTable): RowsByTable | null {
+function whichEntry(spec: FormSpec): ReadonlySet<string> {
+  const own = managedDetails(referenceName(spec))
+  return new Set(
+    spec.schema.tables.flatMap((table) =>
+      isHautes(table.name) ? table.inputs.filter((column) => isTransaction(table) || own.has(column.name)).map((column) => columnKey(table.name, column.name)) : [],
+    ),
+  )
+}
+
+/**
+ * The columns an entry holding `rows` holds though `hidden`, others that show among them: all of a
+ * cancellation's, which holds what the version it cancels does; an MTA's that show once every
+ * condition on which entry it is holds, whichever would; and those of a quote past draft that a
+ * draft of it shows (`_held`).
+ */
+function heldColumns(spec: FormSpec, rows: RowsByTable, hidden: ReadonlySet<string>): ReadonlySet<string> {
+  const type = transactionType(rows)
+  if (hidden.size === 0 || type === "cancellation") return hidden
+  if (type === "mta") return showing(spec, rows, whichEntry(spec)).columns
   const [details = {}] = rows[QUOTE_DETAILS_NAME] ?? []
-  const [transaction = {}] = rows[TRANSACTION_NAME] ?? []
   const { [QUOTE_DETAILS.stage]: stage } = details
-  // The app's draft says so, and Preview's sample holds no stage.
-  if (entryType(transaction[ENTRY_DETAILS.transaction_type] || null) === "quote" && (!stage || stage === "draft")) return null
-  return {
-    ...rows,
-    [QUOTE_DETAILS_NAME]: [stage ? { ...details, [QUOTE_DETAILS.stage]: "draft" } : details],
-    [TRANSACTION_NAME]: [Object.fromEntries(Object.entries(transaction).filter(([name]) => !isEntryDetail(name)))],
-  }
+  // A draft's stage is `draft` in the app, and Preview's sample holds none.
+  if (!stage || stage === "draft") return NONE
+  return showing(spec, { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, [QUOTE_DETAILS.stage]: "draft" }] }).columns
 }
 
 function decide(spec: FormSpec, rows: RowsByTable): SheetVisibility {
@@ -719,9 +741,7 @@ function decide(spec: FormSpec, rows: RowsByTable): SheetVisibility {
       if (isTransaction(table)) ofEntry.add(key)
     }
   }
-  const draft = hidden.size === 0 ? null : asDraft(rows)
-  if (draft === null) return { ...shown, hidden, leftOut: hidden }
-  const held = transactionType(rows) === "cancellation" ? hidden : showing(spec, draft).columns
+  const held = heldColumns(spec, rows, hidden)
   return { ...shown, hidden, leftOut: new Set([...hidden].filter((key) => ofEntry.has(key) || !held.has(key))) }
 }
 

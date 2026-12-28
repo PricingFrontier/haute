@@ -4,9 +4,10 @@
  * fixture (`tests/test_workbench_previous.py`), with the dates a change may take effect on.
  */
 import { describe, expect, it } from "vitest"
-import type { FormSpec, ShowWhen } from "../../api/types"
+import type { FormSpec } from "../../api/types"
 import type { PricedSample } from "../../api/workbench"
-import { changeDates, withoutPolicyChange, withPolicyChange, type AskedOfChange } from "../policyChange"
+import { changeDates, withoutPolicyChange, withPolicyChange, type AskedOfChange, type PolicyChange } from "../policyChange"
+import type { TransactionType } from "../quoteIdentity"
 import cancelled from "./fixtures/policyCancelled.json"
 import fixture from "./fixtures/policyChange.json"
 
@@ -74,21 +75,29 @@ describe("withPolicyChange", () => {
     expect(withPolicyChange(version, priced, "mta", on("2026-09-01")).sample).toMatchObject({ policy: version.sample.policy, items: version.sample.items })
   })
 
-  it("makes a cancellation hold what an MTA's sheets hid only for its being one, which the MTA holds too", () => {
-    /** The excess a cancellation of an MTA holds, shown on it as `condition` says. */
-    const excess = (condition: ShowWhen["conditions"][number]) => {
-      const version = structuredClone(cancelled.form) as unknown as FormSpec
-      const [shown, hiding] = version.pages[0].sections[0].widgets
+  describe("of a version whose sheets hide its excess", () => {
+    /** The excess of 500 a `change` of a `version` starts with, where it shows while `column` of `table` is `value`. */
+    const excess = (version: TransactionType, change: PolicyChange, table: string, column: string, value: string) => {
+      const spec = structuredClone(cancelled.form) as unknown as FormSpec
+      const [shown, hiding] = spec.pages[0].sections[0].widgets
       if (shown.type !== "collection") throw new Error("The first component is not a Collection")
       shown.fields.push({ table: "transaction_details", column: "transaction_type" })
-      hiding.show_when.conditions = [condition]
-      version.sample = { ...version.sample, transaction_details: [{ transaction_type: "mta" }] }
-      const made = withPolicyChange(version, cancelled.price as unknown as PricedSample, "cancellation", on("2026-09-01"))
+      hiding.show_when.conditions = [{ table, column, op: "equals", values: [value], field: null, days: 0 }]
+      spec.sample = { ...spec.sample, transaction_details: [{ transaction_type: version }] }
+      const made = withPolicyChange(spec, cancelled.price as unknown as PricedSample, change, on("2026-09-01"))
       return made.sample.policy[0].excess
     }
 
-    expect(excess({ table: "transaction_details", column: "transaction_type", op: "equals", values: ["quote"], field: null, days: 0 })).toBe("500")
-    expect(excess({ table: "policy", column: "state", op: "equals", values: ["CA"], field: null, days: 0 })).toBeUndefined()
+    it("makes a cancellation hold what an MTA hid only for its being one, which the MTA holds too", () => {
+      expect(excess("mta", "cancellation", "transaction_details", "transaction_type", "quote")).toBe("500")
+      expect(excess("mta", "cancellation", "policy", "state", "CA")).toBeUndefined()
+    })
+
+    it("starts an MTA without what a quote hid for its being one, which the policy does not hold, and with what an MTA leaves out as it does", () => {
+      expect(excess("quote", "mta", "transaction_details", "transaction_type", "mta")).toBeUndefined()
+      expect(excess("quote", "mta", "policy", "state", "CA")).toBe("500")
+      expect(excess("mta", "mta", "transaction_details", "transaction_type", "quote")).toBe("500")
+    })
   })
 
   it("makes an MTA at the rates asked for", () => {

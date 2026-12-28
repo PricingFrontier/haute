@@ -201,8 +201,17 @@ def worked(
     known = KnownPremiums() if known is None else known
     pricer = Pricer(price, said, known.afresh() if kept else known)
     priced = price_entry(entry, pricer)
-    other = compare_rates(entry, pricer, later=priced.later) if compared else None
-    return work_out(entry, priced, other)
+    if not compared or entry.compared is None:
+        return work_out(entry, priced)
+    other = entry_of(form, on_other_rates(request))
+    return work_out(entry, priced, compare_rates(other, pricer, later=priced.later))
+
+
+def on_other_rates(request: Mapping[str, Any]) -> dict[str, Any]:
+    """*request*, an MTA's, as its sheets send it with the rates it is not at chosen on them."""
+    own = request["transaction_details"]
+    other = "Inception" if own["rates_basis"] == "Effective date" else "Effective date"
+    return {**request, "transaction_details": {**own, "rates_basis": other}}
 
 
 def shown(line: ChargeLine) -> tuple[float | None, ...]:
@@ -303,9 +312,7 @@ class TestWhatIsAsked:
 
     @pytest.mark.parametrize("on", ["2026-01-01", None])
     def test_nothing_is_compared_where_there_are_no_other_rates(self, on: str | None) -> None:
-        entry = entry_of(FORM, mta(FERRY, on=on))
-        assert entry.compared is None
-        assert compare_rates(entry, Pricer(rated, said), later=()) is None
+        assert entry_of(FORM, mta(FERRY, on=on)).compared is None
 
     def test_a_cancellation_and_a_new_quote_are_priced_never_and_once(self) -> None:
         asked: list[Mapping[str, Any]] = []
@@ -1024,7 +1031,8 @@ class TestWhatCannotBeWorkedOut:
     ) -> None:
         """Of what the MTA changes it refuses the whole, which can be asked for again, and of the
         other rates the comparison, for whoever asked for it to say beside the price."""
-        entry = entry_of(FORM, mta(FERRY, TUG, SECOND_TUG))
+        request = mta(FERRY, TUG, SECOND_TUG)
+        entry = entry_of(FORM, request)
 
         def pricing(day: str) -> tuple[list[Mapping[str, Any]], Pricer]:
             def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -1046,7 +1054,7 @@ class TestWhatCannotBeWorkedOut:
         asked, pricer = pricing(CHANGED)
         assert work_out(entry, price_entry(entry, pricer)).answer.total == 1225
         with pytest.raises(type(refused)):
-            compare_rates(entry, pricer, later=())
+            compare_rates(entry_of(FORM, on_other_rates(request)), pricer, later=())
         assert len(asked) == 3
 
     @pytest.mark.parametrize(

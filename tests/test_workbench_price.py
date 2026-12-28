@@ -32,7 +32,14 @@ from haute._workbench_test_quotes import effective_request, price_request
 from haute.execution import execute_lazy_graph
 from haute.routes import workbench_price
 from tests._project import project_app, use_project
-from tests._workbench_helpers import form_table, tables_form, with_amounts, workbench_project
+from tests._workbench_helpers import (
+    form_table,
+    on_sheets,
+    tables_form,
+    with_amounts,
+    with_details,
+    workbench_project,
+)
 from tests.test_run_parity import _model_file
 from tests.test_workbench_output import _write
 
@@ -208,6 +215,44 @@ def test_an_mta_is_charged_for_what_it_changes_and_compared_on_the_other_rates()
     assert [each["column"] for each in answer["charge"]["changed"]] == ["worth"]
     # The tables are the MTA's own, for the full term.
     assert answer["tables"]["transaction_details"][0]["full_term_premium"] == 2400.0
+
+
+@pytest.mark.usefixtures("project")
+def test_the_total_on_the_other_rates_is_what_choosing_them_charges_whatever_they_show() -> None:
+    """The port, which the policy is priced on, shows at inception's rates alone, and stays on the
+    policy at the MTA's own; a loading of the MTA shows, and counts, at those alone."""
+    at_inception = {"table": "transaction_details", "column": "rating_date", "op": "below"}
+    at_its_day = {"table": "transaction_details", "column": "rates_basis", "op": "equals"}
+    amounts = AMOUNTS.replace(
+        "* 1.2",
+        "* pl.when(pl.col('port') == 'Leith').then(1.2).otherwise(9.0) "
+        "* (1 + pl.col('loading').fill_null(0))",
+    )
+
+    def charged(rates: str) -> dict[str, Any]:
+        form = on_sheets(
+            with_details(
+                _changed(rates_basis=rates, loading="0.5"), {"name": "loading", "type": "float"}
+            ),
+            ("fleet", ["worth"], None),
+            ("fleet", ["port"], {**at_inception, "values": ["2026-07-01"]}),
+            ("voyages", ["days"], None),
+            ("transaction_details", ["effective_date", "rates_basis", "rating_date"], None),
+            ("transaction_details", ["loading"], {**at_its_day, "values": ["Effective date"]}),
+        )
+        charge: dict[str, Any] = _priced(form, pipeline(amounts=amounts))["charge"]
+        return charge
+
+    inceptions, days = charged("Inception"), charged("Effective date")
+
+    # 1,200 more for a full term with 146 of its 365 days left; a tenth more from July, loaded.
+    assert (inceptions["total"], days["total"]) == (480.0, 792.0)
+    for asked, chosen in ((inceptions, days), (days, inceptions)):
+        assert asked["other"] == {
+            "rates_basis": chosen["rates_basis"],
+            "total": chosen["total"],
+            "why": None,
+        }
 
 
 @pytest.mark.usefixtures("project")

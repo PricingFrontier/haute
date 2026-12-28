@@ -287,6 +287,37 @@ def tables_form(
     )
 
 
+def on_sheets(
+    form: FormSpec, *shown: tuple[str, Sequence[str], Mapping[str, Any] | None]
+) -> FormSpec:
+    """*form*, whose sheet is blank, with a component on it for each of *shown*: the table it is
+    of, the columns of that it shows and the condition it shows on, None for always."""
+    spec = form.model_dump(mode="json", by_alias=True)
+    many = {table["name"] for table in spec["schema"]["tables"] if table["rows"] == "many"}
+    [section] = spec["pages"][0]["sections"]
+    section["height"] = 120 * len(shown)
+    section["widgets"] = [
+        {
+            "id": f"w_{at}",
+            "name": f"w_{at}",
+            "type": "tableInput" if table in many else "collection",
+            **{"x": 0, "y": at * 120, "w": 400, "h": 100},
+            "fields": [{"table": table, "column": name} for name in columns],
+            "show_when": {"match": "all", "conditions": [] if condition is None else [condition]},
+        }
+        for at, (table, columns, condition) in enumerate(shown)
+    ]
+    return FormSpec.model_validate(spec)
+
+
+def with_details(form: FormSpec, *columns: Mapping[str, Any]) -> FormSpec:
+    """*form* with *columns* the project adds to ``transaction_details``' inputs."""
+    spec = form.model_dump(mode="json", by_alias=True)
+    [own] = [t for t in spec["schema"]["tables"] if t["name"] == "transaction_details"]
+    own["inputs"].extend(columns)
+    return FormSpec.model_validate(spec)
+
+
 def workbench_project(
     project: Path,
     tables: list[dict[str, Any]],

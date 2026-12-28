@@ -24,9 +24,11 @@ shows is decided, on what takes nothing typed alone, so the price never decides 
 priced.
 
 A quote leaves out what hides for what is typed, as a cover's limit does once the cover is
-unticked. What hides only for what the entry is, its transaction type, when and at whose rates a
-change takes effect, or its stage, it holds as it did: a field shown on a quote and not on an MTA
-is still the policy's, priced and kept with it, so an MTA that changes nothing charges nothing.
+unticked. What hides only for what the entry is it holds as it did. An MTA is one by the whole of
+its ``transaction_details``, a project's columns among it, and by each detail the app sets: a
+field shown on a quote and not on an MTA, or at one day's rates and not another's, is still the
+policy's, priced and kept with it, so an MTA that changes nothing charges nothing. A quote is a
+draft or past it, and holds what it did as one.
 
 The view applies the same rules in ``frontend/src/utils/sheetVisibility.ts``; both are
 held to the cases in ``frontend/src/utils/__tests__/fixtures/sheetVisibility.json``.
@@ -71,16 +73,12 @@ from haute._workbench_form import (
     cancels,
     entry_details,
     entry_type,
+    managed_details,
     rating_date,
     worked_out,
 )
 from haute._workbench_tables import _filled, _typed, preset_rows
-from haute._workbench_transaction import (
-    CHARGE_NAMES,
-    ENTRY_NAMES,
-    HAUTE_NAMES,
-    TRANSACTION_NAME,
-)
+from haute._workbench_transaction import CHARGE_NAMES, HAUTE_NAMES, TRANSACTION_NAME
 
 #: The values typed into the sheets: rows by table name, each a cell (text, or a tick) by
 #: column name, as the sample holds them.
@@ -150,10 +148,9 @@ class Visibility:
     #: panel shows whatever the sheets do.
     hidden: frozenset[tuple[str, str]]
     #: Those of them the quote leaves out: every one that hides for what is typed. One that hides
-    #: only for what the entry is, which a draft of a quote holding the same would show, is held
-    #: all the same, as nothing typed says it no longer applies. So is every one of a cancellation,
-    #: which holds what the version it cancels does. A column a project adds to
-    #: ``transaction_details`` is of the entry alone, so it is left out however it hides.
+    #: only for what the entry is is held all the same (:func:`_held`), as nothing typed says it no
+    #: longer applies. A column a project adds to ``transaction_details`` is of the entry alone, so
+    #: it is left out however it hides.
     left_out: frozenset[tuple[str, str]]
 
 
@@ -176,11 +173,7 @@ def visibility(spec: FormSpec, rows: Rows) -> Visibility:
         for field, _ in _entered(widget)
     }
     hidden = (on_widgets - _columns(fields)) & inputs
-    held: Collection[tuple[str, str]] = ()
-    if cancels(rows):
-        held = hidden
-    elif hidden and (draft := _as_draft(rows)) is not None:
-        held = _columns(_showing(spec, draft)[3])
+    held = _held(spec, rows, hidden)
     left_out = {key for key in hidden if key[0] == TRANSACTION_NAME or key not in held}
     return Visibility(
         frozenset(pages),
@@ -192,22 +185,37 @@ def visibility(spec: FormSpec, rows: Rows) -> Visibility:
     )
 
 
-def _as_draft(rows: Rows) -> Rows | None:
-    """*rows* as a draft of a quote's holding the same, without what says which entry they are of:
-    what a change is, and a stage past draft. None where they already are."""
-    details, transaction = (next(iter(rows.get(name, ())), {}) for name in HAUTE_TABLES)
-    stage = details.get("stage")
-    if entry_type(transaction.get(TRANSACTION_TYPE) or None) == "quote" and stage in _DRAFT:
-        return None
-    return {
-        **rows,
-        QUOTE_DETAILS_NAME: [{**details, **({"stage": "draft"} if stage else {})}],
-        TRANSACTION_NAME: [{n: cell for n, cell in transaction.items() if n not in ENTRY_NAMES}],
-    }
+def _held(
+    spec: FormSpec, rows: Rows, hidden: Collection[tuple[str, str]]
+) -> Collection[tuple[str, str]]:
+    """The columns an entry holding *rows* holds though *hidden*, others that show among them: all
+    of a cancellation's, which holds what the version it cancels does; an MTA's that show once
+    every condition on which entry it is holds, whichever would; and those of a quote past draft
+    that a draft of it shows."""
+    if not hidden or cancels(rows):
+        return hidden
+    if entry_type(_first_cell(rows, TRANSACTION_NAME, TRANSACTION_TYPE)) == "mta":
+        return _columns(_showing(spec, rows, which=_which_entry(spec))[3])
+    details = next(iter(rows.get(QUOTE_DETAILS_NAME, ())), {})
+    # A draft's stage is ``draft`` in the app, and Preview's sample holds none.
+    if details.get("stage") in ("draft", "", None):
+        return ()
+    draft = {**rows, QUOTE_DETAILS_NAME: [{**details, "stage": "draft"}]}
+    return _columns(_showing(spec, draft)[3])
 
 
-#: The ``stage`` a draft of a quote holds: ``draft`` in the app, and none in Preview.
-_DRAFT: frozenset[str | bool | None] = frozenset({"draft", "", None})
+def _which_entry(spec: FormSpec) -> frozenset[tuple[str, str]]:
+    """The columns, each a table name and a column name, that say which entry of its policy an MTA
+    is, and are its own whatever the policy holds: the details the app sets, and the whole of
+    ``transaction_details``."""
+    own = managed_details(spec.reference)
+    return frozenset(
+        (table.name, column.name)
+        for table in spec.data_schema.tables
+        if table.name in HAUTE_TABLES
+        for column in table.inputs
+        if table.name == TRANSACTION_NAME or column.name in own
+    )
 
 
 def _columns(fields: Iterable[tuple[str, str, str]]) -> set[tuple[str, str]]:
@@ -216,10 +224,15 @@ def _columns(fields: Iterable[tuple[str, str, str]]) -> set[tuple[str, str]]:
 
 
 def _showing(
-    spec: FormSpec, rows: Rows
+    spec: FormSpec, rows: Rows, *, which: Collection[tuple[str, str]] = frozenset()
 ) -> tuple[set[str], set[str], set[str], set[tuple[str, str, str]]]:
     """The sheets, sections, components and fields that show for *rows*, as :class:`Visibility`
-    holds each."""
+    holds each. A condition that tests a column of *which*, each a table name and a column name,
+    or tests against one, holds while what it reads shows, whatever is there."""
+
+    def _shows(show_when: ShowWhen, shown: set[tuple[str, str]]) -> bool:
+        return _passed(show_when, lambda condition: _holds(spec, condition, rows, shown, which))
+
     placed = [
         (page, section, widget)
         for page in spec.pages
@@ -241,28 +254,26 @@ def _showing(
         # fields with it.
         shown = _columns(fields)
         hiding_pages = {
-            page.id
-            for page in spec.pages
-            if page.id in pages and not _shows(spec, page.show_when, rows, shown)
+            page.id for page in spec.pages if page.id in pages and not _shows(page.show_when, shown)
         }
         hiding_sections = {
             section.id
             for page in spec.pages
             for section in page.sections
             if section.id in sections
-            and (page.id in hiding_pages or not _shows(spec, section.show_when, rows, shown))
+            and (page.id in hiding_pages or not _shows(section.show_when, shown))
         }
         hiding_widgets = {
             widget.id
             for _, section, widget in placed
             if widget.id in widgets
-            and (section.id in hiding_sections or not _shows(spec, widget.show_when, rows, shown))
+            and (section.id in hiding_sections or not _shows(widget.show_when, shown))
         }
         hiding_fields = {
             key
             for widget_id, field, show_when in entered
             if (key := (widget_id, field.table, field.column)) in fields
-            and (widget_id in hiding_widgets or not _shows(spec, show_when, rows, shown))
+            and (widget_id in hiding_widgets or not _shows(show_when, shown))
         }
         if not hiding_pages and not hiding_sections and not hiding_widgets and not hiding_fields:
             break
@@ -324,24 +335,17 @@ def _on_price(spec: FormSpec, condition: SingleCondition) -> bool:
     return any(table.is_output(name) for name in _list_columns(condition)) or not table.has_inputs
 
 
-def _shows(spec: FormSpec, show_when: ShowWhen, rows: Rows, shown: set[tuple[str, str]]) -> bool:
+def _passed(show_when: ShowWhen, holds: Callable[[SingleCondition], bool]) -> bool:
+    """Whether what has *show_when* shows, by which of its conditions *holds*."""
     if not show_when.conditions:
         return True
     holding = (
-        _group_holds(spec, entry, rows, shown)
+        _matches(entry.match, map(holds, entry.conditions))
         if isinstance(entry, ConditionGroup)
-        else _holds(spec, entry, rows, shown)
+        else holds(entry)
         for entry in show_when.conditions
     )
     return _matches(show_when.match, holding)
-
-
-def _group_holds(
-    spec: FormSpec, group: ConditionGroup, rows: Rows, shown: set[tuple[str, str]]
-) -> bool:
-    return _matches(
-        group.match, (_holds(spec, condition, rows, shown) for condition in group.conditions)
-    )
 
 
 def _matches(match: Match, holding: Iterable[bool]) -> bool:
@@ -354,7 +358,11 @@ def _matches(match: Match, holding: Iterable[bool]) -> bool:
 
 
 def _holds(
-    spec: FormSpec, condition: SingleCondition, rows: Rows, shown: set[tuple[str, str]]
+    spec: FormSpec,
+    condition: SingleCondition,
+    rows: Rows,
+    shown: set[tuple[str, str]],
+    which: Collection[tuple[str, str]],
 ) -> bool:
     if _on_price(spec, condition):
         # The price never decides what is priced: what shows is decided from the inputs, a
@@ -365,16 +373,15 @@ def _holds(
     column = _tested_column(spec, condition.table, condition.column)
     if column is None or not _fits(column.type, condition, _other_column(spec, condition)):
         return False
-    if (condition.table, condition.column) not in shown:
-        return False
-    other = None
+    tested, other = [(condition.table, condition.column)], None
     if condition.field is not None:
-        if (condition.field.table, condition.field.column) not in shown:
-            return False
-        other = _first_cell(rows, condition.field.table, condition.field.column)
-    return _passes(
-        column.type, condition, _first_cell(rows, condition.table, condition.column), other
-    )
+        tested.append((condition.field.table, condition.field.column))
+        other = _first_cell(rows, *tested[1])
+    if not all(name in shown for name in tested):
+        return False
+    if any(name in which for name in tested):
+        return True
+    return _passes(column.type, condition, _first_cell(rows, *tested[0]), other)
 
 
 def _first_cell(rows: Rows, table_name: str, column_name: str) -> str | bool | None:

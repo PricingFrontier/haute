@@ -11,8 +11,9 @@ An MTA is priced twice on the rates it is at: itself, and the details it changes
 own request with every input that version holds in place of the MTA's, but for
 ``transaction_details``, which is of the MTA and not of the policy. The two then differ by what the
 underwriter changed of the policy and by nothing else (:meth:`Entry.request_of_old`). It is priced
-twice more on the other rates only to compare them (:func:`compare_rates`), and whatever happens
-there is said beside them. A cancellation is not priced. The sums are ``haute._workbench_charge``.
+twice more on the other rates, as its sheets would send it with those chosen, only to compare them
+(:func:`compare_rates`), and whatever happens there is said beside them. A cancellation is not
+priced. The sums are ``haute._workbench_charge``.
 What a policy prices at for the full term is worked out once and kept (:class:`KnownPremiums`), so
 an underwriter still typing an MTA waits for what they changed and not for the policy it changes;
 what an entry is saved with is worked out from the premiums of its own pricing alone.
@@ -28,7 +29,7 @@ from __future__ import annotations
 import hashlib
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -161,18 +162,6 @@ class Entry:
     def label(self, option: int) -> str:
         """What a message names an *option* of its policy, "ABC-1/2"."""
         return f"{self.details.get(self.form.reference)}/{option}"
-
-    def at(self, rates: RatesBasis) -> Entry:
-        """The entry on *rates*."""
-        day = rating_date({**self.details, "rates_basis": rates})
-        own = self.request.get(TRANSACTION_NAME) or {}
-        return replace(
-            self,
-            request={
-                **self.request,
-                TRANSACTION_NAME: {**own, "rates_basis": rates, "rating_date": day},
-            },
-        )
 
     def request_of_old(self) -> Mapping[str, Any]:
         """The request that prices the details an MTA changes (:meth:`over`)."""
@@ -570,19 +559,22 @@ class OtherRates(BaseModel):
     why: str | None
 
 
+def on_rates(values: Mapping[str, Any], rates: RatesBasis) -> dict[str, Any]:
+    """An MTA's *values*, typed into its sheets, with *rates* chosen on them."""
+    rows = values.get(TRANSACTION_NAME) or [{}]
+    return {**values, TRANSACTION_NAME: [{**row, "rates_basis": rates} for row in rows]}
+
+
 def compare_rates(
-    entry: Entry, pricer: Pricer, *, later: tuple[LaterMta, ...] | None
-) -> OtherRates | None:
-    """What *entry* would charge in all on the rates it is not at, or why that is not known: None
-    where there are no others. It is only to compare, so what this raises, as it does where memory
-    is refused it, is said beside the price by whoever asks. What it moves the charge of each MTA
-    dated after it by is on that one's rates, so is the same: *later*, as :attr:`Priced.later`
-    holds it, and priced here where it was not for want of what *entry* changes itself on the
-    rates it is at."""
-    rates = entry.compared
-    if rates is None:
-        return None
-    other = entry.at(rates)
+    other: Entry, pricer: Pricer, *, later: tuple[LaterMta, ...] | None
+) -> OtherRates:
+    """What an MTA would charge in all on the rates it is not at (:attr:`Entry.compared`), or why
+    that is not known: *other*, the entry its sheets send with those chosen (:func:`on_rates`), so
+    what is compared is what choosing them charges, whatever they show and hide by it. It is only
+    to compare, so what this raises, as it does where memory is refused it, is said beside the
+    price by whoever asks. What the MTA moves the charge of each dated after it by is on that one's
+    rates, so is the same: *later*, as :attr:`Priced.later` holds it, and priced here where it was
+    not for want of what the MTA changes itself on the rates it is at."""
     if other.dated_after:
         term = _Term(other, pricer)
         own = term.own()
@@ -592,7 +584,7 @@ def compare_rates(
         sides = (other.request_of_old(), other.request)
         own = Change(*(pricer.full_term(side) for side in sides))
     worked = _charges(other, Priced({}, own=own, later=later))
-    return OtherRates(rates_basis=rates, total=worked.total, why=_why(worked))
+    return OtherRates(rates_basis=other.rates, total=worked.total, why=_why(worked))
 
 
 def _why(worked: Charges) -> str | None:

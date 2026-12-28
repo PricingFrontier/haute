@@ -62,6 +62,7 @@ from haute._workbench_change import (
     Pricer,
     compare_rates,
     entry_of,
+    on_rates,
     price_entry,
     pricings,
     work_out,
@@ -84,6 +85,7 @@ from haute._workbench_import import (
 from haute._workbench_nodes import tables_taken
 from haute._workbench_output import priced_document
 from haute._workbench_tables import priced_tables, quote_request, version_as_held
+from haute._workbench_transaction import RatesBasis
 from haute.deploy._request_limits import (
     RequestBodyHeaderError,
     RequestBodyLimitError,
@@ -1070,26 +1072,27 @@ def create_app(
         return request
 
     async def in_time(
-        entry: Entry, pricer: Pricer, until: float, *, compare: bool
+        entry: Entry, pricer: Pricer, until: float, at: Callable[[RatesBasis], Entry] | None
     ) -> tuple[Priced, OtherRates | None]:
-        """*entry* priced and, with *compare*, an MTA's charge on the other rates, priced after it:
-        as much of the two as is known by *until*, the rest having taken too long. Without its own
-        price, which is what it is saved with, there is nothing to answer, and an HTTP error says
-        why; whatever stops the other rates is said beside it."""
+        """*entry* priced and, where *at* gives the entry its sheets send with other rates chosen,
+        an MTA's charge on the rates it is not at, priced after it: as much of the two as is known
+        by *until*, the rest having taken too long. Without its own price, which is what it is
+        saved with, there is nothing to answer, and an HTTP error says why; whatever stops the
+        other rates is said beside it."""
         if entry.kind == "cancellation":
             # Nothing prices it, so it takes no place and fails with no pipeline.
             return price_entry(entry, pricer), None
-        rates = entry.compared if compare else None
+        rates = None if at is None else entry.compared
         late = None if rates is None else OtherRates(rates_basis=rates, total=None, why=TOO_LONG)
         so_far = _SoFar(None, late)
 
         def job() -> None:
             for priced in pricings(entry, pricer):
                 so_far.priced = priced
-            if rates is None:
+            if at is None or rates is None:
                 return
             try:
-                so_far.other = compare_rates(entry, pricer, later=priced.later)
+                so_far.other = compare_rates(at(rates), pricer, later=priced.later)
             except Exception as exc:
                 stopped = answer_app_pricing_failure(exc, operation="workbench_app_price")
                 so_far.other = OtherRates(rates_basis=rates, total=None, why=stopped.message)
@@ -1119,14 +1122,21 @@ def create_app(
         goes_by = known if shown else known.afresh()
         pricer = Pricer(_in_time(price_one, PRICE_TIMEOUT_SECONDS), said, goes_by)
         request = typed_request(values)
-        sent = request if previous is None else {**request, PREVIOUS_KEY: previous}
+
+        def entry_from(request: Mapping[str, Any]) -> Entry:
+            changing = {} if previous is None else {PREVIOUS_KEY: previous}
+            return entry_of(form, {**request, **changing})
+
+        def at(rates: RatesBasis) -> Entry:
+            return entry_from(quote_request(form, on_rates(values, rates)))
+
         try:
-            entry = await run_in_threadpool(entry_of, form, sent)
+            entry = await run_in_threadpool(entry_from, request)
         except Exception as exc:
             raise answer_app_pricing_failure(
                 exc, operation="workbench_app_price"
             ).refusal() from exc
-        priced, other = await in_time(entry, pricer, until, compare=compare)
+        priced, other = await in_time(entry, pricer, until, at if compare else None)
         worked = await run_in_threadpool(work_out, entry, priced, other)
         return Pricing(
             tables=priced_tables(priced.document),

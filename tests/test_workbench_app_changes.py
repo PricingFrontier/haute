@@ -24,7 +24,7 @@ from haute._workbench_app_quotes import _charge_moved
 from haute._workbench_change import charged_amounts
 from haute._workbench_form import FormSpec
 from tests._project import use_project
-from tests._workbench_helpers import charge_of
+from tests._workbench_helpers import charge_of, on_sheets, with_details
 from tests._workbench_impact_apps import (
     amounts_code,
     client_of,
@@ -34,10 +34,9 @@ from tests._workbench_impact_apps import (
 )
 from tests.test_workbench_app_quotes import ANA, DETAILS, JO, Page, _slip_id, address
 
-FORM = form_of(
-    [column("state"), column("exposure", "float"), column("mileage", "int")],
-    [column("premium", "float")],
-)
+POLICY_COLUMNS = [column("state"), column("exposure", "float"), column("mileage", "int")]
+PREMIUM = [column("premium", "float")]
+FORM = form_of(POLICY_COLUMNS, PREMIUM)
 #: The premium for the full term half the exposure, a tenth dearer from 2027.
 CODE = "df = policy_details_input.select(premium=pl.col('exposure') / 2)"
 RATED = amounts_code(
@@ -505,6 +504,66 @@ def test_a_pipeline_that_takes_nothing_of_the_entry_prices_once_for_both_rates(
     assert priced["charge"]["other"]["total"] == _charged(priced)["total"]
 
 
+@pytest.mark.parametrize("before_another", [False, True])
+def test_the_total_on_the_other_rates_is_what_choosing_them_charges_whatever_they_show(
+    tmp_path: Path, before_another: bool
+) -> None:
+    """Sheets can show an input at one choice of an MTA's rates alone: one of the policy's stays on
+    it at the other, and one of the MTA's own counts only where it shows."""
+    at_inception = {"table": "transaction_details", "column": "rating_date", "op": "below"}
+    at_its_day = {"table": "transaction_details", "column": "rates_basis", "op": "equals"}
+    form = on_sheets(
+        with_details(
+            FormSpec.model_validate(
+                form_of([*POLICY_COLUMNS, column("surveys", "float")], PREMIUM)
+            ),
+            column("loading", "float"),
+        ),
+        ("policy_details", ["state", "exposure", "mileage"], None),
+        ("policy_details", ["surveys"], {**at_inception, "values": ["2027-01-01"]}),
+        ("transaction_details", ["effective_date", "rates_basis", "rating_date"], None),
+        ("transaction_details", ["loading"], {**at_its_day, "values": ["Effective date"]}),
+    )
+    rated = amounts_code(
+        "pl.col('exposure') / 2 * (1 + pl.col('surveys').fill_null(0)) "
+        "* (1 + pl.col('loading').fill_null(0))",
+        fee="20.0",
+    )
+    release = written_release(
+        tmp_path / "release", form.model_dump(mode="json", by_alias=True), CODE, rated
+    )
+
+    def sheets(exposure: str, **typed: str) -> dict[str, Any]:
+        [policy] = (held := changed(exposure, loading="0.5", **typed))["policy_details"]
+        return {**held, "policy_details": [{**policy, "surveys": "1"}]}
+
+    with client_of(release, tmp_path / "store.sqlite") as client:
+        page = Page(client)
+        stands = _bound(page, {**VALUES, "policy_details": [{**POLICY, "surveys": "1"}]})
+        if before_another:
+            later = sheets("1200", effective_date="2027-06-01")
+            made = _ok(_change(page, stands, later, "mta"))["quote"]
+            kept = _ok(page.save(made, values=later, shown=shown(1200.0)))["quote"]
+            stands = _ok(page.change(kept, "action", operation=page.key()))["quote"]
+        made = _ok(_change(page, stands, sheets("1000"), "mta"))["quote"]
+        inceptions, days = (
+            _ok(_price(page, sheets("1600", rates_basis=rates), entry=_entry(made)))["charge"]
+            for rates in ("Inception", "Effective date")
+        )
+
+    # 600 more for a full term, twice that with its surveys, and half as much again loaded.
+    if not before_another:
+        assert inceptions["total"] == round(600 * LEFT, 2)
+        assert days["total"] == round(900 * LEFT, 2)
+    assert days["total"] != inceptions["total"]
+    for asked, chosen in ((inceptions, days), (days, inceptions)):
+        assert asked["other"] == {
+            "rates_basis": chosen["rates_basis"],
+            "total": chosen["total"],
+            "why": None,
+        }
+
+
 def test_the_other_rates_failing_or_hanging_leave_what_the_mta_charges(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -784,11 +843,7 @@ def _covering(*covers: str) -> dict[str, Any]:
     listed = {"options": list(covers), "options_source": {"file": "covers.csv", "column": "cover"}}
     cover = {**column("cover"), "index": "values", **listed}
     others = {"name": "covers", "rows": "many", "inputs": [cover, column("sum_insured", "int")]}
-    return form_of(
-        [column("state"), column("exposure", "float"), column("mileage", "int")],
-        [column("premium", "float")],
-        others,
-    )
+    return form_of(POLICY_COLUMNS, PREMIUM, others)
 
 
 def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_priced_on_it(

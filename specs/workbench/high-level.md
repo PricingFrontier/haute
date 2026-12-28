@@ -2115,7 +2115,9 @@ Out of scope:
   unticked, and `quote_details` is kept whole, so its cells read back as saved. The store
   cannot tell a cell left blank while it showed from one saved blank because it hid, so a
   cell left blank and hidden since, by a change to the details the app sets or by a new
-  release, opens at its default too. A default is not typing: a quote holding nothing else typed,
+  release, opens at its default too. An MTA starts without the defaults its version opens with so,
+  and without anything else that version left out and an MTA does not: the policy holds none of it,
+  and the MTA would be charged for it with nothing typed. A default is not typing: a quote holding nothing else typed,
   the details the app sets aside, is neither marked nor priced nor saved, as a blank one is
   not, and a value typed equal to its column's default counts as the default. A many-row
   table's columns take no default.
@@ -3401,14 +3403,16 @@ Out of scope:
     column shows. The server leaves them out where it makes a quote of the form's values,
     so the sample priced in Preview, the sample a Workbench Input previews on and the
     app's quote leave out the same values. What is left out is what the sheets hide for the
-    values typed. What they hide only for what the entry is (its transaction type, dates or
-    rates, a cancellation's reason, a stage past draft) is held all the same, priced and
-    stored, its rules unchecked as those of anything hidden are: it is hidden here, and shows
-    on a draft of a new quote holding the same values, so the policy has it still, and an MTA
-    with nothing typed on it is priced on all its version was. A project's own column of
-    `transaction_details` is left out however it hides, being the one entry's. A cancellation
-    leaves out nothing else, holding every other input as the version it cancels does
-    (What it takes from its version, below).
+    values typed. What they hide only for what the entry is is held all the same, priced and
+    stored, its rules unchecked as those of anything hidden are. An MTA is what it is by the
+    whole of its `transaction_details`, the project's own columns among them, and by the
+    details the app sets, its stage and its option among them. So what an MTA hides by a
+    condition on any of those, or against one, the policy has still, and an MTA with nothing
+    typed on it is priced on all its version was, at either of its rates. A quote is a draft
+    or past it: what it hides only for a stage past draft it holds as it did as one. A
+    project's own column of `transaction_details` is left out however it hides, being the one
+    entry's. A cancellation leaves out nothing else, holding every other input as the version
+    it cancels does (What it takes from its version, below).
   - **While building** a new quote decides, its defaults alone typed: a hidden sheet's tab, a hidden section, a
     hidden component and a hidden field are drawn faded, still shown, selected and edited
     like any other, the sheet's sections and a component's fields keeping their places;
@@ -4097,9 +4101,11 @@ Out of scope:
   index allows since gives it no row, and a tick box is
   unticked only where the version's is, which a cancellation's cells say with `false`, where
   any other entry's leave an unticked box out. An MTA is typed, so it leaves out what its
-  sheets hide for the values typed, such as the limit of a cover unticked on it, as any quote
-  does. What they hide only because it is an MTA it holds as its version does (Shown when,
-  above): left out, that would be charged for as if it had been taken off the policy.
+  sheets hide for what is typed of the policy, such as the limit of a cover unticked on it, as
+  any quote does. What they hide only for what the MTA is it holds (Shown when, above): left out,
+  that would be charged for as if it had been taken off the policy. A field typed in while it
+  showed, at one of the MTA's rates say, and hidden at the other stays priced and is listed among
+  what the MTA changed, as nothing typed of the policy says it no longer applies.
 
   *Out of date.* An entry at quote is out of date once the version it was made from is no
   longer the current one, or that version's `content_version` is no longer its
@@ -4874,7 +4880,9 @@ notice of `transaction_type` does not charge a new quote's again, nor in place o
 
 *Both rates.* A pricing in the app or in Preview prices the two on the rates chosen, then again on the
 other, so the underwriter sees each total before choosing: four pricings, or two when the effective date
-is the inception date. They run one after the other within the one time limit a pricing has, the MTA
+is the inception date. The other two are of what the sheets would send with those rates chosen, so a
+project's own column that shows at one of them counts there alone, and the total shown is what choosing
+them charges. They run one after the other within the one time limit a pricing has, the MTA
 itself first, as without it there is no answer. The other rates are only for comparing, so whatever
 happens to theirs, that choice shows why and the answer stands. None is begun that would likely end past
 the limit, going by the longest so far and a quarter more. In the app one there is no time for, whether it
@@ -5396,14 +5404,20 @@ form's file is refused, naming it.
   from, and the view, which hides and shows as each value is typed, applies the same
   rules, the two held to one set of cases both test against.
 - **What an entry is takes nothing off a policy.** Sheets can hide for what an entry is: a
-  sheet of a new quote's own questions, shown while `transaction_type` is `quote`. Were its
-  values left out as an unticked cover's are, any MTA would take them off the policy and
-  charge for that with nothing typed, and the next entry would hold the policy without them.
-  So the values are asked whether they show on a draft of a new quote: hidden there too, what
-  was typed switched them off, and they are left out; shown there, the policy has them still,
-  and the MTA holds, prices and stores them (decided 28 December 2026). Going by which columns
-  a condition tests was set aside, since one Show when can test both what the entry is and
-  what is typed.
+  sheet of a new quote's own questions, shown while `transaction_type` is `quote`; a field
+  shown by a tick the project adds to `transaction_details`, which every MTA starts with
+  unticked; or one shown at one of an MTA's rates alone. Were their values left out as an
+  unticked cover's are, any MTA would take them off the policy and charge for that with nothing
+  typed, and the next entry would hold the policy without them. So an MTA's values are asked
+  what they would show if every condition on which entry it is held, whichever would: hidden
+  even so, what is typed of the policy switched it off, and it is left out; shown, the policy
+  has it still, and the MTA holds, prices and stores it (decided 28 December 2026). Three were set
+  aside. Leaving out a component by which columns its conditions test, since one Show when can
+  test both what the entry is and what is typed. Asking what a draft of a new quote would show,
+  which has no tick of the project's, nor an MTA's rates. And holding a hidden cell as the version
+  holds it whatever was typed before it hid, which would ask which row of the version each of a
+  table's rows is. What an entry leaves out so depends on its own values alone, and its total at
+  the other rates is what choosing them charges.
 - **The price decides what shows, never what is priced.** A section of referral reasons
   matters only once the price gives some, but the price is made of what the sheets show:
   letting it hide what takes values would make what is priced depend on its own price. So

@@ -100,6 +100,7 @@ from haute._quote_store._rows import (
     with_charges,
     with_hidden_defaults,
     with_outputs,
+    without_hidden_defaults,
 )
 from haute._quote_store._schema import (
     CLOSED_STAGES,
@@ -1744,8 +1745,10 @@ class QuoteBook:
             self._reference: reference,
             QUOTE_OPTION: option,
         }
-        if made.held is not None:
+        if made.held is not None and made.kind == "cancellation":
             values = as_cancelled(values, made.held, self._reference)
+        elif made.held is not None:
+            values = without_hidden_defaults(self._form, values, made.held)
         written = as_written(_starting(values, made, relation, self._form), managed, self._form)
         rows = input_rows(self._form, written, (reference, option), self._schema.kept)
         if made.version is not None:
@@ -2222,9 +2225,8 @@ class QuoteBook:
                 "it as it stands."
             )
         rows = self._rows(connection, quote.reference, quote.option)
-        values, dropped = cells(self._form, rows, self._schema.kept, whole=kind == "cancellation")
+        held, dropped = cells(self._form, rows, self._schema.kept, whole=kind == "cancellation")
         _refuse_dropped(quote.label, kind, dropped)
-        held = values if kind == "cancellation" else None
         return _Made(kind, source, quote.term, _renews(quote), version=quote, held=held)
 
     def _refuse_unplaced(
@@ -3269,8 +3271,9 @@ class _Made:
     """What a new quote is by what it is made from: an option of its own, or an MTA or a
     cancellation; the *source* its row names, with that one's contents; for a change, the entry
     its policy's dates and name are taken from, the *version* it changes or an MTA of the same
-    one; and for a cancellation the values that version *held*, which are its own. *term* is the
-    one of its reference it is of, and *renews* whether Renew made that."""
+    one; and made from the version itself the values that *held*, a cancellation's own and what an
+    MTA starts from. *term* is the one of its reference it is of, and *renews* whether Renew made
+    that."""
 
     kind: TransactionType
     source: Source | None
