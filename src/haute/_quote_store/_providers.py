@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import TYPE_CHECKING, Any, Protocol
 
-from sqlalchemy import Connection, Engine, create_engine, event, text
+from sqlalchemy import Connection, Engine, create_engine, event, inspect, text
 from sqlalchemy.engine import URL, ExceptionContext, make_url
 
 if TYPE_CHECKING:
@@ -53,6 +53,11 @@ INSERT_ROWS = 100
 ENTRA_SIGN_INS = frozenset({"managed-identity", "service-principal", "entra"})
 #: The package an Entra ID sign-in needs besides the driver.
 ENTRA_PACKAGE = "azure-identity"
+#: What a sign-in without it on the store's SQL schema, on SQL Server, is asked to be given
+#: (:func:`hiding`): it shows every table there and reads none.
+VIEW_DEFINITION = "VIEW DEFINITION"
+#: The privileges on a SQL schema either of which shows a sign-in every table in it.
+_SHOWING = (VIEW_DEFINITION, "SELECT")
 #: The most privileges one statement asks of the server: each binds its table's name and the
 #: privilege, and SQL Server binds at most 2,100 values to a statement.
 _ASKED_AT_ONCE = 500
@@ -430,3 +435,17 @@ def lacking(
             (table, kind) for (table, kind, _), has in zip(batch, held, strict=True) if not has
         )
     return missing
+
+
+def hiding(connection: Connection, sql_schema: str | None) -> str | None:
+    """The SQL schema the store's tables are in, *sql_schema* or the connection's default, by its
+    name, where the sign-in on *connection* may not be shown every table it holds; None where it
+    is. SQL Server shows a sign-in no table it may do nothing to, unless it may view the
+    definition of all the schema holds or read it all: a table the owners then deny it by name
+    is one they hide. PostgreSQL and SQLite show every table."""
+    if connection.dialect.name != "mssql":
+        return None
+    name = sql_schema or inspect(connection).default_schema_name
+    asked = (f"HAS_PERMS_BY_NAME(QUOTENAME(:name), 'SCHEMA', '{kind}')" for kind in _SHOWING)
+    shown = connection.execute(text(f"SELECT {', '.join(asked)}"), {"name": name}).one()
+    return None if any(shown) else name

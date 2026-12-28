@@ -36,7 +36,7 @@ from sqlalchemy import (
 from haute._json_safe import to_json_safe
 from haute._logging import get_logger
 from haute._quote_store._catalogue import CatalogueTable, read_catalogue
-from haute._quote_store._providers import lacking
+from haute._quote_store._providers import VIEW_DEFINITION, hiding, lacking
 from haute._quote_store._schema import (
     ACTIVITY_TABLE,
     QUOTE_DETAILS_NAME,
@@ -361,9 +361,10 @@ def _dropped(
 ) -> list[tuple[CatalogueTable, tuple[str, str]]]:
     """Each table of the database that keeps quotes and is none of *schema*'s, as one the form has
     dropped since is, with what it calls a quote's reference and option, refused where the app's
-    sign-in may not read one. SQL Server shows a sign-in no table it may do nothing to, so there
-    such a table is not known of."""
+    sign-in may not read one, or may not be shown every one there is."""
     sql_schema = schema.metadata.schema
+    if (hidden_in := hiding(connection, sql_schema)) is not None:
+        raise _not_kept(f"see every table of the schema {hidden_in}", VIEW_DEFINITION)
     ours = {ACTIVITY_TABLE, *(stored.table.name for stored in schema.tables)}
     present = inspect(connection).get_table_names(schema=sql_schema)
     others = [name for name in present if name not in ours]
@@ -378,12 +379,18 @@ def _dropped(
     ]
     unread = lacking(connection, sql_schema, [(found.name, "SELECT") for found, _ in keeping])
     if unread:
-        raise QuoteStoreError(
-            "Not done, as the history could not keep all the quote holds: the app's sign-in may "
-            f"not read {', '.join(name for name, _ in unread)}, which the form no longer has. Ask "
-            "the database's owners to grant it SELECT there."
-        )
+        named = ", ".join(name for name, _ in unread)
+        raise _not_kept(f"read {named}, which the form no longer has", "SELECT")
     return keeping
+
+
+def _not_kept(what: str, grant: str) -> QuoteStoreError:
+    """The refusal of a write whose row of the history would leave out something the quote holds:
+    *what* the app's sign-in may not do, and what to *grant* it for that."""
+    return QuoteStoreError(
+        "Not done, as the history could not keep all the quote holds: the app's sign-in may not "
+        f"{what}. Ask the database's owners to grant it {grant} there."
+    )
 
 
 class KeptPremium(BaseModel):

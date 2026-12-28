@@ -43,6 +43,7 @@ The app's user needs:
 | The form's other tables | read, insert, change and delete |
 | `haute_activity` | read and insert |
 | A table that holds quotes and your form no longer has | read |
+| On SQL Server and Azure SQL, the schema the tables are in | see every table in it: `VIEW DEFINITION`, or `SELECT` on the whole schema |
 
 On Azure SQL, the user for a Container App's system-assigned managed identity takes the app's name, and a Microsoft Entra ID administrator of the server makes it in each database:
 

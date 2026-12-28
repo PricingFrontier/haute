@@ -4131,8 +4131,9 @@ Out of scope:
   and a dropped table's until a release whose form still has it saves the entry. So an Undo, and
   an amendment that gives the quote a new price, is refused, with nothing written, while the app's
   sign-in may not read a dropped table, naming it and what to ask for: what the quote holds there
-  would be kept nowhere. SQL Server shows a sign-in no table it may do nothing to, so there such a
-  table is not known of and is left out. While it is bound or actioned nothing changes it but an
+  would be kept nowhere. SQL Server shows a sign-in no table it may do nothing to, so there each is
+  refused too while the sign-in may not be shown every table of the store's SQL schema, which it
+  is asked for as the app opens (the app's check, below). While it is bound or actioned nothing changes it but an
   amendment, which keeps each detail it changed and, where it gave the quote a new price, every
   row it held as an Undo does, so from the two what was agreed on any day can be told, its prices too. The page shows none of
   it: it is for whoever reads the database. It is refused, naming the entry, while one not archived rests on it: an MTA or a
@@ -4584,7 +4585,12 @@ Out of scope:
   needs (reading,
   inserting, changing and emptying the form's tables as each needs, and reading and inserting
   in `haute_activity`). SQL Server shows a sign-in no table it holds no privilege on, so there a
-  table not found is said to be missing or without permission. Each difference it finds is named, and closes the quotes (the app,
+  table not found is said to be missing or without permission, and the sign-in needs one more:
+  `VIEW DEFINITION` on the store's SQL schema, or `SELECT` on all of it, either of which shows it
+  every table. Without that nobody could say which tables a quote is kept in, so what an Undo
+  writes down of it could leave one out unsaid (decided 28 December 2026: named as the app
+  opens, with the rest, and not found out by the first Undo). A table the owners then deny it by
+  name is theirs to hide. Each difference it finds is named, and closes the quotes (the app,
   above). Every table and column name is quoted in the SQL Haute writes, so
   a reserved word (`order`, `group`) is a name like any other; refused wherever the form is
   saved, naming each, are two columns of one table whose names differ only in case, a name

@@ -55,6 +55,7 @@ from haute._quote_store._providers import (
     _privileges,
     connect_hook,
     deadline_hook,
+    hiding,
     make_server_engine,
     missing_privileges,
     server_url,
@@ -580,6 +581,30 @@ def test_a_started_app_names_each_privilege_its_sign_in_lacks(
     assert [pair for each in asked for pair in each] == asked_at_once
     sqlite = SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
     assert missing_privileges(sqlite, schema) == []  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("held", "hidden"), [((0, 0), "pri]cing"), ((1, 0), None), ((0, 1), None), ((1, 1), None)]
+)
+def test_sql_server_hides_tables_from_a_sign_in_that_may_neither_view_nor_read_the_schema(
+    held: tuple[int, int], hidden: str | None
+) -> None:
+    asked: list[tuple[str, dict[str, str]]] = []
+
+    def execute(statement: Any, params: dict[str, str]) -> Any:
+        asked.append((str(statement), params))
+        return SimpleNamespace(one=lambda: held)
+
+    connection = SimpleNamespace(dialect=SimpleNamespace(name="mssql"), execute=execute)
+    assert hiding(connection, "pri]cing") == hidden  # type: ignore[arg-type]
+    [(statement, params)] = asked
+    # The name is bound, and quoted by the server, which would else find no such schema.
+    for kind in ("VIEW DEFINITION", "SELECT"):
+        assert f"HAS_PERMS_BY_NAME(QUOTENAME(:name), 'SCHEMA', '{kind}')" in statement
+    assert params == {"name": "pri]cing"}
+    for shows_all in ("postgresql", "sqlite"):
+        connection = SimpleNamespace(dialect=SimpleNamespace(name=shows_all))
+        assert hiding(connection, "pri]cing") is None  # type: ignore[arg-type]
 
 
 # ── On each server the environment names ─────────────────────────────────
@@ -1133,6 +1158,17 @@ def signed_in_with(server: Target, privileges: Iterable[tuple[str, str]]) -> Ite
             server.run(f"DROP OWNED BY {reader}", f"DROP ROLE {reader}")
 
 
+#: What shows a sign-in every table of the store's schema on SQL Server, which hides those it may
+#: do nothing to; PostgreSQL shows them all.
+SHOWN = ("SCHEMA::dbo", "VIEW DEFINITION")
+
+
+def _asked(server: Target, form: FormSpec) -> list[tuple[str, str]]:
+    """Just what the app asks of *server* to be granted for *form*'s store."""
+    shown = [SHOWN] if server.backend == "sqlserver" else []
+    return [*_privileges(store_schema(form)), *shown]
+
+
 def test_a_sign_in_lacking_a_privilege_closes_the_quotes_naming_it(server: Target) -> None:
     server.script(server.sql(form(POLICY)))
     tables = {named for named, _ in _privileges(store_schema(form(POLICY)))}
@@ -1156,6 +1192,8 @@ def test_a_sign_in_lacking_a_privilege_closes_the_quotes_naming_it(server: Targe
             state = gate.state()
             assert (state.open, state.error_code) == (False, "quote_store_mismatch")
             assert "INSERT on policy" in state.differences
+            unseen = "VIEW DEFINITION on the schema dbo" in state.differences
+            assert unseen is (server.backend == "sqlserver")
         finally:
             gate.close()
 
@@ -1164,10 +1202,9 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
     """What the app is asked to be given is what it uses: a write that came to need more would be
     refused by the database once an underwriter made it, the app having said it was ready."""
     server.make(FORM)
-    asked = _privileges(store_schema(FORM))
 
     with (
-        signed_in_with(server, asked) as sign_in,
+        signed_in_with(server, _asked(server, FORM)) as sign_in,
         open_book(
             server.url,
             FORM,
@@ -1230,15 +1267,15 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
 def test_what_the_history_could_not_keep_whole_is_refused_until_it_can_be_read(
     server: Target, does: str
 ) -> None:
-    """The app asks for nothing on a table its form no longer has, so an owner who grants what it
-    asks may have granted nothing there, where a release that has the table still writes over what
-    was sold."""
+    """The app asks for nothing on a table its form no longer has as it opens, so an owner who
+    grants what it asks may have granted nothing there, where a release that has the table still
+    writes over what was sold. SQL Server shows the sign-in no such table, but where it may be
+    shown them all, which can have been taken from it since the app opened."""
     server.make(FORM)
     schema = FORM.data_schema
     left = [table for table in schema.tables if table.name not in ("interests", "covers")]
     smaller = FORM.model_copy(update={"data_schema": schema.model_copy(update={"tables": left})})
-    # Of a table a sign-in may do nothing to, SQL Server says nothing.
-    may = [*_privileges(store_schema(smaller)), ("covers", "SELECT"), ("interests", "INSERT")]
+    may = [*_privileges(store_schema(smaller)), ("covers", "SELECT")]
     with open_book(
         server.url, FORM, environment=TEST, haute_version=HAUTE, sign_in=server.sign_in
     ) as whole:
@@ -1262,6 +1299,12 @@ def test_what_the_history_could_not_keep_whole_is_refused_until_it_can_be_read(
             amend(book, bound, **dearer, answer=answer)
 
         kept = "SELECT changes FROM haute_activity WHERE action IN ('undone', 'amended')"
+        if server.backend == "sqlserver":
+            hidden = "may not see every table of the schema dbo. Ask .* grant it VIEW DEFINITION"
+            with pytest.raises(QuoteStoreError, match=hidden):
+                done()
+            assert book.get("A-1", 1) == bound and server.read(kept) == []
+            server.run(f"GRANT VIEW DEFINITION ON {SHOWN[0]} TO {sign_in.username}")
         with pytest.raises(QuoteStoreError, match="may not read interests, which the form no"):
             done()
         assert book.get("A-1", 1) == bound and server.read(kept) == []
@@ -1305,7 +1348,7 @@ def _absent(server: Target) -> str:
 def test_a_table_the_sign_in_holds_nothing_on_is_not_called_missing(server: Target) -> None:
     """The SQL to add a missing table would find it there already."""
     server.script(server.sql(form(POLICY)))
-    held = [(name, right) for name, right in _privileges(store_schema(form(POLICY)))]
+    held = _privileges(store_schema(form(POLICY)))
 
     with (
         signed_in_with(server, [each for each in held if each[0] != "policy"]) as sign_in,
@@ -1317,9 +1360,31 @@ def test_a_table_the_sign_in_holds_nothing_on_is_not_called_missing(server: Targ
         said = [misfit.text for misfit in book.unfit("quote")]
 
     if server.backend == "sqlserver":
-        assert said == [f"the table policy {_absent(server)}"]
+        assert said == [f"the table policy {_absent(server)}", "VIEW DEFINITION on the schema dbo"]
     else:
         assert said == [f"{right} on policy" for name, right in held if name == "policy"]
+
+
+@pytest.mark.parametrize(
+    "granted",
+    [
+        ["GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO {}"],
+        ["ALTER ROLE db_datareader ADD MEMBER {}", "ALTER ROLE db_datawriter ADD MEMBER {}"],
+    ],
+    ids=["on the schema, as the docs have it", "by the roles that read and write"],
+)
+def test_a_sign_in_that_may_read_the_whole_schema_is_shown_every_table(
+    sqlserver: Target, granted: list[str]
+) -> None:
+    server = sqlserver
+    server.script(server.sql(form(POLICY)))
+
+    with signed_in_with(server, []) as sign_in:
+        server.run(*(grant.format(sign_in.username) for grant in granted))
+        with open_book(
+            server.url, form(POLICY), environment=TEST, haute_version="1", sign_in=sign_in
+        ) as book:
+            assert book.misfits == ()
 
 
 def test_an_exact_text_under_another_collation_closes_the_quotes(sqlserver: Target) -> None:

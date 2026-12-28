@@ -42,7 +42,13 @@ from haute._quote_store._catalogue import (
     read_columns,
     table_problems,
 )
-from haute._quote_store._providers import SignIn, make_server_engine, missing_privileges
+from haute._quote_store._providers import (
+    VIEW_DEFINITION,
+    SignIn,
+    hiding,
+    make_server_engine,
+    missing_privileges,
+)
 from haute._quote_store._schema import StoreSchema, store_schema, with_kept_columns
 from haute._workbench_config import (
     STORE_DATABASE_ENV,
@@ -420,6 +426,11 @@ def _column_misfit(table: str, column: str, problem: str) -> StoreMisfit:
     return StoreMisfit(table, column, problem, f"{table}.{column} {problem}")
 
 
+def _ungranted(on: str, kind: str) -> StoreMisfit:
+    problem = f"needs {kind} granted to the identity the app signs in as"
+    return StoreMisfit(on, None, problem, f"{kind} on {on}", privilege=kind)
+
+
 def _catalogue_misfits(
     catalogue: Catalogue, schema: StoreSchema, dialect: Dialect
 ) -> list[StoreMisfit]:
@@ -505,8 +516,9 @@ def open_engine(
     """An engine on the database at *url*, signed in as *sign_in* says, with *form*'s store
     schema in the SQL schema *sql_schema*, and each way the database does not fit it: each
     table and column its own catalogue does not hold as the store reads and writes it, then
-    each privilege the sign-in lacks on the tables it holds, which the app refuses only the
-    uses that need them for (:meth:`QuoteBook.unfit`). A database not reached is refused,
+    each privilege the sign-in lacks on the tables it holds, and the one it lacks to be shown
+    every table there is, which the app refuses only the uses that need them for
+    (:meth:`QuoteBook.unfit`). A database not reached is refused,
     naming *named_by*.
     A database is judged by its catalogue alone: nothing in it says which environment it is or
     what made its tables."""
@@ -520,18 +532,11 @@ def open_engine(
         held = read_columns(connection, sql_schema, names)
         catalogue = read_catalogue(connection, sql_schema, names)
         misfits = _catalogue_misfits(catalogue, schema, connection.dialect)
-        misfits.extend(
-            StoreMisfit(
-                table,
-                None,
-                f"needs {kind} granted to the identity the app signs in as",
-                f"{kind} on {table}",
-                privilege=kind,
-            )
-            for table, kind in missing_privileges(
-                connection, schema, tables={found.name for found in catalogue.tables}
-            )
-        )
+        present = {found.name for found in catalogue.tables}
+        lacked = missing_privileges(connection, schema, tables=present)
+        misfits.extend(_ungranted(table, kind) for table, kind in lacked)
+        if (hidden_in := hiding(connection, sql_schema)) is not None:
+            misfits.append(_ungranted(f"the schema {hidden_in}", VIEW_DEFINITION))
         return held, misfits
 
     engine = make_engine(url, sign_in=sign_in)
