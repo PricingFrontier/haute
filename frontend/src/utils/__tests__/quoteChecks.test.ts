@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest"
 import type { ChargedAmounts, FormSpec, ShowWhen } from "../../api/types"
 import { dayText } from "../isoDate"
 import { changePeriod, checkLine, inPeriod, periodText, quoteChecks, type QuoteCheck } from "../quoteChecks"
-import type { PricedRows, RowsByTable } from "../sheetValues"
+import { ENTRY_DETAILS, hasInputs, isOutputColumn, transactionType } from "../quoteIdentity"
+import { quoteProblems, withPresetRows, type PricedRows, type RowsByTable } from "../sheetValues"
+import { columnKey, quotedSchema, sheetVisibility } from "../sheetVisibility"
+import { isPricedOn, OVERRIDE_REASON } from "../transactionDetails"
 import fixture from "./fixtures/quoteChecks.json"
 
 const form = fixture.form as unknown as FormSpec
@@ -61,6 +64,37 @@ describe("quoteChecks", () => {
     const checks = quoteChecks(typed, { drivers: [{ row_number: "07", name: "Ana" }] }, priced({ drivers: [{ row_number: 7, loading: 1, licence_ok: false }] }))
     expect(checks.find((check) => check.column === "licence_ok")).toEqual({ kind: "validation", table: "drivers", column: "licence_ok", passed: false, rows: ["7"] })
     expect(checks.find((check) => check.column === "loading")?.passed).toBe(true)
+  })
+})
+
+describe("the marks beside the fields", () => {
+  const cases = [
+    ...(fixture.cases as unknown as Case[]).map((each) => ({ ...each, of: form, charged: null })),
+    ...(fixture.change_cases as unknown as ChangeCase[]).map(({ cover_ends = "end_of_day", pages = changeForm.pages, ...each }) => ({ ...each, of: { ...changeForm, cover_ends, pages } })),
+  ]
+  /** What an entry is asked for by what it is, which the window made it with and the list say. */
+  const asked = new Set<string>([ENTRY_DETAILS.effective_date, ENTRY_DETAILS.rates_basis, ENTRY_DETAILS.cancellation_reason, OVERRIDE_REASON])
+
+  it.each(cases)("are on each value the list says breaks its column's rules, and no other: $name", ({ of, values, tables, charged }) => {
+    const { hidden, leftOut } = sheetVisibility(of, values)
+    const type = transactionType(values)
+    const failing: Record<string, number> = {}
+    for (const check of quoteChecks(of, values, priced(tables, charged))) {
+      const table = of.schema.tables.find((each) => each.name === check.table)!
+      const column = [...table.inputs, ...table.outputs].find((each) => each.name === check.column)!
+      if (check.passed || !["required", "range", "allowed"].includes(check.kind) || !hasInputs(table) || isOutputColumn(table, column)) continue
+      // A tick box holds no value only where its table's one row holds nothing: there is none to mark.
+      if (column.type === "bool" || isPricedOn(table, column.name, type) || (table.name === "transaction_details" && asked.has(column.name) && !column.required && check.kind === "required")) continue
+      const key = columnKey(table.name, column.name)
+      failing[key] = Math.max(failing[key] ?? 0, table.rows === "one" ? 1 : check.rows.length)
+    }
+    const marked: Record<string, number> = {}
+    for (const cell of Object.keys(quoteProblems(quotedSchema(of.schema, leftOut), withPresetRows(of.schema, values)))) {
+      const [table, , column] = cell.split(":")
+      const key = columnKey(table, column)
+      if (!hidden.has(key)) marked[key] = (marked[key] ?? 0) + 1
+    }
+    expect(marked).toEqual(failing)
   })
 })
 

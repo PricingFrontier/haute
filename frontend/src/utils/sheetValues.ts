@@ -8,8 +8,8 @@
 import type { FormSchema, SchemaColumn, SchemaTable } from "../api/types"
 import { formatPivotNumber } from "../panels/explore/pivotNumberFormat"
 import type { SampleRow, SampleValue } from "./workbenchForm"
-import { typedOn } from "./entryTyping"
-import { isFee } from "./transactionDetails"
+import { isLockedInput, typedOn } from "./entryTyping"
+import { heldAmount, isFee } from "./transactionDetails"
 import { indexTextLimit, keyText, listed } from "./indexText"
 import { isDay } from "./isoDate"
 import { hasInputs, isOutputColumn, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
@@ -183,16 +183,22 @@ function typedFigure(column: SchemaColumn, text: string): string | number | null
   return whole !== null ? whole.toString() : readTypedNumber(text)
 }
 
+/** Whether typed `text` is one of `column`'s allowed values, both as its type reads them (`allowed_values`): `01` is the Integer 1. */
+export function isAllowed(column: SchemaColumn, text: string): boolean {
+  const read = (typed: string): string => indexIdentity(typedValue(column.type, trimTyped(typed)))
+  return column.options.some((option) => read(option) === read(text))
+}
+
 /**
  * What breaks an input column's rules in a typed value, or null: required and empty; a
  * number column holding text that is not a number, or a whole-number column a fraction
  * (the server would keep either as typed, for the pipeline to refuse); a Date column
- * holding text that is not a day, as a column retyped to a Date may; a number outside
- * the column's range; a value that is not one of the allowed values. A tick box, a
- * numbered index and an index of values, whose values the sheets give, break nothing; a
+ * holding text that is not a day, as a column retyped to a Date may; a number that, as it is
+ * `held`, is outside the column's range; a value that is not one of the allowed values. A tick
+ * box, a numbered index and an index of values, whose values the sheets give, break nothing; a
  * typed index's own problems on the rows are `typedIndexProblems`'.
  */
-export function cellProblem(column: SchemaColumn, value: SampleValue | undefined): string | null {
+export function cellProblem(column: SchemaColumn, value: SampleValue | undefined, held: (number: number) => number = (number) => number): string | null {
   if (!isTyping(column)) return null
   // A value of another type, left in a column since retyped: the server sends it as it is,
   // and the Workbench Input refuses it, so it is marked where the sheet cannot show it.
@@ -208,11 +214,11 @@ export function cellProblem(column: SchemaColumn, value: SampleValue | undefined
     const read = readTypedNumber(text)
     if (read === null && whole === null) return "Not a number"
     if (column.type === "int" && whole === null) return "Not a whole number"
-    const number = read ?? Number(whole)
+    const number = held(read ?? Number(whole))
     if (column.min !== null && number < column.min) return `At least ${column.min.toLocaleString()}`
     if (column.max !== null && number > column.max) return `At most ${column.max.toLocaleString()}`
   }
-  if (column.options.length > 0 && !column.options.includes(text)) return "Not one of the allowed values"
+  if (column.options.length > 0 && !isAllowed(column, text)) return "Not one of the allowed values"
   return null
 }
 
@@ -220,10 +226,12 @@ export function cellProblem(column: SchemaColumn, value: SampleValue | undefined
  * What breaks the columns' rules in the values typed, by cell: each input table's inputs
  * over its rows, a one-row table's one row always (a quote has one) and a many-row
  * table's filled rows only, as the server leaves its empty rows out. Outputs have no rules
- * a value typed breaks, and a value typed for a column no longer in the schema is nobody's.
+ * a value typed breaks, a value typed for a column no longer in the schema is nobody's, and
+ * one the entry takes no typing in (`isLockedInput`) is its version's, held to none of them.
  */
 export function quoteProblems(schema: FormSchema, rows: RowsByTable): Record<string, string> {
   const problems: Record<string, string> = {}
+  const type = transactionType(rows)
   for (const table of schema.tables) {
     if (!hasInputs(table)) continue
     const typed = rows[table.name] ?? []
@@ -231,7 +239,8 @@ export function quoteProblems(schema: FormSchema, rows: RowsByTable): Record<str
     checked.forEach((row, index) => {
       if (table.rows === "many" && !rowFilled(table, row)) return
       for (const column of table.inputs) {
-        const problem = cellProblem(column, row[column.name])
+        if (isLockedInput(table, column, type)) continue
+        const problem = cellProblem(column, row[column.name], (number) => heldAmount(table, column, type, number))
         if (problem !== null) problems[cellKey(table.name, index, column.name)] = problem
       }
     })
@@ -240,13 +249,13 @@ export function quoteProblems(schema: FormSchema, rows: RowsByTable): Record<str
 }
 
 /**
- * A typed index's text as the server types it for its column (`_typed`): an Integer's whole
- * number exactly however large, another number as a Number, and text that is not a number,
- * or a Text index's, as typed.
+ * Text as the server types it for its column (`_typed`): an Integer's whole number exactly
+ * however large, another number as a Number, and text that is not a number, or of a column
+ * that holds none, as typed.
  */
-export function typedIndexValue(type: SchemaColumn["type"], text: string): string | number | bigint {
-  if (type !== "int") return text
-  return readTypedWhole(text) ?? readTypedNumber(text) ?? text
+export function typedValue(type: SchemaColumn["type"], text: string): string | number | bigint {
+  if (type !== "int" && type !== "float") return text
+  return (type === "int" ? readTypedWhole(text) : null) ?? readTypedNumber(text) ?? text
 }
 
 /** A typed index's value as the server's sets compare it: a number by its value and text as itself, never the one for the other. */
@@ -260,7 +269,7 @@ export const indexIdentity = (value: string | number | bigint | boolean): string
  * table so keyed are known by it wherever the server answers them in another order.
  */
 export const indexKey = (column: SchemaColumn, value: SampleValue | undefined): string | null =>
-  typeof value === "string" && filled(value) ? indexIdentity(typedIndexValue(column.type, trimTyped(value))) : null
+  typeof value === "string" && filled(value) ? indexIdentity(typedValue(column.type, trimTyped(value))) : null
 
 /** A typed index's problem on a quote's rows: its table, the index, the rows as the sheet numbers them, from 1, and what is wrong, said whole. */
 export interface IndexProblem {
@@ -294,7 +303,7 @@ export function typedIndexProblems(schema: FormSchema, rows: RowsByTable, reads:
         if (read.some((column) => filled(row[column.name]))) blank.push(number)
         return
       }
-      const value = typeof raw === "string" ? typedIndexValue(index.type, trimTyped(raw)) : true
+      const value = typeof raw === "string" ? typedValue(index.type, trimTyped(raw)) : true
       const limit = typeof value === "string" ? indexTextLimit(value) : null
       if (limit !== null) long.push({ number, limit })
       const identity = indexIdentity(value)

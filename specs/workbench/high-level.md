@@ -2594,7 +2594,8 @@ Out of scope:
   allowed values, a tick left in a column that is no longer True/false, and text left in
   one that now is, which the server would send as held and the pipeline refuse; a one-row
   table's one row is always checked, a many-row table's filled rows only, a cell the
-  sheets hide never, a numbered index or one of values never, and a typed index when it
+  sheets hide never, nor one that takes no typing on an MTA or a cancellation, as Validation
+  checks neither, a numbered index or one of values never, and a typed index when it
   is blank on a row holding anything else, holds a value another row holds or, a Text
   one, a value beyond either Text index limit. The other marks never stop the pricing, but a
   typed index's stop it and a save, as the server refuses both (The quote store, below;

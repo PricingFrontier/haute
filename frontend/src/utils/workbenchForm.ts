@@ -87,6 +87,7 @@ import { isDay } from "./isoDate"
 import {
   cellProblem,
   filled,
+  isAllowed,
   isTyping,
   newQuoteValues,
   pricedRows,
@@ -96,7 +97,7 @@ import {
   type RowsByTable,
 } from "./sheetValues"
 import { FEE, hauteColumnTakes, isFee, isHauteColumn, isTransaction, REFUND_FEES, withAmountsShown } from "./transactionDetails"
-import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
+import { readTypedNumber, readTypedWhole } from "./typedNumbers"
 import { keyCollisions } from "./workbenchTables"
 import {
   ALWAYS,
@@ -3235,20 +3236,6 @@ export function sectionProblems(spec: FormSpec): SectionProblem[] {
 /** The tests that compare a value with the condition's own, which allowed values should be. */
 const EQUALITY_TESTS: ReadonlySet<ConditionTest> = new Set(["equals", "not_equals", "one_of", "not_one_of"])
 
-/** Whether `value` is one of `column`'s allowed values, a number's read as numbers. */
-function allowed(column: SchemaColumn, value: string): boolean {
-  if (column.type === "int") {
-    // Whole numbers compared exactly, from their digits, never as rounded Numbers.
-    const whole = readTypedWhole(value)
-    return column.options.some((option) => whole !== null && readTypedWhole(option) === whole)
-  }
-  if (column.type === "float") {
-    const number = readTypedNumber(value)
-    return column.options.some((option) => number !== null && readTypedNumber(option) === number)
-  }
-  return column.options.some((option) => trimTyped(option) === trimTyped(value))
-}
-
 /**
  * What stops a sheet's, a section's or a component's conditions doing what they say: a
  * condition that cannot hold as written (`conditionFault`); a value tested for equality that
@@ -3289,7 +3276,7 @@ function conditionProblems(
       const column = tableColumns(table).find((candidate) => candidate.name === test.column) as SchemaColumn
       if (!column.options.length || !EQUALITY_TESTS.has(test.op)) continue
       for (const value of test.values) {
-        if (!allowed(column, value)) problems.push(`tests ${column.name} against "${value}", which isn't one of its allowed values`)
+        if (!isAllowed(column, value)) problems.push(`tests ${column.name} against "${value}", which isn't one of its allowed values`)
       }
     }
   }

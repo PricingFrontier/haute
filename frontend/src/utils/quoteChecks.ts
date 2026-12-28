@@ -23,9 +23,9 @@ import type { ChargedAmounts } from "../api/types"
 import type { PricedQuote } from "../api/workbench"
 import { ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, lastDay, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
-import { amountCharged, chargedAmounts, FEE_CHARGED, FULL_TERM_PREMIUM, isMoney, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES, roundedAmount } from "./transactionDetails"
+import { amountCharged, chargedAmounts, FEE_CHARGED, FULL_TERM_PREMIUM, heldAmount, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES } from "./transactionDetails"
 import { dayText } from "./isoDate"
-import { KEPT_KEY, rowFilled, typedIndexValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
+import { isAllowed, KEPT_KEY, rowFilled, typedValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { readableName, type SampleRow, type SampleValue } from "./workbenchForm"
@@ -82,14 +82,7 @@ function kinds(column: SchemaColumn, hidden: boolean, priced: boolean): CheckKin
   return given
 }
 
-/** Typed text as a number column's type reads it, to compare two values by: `01` and `1` one Integer. */
-const typedSame = (column: SchemaColumn, text: string): string => {
-  if (column.type !== "int" && column.type !== "float") return `text:${text}`
-  const read = (column.type === "int" ? readTypedWhole(text) : null) ?? readTypedNumber(text)
-  return read === null ? `text:${text}` : `number:${String(read)}`
-}
-
-/** Whether a typed cell passes a rule of its input `column` of `table`, as the server reads the value stored for it on an entry of `type`: an amount of Haute's rounded as it is stored, but on a cancellation, which gives back what may have been charged to more places. */
+/** Whether a typed cell passes a rule of its input `column` of `table`, as the server reads the value an entry of `type` holds for it (`heldAmount`). */
 function typedPasses(kind: CheckKind, table: SchemaTable, column: SchemaColumn, type: TransactionType, value: SampleValue | undefined, rowHeld: boolean): boolean {
   // A tick box in a row holding anything is stored ticked or not, and false is a value; a
   // one-row table's row with nothing typed in it holds null.
@@ -97,10 +90,10 @@ function typedPasses(kind: CheckKind, table: SchemaTable, column: SchemaColumn, 
   const text = typeof value === "string" ? trimTyped(value) : ""
   if (kind === "required") return text !== ""
   if (text === "") return true
-  if (kind === "allowed") return column.options.some((option) => typedSame(column, trimTyped(option)) === typedSame(column, text))
+  if (kind === "allowed") return isAllowed(column, text)
   const read = readTypedNumber(text) ?? (readTypedWhole(text) === null ? null : Number(readTypedWhole(text)))
   if (read === null) return false
-  const number = type !== "cancellation" && isMoney(table, column.name) && column.decimal_places !== null ? roundedAmount(read, column.decimal_places) : read
+  const number = heldAmount(table, column, type, read)
   return (column.min === null || number >= column.min) && (column.max === null || number <= column.max)
 }
 
@@ -115,7 +108,7 @@ function pricedPasses(kind: CheckKind, value: unknown): boolean {
 function rowName(index: SchemaColumn, row: SampleRow, place: number): string {
   if (index.index === "numbered") return String(place + 1)
   const value = row[index.name]
-  return typeof value === "string" ? String(typedIndexValue(index.type, trimTyped(value))) : ""
+  return typeof value === "string" ? String(typedValue(index.type, trimTyped(value))) : ""
 }
 
 /** A cell's text, null for none. */

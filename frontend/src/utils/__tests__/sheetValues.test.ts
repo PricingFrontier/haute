@@ -300,6 +300,12 @@ describe("quoteProblems", () => {
     // A one-row table with nothing typed still owes its required cells.
     expect(quoteProblems({ tables: [policy] }, {})).toEqual({ [cellKey("policy", 0, "state")]: "Required" })
   })
+
+  it("marks nothing a cancellation holds of its policy's, which takes no typing on it", () => {
+    const held = { policy: [{ years: "500" }] }
+    expect(quoteProblems({ tables: [policy] }, held)).not.toEqual({})
+    expect(quoteProblems({ tables: [policy] }, { ...held, transaction_details: [{ transaction_type: "cancellation" }] })).toEqual({})
+  })
 })
 
 describe("typedIndexProblems", () => {

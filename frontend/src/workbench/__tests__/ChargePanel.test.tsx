@@ -68,6 +68,9 @@ function key(name: string, value: string) {
   fireEvent.blur(field)
 }
 
+/** The mark beside the box labelled `name`: what it says is wrong, null for none. */
+const mark = (name: string): string | null => screen.getByLabelText(name).getAttribute("title")
+
 beforeEach(() => {
   useWorkbenchFormStore.setState({ form, status: "ready", undoStack: [], redoStack: [] })
 })
@@ -240,6 +243,22 @@ describe("ChargePanel", () => {
       expect(transaction()).toEqual({ ...CANCELLATION, cancelled_from_inception: false, effective_date: "", fee: "", refund_fees: false })
       expect(screen.getByLabelText("Effective date")).toBeEnabled()
     })
+  })
+
+  it.each([
+    ["an MTA's, which is rounded to its places", MTA, MTA_CHARGE, null],
+    ["a cancellation's, which is kept as it is typed", CANCELLATION, CANCELLATION_CHARGE, "At least 25"],
+  ])("marks a fee outside its range as Validation does, by what the quote holds of it: %s", (_of, entry, charged, said) => {
+    const held = structuredClone(form)
+    held.schema.tables[1].inputs.find(({ name }) => name === "fee")!.min = 25
+    useWorkbenchFormStore.setState({ form: held })
+    opened(entry, charged)
+
+    key("Fee", "24.999")
+    expect(screen.getByLabelText("Fee")).toHaveValue("25.00")
+    expect(mark("Fee")).toBe(said)
+    key("Fee", "24.9")
+    expect(mark("Fee")).toBe("At least 25")
   })
 
   it("takes no typing on a quote held to reading, showing what its last save worked out", () => {

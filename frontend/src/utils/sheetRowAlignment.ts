@@ -1,7 +1,7 @@
 /** Input records behind the shared display rows of a Table or Chart. */
 import type { SchemaTable } from "../api/types"
 import { tableIndex } from "./quoteIdentity"
-import { filled, indexIdentity, typedIndexValue, type RowsByTable } from "./sheetValues"
+import { indexKey, type RowsByTable } from "./sheetValues"
 import { tableGrain, type SampleValue } from "./workbenchForm"
 
 export interface InputRowLayout {
@@ -35,9 +35,7 @@ export function inputRowLayout(tables: readonly SchemaTable[], held: RowsByTable
       const nextKey = new Map<string | null, number>()
       for (const [source, row] of (held[table.name] ?? []).entries()) {
         const raw = index.index === "numbered" ? String(source + 1) : row[index.name]
-        const identity = typeof raw === "string" && filled(raw)
-          ? indexIdentity(typedIndexValue(index.type, raw.trim()))
-          : null
+        const identity = indexKey(index, raw)
         // Match repeated or blank indexes by occurrence, retaining every record so its
         // validation error remains visible. A blank index never matches a filled one.
         const matches = keyed.get(identity) ?? []

@@ -91,6 +91,14 @@ export function roundedAmount(value: number, places: number): number {
   return cut === 0n ? 0 : Math.sign(value) * Number(`${cut}e-${places}`)
 }
 
+/**
+ * `value`, typed in `column` of `table` on an entry of `type`, as the entry holds it: an amount of
+ * Haute's rounded to its places, but on a cancellation, which gives back what may have been
+ * charged to more (`_record`).
+ */
+export const heldAmount = (table: Named, column: Pick<SchemaColumn, "name" | "decimal_places">, type: TransactionType, value: number): number =>
+  type !== "cancellation" && isMoney(table, column.name) && column.decimal_places !== null ? roundedAmount(value, column.decimal_places) : value
+
 /** The settings of how numbers show that every amount takes from the premium (`SHOWN_AS`). */
 const SHOWN_AS = ["number_format", "decimal_places", "use_grouping"] as const satisfies ReadonlyArray<keyof SchemaColumn>
 
