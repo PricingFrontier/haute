@@ -1571,7 +1571,7 @@ def test_a_workbench_sample_is_priced_under_one_identity_every_way(
     document = _python(project, target)
     python = [json.loads(row)["pricing"] for row in document.rows]
 
-    expected = {reference: "PREVIEW", "quote_option": 1, "premium": 100.0, "state": "NY"}
+    expected = {reference: "12345", "quote_option": 1, "premium": 100.0, "state": "NY"}
     for answer in (preview, run):
         assert answer.refusal is None, answer.show()
         assert [json.loads(row) for row in answer.rows] == [expected], answer.show()
@@ -1611,7 +1611,7 @@ def test_an_mta_is_priced_for_the_full_term_on_its_rating_date_every_way(
         scored = Answer.of_frame(namespace["pipeline"].score(connected))
 
     # 1,500 at a tenth, twice that from July.
-    expected = {reference: "PREVIEW", "quote_option": 1, "premium": 300.0, "state": "NY"}
+    expected = {reference: "12345", "quote_option": 1, "premium": 300.0, "state": "NY"}
     for answer in (preview, run):
         assert answer.refusal is None, answer.show()
         assert [json.loads(row) for row in answer.rows] == [expected], answer.show()

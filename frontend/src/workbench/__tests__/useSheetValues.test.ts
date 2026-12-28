@@ -46,7 +46,7 @@ describe("validation_passed on the sheets", () => {
 
     const { result } = renderHook(() => useSampleValues())
 
-    expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "PREVIEW", quote_option: "1" })
+    expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "12345", quote_option: "1" })
     expect(result.current.rows.transaction_details[0]).toMatchObject({ transaction_type: "quote", rating_date: "" })
     expect(result.current.locked.has(KEY)).toBe(true)
   })
@@ -86,7 +86,7 @@ describe("validation_passed on the sheets", () => {
     for (const name of ["insured", "broker", "inception_date", "expiry_date", "is_renewal"]) expect(locked.has(columnKey("quote_details", name))).toBe(false)
     expect(useWorkbenchFormStore.getState().form?.sample).toEqual(sample)
     // The identity shown is the one the sample is priced under, whatever it held.
-    expect(result.current.rows.quote_details[0]).toMatchObject({ quote_reference: "PREVIEW", quote_option: "1" })
+    expect(result.current.rows.quote_details[0]).toMatchObject({ quote_reference: "12345", quote_option: "1" })
   })
 
   it("locks the quote's reference, and shows the identity the sample is priced under, by the name the form gives it", () => {
@@ -108,7 +108,7 @@ describe("validation_passed on the sheets", () => {
     expect(result.current.locked.has(columnKey("quote_details", "quote_reference"))).toBe(false)
     act(() => result.current.setCell("quote_details", 0, "policy_number", "typed"))
     expect(useWorkbenchFormStore.getState().form?.sample.quote_details).toEqual([{ quote_name: "Fleet", policy_number: "typed before" }])
-    expect(result.current.rows.quote_details[0]).toMatchObject({ policy_number: "PREVIEW", quote_option: "1" })
+    expect(result.current.rows.quote_details[0]).toMatchObject({ policy_number: "12345", quote_option: "1" })
     expect(result.current.rows.quote_details[0]).not.toHaveProperty("quote_reference")
     // Rows set whole change no cell of it either.
     act(() => result.current.setRows({ quote_details: [{ quote_name: "Imported", policy_number: "Q-9", insured: "After" }] }))

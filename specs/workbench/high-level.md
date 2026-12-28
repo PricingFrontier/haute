@@ -723,7 +723,7 @@ Out of scope:
   reference's name, only when it is not `quote_reference`.
 
   The pipeline's frames lead with the reference under the form's name, a request names it
-  under that name in `quote_details`, the stand-in `PREVIEW` is given under it, and each
+  under that name in `quote_details`, the stand-in `12345` is given under it, and each
   refusal names it; a step of the pipeline that names the old column, a join on it, is the
   analyst's to change, as after any column's rename. No test quote is rewritten either: its
   stored request names the reference as the form did when it was saved, so after a rename
@@ -2402,7 +2402,7 @@ Out of scope:
   the server typed the sample, without those a quote leaves out (Shown when, below),
   `quote_details` held whole; an output as priced; and nothing for one holding no value
   or, in Preview, one only the app sets, which Preview's sample holds none of, but for
-  three: the quote's reference and option, Preview's stand-in, `PREVIEW` and 1, and
+  three: the quote's reference and option, Preview's stand-in, `12345` and 1, and
   `validation_passed`, which holds what the checks come to on the sample and that price,
   as its cell on Preview's sheets shows it, in a cell, a block and the file name alike
   (decided 10 December 2026: a slip is proved in Preview first, and a workbook saying No
@@ -2615,7 +2615,7 @@ Out of scope:
   quotes take, `[{"input": ..., "expected": ...}]`. `input` is the request the sheets'
   values build as a pricing builds it (without what a quote leaves out, `quote_details`
   whole but for the columns the quote store keeps alone), tables and columns by name, under
-  the identity Preview prices a quote under (reference `PREVIEW`, option 1), so the file
+  the identity Preview prices a quote under (reference `12345`, option 1), so the file
   prices as it stands wherever it is read; an MTA's or a cancellation's holds
   `haute_previous`, so it is priced and charged from the same version however the project moves.
   `expected` is the Workbench Output's answer as the underwriter app's price route gives it:
@@ -3569,7 +3569,7 @@ Out of scope:
     add. Reading it puts them on every row of every
     table leading with them. Every quote has them: the sample, read in editor runs, previews
     and `run()`, and the null quote, which an empty sample and deploy's dry run read, are
-    priced under the stand-in, `PREVIEW` and option 1, which the form never keeps; deploy's
+    priced under the stand-in, `12345` and option 1, which the form never keeps; deploy's
     request schema holds them in `quote_details` alone. The app's own requests hold the
     quote's, whatever its sheets hide, as they hold every column of `quote_details` the app
     sets and the six of `transaction_details` saying what the entry is. Those others a request may
@@ -3743,7 +3743,7 @@ Out of scope:
     below). A table leading with the quote's
     reference and option holds the quote's on every row whatever its frame holds, read from
     the `quote_details` of the Workbench Input the node reads from: in the editor, `haute run`
-    and a trace the sample's, under the stand-in identity, `PREVIEW` and 1, and where it is
+    and a trace the sample's, under the stand-in identity, `12345` and 1, and where it is
     given a request the request's; null when the node reads from no Workbench Input. The
     panel never flags them, and a pipeline need not carry them through.
   - **Its tables are its result.** When the node runs, its result is its tables, one frame per
@@ -3931,7 +3931,7 @@ Out of scope:
   then, which takes no save, holds none unless whoever adds the column sets it in SQL
   (true for each final quote, which passed the checks to become one). Preview and the app
   act alike on a sheet: the cells of the columns the app sets, and of `quote_name`, take
-  no typing in either, rows set whole, as an Import sets them, changing none of them, Preview showing the identity its sample is priced under (`PREVIEW`
+  no typing in either, rows set whole, as an Import sets them, changing none of them, Preview showing the identity its sample is priced under (`12345`
   and 1) whatever the sample holds, its transaction type, and the rest as the sample holds them. The
   `validation_passed` cell shows what the checks come to on the
   values the sheets hold and the price they were last given, as Validation says it,

@@ -425,8 +425,8 @@ def test_a_request_naming_the_old_name_is_refused_naming_the_new() -> None:
 def test_the_stand_in_is_given_under_the_forms_name() -> None:
     tables = input_tables(form())
 
-    assert with_stand_in(tables, {})[QUOTE_DETAILS_NAME] == {REFERENCE: "PREVIEW", QUOTE_OPTION: 1}
-    assert null_quote(tables)[QUOTE_DETAILS_NAME][REFERENCE] == "PREVIEW"
+    assert with_stand_in(tables, {})[QUOTE_DETAILS_NAME] == {REFERENCE: "12345", QUOTE_OPTION: 1}
+    assert null_quote(tables)[QUOTE_DETAILS_NAME][REFERENCE] == "12345"
 
 
 def test_the_workbench_output_fills_the_identity_under_the_forms_name() -> None:

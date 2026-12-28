@@ -27,7 +27,7 @@ from tests.test_workbench_output import FORM_SAMPLE, FORM_TABLES, _priced, _writ
 
 #: The sample quote's policy as the Workbench Input's `policy_input` port gives it, priced under
 #: the stand-in identity.
-_POLICY = {"quote_reference": "PREVIEW", "quote_option": 1, "state": "NY", "limit": 1000}
+_POLICY = {"quote_reference": "12345", "quote_option": 1, "state": "NY", "limit": 1000}
 
 
 @pytest.fixture

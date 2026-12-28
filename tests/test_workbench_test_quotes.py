@@ -165,7 +165,7 @@ def test_a_saved_quote_is_one_file_in_deploys_shape_captured_on_the_ledger(
     # The request Preview prices: the sample's, under the stand-in identity.
     assert row["input"]["policy"] == {"state": "NY", "limit": 1000}
     assert [item["item_id"] for item in row["input"]["items"]] == ["A", "B"]
-    assert row["input"]["quote_details"]["quote_reference"] == "PREVIEW"
+    assert row["input"]["quote_details"]["quote_reference"] == "12345"
     assert row["input"]["quote_details"]["quote_option"] == 1
     # The price route's shape: every table a list, a one-row table's included.
     assert [each["premium"] for each in row["expected"]["pricing"]] == [100.0]

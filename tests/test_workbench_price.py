@@ -189,7 +189,7 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
     assert answer["error"] is None
     assert answer["sample"]["fleet"] == {"port": "Leith", "worth": 1000}
     assert answer["sample"]["transaction_details"]["rating_date"] == "2026-01-01"
-    stand_in = {"quote_reference": "PREVIEW", "quote_option": 1}
+    stand_in = {"quote_reference": "12345", "quote_option": 1}
     assert answer["tables"]["fleet"] == [{**stand_in, "factor": str(2**53 + 1)}]
     # A row the pipeline gave nothing for is left out, as a deployed pipeline's answer is.
     assert answer["tables"]["voyages"] == [{**stand_in, "row_number": 1, "voyage_premium": 20.0}]
@@ -316,7 +316,7 @@ def test_a_pipeline_that_cannot_price_the_sample_says_why_and_answers_nothing_el
         tables_form(TABLES, NEW),
         pipeline(
             voyages="df = pl.LazyFrame({'row_number': range(10_001)}).with_columns("
-            "quote_reference=pl.lit('PREVIEW'), quote_option=pl.lit(1), voyage_premium=pl.lit(1.0))"
+            "quote_reference=pl.lit('12345'), quote_option=pl.lit(1), voyage_premium=pl.lit(1.0))"
         ),
     )
 
@@ -398,13 +398,13 @@ def test_what_a_price_fails_on_is_said_with_the_step_it_is_in(factor: str, why: 
     [
         (
             "priced_voyages",
-            "voyage_premium=pl.col('quote_reference').cast(pl.Float64)",
+            "voyage_premium=('no ' + pl.col('quote_reference')).cast(pl.Float64)",
             "priced_voyages: conversion from `str` to `f64`",
         ),
         # After the one that fails of something else, so a step at a time it never runs.
         (
             "factor",
-            "factor=pl.col('quote_reference').cast(pl.Int64)",
+            "factor=('no ' + pl.col('quote_reference')).cast(pl.Int64)",
             "conversion from `str` to `i64`",
         ),
     ],
@@ -431,7 +431,7 @@ def test_what_a_price_fails_on_is_never_said_to_be_a_step_that_failed_of_somethi
 
     answer = _priced(form, graph)
 
-    assert answer["error"].startswith(said) and "PREVIEW" in answer["error"]
+    assert answer["error"].startswith(said) and "12345" in answer["error"]
 
 
 @pytest.mark.in_process
@@ -451,7 +451,7 @@ def test_an_answer_is_read_no_further_than_what_preview_shows(
         tables_form(TABLES, NEW),
         pipeline(
             voyages="df = pl.LazyFrame({'row_number': range(50_000)}).with_columns("
-            "quote_reference=pl.lit('PREVIEW'), quote_option=pl.lit(1), voyage_premium=pl.lit(1.0))"
+            "quote_reference=pl.lit('12345'), quote_option=pl.lit(1), voyage_premium=pl.lit(1.0))"
         ),
     )
 
@@ -561,7 +561,7 @@ def test_a_price_is_the_apps_own_whole_and_nothing_it_leaves_out(project: Path) 
 
     app.pop(CHARGE_KEY)
     assert answer["tables"] == app
-    identity = {"quote_reference": "PREVIEW", "quote_option": 1}
+    identity = {"quote_reference": "12345", "quote_option": 1}
     assert app["fleet"] == [{**identity, "factor": 142}]
     assert [row["row_number"] for row in app["voyages"]] == [1]
 

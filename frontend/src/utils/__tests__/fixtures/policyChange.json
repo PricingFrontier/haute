@@ -135,15 +135,15 @@
       "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
     },
     "tables": {
-      "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "full_term_premium": 1200.0, "fee": 25.0}],
+      "transaction_details": [{"quote_reference": "12345", "quote_option": 1, "full_term_premium": 1200.0, "fee": 25.0}],
       "policy": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "base_premium": 80.0}
+        {"quote_reference": "12345", "quote_option": 1, "base_premium": 80.0}
       ],
-      "items": [{"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "item_premium": 20.0}],
-      "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "factor": "1152921504606846977"}],
+      "items": [{"quote_reference": "12345", "quote_option": 1, "row_number": 1, "item_premium": 20.0}],
+      "pricing": [{"quote_reference": "12345", "quote_option": 1, "premium": 100.0, "factor": "1152921504606846977"}],
       "layers": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "layer_premium": 60.0},
-        {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 2, "layer_premium": 40.0}
+        {"quote_reference": "12345", "quote_option": 1, "row_number": 1, "layer_premium": 60.0},
+        {"quote_reference": "12345", "quote_option": 1, "row_number": 2, "layer_premium": 40.0}
       ]
     },
     "charge": {
@@ -210,15 +210,15 @@
       }
     },
     "tables": {
-      "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "full_term_premium": 2400.0}],
+      "transaction_details": [{"quote_reference": "12345", "quote_option": 1, "full_term_premium": 2400.0}],
       "policy": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "base_premium": 80.0}
+        {"quote_reference": "12345", "quote_option": 1, "base_premium": 80.0}
       ],
-      "items": [{"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "item_premium": 20.0}],
-      "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "factor": "1152921504606846977"}],
+      "items": [{"quote_reference": "12345", "quote_option": 1, "row_number": 1, "item_premium": 20.0}],
+      "pricing": [{"quote_reference": "12345", "quote_option": 1, "premium": 100.0, "factor": "1152921504606846977"}],
       "layers": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "layer_premium": 60.0},
-        {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 2, "layer_premium": 40.0}
+        {"quote_reference": "12345", "quote_option": 1, "row_number": 1, "layer_premium": 60.0},
+        {"quote_reference": "12345", "quote_option": 1, "row_number": 2, "layer_premium": 40.0}
       ]
     },
     "charge": {

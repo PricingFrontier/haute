@@ -156,7 +156,7 @@ FORM_SAMPLE = {
 }
 #: The quote's identity as the sample is priced under it, which every row of a table the
 #: form makes takes in the response.
-_STAND_IN = {"quote_reference": "PREVIEW", "quote_option": 1}
+_STAND_IN = {"quote_reference": "12345", "quote_option": 1}
 #: Each node takes a Workbench Input's frame under its port, ``<table>_input``.
 _PRICED = "df = policy_input.with_columns(premium=pl.col('limit') / 10, referral=pl.lit('none'))"
 _ITEM_PREMIUMS = "df = items_input.with_columns(premium=pl.col('value') * 2)"
@@ -859,7 +859,7 @@ def test_the_response_gives_every_row_the_quotes_reference_and_option(project: P
     tables = _tables(graph)
     assert (
         tables["item_prices_output"].select("quote_reference", "quote_option").to_dicts()
-        == [{"quote_reference": "PREVIEW", "quote_option": 1}] * 2
+        == [{"quote_reference": "12345", "quote_option": 1}] * 2
     )
 
 
@@ -880,7 +880,7 @@ def test_generated_code_answers_under_the_quote_details_frame_it_has(project: Pa
     # nothing reads here, the identity is blank and left out of the answer.
     [ran] = render_output_document(_collected(pipeline.run(source="live")))
     assert ran["item_prices"][0] == {
-        "quote_reference": "PREVIEW",
+        "quote_reference": "12345",
         "quote_option": 1,
         "row_number": 1,
         "item_id": "A",

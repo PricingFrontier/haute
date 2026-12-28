@@ -128,7 +128,7 @@ For example:
 
 The reference and option are the request's, read from its `quote_details`. In code:
 
-- `run()` answers as quote `PREVIEW`, option 1.
+- `run()` answers as quote `12345`, option 1.
 - `score()` answers with the `quote_details` frame it is given. Without one, it leaves the reference and option out.
 
 Values that are null, and tables with no rows, are left out of the response, as in a Quote Response's.

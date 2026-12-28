@@ -69,7 +69,7 @@ from haute._workbench_tables import (
 IDENTITY = [{"name": "quote_reference", "type": "str"}, {"name": "quote_option", "type": "int"}]
 IDENTITY_DTYPES = {"quote_reference": pl.String, "quote_option": pl.Int64}
 #: The identity a sample or the null quote is priced under.
-_STAND_IN = {"quote_reference": "PREVIEW", "quote_option": 1}
+_STAND_IN = {"quote_reference": "12345", "quote_option": 1}
 
 
 def form(*tables: dict[str, Any], pages: list[dict[str, Any]] | None = None) -> FormSpec:
@@ -600,7 +600,7 @@ def test_the_null_quote_gives_a_many_row_tables_row_its_index_and_nothing_else()
     assert quote["equipment"] == [{"item_number": 1, "value": None}]
     assert quote["coverage"] == [{"layer": 2, "limit": None}]
     assert quote["policy"] == {"state": None}
-    assert quote["quote_details"]["quote_reference"] == "PREVIEW"
+    assert quote["quote_details"]["quote_reference"] == "12345"
     # Read, it is a quote whose rows each hold their own index value.
     frames = workbench_table_frames(
         {"tables": dumped(input_tables(spec)), "sample": {}},
@@ -1255,7 +1255,7 @@ def test_a_sample_with_an_empty_many_row_table_prices_as_its_quote_would_when_de
     )
     # The sample is priced under the stand-in identity, a request under its own.
     assert sampled["policy_details_input"].collect().to_dicts() == [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "state": "TX"}
+        {"quote_reference": "12345", "quote_option": 1, "state": "TX"}
     ]
     assert requested["policy_details_input"].to_dicts() == [
         {"quote_reference": "Q-000001", "quote_option": 2, "state": "TX"}
@@ -1837,10 +1837,10 @@ def test_the_quote_of_nulls_is_a_request_priced_under_the_stand_in_identity() ->
 
     # Each table's own columns null but a many-row table's key, its identity the stand-in.
     assert frames["policy_input"].collect().to_dicts() == [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "state": None}
+        {"quote_reference": "12345", "quote_option": 1, "state": None}
     ]
     assert frames["equipment_input"].collect().to_dicts() == [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "item_id": None}
+        {"quote_reference": "12345", "quote_option": 1, "row_number": 1, "item_id": None}
     ]
     # Tables leading with the identity without quote_details to give it cannot be read.
     with pytest.raises(WorkbenchTablesError, match="the tables hold no quote_details"):

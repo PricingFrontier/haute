@@ -200,7 +200,7 @@ FORM: dict[str, Any] = {
     },
 }
 PRICED: dict[str, list[dict[str, Any]]] = {
-    "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 1234.5, "rate": 0.055}]
+    "pricing": [{"quote_reference": "12345", "quote_option": 1, "premium": 1234.5, "rate": 0.055}]
 }
 #: What a pricing answers of a quote whose pipeline fills no transaction_details.
 CHARGED = charged_amounts(charge_of(None, None))
@@ -245,12 +245,12 @@ ITEMS_SAMPLE = [{"value": "100"}, {"value": "£250.50"}]
 ITEMS_PRICED: dict[str, list[dict[str, Any]]] = {
     **PRICED,
     "items": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "item": 2, "item_premium": 25.05},
-        {"quote_reference": "PREVIEW", "quote_option": 1, "item": 1, "item_premium": 10.0},
+        {"quote_reference": "12345", "quote_option": 1, "item": 2, "item_premium": 25.05},
+        {"quote_reference": "12345", "quote_option": 1, "item": 1, "item_premium": 10.0},
     ],
     "layers": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "layer": 1, "layer_rate": 0.5},
-        {"quote_reference": "PREVIEW", "quote_option": 1, "layer": 2, "layer_rate": 0.25},
+        {"quote_reference": "12345", "quote_option": 1, "layer": 1, "layer_rate": 0.5},
+        {"quote_reference": "12345", "quote_option": 1, "layer": 2, "layer_rate": 0.25},
     ],
 }
 
@@ -276,7 +276,7 @@ def test_a_workbook_of_cells_holds_each_value_typed_on_its_sheets_in_the_order_f
 ):
     file_name, data = export()
 
-    assert file_name == "Acme Ltd PREVIEW-1.xlsx"
+    assert file_name == "Acme Ltd 12345-1.xlsx"
     book = load_workbook(io.BytesIO(data))
     assert book.sheetnames == ["Slip", "Summary"]
     slip, summary = book["Slip"], book["Summary"]
@@ -297,7 +297,7 @@ def test_a_workbook_of_cells_holds_each_value_typed_on_its_sheets_in_the_order_f
     assert (summary["C2"].value, summary["C2"].number_format) == (1234.5, '"£"#,##0.00')
     assert (summary["C3"].value, summary["C3"].number_format) == (0.055, "#,##0.0%")
     assert summary["A1"].value == "Acme Ltd"
-    assert (summary["A2"].value, summary["A3"].value) == ("PREVIEW", 1)
+    assert (summary["A2"].value, summary["A3"].value) == ("12345", 1)
     assert book.properties.creator == "Haute"
 
 
@@ -789,7 +789,7 @@ def test_a_block_of_a_table_with_a_row_for_each_value_writes_each_value_s_row_in
         **ITEMS_PRICED,
         "perils": [
             {
-                "quote_reference": "PREVIEW",
+                "quote_reference": "12345",
                 "quote_option": 1,
                 "peril": name,
                 "peril_premium": premium,
@@ -1462,7 +1462,7 @@ def test_the_file_name_writes_each_character_a_file_name_cannot_hold_as_an_under
 
     file_name, _ = export(form)
 
-    assert file_name == "Acme_Ltd_ _UK_ _a_b____ PREVIEW-1.xlsx"
+    assert file_name == "Acme_Ltd_ _UK_ _a_b____ 12345-1.xlsx"
 
 
 #: A whole number past what JSON holds exactly, which the wire carries as text.
@@ -1564,7 +1564,7 @@ def test_the_route_answers_the_workbook_named_by_its_file_name_outside_ascii_too
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == XLSX_MEDIA_TYPE
     assert response.headers["content-disposition"] == (
-        "attachment; filename=\"Caf_ PREVIEW-1.xlsx\"; filename*=UTF-8''Caf%C3%A9%20PREVIEW-1.xlsx"
+        "attachment; filename=\"Caf_ 12345-1.xlsx\"; filename*=UTF-8''Caf%C3%A9%2012345-1.xlsx"
     )
     assert load_workbook(io.BytesIO(response.content))["Slip"]["B3"].value == "Café"
 
@@ -1683,7 +1683,7 @@ def test_preview_writes_validation_passed_as_its_checks_come_to_and_no_other_det
     assert response.status_code == 200, response.text
     named = "true" if passed else "false"
     assert response.headers["content-disposition"].startswith(
-        f'attachment; filename="PREVIEW {named}.xlsx"'
+        f'attachment; filename="12345 {named}.xlsx"'
     )
     book = load_workbook(io.BytesIO(response.content))
     text = "Yes" if passed else "No"
@@ -1701,7 +1701,7 @@ def test_preview_writes_validation_passed_as_its_checks_come_to_and_no_other_det
     ]
     assert values_of(book["Details"], "A1:B2") == [
         ["quote_reference", "validation_passed"],
-        ["PREVIEW", text],
+        ["12345", text],
     ]
 
 

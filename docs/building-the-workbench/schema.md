@@ -140,7 +140,7 @@ The schema pane lists nine of them: the reference and option under **Keys**, the
 
 Put the table's columns on the sheets as any other columns, with labels, groups, help and placeholders. The ones your underwriters type can have defaults and rules too. Anything else about a quote, such as its currency or how long the offer stands, goes in a table of your own.
 
-The reference and the columns the app sets take no typing on the sheets, and no rules or default. **quote_name** takes no typing on the sheets either. Preview acts as the app does: none of these takes typing there, and the reference and option show `PREVIEW` and 1.
+The reference and the columns the app sets take no typing on the sheets, and no rules or default. **quote_name** takes no typing on the sheets either. Preview acts as the app does: none of these takes typing there, and the reference and option show `12345` and 1.
 
 The pipeline receives `quote_details` as any other input, whatever the sheets hide, so a rule can read a quote's inception date or whether it is a renewal.
 

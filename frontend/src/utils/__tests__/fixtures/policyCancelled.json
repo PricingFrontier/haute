@@ -227,8 +227,8 @@
       "items": [{"row_number": 1, "value": 10.0, "alarmed": false}, {"row_number": 3, "value": 30.0, "alarmed": true}]
     },
     "tables": {
-      "transaction_details": [{"quote_reference": "PREVIEW", "quote_option": 1, "full_term_premium": 100.0, "fee": 0.0}],
-      "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100}]
+      "transaction_details": [{"quote_reference": "12345", "quote_option": 1, "full_term_premium": 100.0, "fee": 0.0}],
+      "pricing": [{"quote_reference": "12345", "quote_option": 1, "premium": 100}]
     },
     "charge": {
       "kind": "quote",

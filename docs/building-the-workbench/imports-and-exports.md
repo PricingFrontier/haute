@@ -129,7 +129,7 @@ Each cell of the workbook holds the field's value as the workbench's sheets hold
 - A whole number too long for Excel to hold exactly (over 9,007,199,254,740,992) is written as its digits, as text, so none is lost.
 - A field that holds nothing leaves its cell empty, or writes its **When empty** text, as text. A 0 is a value, so it is written as 0.
 - In the underwriter app, the `quote_details` columns the app sets ([Quote details](schema.md#quote-details)) hold what the saved quote holds: its **stage**, its **assignee**, whether it passed its checks, and the rest.
-- In Preview the sample is not a saved quote, so the columns the app sets are empty, and a True/false one with a **True/False** text writes its False text. The exceptions are the quote's reference and option, which are `PREVIEW` and 1, and **validation_passed**, which is written as its box shows on the sheet.
+- In Preview the sample is not a saved quote, so the columns the app sets are empty, and a True/false one with a **True/False** text writes its False text. The exceptions are the quote's reference and option, which are `12345` and 1, and **validation_passed**, which is written as its box shows on the sheet.
 
 ### Whole tables
 

@@ -126,7 +126,7 @@ function useSteadyVisibility(next: SheetVisibility): SheetVisibility {
 }
 
 /** The reference and the option the server prices a sample under, whatever it holds (`STAND_IN_REFERENCE` and `STAND_IN_OPTION` in `src/haute/_workbench_input.py`). */
-const STAND_IN_REFERENCE = "PREVIEW"
+const STAND_IN_REFERENCE = "12345"
 const STAND_IN_OPTION = "1"
 
 /** `rows` with quote_details' identity as `form`'s sample is priced under it, the reference under the form's name for it, and in `transaction_details` what change it is priced as, `quote` for a cell left empty. */

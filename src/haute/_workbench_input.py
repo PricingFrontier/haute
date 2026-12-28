@@ -52,7 +52,7 @@ from haute._workbench_transaction import CHARGE_NAMES, TRANSACTION_NAME
 #: The identity a quote that is not one of the app's is priced under: the sample in the
 #: editor, Preview and generated code, the quote of nulls deploy's dry run reads, and the
 #: one quote of an app without a quote store. A quote's identity is never blank.
-STAND_IN_REFERENCE = "PREVIEW"
+STAND_IN_REFERENCE = "12345"
 STAND_IN_OPTION = 1
 
 

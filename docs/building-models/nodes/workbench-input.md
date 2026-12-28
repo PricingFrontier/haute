@@ -108,7 +108,7 @@ A live request prices a new quote, and needn't hold `transaction_details`. One t
     - A request without them, or giving them in another table, is refused, and the message names the spot ("quote_details.quote_reference is None: the request names the quote's reference, a text").
     - A request with no `quote_details` at all is told what to add.
     - A request may leave out the other columns of `quote_details`, and they are then null. That includes the ones the underwriter app sets: its stage and who made and last changed the quote.
-- **In the sample.** The sample is read as quote `PREVIEW`, option 1.
+- **In the sample.** The sample is read as quote `12345`, option 1.
 
 To join the tables, see [Joining the schema's tables](../../building-the-workbench/schema.md#joining-the-schemas-tables).
 
@@ -133,7 +133,7 @@ A quote and its rating tables are small, so pricing one gains nothing from writi
 
     A sidecar holding `tables` or `sample`, as one an earlier Haute wrote holds copies of them, is refused naming them ("workbenchInput config contains the removed tables and sample fields."); open the pipeline in the editor and repair the node, or delete the two keys.
 
-    The pipeline reads a request, and its previews and `run()` the sample, into one dataframe per table. `haute deploy` and `haute app build` read the workbench's files once and carry the tables in what they build, never the sample. Deploying takes the request's shape from the tables too, so it needs no sample file, and never reads `sample`: it checks the pipeline on one quote with nothing filled in, one row of nulls per table under the reference `PREVIEW` and option 1, so a node that can't take a null stops the deploy as it stops a preview of a table with no values. A served request is read from the records as they were sent, so a value that doesn't fit answers the request with a 422 naming it, and a quote may leave a table out.
+    The pipeline reads a request, and its previews and `run()` the sample, into one dataframe per table. `haute deploy` and `haute app build` read the workbench's files once and carry the tables in what they build, never the sample. Deploying takes the request's shape from the tables too, so it needs no sample file, and never reads `sample`: it checks the pipeline on one quote with nothing filled in, one row of nulls per table under the reference `12345` and option 1, so a node that can't take a null stops the deploy as it stops a preview of a table with no values. A served request is read from the records as they were sent, so a value that doesn't fit answers the request with a 422 naming it, and a quote may leave a table out.
 
     <!-- config-keys:start -->
 
