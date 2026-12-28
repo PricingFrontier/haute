@@ -31,7 +31,7 @@ import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm, transactionTable } from "../../workbench/__tests__/fixtures"
 import NewQuoteWindow from "../NewQuoteWindow"
 import PolicyPage from "../PolicyPage"
-import { draftKey, QUOTES_RECHECK_MS, writeDraft } from "../quoteValues"
+import { draftKey, fullTime, QUOTES_RECHECK_MS, writeDraft } from "../quoteValues"
 import { navigate, routeOf, setLeaveGuard } from "../route"
 import useAppStore from "../useAppStore"
 import useNewQuoteStore from "../useNewQuoteStore"
@@ -157,7 +157,7 @@ describe("PolicyPage", () => {
     expect(tables()).toEqual([["Term 1", 4]])
   })
 
-  it("shows each step of an entry's life in a row above it, with its premiums and what each differs by", async () => {
+  it("shows each step of an option's life in a row above it and a change in one row, with its premiums and what each differs by", async () => {
     const jo = { by: "jo@example.com" }
     const premiums = (full: number | null, by: number | null, charged: number | null, own: number | null) => ({ full_term_premium: full, full_term_difference: by, premium_charged: charged, charged_difference: own })
     const policy = policyOf([{ ...BOUND, current_option: 2 }, changeQuote({ option: 2, stage: "actioned", current_option: 2 }), changeQuote({ option: 3, stage: "quote", current_option: 2 }, "cancellation")])
@@ -190,12 +190,35 @@ describe("PolicyPage", () => {
     expect(past[2]).toHaveTextContent(/jo@example.com$/)
     expect(past[3]).toHaveTextContent(/You$/)
     expect(cells("ABC-1/1").slice(2, 6)).toEqual(["BoundAmended", dayText("2026-01-01"), "10,500.00", "10,500.00"])
-    // A change says what the policy's premium comes to with it, over what it charges itself.
-    expect(said(screen.getByTestId("step-ABC-1/2")).slice(1, 6)).toEqual(["MTA", "QuoteAction undone: Wrong day", "", "12,000.00+1,500.00", "11,250.00+750.00"])
-    expect(cells("ABC-1/2").slice(4, 6)).toEqual(["12,000.00+1,500.00", "11,250.00+750.00"])
+    // A change says what the policy's premium comes to with it, over what it charges itself, in one row: Actioned, and not the Quote it was.
+    expect(cells("ABC-1/2").slice(1, 6)).toEqual(["MTA", "Actioned", dayText("2026-08-08"), "12,000.00+1,500.00", "11,250.00+750.00"])
     expect(cells("ABC-1/3").slice(4, 6)).toEqual(["", "5,625.50-5,624.50"])
     // An entry's steps are read down to it, the oldest first.
-    expect(screen.getAllByTestId(/^(step|entry)-/).map((each) => each.getAttribute("data-testid"))).toEqual([...Array<string>(5).fill("step-ABC-1/1"), "entry-ABC-1/1", "step-ABC-1/2", "entry-ABC-1/2", "entry-ABC-1/3"])
+    expect(screen.getAllByTestId(/^(step|entry)-/).map((each) => each.getAttribute("data-testid"))).toEqual([...Array<string>(5).fill("step-ABC-1/1"), "entry-ABC-1/1", "entry-ABC-1/2", "entry-ABC-1/3"])
+  })
+
+  it("dates each row to the minute, with who did it, a change's by its latest step", async () => {
+    const [made, finalised, actioned] = ["2026-10-12T09:05:00+00:00", "2026-10-13T14:30:00+00:00", "2026-11-02T16:45:00+00:00"]
+    const policy = policyOf([option({ stage: "final" }), changeQuote({ option: 2, stage: "actioned" })])
+    const steps = [
+      [step("draft", { at: made }), step("final", { action: "finalised", at: finalised })],
+      [step("quote", { at: made }), step("actioned", { action: "actioned", at: actioned, by: "jo@example.com" })],
+    ]
+    await show({ ...policy, entries: policy.entries.map((entry, place) => ({ ...entry, steps: steps[place] })) })
+
+    // Its buttons are the cell after it.
+    const when = (shown: HTMLElement) => said(shown).at(-2)
+    expect(when(screen.getByTestId("step-ABC-1/1"))).toBe(`${fullTime(made)}You`)
+    expect(when(row("ABC-1/1"))).toBe(`${fullTime(finalised)}You`)
+    expect(when(row("ABC-1/2"))).toBe(`${fullTime(actioned)}jo@example.com`)
+  })
+
+  it("says why a change was undone in its one row, while it is at quote again", async () => {
+    const policy = policyOf([BOUND, changeQuote({ option: 2, stage: "quote" })])
+    const steps = [[step("bound", { action: "bound" })], [step("quote"), step("actioned", { action: "actioned" }), step("quote", { action: "undone", reason: "Wrong day" })]]
+    await show({ ...policy, entries: policy.entries.map((entry, place) => ({ ...entry, steps: steps[place] })) })
+    expect(screen.queryByTestId("step-ABC-1/2")).toBeNull()
+    expect(cells("ABC-1/2").slice(1, 3)).toEqual(["MTA", "QuoteAction undone: Wrong day"])
   })
 
   it("moves an entry to the archive's screen as it is archived and back as it is restored, opening on the archive where all are", async () => {

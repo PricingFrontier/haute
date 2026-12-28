@@ -440,7 +440,7 @@ export const STATUS_LABEL: Record<WorkbenchAppPolicyRow["status"], string> = {
 
 // ── Time ─────────────────────────────────────────────────────────────────
 
-/** A moment in full, for a title on hover. */
+/** A moment in full, its date and its time of day. */
 export const fullTime = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 
 // ── Values kept in the browser ───────────────────────────────────────────

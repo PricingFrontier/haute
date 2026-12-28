@@ -1,8 +1,8 @@
 /**
  * The policy's page (specs/workbench): everything under one reference. Its head says who it is
  * for and where it stands; beneath, a table for each term, newest first, under its dates, of its
- * entries, each a row for every step of its life with the premium at it. The last is the entry as
- * it stands, with Copy link and Read and, for one who may change quotes, Archive, Edit and
+ * entries, an option a row for every step of its life with the premium at it and a change one row
+ * alone. The last is the entry as it stands, with Copy link and Read and, for one who may change quotes, Archive, Edit and
  * Actions, a menu of what is done to the entry, each off saying why while the entry does not take
  * it (`quoteActions`). What is archived is on a screen of its own, opened from the head.
  */
@@ -195,7 +195,7 @@ function useDerive(quote: WorkbenchAppPolicyQuote) {
 /** A column's title, wrapped in its fixed width: the form names the option, the dates and the amounts, at any length. */
 const HEAD = "h-7 px-2 py-1 font-semibold wrap-anywhere"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [80, 120, null, 92, 112, 112, 86, 90, 84, 285] as const
+const WIDTHS = [68, 108, null, 92, 112, 112, 86, 90, 154, 285] as const
 /** The premiums a step shows, as `transaction_details` names them, each with what it differs by. */
 const PREMIUMS = [
   [FULL_TERM_PREMIUM, "full_term_difference"],
@@ -233,7 +233,7 @@ function Term({ term, policy, entries }: { term: number; policy: WorkbenchAppPol
         {renewals("Renewed from", from)}
         {renewals("Renewed to", to)}
       </div>
-      <table className="w-full min-w-[1210px] table-fixed border-collapse text-[13px]" aria-label={`Term ${term}`}>
+      <table className="w-full min-w-[1232px] table-fixed border-collapse text-[13px]" aria-label={`Term ${term}`}>
         <colgroup>
           {WIDTHS.map((width, column) => (
             <col key={column} style={width === null ? undefined : { width }} />
@@ -319,12 +319,12 @@ function PremiumCells({ step }: { step: WorkbenchAppPolicyStep }) {
   })
 }
 
-/** When `step` was done, and by whom. */
+/** The date and time `step` was done, and by whom. */
 function WhenCell({ step }: { step: WorkbenchAppPolicyStep }) {
   const principal = useAppStore((s) => s.release?.principal ?? "")
   return (
-    <td className="px-2 whitespace-nowrap" style={MUTED} title={`${fullTime(step.at)} by ${step.by}`}>
-      {relativeTime(new Date(step.at))}
+    <td className="px-2" style={MUTED} title={`${relativeTime(new Date(step.at))} by ${step.by}`}>
+      {fullTime(step.at)}
       <div className="truncate text-[11px]">{step.by === principal ? "You" : step.by}</div>
     </td>
   )
@@ -333,7 +333,7 @@ function WhenCell({ step }: { step: WorkbenchAppPolicyStep }) {
 /** An Undo pressed on what said an entry was archived, which outlives the page it was archived on, so what came of it is said there too. */
 const undone = requestKind()
 
-/** An entry's rows: one for each step it has moved on from, and the entry as it stands, with what is done to it as a whole. */
+/** An entry's rows: one for each step an option has moved on from, and the entry as it stands, with what is done to it as a whole. */
 function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: WorkbenchAppPolicyResponse }) {
   const form = useAppStore((s) => s.form)
   const principal = useAppStore((s) => s.release?.principal ?? "")
@@ -408,13 +408,15 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
     { label: "Undo action", icon: Undo2, ...step("undo action", () => void ask("undo"), undoWhy, "Take it back to quote, giving a reason") },
   ]
   const now = entry.steps[entry.steps.length - 1]
+  // A change goes from Quote to Actioned alone, so it is one row, as it stands.
+  const past = quoteKind(entry) === "quote" ? entry.steps.slice(0, -1) : []
   const current = entry.option === entry.current_option
   // One that had the reference before can be for another insured than the head names.
   const title = titleOf(entry)
   const other = entry.archived && title !== titleOf(leadingOf(policy)) ? title : ""
   return (
     <>
-      {entry.steps.slice(0, -1).map((was, place) => (
+      {past.map((was, place) => (
         <tr key={place} data-testid={`step-${label}`} className={ROW} style={MUTED}>
           <td className="px-2 font-mono">{entry.option}</td>
           <KindCell entry={entry} />

@@ -40,14 +40,16 @@ To find a policy:
 
 A policy's page shows everything under one reference, before it is bound and after. At the top are its reference, its status, and its insured and broker. Beneath is a table for each term, the newest first, headed by the term's dates. It lists the term's options, MTAs and cancellations in the order they were made.
 
-Each one has a row for every step it has been through, such as **Draft**, **Final** and **Bound**, so you can follow its history down the page. The last of its rows is how it stands now, with its buttons. The fainter rows above it are how it stood before.
+Each option has a row for every step it has been through, such as **Draft**, **Final** and **Bound**, so you can follow its history down the page. The last of its rows is how it stands now, with its buttons. The fainter rows above it are how it stood before.
+
+An MTA or a cancellation has one row, which goes from **Quote** to **Actioned**. When it was made, actioned or undone is in its own **History**.
 
 Every row shows:
 
 - its option number, and its transaction type: **Quote**, **MTA** or **Cancellation**;
 - its stage. If it was reopened, amended, undone or closed, that and the reason are beside it;
 - its [full-term premium and premium charged](#premiums-at-each-step);
-- when the step was taken, and by whom. While it is still being worked on, that is its last save.
+- the date and time the step was taken, in your browser's language and time zone, and by whom. While it is still being worked on, that is its last save.
 
 The last row also shows:
 

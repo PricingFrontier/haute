@@ -3005,7 +3005,9 @@ Out of scope:
   option's inception), its full-term premium and its premium charged, under Validation **Pass** in green where its `validation_passed` is true and,
   where it is false, how many checks it fails in red, "1 Fail" or "2 Fails" (neither for one whose
   row holds none), who it is with, and
-  when and by whom the step that left it there was made. Above it, fainter, is a row for each step
+  the date and time the step that left it there was made, written as the browser's language writes
+  them (28 Dec 2026, 22:58 or Dec 28, 2026, 10:58 PM) and in its time zone, with who made it beneath
+  and how long ago on pointing at it. Above an option's, fainter, is a row for each step
   it has moved on from (An entry's steps, below). The term's current version, its bound quote or the change actioned last, has a
   border in the accent blue; a term with nothing bound has none. Each entry shows, a little apart, Copy link and Archive, or Restore once
   archived, each an icon, then Read, Edit, a filled button in the accent blue, and Actions, a
@@ -3030,9 +3032,11 @@ Out of scope:
   Quotes returns to the list as it was last shown. Loading shows placeholder rows, a failure
   says why with Retry, a refusal of the quote store asked again as the list's is, and a
   reference the app keeps nothing under says so.
-- **An entry's steps.** An entry of a policy has a row on its page for each step of its life, the
-  oldest first: made, marked final, reopened, bound, actioned, undone, amended, declined and marked
-  not taken up. The last is the entry as it stands. Whatever else is done to it, as assigning it or archiving it, begins no row, and a
+- **An entry's steps.** An option of a policy has a row on its page for each step of its life, the
+  oldest first: made, marked final, reopened, bound, undone, amended, declined and marked
+  not taken up. The last is the option as it stands. An MTA or a cancellation has one row, as it
+  stands, which says Quote and then Actioned (decided 2026-12-28), and once undone Quote again with
+  the reason; its History has each step it took. Whatever else is done to it, as assigning it or archiving it, begins no row, and a
   save writes over the one it finds, which says when it was last saved and by whom. Each row says
   the stage the step left the entry at and, where that doesn't, what was done, "Reopened",
   "Amended", "Bind undone" or "Action undone", with any reason given; when, and by whom; and what the
