@@ -159,7 +159,6 @@ export function policyRow(overrides: Partial<WorkbenchAppPolicyRow> = {}): Workb
     inception_date: null,
     term: 1,
     status: "draft",
-    cancelled_from: null,
     cancelled_from_inception: false,
     renews_on: null,
     archived: false,

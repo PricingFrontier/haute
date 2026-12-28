@@ -126,7 +126,7 @@ describe("PolicyPage", () => {
     const mta = changeQuote({ option: 3, stage: "actioned", current_option: 3 })
     const stale = changeQuote({ option: 4, current_option: 3, out_of_date: "ABC-1/3 was actioned since" })
     const renewal = option({ option: 5, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 3, archived: true }, { inception_date: "2027-01-01", expiry_date: null })
-    const policy = policyOf([{ ...BOUND, current_option: 3 }, other, mta, stale, renewal], { status: "bound", leads: 3, cancelled_from: null, renews_on: null })
+    const policy = policyOf([{ ...BOUND, current_option: 3 }, other, mta, stale, renewal], { status: "bound", leads: 3, renews_on: null })
     await show({ ...policy, entries: policy.entries.map((entry) => (entry.option === 3 ? { ...entry, details: { ...entry.details, insured: "Acme", broker: "Marsh" } } : entry)) })
 
     expect(fetchAppPolicy).toHaveBeenCalledWith("ABC-1")
@@ -301,7 +301,7 @@ describe("PolicyPage", () => {
     expect(screen.getByTestId("term-1")).not.toHaveTextContent("Cancelled from inception")
     quoted.unmount()
 
-    await show(policyOf([{ ...BOUND, current_option: 2 }, cancelling("actioned")], { status: "cancelled", cancelled_from: "2026-01-01", cancelled_from_inception: true, leads: 2 }))
+    await show(policyOf([{ ...BOUND, current_option: 2 }, cancelling("actioned")], { status: "cancelled", cancelled_from_inception: true, leads: 2 }))
     expect(within(screen.getByTestId("term-1")).getByText("Cancelled from inception")).toBeInTheDocument()
     expect(screen.getByTestId("status-cancelled")).toHaveTextContent("Cancelled from inception")
   })

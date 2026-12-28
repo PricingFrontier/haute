@@ -20,7 +20,7 @@ Each row shows:
 - the reference;
 - its quote name (or its insured when it has no name, or its reference and option when it has neither);
 - its insured, broker and inception date, under the labels the sheets give them;
-- its status. A policy shows as **Cancelled** once its cancellation is actioned, one that never began as **Cancelled from inception**, and a [renewal](#renewing-a-policy) bound for the next term as **Renewed from 1 Jan 2027**. One with everything in it archived shows as **Archived** instead;
+- its status. A policy shows as **Cancelled** as soon as its cancellation is actioned, one that never began as **Cancelled from inception**, and a [renewal](#renewing-a-policy) bound for the next term as **Renewed from 1 Jan 2027**. One with everything in it archived shows as **Archived** instead;
 - under **In progress**, each quote, MTA and cancellation still to be finished, and who it is with (**Option 2 · You**, or **MTA, option 3 · You**). One in another term than the row's says which (**Term 2, Option 4 · You**);
 - under **Saved**, the date and time anything in it was last saved, in your browser's language and time zone, and by whom.
 

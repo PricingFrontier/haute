@@ -257,7 +257,6 @@ def policy_model(row: PolicyRow) -> WorkbenchAppPolicyRow:
         inception_date=_iso(row.inception_date),
         term=row.term,
         status=row.status,
-        cancelled_from=_iso(row.cancelled_from),
         cancelled_from_inception=row.cancelled_from_inception,
         renews_on=_iso(row.renews_on),
         archived=row.archived,

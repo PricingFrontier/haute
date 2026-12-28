@@ -30505,18 +30505,6 @@
           "default": null,
           "title": "Broker"
         },
-        "cancelled_from": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Cancelled From"
-        },
         "cancelled_from_inception": {
           "default": false,
           "title": "Cancelled From Inception",
@@ -30628,7 +30616,6 @@
         "inception_date",
         "term",
         "status",
-        "cancelled_from",
         "cancelled_from_inception",
         "renews_on",
         "archived",
@@ -30662,18 +30649,6 @@
           ],
           "default": null,
           "title": "Broker"
-        },
-        "cancelled_from": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Cancelled From"
         },
         "cancelled_from_inception": {
           "default": false,
@@ -30768,7 +30743,6 @@
         "inception_date",
         "term",
         "status",
-        "cancelled_from",
         "cancelled_from_inception",
         "renews_on",
         "archived",

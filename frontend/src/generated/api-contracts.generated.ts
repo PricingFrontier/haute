@@ -6893,7 +6893,6 @@ export interface WorkbenchAppPoliciesResponse {
 export interface WorkbenchAppPolicyRow {
   archived: boolean;
   broker: string | null;
-  cancelled_from: string | null;
   cancelled_from_inception: boolean;
   in_progress: WorkbenchAppPolicyEntry[];
   inception_date: string | null;
@@ -6924,7 +6923,6 @@ export interface WorkbenchAppPolicyEntry {
 export interface WorkbenchAppPolicyResponse {
   archived: boolean;
   broker: string | null;
-  cancelled_from: string | null;
   cancelled_from_inception: boolean;
   entries: WorkbenchAppPolicyQuote[];
   in_progress: WorkbenchAppPolicyEntry[];

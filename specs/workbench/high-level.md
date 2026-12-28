@@ -2966,8 +2966,8 @@ Out of scope:
   as its other dates are.
 
   *Its status* is the leading entry's: Draft, Final, Bound, Declined or Not taken up, a policy
-  an MTA has changed being Bound; and, once a cancellation is actioned, Cancelled,
-  with no day (decided 2026-12-28), though counted as Bound until the day it takes effect. "Renewed from 1 Jan 2027"
+  an MTA has changed being Bound; and, from when a cancellation is actioned, Cancelled,
+  with no day, whether or not the day it takes effect has come (decided 2026-12-28). "Renewed from 1 Jan 2027"
   stands beside it where the next term is bound.
 
   *In progress* is each entry someone may still act on: an option at draft or final of a
@@ -5096,9 +5096,8 @@ no typing, so the two never disagree. Unticked, the date is emptied to be typed.
 - **Its fees.** Ticking it also ticks `refund_fees` and empties the cancellation's `fee`, and
   unticking it undoes both, putting the fee's default back. Each happens once, as the box is pressed, and
   can be changed after.
-- **The term** reads **Cancelled from inception** as soon as it is actioned, even where its
-  inception is still to come, and is in force on no day. So does the policy in the Quotes list where
-  that term is the one it is listed by, counted under Cancelled. No other term changes: with next
+- **The term** reads **Cancelled from inception** once it is actioned, and is in force on no day. So does
+  the policy in the Quotes list where that term is the one it is listed by. No other term changes: with next
   year's renewal cancelled from inception, this year's cover still reads Bound, and no longer says it
   is renewed.
 - **The next term** can begin from the inception date, as from any cancellation's date.

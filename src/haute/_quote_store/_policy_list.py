@@ -2,7 +2,7 @@
 its status, what is in progress under it and when any of its entries was last saved, and by whom.
 
 All of it is worked out in the database from ``quote_details`` alone, since nothing writes a row on
-the day a renewal begins or a cancellation takes effect. Each statement reads the table once and
+the day a renewal begins. Each statement reads the table once and
 joins it to nothing: a SQL Server whose reads lock would otherwise hold one entry's row while it
 waited for another's, and a write of the reference wait the other way round. So a page is two, the
 first choosing its references with its counts, and holds only while the second finds them as it did.
@@ -91,9 +91,7 @@ class PolicyRow:
     #: The term it stands in, its leading entry's.
     term: int
     status: PolicyStatus
-    #: The day its cancellation takes effect on, come or to come; None while none is actioned.
-    cancelled_from: date | None
-    #: That cancellation is from inception: its term was never in force, come or to come.
+    #: Its cancellation is from inception: its term was never in force, come or to come.
     cancelled_from_inception: bool
     #: The day its next term, bound and not cancelled from inception, begins; None while there
     #: is none.
@@ -158,7 +156,6 @@ def _entries(
             held.quote_version.label("version"),
             *(held[name] for name in _SEARCHED),
             held.inception_date,
-            held.change_date.label("effective_date"),
             case((held.change_from_inception == true(), 1), else_=0).label("from_inception"),
             held.source_option,
             func.coalesce(held.content_version, 0).label("contents"),
@@ -210,12 +207,8 @@ def _entries(
             ),
         ),
     )
-    cancelled = and_(
-        two.stage == "actioned",
-        two.kind == "cancellation",
-        # From inception it was never in force, whether or not that day has come.
-        or_(two.effective_date <= today, two.from_inception == 1),
-    )
+    # From when it is actioned, whether or not the day it takes effect has come.
+    cancelled = and_(two.stage == "actioned", two.kind == "cancellation")
     return select(
         *two,
         case((acted_on, 1), else_=0).label("open"),
@@ -359,7 +352,6 @@ def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
         inception_date=leading.inception_date,
         term=int(leading.term),
         status=leading.status,
-        cancelled_from=leading.effective_date if cancels else None,
         cancelled_from_inception=cancels and bool(leading.from_inception),
         renews_on=min(later, key=lambda e: e.term).inception_date if later else None,
         archived=bool(leading.archived),

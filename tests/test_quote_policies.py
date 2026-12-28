@@ -1109,19 +1109,19 @@ def test_a_policy_is_led_by_the_term_the_day_is_in_at_the_version_it_stands_at(
         return (
             policy.leads,
             policy.row.status,
-            policy.row.cancelled_from,
             policy.row.renews_on,
         )
 
-    begins, cancels = date(2028, 2, 1), date(2028, 10, 1)
+    begins = date(2028, 2, 1)
     # Before it begins its first term leads all the same, at the version it stands at.
-    assert standing("2026-12-31") == (2, "bound", None, begins)
-    assert standing("2027-01-01") == (2, "bound", None, begins)
-    assert standing("2027-12-31") == (2, "bound", None, begins)
+    assert standing("2026-12-31") == (2, "bound", begins)
+    assert standing("2027-01-01") == (2, "bound", begins)
+    assert standing("2027-12-31") == (2, "bound", begins)
     # Between the two terms the first leads yet.
-    assert standing("2028-01-01") == (2, "bound", None, begins)
-    assert standing("2028-02-01") == (4, "bound", cancels, None)
-    assert standing("2028-10-01") == (4, "cancelled", cancels, None)
+    assert standing("2028-01-01") == (2, "bound", begins)
+    # The second is cancelled from when it leads, before the day that takes effect as on it.
+    assert standing("2028-02-01") == (4, "cancelled", None)
+    assert standing("2028-10-01") == (4, "cancelled", None)
 
 
 def test_the_docs_sql_finds_what_each_policy_was_renewed_as_whichever_option_was_bound(
@@ -1209,13 +1209,13 @@ def test_a_policy_cancelled_and_renewed_since_is_listed_by_the_term_it_is_in(
 
     first, second = date(2027, 1, 1), date(2028, 1, 1)
     # A renewal not bound leaves the policy listed as it was, whatever its dates.
-    assert listed("2027-10-31") == ("bound", first, [3])
+    assert listed("2027-10-31") == ("cancelled", first, [3])
     assert listed("2027-11-01") == ("cancelled", first, [3])
     assert listed("2028-06-01") == ("cancelled", first, [3])
 
     ready = save(book, draft, values=policy_values(**NEXT_YEAR))
     bind(book, book.finalise("A-1", 3, version=ready.version, actor=ANA, release=RELEASE))
-    assert listed("2027-10-31") == ("bound", first, [])
+    assert listed("2027-10-31") == ("cancelled", first, [])
     assert listed("2027-12-31") == ("cancelled", first, [])
     assert listed("2028-01-01") == ("bound", second, [])
     assert done.option == 2
@@ -1252,16 +1252,27 @@ def test_a_policy_cancelled_from_inception_leaves_every_other_term(
     assert standing("2028-06-01") == (4, "bound", False, None)
 
 
-def test_a_policy_cancelled_from_inception_before_it_begins_is_cancelled_at_once(
-    book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "details", [{"cancelled_from_inception": True}, {"effective_date": "2027-11-01"}]
+)
+def test_a_policy_is_cancelled_as_soon_as_its_cancellation_is_actioned(
+    book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch, details: dict[str, Any]
 ) -> None:
-    actioned(book, bound, "cancellation", cancelled_from_inception=True)
-    on(book, monkeypatch, "2026-12-01")
+    def listed() -> tuple[Any, ...]:
+        page = book.policies(actor=ANA, statuses=["cancelled"])
+        rows = [(row.reference, row.status) for row in page.policies]
+        return rows, page.counts["cancelled"], page.counts["bound"]
 
-    row = book.policy("A-1").row
-    counts = book.policies(actor=ANA).counts
-    assert (row.status, row.cancelled_from) == ("cancelled", date(2027, 1, 1))
-    assert (counts["cancelled"], counts["bound"]) == (1, 0)
+    on(book, monkeypatch, "2026-12-01")
+    quoted = change(book, bound, "cancellation", **details)
+    assert listed() == ([], 0, 1)
+
+    done = action(book, quoted)
+    assert listed() == ([("A-1", "cancelled")], 1, 0)
+    assert book.policy("A-1").row.cancelled_from_inception is ("effective_date" not in details)
+
+    undo(book, done)
+    assert listed() == ([], 0, 1)
 
 
 # ── The Quotes page's list ──────────────────────────────────────────────────
@@ -1377,7 +1388,7 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
         live = [entry for entry in entries if not entry["archived"]] or entries
         live = [entry for entry in live if entry["stage"] not in closed] or live
         leads = max(live, key=lambda entry: (entry["saved_at"], entry["quote_option"]))
-    cancels = leads["change_date"] if kind(leads) == "cancellation" else None
+    cancelled = leads["stage"] == "actioned" and kind(leads) == "cancellation"
 
     def void(held: list[dict[str, Any]]) -> bool:
         return kind(held[-1]) == "cancellation" and bool(held[-1]["change_from_inception"])
@@ -1386,7 +1397,6 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
     following = [
         held for each, held in sorted(versions.items()) if each > term(leads) and not void(held)
     ]
-    ended = cancels is not None and (cancels <= TODAY or leads["change_from_inception"])
     named = [leads[column] for column in ("quote_name", "insured") if leads[column]]
     newest = max(entries, key=lambda entry: (entry["saved_at"], entry["quote_option"]))
     return PolicyRow(
@@ -1396,9 +1406,8 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
         broker=leads["broker"],
         inception_date=leads["inception_date"],
         term=term(leads),
-        status="cancelled" if ended else stage,
-        cancelled_from=cancels,
-        cancelled_from_inception=cancels is not None and bool(leads["change_from_inception"]),
+        status="cancelled" if cancelled else stage,
+        cancelled_from_inception=cancelled and bool(leads["change_from_inception"]),
         renews_on=following[0][0]["inception_date"] if following else None,
         archived=leads["archived"],
         in_progress=[

@@ -960,9 +960,7 @@ class WorkbenchAppPolicyRow(BaseModel):
     #: The term it stands in, its leading entry's.
     term: int
     status: WorkbenchAppPolicyStatus
-    #: The day its cancellation takes effect on, come or to come; null while none is actioned.
-    cancelled_from: str | None = None
-    #: That cancellation is from inception: the term was never in force.
+    #: Its cancellation is from inception: the term was never in force.
     cancelled_from_inception: bool = False
     #: The day its next term, bound and not cancelled from inception, begins; null while there
     #: is none.
