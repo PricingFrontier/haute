@@ -1,6 +1,6 @@
 /**
  * The underwriter app's small pieces (specs/workbench), at Haute's density: a quote's stage
- * and a policy's status as a chip, and what change it is, a one-line notice with its actions, the notice of a page drawn for an earlier
+ * and a policy's status as a chip, what change it is, when a thing was done and by whom, a one-line notice with its actions, the notice of a page drawn for an earlier
  * release, a titled part that folds, and a menu behind an icon button.
  */
 import { AlertTriangle, Archive, ArchiveRestore, ChevronDown, ChevronRight, Info, X, type LucideIcon } from "lucide-react"
@@ -9,8 +9,10 @@ import { createPortal } from "react-dom"
 import type { WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
 import { useMenuKeyboard } from "../hooks/useMenuKeyboard"
 import { dayText } from "../utils/isoDate"
+import { relativeTime } from "../utils/relativeTime"
 import { CHANGE_LABEL, quoteKind } from "./quoteActions"
-import { STAGE_LABEL, STATUS_LABEL } from "./quoteValues"
+import { fullTime, STAGE_LABEL, STATUS_LABEL } from "./quoteValues"
+import useAppStore from "./useAppStore"
 
 export const BUTTON = "toolbar-btn inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium disabled:opacity-50"
 /** A row of the quotes' list or of a policy's entries, the two of one height. */
@@ -100,6 +102,18 @@ export function PolicyStatusChip({ policy }: { policy: Pick<WorkbenchAppPolicyRo
         </span>
       )}
     </span>
+  )
+}
+
+/** A row's cell of when something was done `at`, its date and time, and who it was done `by`. */
+export function WhenCell({ at, by }: { at: string; by: string }) {
+  const principal = useAppStore((s) => s.release?.principal ?? "")
+  return (
+    <td className="px-2" style={{ color: "var(--text-secondary)" }} title={`${relativeTime(new Date(at))} by ${by}`}>
+      <div className="text-balance">{fullTime(at)}</div>
+      {/* As wide as the date leaves it, a long name widening no column. */}
+      <div className="w-0 min-w-full truncate text-[11px]">{by === principal ? "You" : by}</div>
+    </td>
   )
 }
 

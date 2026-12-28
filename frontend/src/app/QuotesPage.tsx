@@ -16,11 +16,10 @@ import { inModalDialog, isFormControl } from "../hooks/keyboardTargets"
 import { useRequestKind } from "../hooks/useRequestKind"
 import useToastStore from "../stores/useToastStore"
 import { answer, requestKind, under, type RequestKind } from "../utils/answers"
-import { relativeTime } from "../utils/relativeTime"
 import { archiveAllBlock, entryName } from "./quoteActions"
-import { appErrorMessage, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords, STATUS_LABEL } from "./quoteValues"
+import { appErrorMessage, detailLabel, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords, STATUS_LABEL } from "./quoteValues"
 import { FILTERS, navigate, newQuotePath, policyPath, quotesPath, quotesQueryOf, SHOWN } from "./route"
-import { ArchiveRowButton, BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, PolicyStatusChip, ROW, ROW_FILL_BUTTON } from "./ui"
+import { ArchiveRowButton, BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, PolicyStatusChip, ROW, ROW_FILL_BUTTON, WhenCell } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import useQuoteListStore from "./useQuoteListStore"
@@ -249,7 +248,7 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
                 ))}
                 <th className="h-7 w-20 px-2 font-semibold">Status</th>
                 <th className="h-7 px-2 font-semibold">In progress</th>
-                <th className="h-7 w-24 px-2 font-semibold">Saved</th>
+                <th className="h-7 min-w-[130px] px-2 font-semibold">Saved</th>
                 <th className="h-7 px-2" aria-label="Open" />
               </tr>
             </thead>
@@ -339,9 +338,7 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
                         </span>
                       ))}
                     </td>
-                    <td className="px-2 whitespace-nowrap" style={{ color: "var(--text-secondary)" }} title={fullTime(policy.saved_at)}>
-                      {relativeTime(new Date(policy.saved_at))}
-                    </td>
+                    <WhenCell at={policy.saved_at} by={policy.saved_by} />
                     <td className="px-2">
                       <span className="flex items-center justify-end gap-1.5">
                         {editor && <ArchivePolicy policy={policy} page={page} />}

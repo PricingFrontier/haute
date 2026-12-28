@@ -25,6 +25,7 @@ import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
 import NewQuoteWindow from "../NewQuoteWindow"
 import QuotesPage from "../QuotesPage"
+import { fullTime } from "../quoteValues"
 import { navigate, quotesQueryOf, setLeaveGuard } from "../route"
 import useAppStore from "../useAppStore"
 import useNewQuoteStore from "../useNewQuoteStore"
@@ -84,7 +85,7 @@ describe("QuotesPage", () => {
     const row = await screen.findByTestId("policy-row-Q-000001")
     for (const said of ["Q-000001", "Fleet", "Acme", "Marsh", dayText("2026-11-01"), "Option 2 · You", "MTA, option 3 · jo@example.com", "Term 2, Option 4 · jo@example.com"]) expect(within(row).getByText(said)).toBeInTheDocument()
     expect(within(row).getByTestId("status-final")).toHaveTextContent("Final")
-    expect(within(screen.getByTestId("policy-row-Q-000002")).queryByText(/You|Option/)).toBeNull()
+    expect(within(screen.getByTestId("policy-row-Q-000002")).queryByText(/Option|·/)).toBeNull()
     for (const header of ["Quote reference", "Quote name", "Insured", "Placing broker", "Inception date", "Status", "In progress", "Saved"]) {
       expect(screen.getByRole("columnheader", { name: header })).toBeInTheDocument()
     }
@@ -93,6 +94,19 @@ describe("QuotesPage", () => {
     expect(fetchAppPolicies).toHaveBeenCalledWith(ALL)
     // The search says what it finds as the release's form names it.
     expect(screen.getByLabelText("Search quotes")).toHaveAttribute("placeholder", "Search quote reference, name… ( / )")
+  })
+
+  it("dates when each was last saved to the minute, with who saved it", async () => {
+    const [mine, theirs] = ["2026-10-13T14:30:00+00:00", "2026-11-02T16:45:00+00:00"]
+    vi.mocked(fetchAppPolicies).mockResolvedValue(
+      page([policyRow({ saved_at: mine, in_progress: [] }), policyRow({ reference: "Q-000002", saved_at: theirs, saved_by: "jo@example.com", in_progress: [] })]),
+    )
+    show()
+
+    // Its buttons are the cell after it.
+    const saved = async (reference: string) => [...(await screen.findByTestId(`policy-row-${reference}`)).querySelectorAll("td")].at(-2)?.textContent
+    expect(await saved("Q-000001")).toBe(`${fullTime(mine)}You`)
+    expect(await saved("Q-000002")).toBe(`${fullTime(theirs)}jo@example.com`)
   })
 
   it("says from when a policy is cancelled until it is, and from when it is renewed", async () => {

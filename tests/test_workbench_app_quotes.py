@@ -947,6 +947,7 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
         **{"inception_date": "2026-11-01", "status": "draft", "archived": False},
         **{"cancelled_from": None, "renews_on": None, "saved_at": mine["saved_at"], "term": 1},
         **{"cancelled_from_inception": False, "version": mine["version"]},
+        "saved_by": "ana@example.com",
         "in_progress": [
             {
                 **{"option": 1, "term": 1, "kind": "quote", "stage": "draft"},

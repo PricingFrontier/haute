@@ -165,6 +165,7 @@ export function policyRow(overrides: Partial<WorkbenchAppPolicyRow> = {}): Workb
     archived: false,
     in_progress: [{ option: 1, term: 1, kind: "quote", stage: "draft", assignee: "ana@example.com" }],
     saved_at: "2026-10-12T09:00:00+00:00",
+    saved_by: "ana@example.com",
     version: 9,
     ...overrides,
   }

@@ -950,7 +950,7 @@ class WorkbenchAppPolicyEntry(BaseModel):
 
 class WorkbenchAppPolicyRow(BaseModel):
     """A reference as the Quotes page lists it: what its leading entry holds, where it stands,
-    what is in progress under it, and when any entry of it was last saved."""
+    what is in progress under it, and when any entry of it was last saved, and by whom."""
 
     reference: str
     title: str
@@ -971,6 +971,7 @@ class WorkbenchAppPolicyRow(BaseModel):
     archived: bool = False
     in_progress: list[WorkbenchAppPolicyEntry]
     saved_at: str
+    saved_by: str
     #: Moves with every change of anything under it: what archiving it whole names, so that it
     #: archives what is listed.
     version: int

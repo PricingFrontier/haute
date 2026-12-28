@@ -1,5 +1,5 @@
 """The Quotes page's list (specs/workbench): each reference once, by the entry that leads it, with
-its status, what is in progress under it and when any of its entries was last saved.
+its status, what is in progress under it and when any of its entries was last saved, and by whom.
 
 All of it is worked out in the database from ``quote_details`` alone, since nothing writes a row on
 the day a renewal begins or a cancellation takes effect. Each statement reads the table once and
@@ -101,7 +101,9 @@ class PolicyRow:
     #: Every entry is archived.
     archived: bool
     in_progress: list[PolicyEntry]
+    #: When any entry of it was last saved, and by whom.
     saved_at: datetime
+    saved_by: str
     #: What the versions of its entries, archived ones too, come to: every change of one moves its
     #: own on and one made adds its own, so nothing under it is as it was where this has moved.
     version: int
@@ -152,6 +154,7 @@ def _entries(
             held.archived,
             held.assignee,
             held.saved_at,
+            held.saved_by,
             held.quote_version.label("version"),
             *(held[name] for name in _SEARCHED),
             held.inception_date,
@@ -347,6 +350,7 @@ def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
     later = [
         e for e in entries if e.stage == "bound" and e.term > leading.term and e.term not in void
     ]
+    newest = max(entries, key=lambda e: (e.saved_at, e.option))
     return PolicyRow(
         reference=leading.reference,
         title=entry_title(leading._mapping, f"{leading.reference}/{leading.option}"),
@@ -364,7 +368,8 @@ def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
             for e in entries
             if e.open == 1
         ],
-        saved_at=max(entry.saved_at for entry in entries),
+        saved_at=newest.saved_at,
+        saved_by=newest.saved_by,
         version=sum(int(entry.version) for entry in entries),
     )
 

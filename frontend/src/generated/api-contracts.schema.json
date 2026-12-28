@@ -30591,6 +30591,10 @@
           "title": "Saved At",
           "type": "string"
         },
+        "saved_by": {
+          "title": "Saved By",
+          "type": "string"
+        },
         "status": {
           "enum": [
             "draft",
@@ -30630,6 +30634,7 @@
         "archived",
         "in_progress",
         "saved_at",
+        "saved_by",
         "version",
         "entries",
         "leads",
@@ -30639,7 +30644,7 @@
       "type": "object"
     },
     "WorkbenchAppPolicyRow": {
-      "description": "A reference as the Quotes page lists it: what its leading entry holds, where it stands,\nwhat is in progress under it, and when any entry of it was last saved.",
+      "description": "A reference as the Quotes page lists it: what its leading entry holds, where it stands,\nwhat is in progress under it, and when any entry of it was last saved, and by whom.",
       "properties": {
         "archived": {
           "default": false,
@@ -30726,6 +30731,10 @@
           "title": "Saved At",
           "type": "string"
         },
+        "saved_by": {
+          "title": "Saved By",
+          "type": "string"
+        },
         "status": {
           "enum": [
             "draft",
@@ -30765,6 +30774,7 @@
         "archived",
         "in_progress",
         "saved_at",
+        "saved_by",
         "version"
       ],
       "title": "WorkbenchAppPolicyRow",

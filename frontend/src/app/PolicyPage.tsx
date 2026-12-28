@@ -18,15 +18,14 @@ import { answer, requestKind, under } from "../utils/answers"
 import { columnOf, valueText } from "../utils/changeWords"
 import { dayText } from "../utils/isoDate"
 import { ENTRY_DETAILS, fromInception, QUOTE_DETAILS, type QuoteDetailName, TRANSACTION_NAME } from "../utils/quoteIdentity"
-import { relativeTime } from "../utils/relativeTime"
 import { FULL_TERM_PREMIUM, PREMIUM_CHARGED } from "../utils/transactionDetails"
 import { readableName } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
 import { archiveBlock, bindBlock, CHANGE_LABEL, amendBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, restoreBlock, savedBlock, stageBlock, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
-import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, STAGE_LABEL, writeSuperseded } from "./quoteValues"
+import { appErrorMessage, detailLabel, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, STAGE_LABEL, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
-import { ArchiveRowButton, BUTTON, FILL_STYLE, FROM_INCEPTION, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, ROW_ICON_BUTTON, StageChip, type MenuItem } from "./ui"
+import { ArchiveRowButton, BUTTON, FILL_STYLE, FROM_INCEPTION, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, ROW_ICON_BUTTON, StageChip, WhenCell, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import { editQuote, openDraftKey } from "./useOpenQuoteStore"
@@ -314,17 +313,6 @@ function PremiumCells({ entry, step }: { entry: WorkbenchAppPolicyQuote; step: W
   )
 }
 
-/** The date and time `step` was done, and by whom. */
-function WhenCell({ step }: { step: WorkbenchAppPolicyStep }) {
-  const principal = useAppStore((s) => s.release?.principal ?? "")
-  return (
-    <td className="px-2" style={MUTED} title={`${relativeTime(new Date(step.at))} by ${step.by}`}>
-      <div className="text-balance">{fullTime(step.at)}</div>
-      <div className="truncate text-[11px]">{step.by === principal ? "You" : step.by}</div>
-    </td>
-  )
-}
-
 /** An Undo pressed on what said an entry was archived, which outlives the page it was archived on, so what came of it is said there too. */
 const undone = requestKind()
 
@@ -419,7 +407,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
           <td />
           <PremiumCells entry={entry} step={was} />
           <td colSpan={2} />
-          <WhenCell step={was} />
+          <WhenCell at={was.at} by={was.by} />
           <td />
         </tr>
       ))}
@@ -453,7 +441,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
         <td className="truncate px-2" style={MUTED} title={entry.assignee}>
           {entry.assignee === principal ? "You" : entry.assignee}
         </td>
-        <WhenCell step={now} />
+        <WhenCell at={now.at} by={now.by} />
         <td className="px-2">
           <span className="flex items-center justify-end gap-1.5">
             <button type="button" className={ROW_ICON_BUTTON} onClick={() => void copyLink()} title="Copy link" aria-label={`Copy link to ${label}`}>

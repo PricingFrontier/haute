@@ -1293,6 +1293,7 @@ def _reference(rng: random.Random, name: str) -> Iterator[dict[str, Any]]:
             "assignee": rng.choice([ANA, JO]),
             "saved_at": began + timedelta(minutes=rng.randrange(5000)),
             "quote_version": versions.randrange(1, 9),
+            "saved_by": versions.choice([ANA, JO]),
             "quote_name": rng.choice([None, "Fleet", "Hull "]),
             "insured": rng.choice([None, "Acme", "acme", "Zed", "Éclair"]),
             "broker": rng.choice([None, "Marsh_1"]),
@@ -1387,6 +1388,7 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
     ]
     ended = cancels is not None and (cancels <= TODAY or leads["change_from_inception"])
     named = [leads[column] for column in ("quote_name", "insured") if leads[column]]
+    newest = max(entries, key=lambda entry: (entry["saved_at"], entry["quote_option"]))
     return PolicyRow(
         reference=name,
         title=named[0].strip() if named else f"{name}/{leads['quote_option']}",
@@ -1404,7 +1406,8 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
             for e in entries
             if in_progress(e)
         ],
-        saved_at=max(entry["saved_at"] for entry in entries),
+        saved_at=newest["saved_at"],
+        saved_by=newest["saved_by"],
         version=sum(entry["quote_version"] for entry in entries),
     )
 

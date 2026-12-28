@@ -272,6 +272,7 @@ def policy_model(row: PolicyRow) -> WorkbenchAppPolicyRow:
             for entry in row.in_progress
         ],
         saved_at=row.saved_at.isoformat(),
+        saved_by=row.saved_by,
         version=row.version,
     )
 

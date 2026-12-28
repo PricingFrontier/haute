@@ -6888,7 +6888,7 @@ export interface WorkbenchAppPoliciesResponse {
 }
 /**
  * A reference as the Quotes page lists it: what its leading entry holds, where it stands,
- * what is in progress under it, and when any entry of it was last saved.
+ * what is in progress under it, and when any entry of it was last saved, and by whom.
  */
 export interface WorkbenchAppPolicyRow {
   archived: boolean;
@@ -6901,6 +6901,7 @@ export interface WorkbenchAppPolicyRow {
   reference: string;
   renews_on: string | null;
   saved_at: string;
+  saved_by: string;
   status: 'draft' | 'final' | 'bound' | 'cancelled' | 'declined' | 'not_taken_up';
   term: number;
   title: string;
@@ -6934,6 +6935,7 @@ export interface WorkbenchAppPolicyResponse {
   renewed_to: WorkbenchAppPolicyRenewal[];
   renews_on: string | null;
   saved_at: string;
+  saved_by: string;
   status: 'draft' | 'final' | 'bound' | 'cancelled' | 'declined' | 'not_taken_up';
   term: number;
   title: string;

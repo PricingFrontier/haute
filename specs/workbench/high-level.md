@@ -2940,8 +2940,9 @@ Out of scope:
   name, else its insured, else its reference and option), insured, broker and inception
   date, under their columns' names as the schema names quote_details' columns (its label,
   else its name read as words: Quote reference, Quote name), as the order names them too,
-  the date as a day; its status; what is in progress under it; when any of its entries was
-  last saved, relative, with the time on hover; Archive, an icon; and Open, a filled button in the
+  the date as a day; its status; what is in progress under it; the date and time any of its
+  entries was last saved, with who saved it beneath, as each row of the policy's page has them
+  (decided 2026-12-28); Archive, an icon; and Open, a filled button in the
   accent blue, which opens the policy's page and is the one thing in a row that opens anything.
   Archive puts by every entry under the reference, with Undo, so that the row is under Archived alone.
   It is for a reference at Draft (decided 2026-12-24): off, saying why, while the row's status is
