@@ -158,6 +158,8 @@ The underwriter chooses the rates for each MTA, and sees what it would charge on
 - **Inception**: the rates the policy was sold on.
 - **Effective date**: the rates on the day the MTA takes effect.
 
+The rates chosen also price what the MTA takes off. **Inception** refunds it at what was paid, for cover held since inception. **Effective date** refunds it at that day's rates, which may have moved since the policy was sold. For cover that an earlier MTA added on other rates, type what goes back under **Override**.
+
 The choice reaches your pipeline as **rating_date** in `transaction_details`. It is the inception date on a new quote and a renewal.
 
 - **Look rates up by `rating_date`**, never by today's date. If the pipeline takes no notice of it, both choices charge the same.
@@ -222,7 +224,6 @@ None of these stops the change:
 
 | Warning | Why |
 |---|---|
-| "Anything taken off is refunded at 8 August 2026's rates, which may not be what was paid." | The MTA changes the policy on the effective date's rates, which may have moved since it was sold. **Inception** refunds at the rates the policy was sold on, so at what was paid for cover held since inception. For cover that an earlier MTA added on other rates, type what goes back under **Override** |
 | "This refunds more premium than was charged." | A premium typed over, or cover taken off at dearer rates, gives back more than the policy has paid |
 | "This refunds more in fees than was charged." | A fee typed below 0 gives back more than the policy has paid in fees |
 | "This cancellation charges the customer." | Its fee is more than its refund |

@@ -5153,7 +5153,6 @@ sheet, stands what it charges. An analyst places nothing for it.
 
 | When | Said |
 |---|---|
-| An MTA on the effective date's rates changes or takes off something the policy held, and no premium is typed over | "Anything taken off is refunded at 8 August 2026's rates, which may not be what was paid." |
 | The charge would take what the term was charged of the premium, or of its fees, below 0 | "This refunds more premium than was charged.", or "This refunds more in fees than was charged." |
 | A cancellation's total is above 0 | "This cancellation charges the customer." |
 

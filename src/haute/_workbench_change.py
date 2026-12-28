@@ -57,7 +57,7 @@ from haute._workbench_charge import (
     rounded_amount,
     summed,
 )
-from haute._workbench_checks import day_text, in_period, period_text
+from haute._workbench_checks import in_period, period_text
 from haute._workbench_differences import ChangedInput, changed_inputs, without_blank_rows
 from haute._workbench_form import (
     CHANGE_NAMES,
@@ -735,7 +735,7 @@ def work_out(entry: Entry, priced: Priced, other: OtherRates | None = None) -> W
         term=list(_term(entry)),
         other=other,
         changed=changed,
-        notices=_notices(entry, worked, changed),
+        notices=_notices(entry, worked),
     )
     return Worked(worked, answer)
 
@@ -890,24 +890,12 @@ def _changed(entry: Entry) -> list[ChangedInput]:
     )
 
 
-def _notices(entry: Entry, worked: Charges, changed: list[ChangedInput]) -> list[str]:
+def _notices(entry: Entry, worked: Charges) -> list[str]:
     """What an underwriter is told of a change's charge, none of which stops anything."""
     if entry.version is None:
         return []
     notices: list[str] = []
     premium, fee = worked.premium.charged or 0.0, worked.fee.charged or 0.0
-    if (
-        entry.compared is not None
-        and entry.rates == EFFECTIVE_RATES
-        and entry.override is None
-        and any(each.change != "added" for each in changed)
-        and not isinstance(entry.dates, str)
-    ):
-        # Whether that day's rates differ from those it was sold on is not known here.
-        day = day_text(entry.dates.effective.isoformat())
-        notices.append(
-            f"Anything taken off is refunded at {day}'s rates, which may not be what was paid."
-        )
     so_far = _so_far(entry)
     for charge, paid, what in (
         (premium, so_far.premium, "premium"),

@@ -1266,24 +1266,11 @@ class TestWhatChanged:
 
 
 class TestNotices:
-    def test_what_is_taken_off_at_the_effective_dates_rates_is_said(self) -> None:
-        off = (
-            "Anything taken off is refunded at 8 August 2026's rates, which may not be what was "
-            "paid."
-        )
-        assert worked(mta(FERRY, basis="Effective date")).answer.notices == [off]
-        swapped = mta(FERRY, {**TUG, "vessel": "New tug"}, basis="Effective date")
-        assert worked(swapped).answer.notices == [off]
-        # One worth less, though another worth more leaves something to pay.
-        risen = mta({**FERRY, "worth": 4000}, {**TUG, "worth": 9000}, basis="Effective date")
-        assert (worked(risen).answer.premium.charged or 0) > 0
-        assert worked(risen).answer.notices == [off]
-        assert worked(mta(FERRY)).answer.notices == []
-        # Where something is only added, nothing goes back.
-        assert worked(mta(FERRY, TUG, SECOND_TUG, basis="Effective date")).answer.notices == []
-        # Typed over, what goes back is what the underwriter said, at no day's rates.
-        agreed = mta(FERRY, basis="Effective date", amounts={"premium_override": -1600})
-        assert worked(agreed).answer.notices == []
+    @pytest.mark.parametrize("basis", ["Inception", "Effective date"])
+    def test_an_mta_refunding_no_more_than_was_charged_says_nothing(self, basis: str) -> None:
+        refund = worked(mta(FERRY, basis=basis)).answer
+        assert (refund.premium.charged or 0) < 0
+        assert refund.notices == []
 
     def test_a_refund_of_more_than_was_charged_and_a_cancellation_that_charges_are_said(
         self,
