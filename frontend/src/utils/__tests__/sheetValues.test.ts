@@ -457,7 +457,7 @@ describe("a table of both blocks lined up by its key", () => {
     expect(partial.get("equipment")).toEqual([undefined, undefined, { row_number: 3, premium: 30 }])
   })
 
-  it("lines a row of the policy an MTA changes that shows an unticked box alone up by its number, though the sheets send nothing of it", () => {
+  it("lines a row the sheets send nothing of up by its number, as one of the policy an MTA changes showing an unticked box alone", () => {
     const grid: SampleRow[] = [{ item: "Crane" }, { hired: false }, { item: "Paver" }, { hired: false }, {}]
     const price = {
       sample: { gear: [{ row_number: 1, item: "Crane", hired: false }, { row_number: 3, item: "Paver", hired: false }] },
@@ -471,8 +471,19 @@ describe("a table of both blocks lined up by its key", () => {
     expect(lined(grid, { transaction_type: "cancellation" })).toEqual([10, 20, 30, 40, undefined])
     // Rows moved down since it was priced keep their own, and one with nothing typed takes none of theirs.
     expect(lined([{}, { item: "Crane" }, { hired: false }, { item: "Paver" }])).toEqual([undefined, 10, undefined, 30])
-    // A new quote is priced on what its sheets send alone, so its blank row is none of the answer's.
-    expect(lined(grid, {})).toEqual([10, undefined, 30, undefined, undefined])
+    expect(lined(grid, {})).toEqual([10, 20, 30, 40, undefined])
+  })
+
+  it.each([
+    ["hides", { ...gear, inputs: gear.inputs.filter((each) => each.name !== "item") }, [{ item: "Crane" }, { item: "Paver", hired: true }, { item: "Drill" }]],
+    ["takes off the form", gear, [{ [KEPT_KEY]: { item: "Crane" } }, { hired: true }, { [KEPT_KEY]: { item: "Drill" } }]],
+  ] as unknown as [string, SchemaTable, SampleRow[]][])("lines a saved quote's outputs up with its rows after a release %s what was typed on them", (_what, quoted, rows) => {
+    const price = {
+      sample: { gear: [{ row_number: 2, hired: true }] },
+      tables: { gear: [1, 2, 3].map((number) => ({ row_number: number, premium: number * 10 })) },
+    }
+    const lined = linedUpOutputs([gear], [gear], { gear: rows }, rows.length, price, { tables: [quoted] }).get("gear")
+    expect(lined?.map((row) => row?.premium)).toEqual([10, 20, 30])
   })
 
   it("lines a table keyed by its index of values up by that value, a row holding its value alone and one typed lining up as the server's rows do", () => {

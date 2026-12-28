@@ -251,10 +251,13 @@ describe("a Chart of many-row tables", () => {
     expect(data.series).toEqual([{ key: "equipment:value", name: "Value", values: [5000, null, 200], labels: ["£5,000.00", null, "£200.00"] }])
   })
 
-  it("counts a priced row nothing is typed in, as one of the policy an MTA changes can show an unticked box alone", () => {
+  it.each([
+    ["the policy an MTA changes, which can show an unticked box alone", { transaction_type: "mta" }],
+    ["a saved quote, which a release since can show nothing of", {}],
+  ])("counts a priced row nothing is typed in, as one of %s", (_whose, entry) => {
     const { spec, widget } = charted([field("equipment", "value"), field("equipment", "premium")])
     const price = priced({ equipment: [{ row_number: 1, premium: 10 }, { row_number: 2, premium: 20 }] }, { equipment: [{ row_number: 1, value: 100 }] })
-    const data = sheetChartData(spec.schema, widget, valuesOf(spec, { transaction_details: [{ transaction_type: "mta" }], equipment: [{ value: "100" }, { new: false }, {}] }, price))
+    const data = sheetChartData(spec.schema, widget, valuesOf(spec, { transaction_details: [entry], equipment: [{ value: "100" }, { new: false }, {}] }, price))
     expect(data.categories).toEqual(["1", "2"])
     expect(valuesOfSeries(data)).toEqual([
       { key: "equipment:value", values: [100, null] },

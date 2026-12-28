@@ -312,7 +312,12 @@ Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 | **charge** | On a save, and on an amendment that priced the quote again, even to the same premium, what was worked out, as JSON text: the premium and the fee, the premium typed over and why, the total, and the Haute version that worked it out |
 | **changes** | On an [amendment](../../building-the-workbench/underwriter-app.md#amending-a-quote), `amended`: what it changed, a premium it kept and what then failed, as JSON text. On `undone`, and on an amendment that priced the quote again: every row the quote or the change held before it, by table, as JSON text |
 
-In your tables a quote is one row of `quote_details`, whatever steps it has been through. The [row for each step](../../building-the-workbench/underwriter-app.md#the-policys-page) on the policy's page comes from `haute_activity`. On an MTA or a cancellation, the page's **Premium charged** is what the policy has been charged in all. The `premium_charged` column holds that one transaction's charge, which the page shows beneath it.
+In your tables a quote is one row of `quote_details`, whatever steps it has been through. The rows for its earlier steps on the [policy's page](../../building-the-workbench/underwriter-app.md#the-policys-page) come from `haute_activity`.
+
+The page's [premium columns](../../building-the-workbench/underwriter-app.md#premiums-at-each-step) are without fees:
+
+- **Premium charged** is the transaction's own `premium_charged`.
+- **Total charged** is what the policy has been charged in all by then. No column holds it: add up `premium_charged` over the bound quote and its actioned changes. The `total_charged` column is one transaction's premium and fee together.
 
 Your tables hold what a quote says now. What it said before is in **changes**: each value an amendment changed, everything a quote held before an amendment priced it again, and everything a bound quote or an actioned change held when its bind or its action was undone, however it is saved afterwards:
 

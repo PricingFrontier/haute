@@ -108,6 +108,20 @@ def sample_request(spec: FormSpec) -> dict[str, Any]:
     return entry_request(spec, spec.sample, version_in_request(spec, spec.previous))
 
 
+def opening_cells(form: FormSpec, version: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """What the sheets hold of *version*, an entry's request, as a change of it is made, by table
+    name: all it holds, whatever its own sheets showed of that, each row of a numbered table at its
+    number, as the quote store opens a change of one it keeps (``_quote_store._rows.cells``)."""
+    held = sheet_values(form, version)
+    for table in form.data_schema.tables:
+        index, rows = table.index, held[table.name]
+        if rows and index is not None and index.index == "numbered":
+            numbers = [int(row[index.name]) for row in version[table.name]]
+            placed = dict(zip(numbers, rows, strict=True))
+            held[table.name] = [placed.get(number, {}) for number in range(1, max(placed) + 1)]
+    return {name: rows for name, rows in held.items() if rows}
+
+
 def mta_rows(
     form: FormSpec,
     values: Mapping[str, Any],

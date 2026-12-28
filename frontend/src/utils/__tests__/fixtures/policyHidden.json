@@ -1,5 +1,5 @@
 {
-  "note": "An MTA in Preview whose sheets hide some of what its policy holds, as priced, and made a cancellation from 2026-10-01: the browser makes `changed` (policyChange.test.ts), and the server reads both (tests/test_workbench_previous.py).",
+  "note": "An MTA in Preview whose sheets hide some of what its policy holds, as priced, and made a cancellation from 2026-10-01: the browser makes `changed` (policyChange.test.ts), and the server reads both (tests/test_workbench_previous.py). Of a policy with its cover ticked, `unticked.policy`, the MTA takes what that showed off it, and `unticked.cells` are what it is priced in.",
   "form": {
     "version": 1,
     "name": "x",
@@ -331,6 +331,22 @@
         ]
       }
     },
+    "cells": {
+      "quote_details": [
+        {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false}
+      ],
+      "transaction_details": [
+        {"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"}
+      ],
+      "policy": [
+        {"limit": "2000", "cover": false, "worth": "100"}
+      ],
+      "gear": [
+        {"item": "Winch", "hired": false},
+        {"item": "Pump"},
+        {"item": "Saw", "hired": true}
+      ]
+    },
     "tables": {
       "transaction_details": [
         {"quote_reference": "12345", "quote_option": 1, "full_term_premium": 2400.0}
@@ -366,16 +382,16 @@
       "quote_details": [
         {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false}
       ],
-      "policy": [
-        {"limit": "2,000", "cover": false}
-      ],
-      "gear": [
-        {"hired": false},
-        {},
-        {"hired": true}
-      ],
       "transaction_details": [
         {"transaction_type": "cancellation", "effective_date": "2026-10-01"}
+      ],
+      "policy": [
+        {"limit": "2000", "cover": false, "worth": "100"}
+      ],
+      "gear": [
+        {"item": "Winch", "hired": false},
+        {"item": "Pump"},
+        {"item": "Saw", "hired": true}
       ]
     },
     "previous": {
@@ -392,6 +408,19 @@
       "charges": [
         {"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 1200.0, "premium_charged": 1200.0, "fee_charged": 25.0},
         {"option": 2, "from": "2026-08-08", "full_term_before": 1200.0, "full_term_after": 2400.0, "premium_charged": 480.0, "fee_charged": 0.0}
+      ]
+    }
+  },
+  "unticked": {
+    "policy": {"limit": 1000.0, "cover": true, "worth": 100.0},
+    "cells": {
+      "policy": [
+        {"limit": "2000", "cover": false}
+      ],
+      "gear": [
+        {},
+        {},
+        {"hired": true}
       ]
     }
   }

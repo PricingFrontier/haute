@@ -234,6 +234,14 @@
       "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
       "items": [{"row_number": 1, "value": 10.0, "alarmed": false}, {"row_number": 3, "value": 30.0, "alarmed": true}]
     },
+    "cells": {
+      "quote_details": [{"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false}],
+      "transaction_details": [{"rating_date": "2026-01-01"}],
+      "policy": [{"state": "NY", "alarm": false}],
+      "covers": [{"peril": "Fire", "included": false}, {"peril": "Flood", "included": false}, {"peril": "Theft", "included": false}],
+      "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
+      "items": [{"value": "10", "alarmed": false}, {}, {"value": "30", "alarmed": true}]
+    },
     "tables": {
       "transaction_details": [{"quote_reference": "12345", "quote_option": 1, "full_term_premium": 100.0, "fee": 0.0}],
       "pricing": [{"quote_reference": "12345", "quote_option": 1, "premium": 100}]

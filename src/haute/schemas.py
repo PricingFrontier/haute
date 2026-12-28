@@ -594,12 +594,14 @@ class WorkbenchPriceResponse(BaseModel):
     """What pricing a form's sample gave: the sample as the server typed what its sheets send,
     whose rows are theirs (``sample``), what was priced (``priced``), which is all the sample
     holds, on an MTA or a cancellation what its sheets do not show of the policy and the version
-    it changes among it, each output table's rows by its name (``tables``), none for a
-    cancellation, which no pipeline prices, and what it charges (``charge``). Where the pipeline
-    could not price it they are empty and ``error`` says why."""
+    it changes among it, that in the cells a change of it opens with (``cells``), each output
+    table's rows by its name (``tables``), none for a cancellation, which no pipeline prices, and
+    what it charges (``charge``). Where the pipeline could not price it they are empty and
+    ``error`` says why."""
 
     sample: dict[str, Any] = Field(default_factory=dict)
     priced: dict[str, Any] = Field(default_factory=dict)
+    cells: WorkbenchValues = Field(default_factory=dict)
     tables: WorkbenchPricedTables = Field(default_factory=dict)
     charge: EntryCharge | None = None
     error: str | None = None
@@ -777,24 +779,12 @@ class WorkbenchAppFormResponse(BaseModel):
 
 
 class WorkbenchImportRequest(BaseModel):
-    """An Import of a form the Workbench view holds, saved or not, run in Preview on the
-    sample: the Import by its id (``component``), the sample's values (``values``), which its
-    parameters read, and, for a file, the file the underwriter picked, as base64 (``file``)."""
+    """An Import of a form the Workbench view holds, saved or not, run in Preview on its
+    sample, which the Import's parameters read: the Import by its id (``component``), and, for a
+    file, the file the underwriter picked, as base64 (``file``)."""
 
     form: FormSpec
     component: BoundedName
-    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
-    file: str | None = Field(default=None, max_length=MAX_IMPORT_FILE_TEXT)
-
-
-class WorkbenchAppImportRequest(BaseModel):
-    """An Import run in the app on the quote typed: as :class:`WorkbenchImportRequest`, named
-    by the form revision and the release the page was drawn from in place of a form."""
-
-    form_revision: BoundedName
-    release: BoundedName
-    component: BoundedName
-    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
     file: str | None = Field(default=None, max_length=MAX_IMPORT_FILE_TEXT)
 
 
@@ -823,6 +813,20 @@ class WorkbenchAppQuoteEntry(BaseModel):
 
     reference: str = Field(min_length=1, max_length=400)
     option: int = Field(ge=1)
+
+
+class WorkbenchAppImportRequest(BaseModel):
+    """An Import run in the app on the quote typed, which its parameters read: the Import by its
+    id (``component``) on the form revision and the release the page was drawn from, the quote's
+    values, an MTA's with the quote it is (``entry``), as a price's are, and the file picked, as
+    :class:`WorkbenchImportRequest` holds one."""
+
+    form_revision: BoundedName
+    release: BoundedName
+    component: BoundedName
+    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    entry: WorkbenchAppQuoteEntry | None = None
+    file: str | None = Field(default=None, max_length=MAX_IMPORT_FILE_TEXT)
 
 
 class WorkbenchAppPriceRequest(BaseModel):

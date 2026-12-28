@@ -160,6 +160,18 @@ The class covers both directions: local-red/CI-green (a platform default flipped
 
 **Check recipe.** Look for configuration that reaches a library default without an explicit decision. Any surface where the UI supplies a value the backend also defaults is a candidate — the two will diverge.
 
+### A view read as the record — what a screen shows is taken for all there is
+
+**Shape.** A screen shows part of a record. A condition hides some of it, a form changed since has no place for the rest, and an empty box looks like an unticked one. Code that reads the record back off the screen is right for as long as the two are the same, which they are in every simple test, and loses the difference in silence once they part.
+
+The instances here were one rule broken in many places. An MTA's sheets show part of its policy, and each of these read them for the whole of it: its price and its stored rows, a change made of it in Preview, its Export, its checks, the value an Import looks up by, the outputs its Tables and Charts line up, and a Table's **Rows** set again (Dec 2026). Fixing the first few where they were found left the rest live for two more reviews.
+
+**Rule.** One function says what the record holds. Whatever writes, changes, prices, trims, checks or looks something up goes by it, and is given that, not the screen, so it has nothing to choose between. The screen is read only for what is its own: whether anything is typed, and which line an output belongs on.
+
+**Ladder: ② for the server, ④ for the browser** — `tests/test_workbench_sheets_by_hand.py` fails code that reads an entry off its sheets outside `src/haute/_workbench_versions.py`, apart from a reasoned list. The browser is answered what was priced, and the cells a change opens with, so it works out neither; one place reads what the sheets sent, to line the outputs up (`linedUpOutputs` in `frontend/src/utils/workbenchForm.ts`), and nothing stops a second.
+
+**Check recipe.** For anything new that reads a quote, ask what it does for an MTA of a policy one of whose fields a later release hides, and for a row whose only typed field that release removed. Sweep the browser for a second reader of a price's `sample`.
+
 ### Policy-by-convention with no ratchet — most of the tree follows a rule, one entrant does not
 
 **Shape.** A rule is stated in prose and followed by nearly every entry, so the uniformity itself starts to read as enforcement and nobody checks. Then one entrant does something different and no mechanism rejects it. The type specimen: dependency pinning doctrine requires a floor *and* a cap on every published dependency; two provider SDKs entered with a floor and no cap, days after the rule had been given CI lanes, and sat there among twenty-two compliant neighbours until an audit read the file.

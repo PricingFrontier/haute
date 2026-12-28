@@ -6496,11 +6496,17 @@ export interface WorkbenchParamFileResponse {
  * What pricing a form's sample gave: the sample as the server typed what its sheets send,
  * whose rows are theirs (``sample``), what was priced (``priced``), which is all the sample
  * holds, on an MTA or a cancellation what its sheets do not show of the policy and the version
- * it changes among it, each output table's rows by its name (``tables``), none for a
- * cancellation, which no pipeline prices, and what it charges (``charge``). Where the pipeline
- * could not price it they are empty and ``error`` says why.
+ * it changes among it, that in the cells a change of it opens with (``cells``), each output
+ * table's rows by its name (``tables``), none for a cancellation, which no pipeline prices, and
+ * what it charges (``charge``). Where the pipeline could not price it they are empty and
+ * ``error`` says why.
  */
 export interface WorkbenchPriceResponse {
+  cells: {
+    [k: string]: {
+      [k: string]: string | boolean;
+    }[];
+  };
   charge: EntryCharge | null;
   error: string | null;
   priced: {
@@ -7416,11 +7422,14 @@ export interface OptimiserMlflowLogRequest {
   stale?: boolean;
 }
 /**
- * An Import run in the app on the quote typed: as :class:`WorkbenchImportRequest`, named
- * by the form revision and the release the page was drawn from in place of a form.
+ * An Import run in the app on the quote typed, which its parameters read: the Import by its
+ * id (``component``) on the form revision and the release the page was drawn from, the quote's
+ * values, an MTA's with the quote it is (``entry``), as a price's are, and the file picked, as
+ * :class:`WorkbenchImportRequest` holds one.
  */
 export interface WorkbenchAppImportRequest {
   component: string;
+  entry?: WorkbenchAppQuoteEntry | null;
   file?: string | null;
   form_revision: string;
   release: string;
@@ -7432,6 +7441,13 @@ export interface WorkbenchAppImportRequest {
       [k: string]: string | boolean;
     }[];
   };
+}
+/**
+ * A quote the app keeps, by its reference and option.
+ */
+export interface WorkbenchAppQuoteEntry {
+  option: number;
+  reference: string;
 }
 /**
  * A quote typed into the app's sheets, with the form revision and the release the page
@@ -7452,13 +7468,6 @@ export interface WorkbenchAppPriceRequest {
       [k: string]: string | boolean;
     }[];
   };
-}
-/**
- * A quote the app keeps, by its reference and option.
- */
-export interface WorkbenchAppQuoteEntry {
-  option: number;
-  reference: string;
 }
 /**
  * The version of the policy an MTA or a cancellation changes, as a request holds it under

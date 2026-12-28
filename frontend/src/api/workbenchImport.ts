@@ -4,7 +4,6 @@
  * calls, so it loads with the workbench's views alone.
  */
 
-import type { SampleRow } from "../utils/workbenchForm"
 import { expectGeneratedContract } from "../types/generatedContractValidation"
 import { post } from "./client"
 import type { FormSpec, WorkbenchImportResponse } from "./types"
@@ -32,14 +31,9 @@ export async function importedRows(data: unknown): Promise<WorkbenchImportRespon
   return expectGeneratedContract("WorkbenchImportResponse", (await importValidators()).validateWorkbenchImportResponse, data)
 }
 
-/** The rows the Import `componentId` of `form` gives its table, run in Preview on the sample's `values`. */
-export async function importWorkbenchRows(
-  form: FormSpec,
-  componentId: string,
-  values: Readonly<Record<string, readonly SampleRow[]>>,
-  file: File | null,
-): Promise<WorkbenchImportResponse> {
+/** The rows the Import `componentId` of `form` gives its table, run in Preview on the form's sample. */
+export async function importWorkbenchRows(form: FormSpec, componentId: string, file: File | null): Promise<WorkbenchImportResponse> {
   // The form whole, as the Export's request carries it: no generated request type.
-  const body = { form, component: componentId, values, file: file === null ? null : await fileText(file) }
+  const body = { form, component: componentId, file: file === null ? null : await fileText(file) }
   return importedRows(await post<unknown>("/api/workbench/import", body, { timeout: IMPORT_TIMEOUT_MS }))
 }

@@ -28,10 +28,11 @@ from haute._quote_store._catalogue import read_columns
 from haute._quote_store._rows import KEPT_KEY, stored_inputs
 from haute._quote_store._schema import column_type
 from haute._workbench_change import Priced
+from haute._workbench_export import quote_export
 from haute._workbench_form import ColumnType, FormSpec, OptionsSource
 from haute._workbench_transaction import TRANSACTION_NAME
 from tests._store_servers import Target, backends, database
-from tests._workbench_helpers import AMOUNTS
+from tests._workbench_helpers import AMOUNTS, tables_form
 from tests.test_quote_book import (
     ANA,
     FORM,
@@ -39,6 +40,7 @@ from tests.test_quote_book import (
     RELEASE,
     Clock,
     bind,
+    column,
     document,
     final_quote,
     make,
@@ -48,6 +50,7 @@ from tests.test_quote_book import (
     undo,
     values,
 )
+from tests.test_workbench_export import written
 
 
 def _without(form: FormSpec, removed: dict[str, set[str]]) -> FormSpec:
@@ -235,6 +238,61 @@ def test_an_export_reads_all_a_quote_holds_in_the_forms_inputs(
     assert (details["stage"], details["archived"]) == ("draft", False)
     assert (details["modified_date"], details["broker"]) == ("2026-10-30", None)
     assert inputs["transaction_details"]["total_charged"] == sum(AMOUNTS.values())
+
+
+def test_an_export_writes_each_row_priced_whatever_a_release_since_has_left_of_it(
+    store: Target,
+) -> None:
+    """The item, all that was typed on the first line, has been taken off the form, but the line
+    was charged for. One left with nothing of the form's, typed or priced, is no row."""
+    gear = {
+        "name": "gear",
+        "rows": "many",
+        "inputs": [column("line", "int", index="numbered"), column("item"), column("note")],
+        "outputs": [column("gear_premium", "float")],
+    }
+    document = tables_form([gear]).model_dump(mode="json", by_alias=True)
+    block = {"table": "gear", "columns": ["line", "note", "gear_premium"]}
+    schedule = {
+        "id": "w_schedule",
+        "name": "schedule",
+        "type": "export",
+        **{"x": 0, "y": 0, "w": 160, "h": 40},
+        "label": "Schedule",
+        "tables": [],
+        "target": {
+            "format": "excel_cells",
+            "file_name": "schedule",
+            "cells": [],
+            "blocks": [{**block, "sheet": "Gear", "cell": "A1", "header": "none"}],
+        },
+    }
+    document["pages"][0]["sections"][0]["widgets"] = [schedule]
+    sold = FormSpec.model_validate(document)
+    lines = {"gear": [{"item": "Winch"}, {"item": "Rope"}, {"item": "Crane", "note": "Spare"}]}
+    premiums = [{"line": 1, "gear_premium": 100.0}, {"line": 3, "gear_premium": 50.0}]
+    store.make(sold)
+    with _open(store, sold) as book:
+        quote = make(book, "K-3", values=lines)
+        book.save(
+            quote.reference,
+            quote.option,
+            operation=op(),
+            version=quote.version,
+            actor=ANA,
+            values=lines,
+            priced=PricedOutputs(RELEASE, Priced({"gear": premiums})),
+            at=book.now(),
+        )
+    since = _without(sold, {"gear": {"item"}})
+    store.make(since, base=sold)
+    with _open(store, since) as book:
+        opened = book.read(quote.reference, quote.option)
+
+    inputs = stored_inputs(since, opened.rows)
+    _, data = quote_export(since, "w_schedule", inputs, opened.outputs or {}, RELEASE)
+
+    assert written(data)["Gear"] == [(1, None, 100), (3, "Spare", 50)]
 
 
 def _by_reg(form: FormSpec, options: list[str]) -> FormSpec:

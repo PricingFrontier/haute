@@ -247,7 +247,7 @@ export function useSampleValues(active = true): SheetValues {
     [form, price, basis],
   )
   const importRows = useMemo<RowsImporter | null>(
-    () => (form === null || type === "cancellation" ? null : (componentId, file) => importWorkbenchRows(form, componentId, form.sample, file)),
+    () => (form === null || type === "cancellation" ? null : (componentId, file) => importWorkbenchRows(form, componentId, file)),
     [form, type],
   )
   return useMemo<SheetValues>(

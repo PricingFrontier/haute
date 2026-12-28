@@ -1229,9 +1229,21 @@ def create_app(
         from haute.routes.workbench import file_sent
 
         upload = file_sent(body.file)
+        values, previous = body.values, None
+        if body.entry is not None:
+            named = body.entry
+            values, previous = await change_priced(
+                quote_app, named.reference, named.option, values, http.state.principal
+            )
         try:
             imported = await run_in_threadpool(
-                lambda: run_import(form, body.component, body.values, source=reach, upload=upload)
+                lambda: run_import(
+                    form,
+                    body.component,
+                    entry_request(form, values, previous),
+                    source=reach,
+                    upload=upload,
+                )
             )
         except ImportRefusedError as exc:
             raise UnprocessableError(exc.message) from None

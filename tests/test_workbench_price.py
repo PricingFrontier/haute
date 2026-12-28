@@ -323,7 +323,7 @@ def test_a_pipeline_that_cannot_price_the_sample_says_why_and_answers_nothing_el
     )
 
     for answer in (failed, misfit, cut):
-        assert (answer["sample"], answer["priced"]) == ({}, {})
+        assert (answer["sample"], answer["priced"], answer["cells"]) == ({}, {}, {})
         assert (answer["tables"], answer["charge"]) == ({}, None)
     assert "gone" in failed["error"]
     assert "voyages" in misfit["error"]

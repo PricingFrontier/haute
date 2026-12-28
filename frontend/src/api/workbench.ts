@@ -138,6 +138,8 @@ export interface PricedQuote {
 export interface PricedSample extends PricedQuote {
   /** The request priced, as the server read the sample: of an MTA or a cancellation, all it holds of its policy, what its sheets hide of it too. */
   priced: Readonly<Record<string, unknown>>
+  /** That in the cells the sheets of a change of it open with. */
+  cells: FormSpec["sample"]
   charge: EntryCharge
 }
 

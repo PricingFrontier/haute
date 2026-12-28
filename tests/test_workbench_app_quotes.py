@@ -1508,15 +1508,16 @@ def test_a_store_the_app_cannot_write_to_is_reported_closed_naming_why(
     )
 
 
-def _slip_id(client: TestClient) -> str:
-    """The Export's id as the app's form holds it, which the page names it by."""
+def component_id(client: TestClient, kind: str) -> str:
+    """The id of the one component of *kind*, as the app's form holds it, which the page names it
+    by."""
     form = client.get("/api/app/form", headers=ANA).json()["form"]
     (widget,) = [
         w
         for page in form["pages"]
         for s in page["sections"]
         for w in s["widgets"]
-        if w["type"] == "export"
+        if w["type"] == kind
     ]
     return str(widget["id"])
 
@@ -1607,7 +1608,7 @@ def test_a_final_quote_exports_its_values_and_prices_naming_the_release(tmp_path
 
         exported = client.post(
             f"{address(quote)}/export",
-            json={"component": _slip_id(client), "version": quote["version"]},
+            json={"component": component_id(client, "export"), "version": quote["version"]},
             headers=JO,
         )
         assert exported.status_code == 200, exported.text
@@ -1696,7 +1697,7 @@ def test_a_final_quotes_export_holds_the_details_the_store_keeps_alone(tmp_path:
         quote = page.change(final, "archive", headers=JO).json()["quote"]
         exported = client.post(
             f"{address(quote)}/export",
-            json={"component": _slip_id(client), "version": quote["version"]},
+            json={"component": component_id(client, "export"), "version": quote["version"]},
             headers=ANA,
         )
         assert exported.status_code == 200, exported.text
@@ -1740,7 +1741,7 @@ def test_a_bound_quote_exports(tmp_path: Path) -> None:
 
         exported = client.post(
             f"{address(bound)}/export",
-            json={"component": _slip_id(client), "version": bound["version"]},
+            json={"component": component_id(client, "export"), "version": bound["version"]},
             headers=JO,
         )
         actions = [entry["action"] for entry in page.activity(bound)["entries"]]
@@ -1757,7 +1758,7 @@ def test_a_draft_is_not_exported_and_nothing_is_recorded(tmp_path: Path) -> None
         quote = page.priced()
         refused = client.post(
             f"{address(quote)}/export",
-            json={"component": _slip_id(client), "version": quote["version"]},
+            json={"component": component_id(client, "export"), "version": quote["version"]},
             headers=ANA,
         )
         actions = [entry["action"] for entry in page.activity(quote)["entries"]]

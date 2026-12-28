@@ -77,7 +77,6 @@ import {
   tableColumns,
   tableIndex,
   tableReference,
-  transactionType,
   typedInputs,
   withIdentityPlaced,
 } from "./quoteIdentity"
@@ -2713,8 +2712,7 @@ interface Priced {
  * first of `inputs` (the many-row input tables shown, in order) whose index lines up with
  * its own (`tableGrain`) and which has a record on that display row, the two indexes perhaps named apart. On each grid row, the answer
  * row `pricedRows` finds for it, the input table read as the quote reads it (`quoted`), so
- * its filled rows are the typed rows the pricing answers with, and `held` saying whether it
- * changes a policy. A table no input table lines
+ * its filled rows are the typed rows the pricing answers with. A table no input table lines
  * up with is left out, and every one while there is no price.
  */
 export function linedUpOutputs(
@@ -2728,7 +2726,6 @@ export function linedUpOutputs(
 ): Map<string, (Record<string, unknown> | undefined)[]> {
   const lined = new Map<string, (Record<string, unknown> | undefined)[]>()
   if (price === null) return lined
-  const changes = transactionType(held) !== "quote"
   for (const output of outputs) {
     if (lined.has(output.name)) continue
     const own = inputs.find((table) => table.name === output.name)
@@ -2742,7 +2739,7 @@ export function linedUpOutputs(
       const grid = Array.from({ length: Math.max(count, held[input.name]?.length ?? 0) }, (_, row) => held[input.name]?.[row])
       const [typedIndex, answerIndex] = [tableIndex(read), tableIndex(output)]
       const keys = typedIndex === null || answerIndex === null ? null : { typed: typedIndex.name, answer: answerIndex.name }
-      const matched = pricedRows(read, keys, grid, Array.isArray(typed) ? (typed as PricedRows) : [], price.tables[output.name] ?? [], changes)
+      const matched = pricedRows(read, keys, grid, Array.isArray(typed) ? (typed as PricedRows) : [], price.tables[output.name] ?? [])
       const order = rowOrder?.get(input.name)
       for (let row = 0; row < count; row++) {
         const source = order === undefined ? row : order[row]

@@ -12,6 +12,8 @@ import fixture from "../../utils/__tests__/fixtures/policyChange.json"
 import PolicyChangeButtons from "../PolicyChangeButtons"
 
 const form = fixture.form as unknown as FormSpec
+/** The quote as a change of it leaves it, its numbers as the server writes them. */
+const closed = { ...form, sample: { ...form.sample, policy: fixture.price.cells.policy } }
 const initial = { form: useWorkbenchFormStore.getState(), pricing: useWorkbenchPricingStore.getState() }
 
 /** `spec` with its sample priced, as the server read it: `held`, all it holds. */
@@ -59,8 +61,9 @@ describe("PolicyChangeButtons", () => {
     expect(screen.queryByRole("button", { name: "MTA" })).not.toBeInTheDocument()
 
     fireEvent.click(close("MTA"))
-    expect(useWorkbenchFormStore.getState().form).toEqual(form)
+    expect(useWorkbenchFormStore.getState().form).toEqual(closed)
     expect(useWorkbenchFormStore.getState().undoStack).toEqual([form, changed])
+    act(() => priced(closed as unknown as FormSpec))
     expect(mta()).toBeEnabled()
   })
 
@@ -74,7 +77,7 @@ describe("PolicyChangeButtons", () => {
 
     expect(screen.getByRole("button", { name: other })).toBeDisabled()
     fireEvent.click(close(name))
-    expect(useWorkbenchFormStore.getState().form).toEqual(form)
+    expect(useWorkbenchFormStore.getState().form).toEqual(closed)
   })
 
   it("closes nothing while building", () => {

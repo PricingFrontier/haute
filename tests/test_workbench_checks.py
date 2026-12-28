@@ -61,9 +61,10 @@ def stored(
     tables: dict[str, list[Any]] | None,
     on: FormSpec = FORM,
     charged: dict[str, float | None] | None = None,
+    policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The rows the store writes for *values* typed *on* a form, the *tables* their price
-    gave and what they *charged*, as a save makes them."""
+    """The rows the store writes for *values* typed *on* a form, an MTA's of a *policy*, the
+    *tables* their price gave and what they *charged*, as a save makes them."""
     form = with_own_tables(on)
     document = None
     if tables is not None:
@@ -73,7 +74,10 @@ def stored(
         }
     rows = with_outputs(
         form,
-        {**input_rows(form, values, IDENTITY), **output_rows(form, document, IDENTITY)},
+        {
+            **input_rows(form, values, IDENTITY, policy=policy),
+            **output_rows(form, document, IDENTITY),
+        },
         document,
     )
     [amounts] = rows[TRANSACTION_NAME]
@@ -94,7 +98,7 @@ def said(check: Check) -> dict[str, Any]:
 def test_a_stored_quotes_checks_are_what_the_shared_cases_say(
     on: FormSpec, case: dict[str, Any]
 ) -> None:
-    rows = stored(case["values"], case["tables"], on, case.get("charged"))
+    rows = stored(case["values"], case["tables"], on, case.get("charged"), case.get("policy"))
     shown = visibility(on, case["values"])
 
     checks = quote_checks(on, rows, shown.hidden, shown.left_out)
@@ -137,6 +141,8 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
     document = on.model_dump(mode="json")
     document["pages"][0]["sections"][0]["widgets"].append(SLIP)
     document["sample"] = case["values"]
+    if "policy" in case:
+        document["previous"] = {"inputs": case["policy"], "charges": []}
     form = FormSpec.model_validate(document)
     priced = to_json_safe(sample_request(with_own_tables(form)))
     # A form without Haute's transaction_details is given it, and so its pipeline's answer.

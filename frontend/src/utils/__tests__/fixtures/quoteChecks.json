@@ -1,5 +1,5 @@
 {
-  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day, and a case may lay the form's sheets out otherwise (`pages`).",
+  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day, and a case may lay the form's sheets out otherwise (`pages`) or hold the version of the policy its MTA changes (`policy`), where that holds more than the sheets show.",
   "form": {
     "version": 1,
     "name": "checks",
@@ -3711,6 +3711,190 @@
           "column": "licence_ok",
           "passed": true,
           "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "summary",
+          "column": "within_line",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "limit",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "items",
+          "column": "value",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "the same row of the policy an MTA changes, which was priced, is asked for nothing, but what was priced of it is checked",
+      "policy": {
+        "policy": {
+          "region": "south",
+          "age": 40,
+          "agreed": true
+        },
+        "drivers": [
+          {
+            "row_number": 1,
+            "name": "Ana"
+          },
+          {
+            "row_number": 2,
+            "points": 3
+          }
+        ]
+      },
+      "values": {
+        "policy": [
+          {
+            "region": "south",
+            "age": "40",
+            "agreed": true
+          }
+        ],
+        "drivers": [
+          {
+            "name": "Ana"
+          },
+          {
+            "points": "3"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 250,
+            "premium_ok": true
+          }
+        ],
+        "drivers": [
+          {
+            "row_number": 1,
+            "loading": 1,
+            "licence_ok": true
+          },
+          {
+            "row_number": 2,
+            "loading": 1,
+            "licence_ok": false
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 0.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "policy",
+          "column": "band",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "agreed",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "policy",
+          "column": "premium_ok",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "loading",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "drivers",
+          "column": "licence_ok",
+          "passed": false,
+          "rows": [
+            "2"
+          ]
         },
         {
           "kind": "validation",

@@ -1869,7 +1869,7 @@ describe("WidgetBody", () => {
       await vi.waitFor(() => expect(currentForm().sample.equipment).toEqual([{ item: "Crane", value: "1000" }]))
       const { url, body } = sent(fetch)
       expect(url).toBe("/api/workbench/import")
-      expect(body).toMatchObject({ component: "w_in", values: {}, file: btoa("item,value\nCrane,1000\n") })
+      expect(body).toMatchObject({ form: { sample: {} }, component: "w_in", file: btoa("item,value\nCrane,1000\n") })
       expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
     })
 
@@ -1903,7 +1903,7 @@ describe("WidgetBody", () => {
       })
 
       await vi.waitFor(() => expect(currentForm().sample.policy).toEqual([{ state: "NY", year: "2024" }]))
-      expect(sent(fetch).body).toMatchObject({ component: "w_find", values: { policy: [{ state: "NY" }] }, file: null })
+      expect(sent(fetch).body).toMatchObject({ form: { sample: { policy: [{ state: "NY" }] } }, component: "w_find", file: null })
       // While building nothing runs: no lookup is offered.
       act(() => useWorkbenchViewStore.setState({ mode: "build" }))
       rerender(body("w_boxes", "new"))
@@ -1914,7 +1914,7 @@ describe("WidgetBody", () => {
       imports()
       act(() => useWorkbenchViewStore.setState({ underwriterApp: true }))
       act(() => useWorkbenchPreviewStore.getState().open({ policy: [{ state: "CA" }] }, null, false))
-      act(() => useWorkbenchPreviewStore.getState().setImporter((id, values, file) => importAppRows("rev-1", "rel-1", id, values, file)))
+      act(() => useWorkbenchPreviewStore.getState().setImporter((id, values, file) => importAppRows("rev-1", "rel-1", id, values, null, file)))
       const fetch = answering("policy", "replace", [{ year: "1999" }])
       const { rerender } = render(body("w_find", "quote"))
 
@@ -1925,7 +1925,7 @@ describe("WidgetBody", () => {
       await vi.waitFor(() => expect(useWorkbenchPreviewStore.getState().quote.policy).toEqual([{ state: "CA", year: "1999" }]))
       const { url, body: request } = sent(fetch)
       expect(url).toBe("/api/app/import")
-      expect(request).toEqual({ form_revision: "rev-1", release: "rel-1", component: "w_find", values: { policy: [{ state: "CA" }] }, file: null })
+      expect(request).toEqual({ form_revision: "rev-1", release: "rel-1", component: "w_find", values: { policy: [{ state: "CA" }] }, entry: null, file: null })
       act(() => useWorkbenchPreviewStore.getState().setReadOnly(true))
       rerender(body("w_find", "quote"))
       expect(screen.getByRole("button", { name: "Find" })).toBeDisabled()

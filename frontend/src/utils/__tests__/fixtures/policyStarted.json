@@ -1,5 +1,5 @@
 {
-  "note": "What an MTA starts with of a quote holding `sample`, each column of `policy` shown while its conditions in `shows` hold: the browser's in Preview (policyChange.test.ts) and the app's (tests/test_quote_book_changes.py).",
+  "note": "What an MTA starts with of a quote holding `sample`, a case's `typed` over it, each column of `policy` shown while its conditions in `shows` hold: the browser's in Preview (policyChange.test.ts), of the `cells` the quote is priced in, and the app's (tests/test_quote_book_changes.py).",
   "form": {
     "version": 1,
     "name": "x",
@@ -1053,6 +1053,7 @@
     {
       "name": "the default of a cell its version's sheet hid is not the policy's",
       "shows": {"limit": [{"table": "transaction_details", "column": "transaction_type", "op": "equals", "values": ["mta"], "field": null, "days": 0}]},
+      "cells": {"area": "North Sea", "port": "Leith", "towage": true},
       "started": {"area": "North Sea", "port": "Leith", "towage": true}
     },
     {
@@ -1061,11 +1062,20 @@
         "port": [{"table": "transaction_details", "column": "transaction_type", "op": "equals", "values": ["mta"], "field": null, "days": 0}],
         "limit": [{"table": "policy", "column": "port", "op": "empty", "values": [], "field": null, "days": 0}]
       },
+      "cells": {"area": "North Sea", "towage": true},
       "started": {"area": "North Sea", "towage": true}
     },
     {
       "name": "a cell the MTA's sheets hide too waits at its default",
       "shows": {"limit": [{"table": "policy", "column": "area", "op": "equals", "values": ["Baltic"], "field": null, "days": 0}]},
+      "cells": {"area": "North Sea", "port": "Leith", "towage": true},
+      "started": {"area": "North Sea", "port": "Leith", "limit": "500", "towage": true}
+    },
+    {
+      "name": "whatever was typed in it, which the policy does not hold",
+      "typed": {"limit": "750"},
+      "shows": {"limit": [{"table": "policy", "column": "area", "op": "equals", "values": ["Baltic"], "field": null, "days": 0}]},
+      "cells": {"area": "North Sea", "port": "Leith", "towage": true},
       "started": {"area": "North Sea", "port": "Leith", "limit": "500", "towage": true}
     },
     {
@@ -1074,6 +1084,7 @@
         "port": [{"table": "transaction_details", "column": "transaction_type", "op": "equals", "values": ["mta"], "field": null, "days": 0}],
         "limit": [{"table": "policy", "column": "port", "op": "filled", "values": [], "field": null, "days": 0}]
       },
+      "cells": {"area": "North Sea", "towage": true},
       "started": {"area": "North Sea", "limit": "500", "towage": true}
     },
     {
@@ -1085,8 +1096,14 @@
           {"table": "policy", "column": "towage", "op": "ticked", "values": [], "field": null, "days": 0}
         ]
       },
+      "cells": {"area": "North Sea", "port": "Leith"},
       "started": {"area": "North Sea", "port": "Leith", "limit": "500"}
     },
-    {"name": "a cell the policy holds is kept, though at its default", "shows": {}, "started": {"area": "North Sea", "port": "Leith", "limit": "500", "towage": true}}
+    {
+      "name": "a cell the policy holds is kept, though at its default",
+      "shows": {},
+      "cells": {"area": "North Sea", "port": "Leith", "limit": "500", "towage": true},
+      "started": {"area": "North Sea", "port": "Leith", "limit": "500", "towage": true}
+    }
   ]
 }

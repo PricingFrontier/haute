@@ -7,6 +7,7 @@ tests/test_quote_book_charges.py) and the sums' (tests/test_workbench_charge.py)
 from __future__ import annotations
 
 import copy
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -16,24 +17,29 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 import haute._workbench_app as workbench_app
 import haute._workbench_change as workbench_change
 from haute._project_context import current_project
+from haute._quote_store import StoreLocation, store_url
+from haute._workbench_app import create_app
 from haute._workbench_app_quotes import _charge_moved
 from haute._workbench_change import charged_amounts
 from haute._workbench_form import FormSpec
+from haute._workbench_import import Source
 from tests._project import use_project
 from tests._workbench_helpers import charge_of, on_sheets, with_details
 from tests._workbench_impact_apps import (
+    TEST,
     amounts_code,
     client_of,
     column,
     form_of,
     written_release,
 )
-from tests.test_workbench_app_quotes import ANA, DETAILS, JO, Page, _slip_id, address
+from tests.test_workbench_app_quotes import ANA, DETAILS, JO, Page, address, component_id
 
 POLICY_COLUMNS = [column("state"), column("exposure", "float"), column("mileage", "int")]
 PREMIUM = [column("premium", "float")]
@@ -309,7 +315,7 @@ def _exporting(form: dict[str, Any], **target: Any) -> dict[str, Any]:
 
 def _exported(page: Page, quote: dict[str, Any]) -> Any:
     """The workbook of *quote*'s Export."""
-    asked = {"component": _slip_id(page.client), "version": quote["version"]}
+    asked = {"component": component_id(page.client, "export"), "version": quote["version"]}
     answer = page.client.post(f"{address(quote)}/export", json=asked, headers=ANA)
     assert answer.status_code == 200, answer.text
     return load_workbook(BytesIO(answer.content))
@@ -943,6 +949,75 @@ def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_p
             assert "covers row 2 (theft), which the form no longer allows" in answer.text
         # Which the impact report counts as refused by the release, not failed.
         assert refused[-1].status_code == 422
+
+
+def test_an_mtas_import_reads_what_its_policy_holds_of_a_field_a_release_since_hides(
+    tmp_path: Path,
+) -> None:
+    """The policy was sold with its state, which the release running now shows of a large exposure
+    alone. The MTA is priced with it, so what it imports is looked up by it, where a quote with the
+    same on its sheets holds none."""
+    rates = tmp_path / "rates.sqlite"
+    with sqlite3.connect(rates) as raw:
+        raw.execute("CREATE TABLE driven (state TEXT, mileage INTEGER)")
+        raw.execute("INSERT INTO driven VALUES ('NY', 12000)")
+    reached = Source("rates", "sqlite", store_url(rates), "rates")
+    path = tmp_path / "store.sqlite"
+    with client_of(written_release(tmp_path / "sold", FORM, CODE, RATED), path) as client:
+        page = Page(client)
+        made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
+
+    large = {"table": "policy_details", "column": "exposure", "op": "above", "values": ["9000"]}
+    form = on_sheets(
+        FormSpec.model_validate(FORM),
+        ("policy_details", ["exposure", "mileage"], None),
+        ("policy_details", ["state"], large),
+    ).model_dump(mode="json", by_alias=True)
+    [sheet] = form["pages"][0]["sections"]
+    sheet["height"] = 360
+    sheet["widgets"].append(
+        {
+            "id": "w_in",
+            "name": "find",
+            "type": "import",
+            **{"x": 0, "y": 240, "w": 160, "h": 40},
+            "label": "Find",
+            "source": {
+                "format": "sql",
+                "connection": "rates",
+                "query": "SELECT mileage FROM driven WHERE state = :state",
+                "parameters": [{"name": "state", "table": "policy_details", "column": "state"}],
+            },
+            "table": "policy_details",
+            "mode": "replace",
+            "column_names": [],
+        }
+    )
+    since = written_release(tmp_path / "since", form, CODE, RATED)
+    app = create_app(since, store=StoreLocation(TEST, store_url(path)), sources=lambda _n: reached)
+    with TestClient(app) as client:
+        page = Page(client)
+        opened = _ok(client.get(address(made), headers=ANA))["values"]
+        asked = {
+            "form_revision": page.revision,
+            "release": page.release,
+            "component": component_id(client, "import"),
+            "values": opened,
+        }
+
+        def run(**entry: Any) -> Any:
+            return client.post("/api/app/import", json={**asked, **entry}, headers=ANA)
+
+        sent = _ok(_price(page, opened, entry=_entry(made)))["request"]
+        found = _ok(run(entry=_entry(made)))
+        refused = run()
+
+    assert "state" not in sent["policy_details"]
+    assert found["rows"] == [{"mileage": "12000"}]
+    assert (refused.status_code, refused.json()["detail"]) == (
+        422,
+        'Fill state first: Import "Find" reads it.',
+    )
 
 
 def test_a_change_out_of_date_is_neither_priced_nor_saved_and_says_so(page: Page) -> None:

@@ -6,7 +6,7 @@
  * current sheets, its reference blank, an alternative under its
  * source's reference, which takes no typing; MTA and Cancel policy from the policy's current
  * version, under its reference too, asking when the change takes effect, an MTA's rates,
- * its policy's inception's until another is picked, and whether a policy is cancelled from
+ * those of its effective date until the others are picked, and whether a policy is cancelled from
  * inception, why, what that is charged and whether its fees go back, over the
  * contents it was filled from, which the creation names; Save as new from the values on the open quote's
  * sheets. Renew asks first whether the renewal continues its source's reference, as its next term,

@@ -416,10 +416,10 @@ def file_sent(text: str | None) -> bytes | None:
 
 @router.post("/import", response_model=WorkbenchImportResponse)
 async def import_workbench_rows(body: WorkbenchImportRequest) -> WorkbenchImportResponse:
-    """An Import of a form the view holds, saved or not, run on Preview's sample: the rows it
-    gives its table as the sheets hold them, which the view lands as typing does. Its
-    connections are the project's ``connections.toml``, signed in from ``.env``; a source's
-    own failure is said in its words, the analyst's to read."""
+    """An Import of a form the view holds, saved or not, run on its sample: the rows it gives
+    its table as the sheets hold them, which the view lands as typing does. Its connections are
+    the project's ``connections.toml``, signed in from ``.env``; a source's own failure is said
+    in its words, the analyst's to read."""
     from haute._connections import project_environ
     from haute._workbench_import import (
         ImportRefusedError,
@@ -427,6 +427,7 @@ async def import_workbench_rows(body: WorkbenchImportRequest) -> WorkbenchImport
         project_source,
         run_import,
     )
+    from haute._workbench_versions import sample_request
 
     config = await _enabled_config()
     environ = await run_in_threadpool(project_environ, config.project_root)
@@ -436,7 +437,7 @@ async def import_workbench_rows(body: WorkbenchImportRequest) -> WorkbenchImport
             lambda: run_import(
                 body.form,
                 body.component,
-                body.values,
+                sample_request(with_own_tables(body.form)),
                 source=lambda name: project_source(config.project_root, name, environ),
                 upload=upload,
             )

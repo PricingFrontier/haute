@@ -72,7 +72,7 @@ from haute._workbench_tables import (
     workbench_tables,
 )
 from haute._workbench_transaction import RatesBasis
-from haute._workbench_versions import sample_request
+from haute._workbench_versions import opening_cells, sample_request
 from haute.errors import (
     ConfigError,
     ContractMismatchError,
@@ -390,6 +390,7 @@ async def price_sample(
         return WorkbenchPriceResponse(
             sample=to_json_safe(await run_in_threadpool(sample_quote, form)),
             priced=to_json_safe(request),
+            cells=await run_in_threadpool(opening_cells, form, request),
             tables=priced_tables(priced.document),
             charge=worked.answer,
         )

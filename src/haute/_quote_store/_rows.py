@@ -25,7 +25,6 @@ from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
 from haute._workbench_charge import Charges
-from haute._workbench_differences import without_blank_rows
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
@@ -473,20 +472,36 @@ def version_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
 def stored_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
     """All that a quote whose rows are *rows*, by table name, holds in its tables' inputs, typed as
     a request holds a quote, whatever its sheets show: the details the store keeps alone and what
-    it charges among them, and a many-row table's rows in its index's order. An Export of the
-    quote writes it, and no pricing reads it."""
+    it charges among them, and a many-row table's rows in its index's order. A numbered table's
+    are those holding anything of the form's (:func:`_of_the_form`). An Export of the quote writes
+    it, and no pricing reads it."""
     inputs: dict[str, Any] = {}
     for table in form.data_schema.tables:
         if not table.has_inputs:
             continue
         names = [column.name for column in table.own_inputs]
-        held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
-        if table.index is None:
+        stored, index = rows.get(table.name, []), table.index
+        if index is not None and index.index == "numbered":
+            stored = [row for row in stored if _of_the_form(table, row)]
+        held = [{name: _sent(row.get(name)) for name in names} for row in stored]
+        if index is None:
             inputs[table.name] = held[0] if held else {}
             continue
-        order = index_order(table.index, [row[table.index.name] for row in held])
+        order = index_order(index, [row[index.name] for row in held])
         inputs[table.name] = [held[place] for place in order]
-    return without_blank_rows(form, inputs)
+    return inputs
+
+
+def _of_the_form(table: SchemaTable, row: Mapping[str, Any]) -> bool:
+    """Whether a numbered *table*'s stored *row* holds anything in the form's columns but its
+    number, typed or priced: one priced is charged for though a release since took what was typed
+    on it off the form, while one that never was can hold values in the store's other columns
+    alone."""
+    typed = [column.name for column in table.own_inputs if column.index is None]
+    priced = [column.name for column in table.own_outputs]
+    return any(row.get(name) is not None for name in typed) or any(
+        holds_output(row.get(name)) for name in priced
+    )
 
 
 def _sent(value: Any) -> Any:

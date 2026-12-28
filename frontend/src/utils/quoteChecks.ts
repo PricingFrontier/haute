@@ -158,21 +158,24 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
     const answered = price?.tables[table.name] ?? []
     // The rows the quote holds: a one-row table's one, a many-row input table's filled
     // rows, each by its name, and a table of outputs alone's rows as pricing gave them.
-    // `filled` is whether the store writes the row's cells, a tick box among them.
-    const held: { name: string; typed: SampleRow; filled: boolean; priced: Record<string, unknown> | undefined }[] = []
+    // `filled` is whether the store writes the row's cells, a tick box among them, and `asked`
+    // whether its inputs are asked about.
+    const held: { name: string; typed: SampleRow; filled: boolean; asked: boolean; priced: Record<string, unknown> | undefined }[] = []
     if (table.rows === "one") {
-      held.push({ name: "", typed: typed[0] ?? {}, filled: written(typed[0]), priced: answered[0] })
+      held.push({ name: "", typed: typed[0] ?? {}, filled: written(typed[0]), asked: true, priced: answered[0] })
     } else if (index !== null && hasInputs(table)) {
       typed.forEach((row, place) => {
-        // A row holding values in store columns the form no longer holds is a row the store
-        // keeps too, its cells empty.
         const filled = written(row)
-        if (!filled && !(KEPT_KEY in row)) return
         const name = rowName(index, row, place)
-        held.push({ name, typed: row, filled, priced: answered.find((candidate) => candidate[index.name] !== null && candidate[index.name] !== undefined && String(candidate[index.name]) === name) })
+        const priced = answered.find((candidate) => candidate[index.name] !== null && candidate[index.name] !== undefined && String(candidate[index.name]) === name)
+        // A row holding values in store columns the form no longer holds is a row the store
+        // keeps too, its cells empty. Any other with nothing typed is one only for what was
+        // priced of it, as a row of the policy an MTA changes is whatever its sheets show of it.
+        const asked = filled || KEPT_KEY in row
+        if (asked || priced !== undefined) held.push({ name, typed: row, filled, asked, priced })
       })
     } else if (index !== null) {
-      for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, priced: row })
+      for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, asked: true, priced: row })
     }
     const row = typed[0] ?? {}
     // From inception, a cancellation is dated the day its policy begins, whatever days that covers.
@@ -194,7 +197,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
       const off = !output && (hidden.has(columnKey(table.name, column.name)) || isLockedInput(table, column, type))
       const priced = isPricedOn(table, column.name, type)
       for (const kind of kinds(column, off, priced)) {
-        const failing = held.filter((row) => !(output || priced ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, table, column, type, row.typed[column.name], row.filled)))
+        const failing = held.filter((row) => (output || row.asked) && !(output || priced ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, table, column, type, row.typed[column.name], row.filled)))
         checks.push({ kind, table: table.name, column: column.name, passed: failing.length === 0, rows: table.rows === "many" ? failing.map((row) => row.name) : [] })
       }
     }

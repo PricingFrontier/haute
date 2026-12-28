@@ -2224,7 +2224,9 @@ Out of scope:
   of its charges, all in one undo step; the analyst types the change on the sheets, and what it
   charges in the charge panel (below). The version is what was priced: its inputs and the term's
   charges, which are those the version was given, if it is an MTA itself, and then its own. So a
-  cancellation of an MTA refunds both entries.
+  cancellation of an MTA refunds both entries. The sheets then hold all of that version, as the app
+  opens a change of one it keeps: each value as the server writes it (`1000`, not the `1,000` typed),
+  what the version's own sheets hid of it too, and nothing typed there that was left out of its price.
 
   While the sample is an MTA, its button is Close MTA, and while it is a cancellation Cancel
   policy's is Close cancellation. Closing makes the sample a new quote again, in one undo
@@ -2301,7 +2303,9 @@ Out of scope:
   a table of outputs alone, the row whose index holds what the server typed for the grid
   row's, found through the first many-row input table the grid shows whose index lines up
   with it and which has a record on that display row (below);
-  a grid row with nothing typed, or none keyed like it, shows a dash, and a price for other
+  a grid row with nothing typed, or none keyed like it, shows a dash, but for one of a Numbered table
+  that was priced though the sheets send nothing of it, which shows the outputs of its number
+  (*Rows matched as the server typed them*, below); and a price for other
   values is dimmed on every row. A Table of output columns alone has no typed rows to line
   up with: it shows a row for each of its first field's table's answer, another
   table's row matched by index, as a Chart of them plots them, none added or deleted; before
@@ -2318,7 +2322,7 @@ Out of scope:
   column, a point of the line or the area, or a slice of the pie, named by its label, in
   the fields' order. Of many-row tables, each field is a series over the rows: while it
   shows an input, the rows typed into the tables whose inputs it shows, a row counting while
-  something the quote takes is typed in it, in their order, and an output's values
+  something the quote takes is typed in it or it was priced, in their order, and an output's values
   those of the row in the answer keyed like each, as a Table's output columns are matched;
   showing only outputs, the rows its first field's table's answer holds, another's matched
   by key. Each row is named by its value in the column that labels the rows, as the sheets
@@ -2437,9 +2441,9 @@ Out of scope:
   readable, `sum_insured` as `Sum insured`), or its name, as text, and under it a row for
   each of its table's rows in the quote, its columns in turn rightward, each value as a
   cell holds it: a one-row table's one row; an input table's rows as the quote holds them,
-  those anything is typed in, in their order, or, for a table with a row for each value, every
-  value's row in the values' order, and of an MTA or a cancellation those of its policy among
-  them, each output that of the
+  those anything is typed in or was priced of, in their order, or, for a table with a row for each
+  value, every value's row in the values' order, and of an MTA or a cancellation those of its policy
+  among them, each output that of the
   priced row of the same index; a table of outputs alone its priced rows in their order. A many-row table with no rows writes its header alone. A block whose rows would
   run past row 1,048,576 is refused, naming it. While its Values are Raw, a number is
   written as it is in Excel's General format, with no currency sign, grouping or fixed
@@ -2535,9 +2539,9 @@ Out of scope:
     keys (`data.items`), empty for the answer itself: a list of objects, or one object as
     one row.
 
-  A parameter is given the value its column, an input of a one-row table, holds as the
-  quote is typed, read as pricing reads it; one holding nothing is refused, naming the
-  field to fill. The rows read are at most 10,000, more refused naming the count. Each
+  A parameter is given the value its column, an input of a one-row table, holds in the request
+  that prices the entry: on a quote what is typed and shows, and on an MTA what its policy holds too,
+  though a sheet hides it. One holding nothing is refused, naming the field to fill. The rows read are at most 10,000, more refused naming the count. Each
   column of the table the Import fills, an input an underwriter types, is read from the
   column of the source named for it, else of its name or its label, whatever its case;
   a column the source does not hold is left as it is, and one the table does not have is
@@ -4017,7 +4021,9 @@ Out of scope:
   holds what its policy does of what nobody typed on it (*An MTA is its policy and what is typed on
   it*, below), which is checked as its sheets show it: a box the policy holds nothing in as unticked;
   a value allowed since it was bound as a row left blank, so a field Required in it fails; and a row
-  of a Numbered table on which nothing typed shows any more as no row, so it is asked for nothing. An
+  of a Numbered table on which nothing typed shows any more as no row, so it is asked for nothing. It
+  was priced all the same, so the checks of an output are made of it: a validation the pipeline fails
+  on that row stops the entry, and names it. An
   empty value passes a range and allowed values, which are Required's to ask for. A
   range is a number column's rule, and the schema view takes one away when a column
   stops being a number, but a form written by hand can give one to a Text or a Date
@@ -4169,7 +4175,8 @@ Out of scope:
   request the sheets themselves send, which holds the box as unticked and the blank row, is what a
   price answers with, whose rows are the sheets' own, so each output lines up with its row.
   Preview's answers with what it priced beside it, which its Export writes and which a further
-  change of the sample is made from.
+  change of the sample is made from, and with that in the cells such a change opens with, so the page
+  puts them on the sheets and works out none.
 
   *Out of date.* An entry at quote is out of date once the version it was made from is no
   longer the current one, or that version's `content_version` is no longer its
@@ -5460,10 +5467,12 @@ form's file is refused, naming it.
   empty rows out and numbers the index as the grid does, so the filled grid rows are its
   typed rows in order, each keyed by its index's value, and an index value of a table of
   outputs alone that an input table lined up with it types as "$1,000" matches an output
-  row holding 1000. An MTA or a cancellation is priced on its policy's rows, and its sheets can
-  send nothing of one, such as a row showing an unticked box alone. In a Numbered table, whose
+  row holding 1000. An entry can hold a price for a row its sheets send nothing of: an MTA one of its
+  policy that shows an unticked box alone, and a saved quote one whose fields a release since has
+  taken off the form. In a Numbered table, whose
   rows are numbered as they stand, such a row takes the outputs of its number, unless a row the
-  sheets sent has it, and a Chart counts it.
+  sheets sent has it, and a Chart counts it. So the panel's premium is never more than the rows shown
+  add up to, for want of one that was priced.
 - **A Chart is a picture of the sheets.** A Chart plots the values the components are
   given, the sample in Preview or the app's quote, with their price, rather than
   values of its own, so it shows what was typed and what it priced at together, its rows
@@ -5516,16 +5525,19 @@ form's file is refused, naming it.
   every hidden box as `false`: a quote would no longer be what its sheets show, and a hidden box
   opened again would have lost its default.
 - **What an entry holds is not what its sheets send.** The two are one on a new quote, and part
-  once a condition, or a release since, hides some of a policy. An Export read off the sheets lost a
-  row they send nothing of, a cancellation made of an MTA in Preview lost what the MTA's hide, and a
-  Table's Rows, set again, took a row off the policy that showed an unticked box alone. So
-  whatever writes, changes, prices or trims an entry goes by what it holds, which the server alone
-  works out: the store's rows in the app, and in Preview what it priced, answered beside
-  what the sheets sent, which only lines the outputs up with their rows (decided 28 December 2026).
-  Two were set aside. Answering with what was priced alone, and lining a sheet's rows up with it: a
+  once a condition, or a release since, hides some of it. An Export read off the sheets lost a
+  row they send nothing of, a cancellation or a second MTA made of an MTA in Preview lost what the
+  MTA's hide, a Table's Rows, set again, took a row off the policy that showed an unticked box alone,
+  an Import on an MTA asked for a field its policy held, and an MTA the pipeline had failed on such a
+  row passed its checks. So whatever writes, changes, prices, trims, checks or looks something up by
+  an entry goes by what it holds, which the server alone works out: the store's rows in the app, and
+  in Preview what it priced, answered beside what the sheets sent, which only lines the outputs up
+  with their rows, and in the cells a change of it opens with (decided 28 December 2026).
+  Three were set aside. Answering with what was priced alone, and lining a sheet's rows up with it: a
   blank row for a value allowed since is on the sheets and not in it, so every Table and Chart
-  would have to tell which rows are missing. And working out in the browser what a change holds: the
-  rule would be kept twice.
+  would have to tell which rows are missing. Working out in the browser what a change holds, or the
+  cells it opens with: the rule would be kept twice. And giving an Import the sheets beside what was
+  priced: it would choose between them, as each of those did.
 - **The price decides what shows, never what is priced.** A section of referral reasons
   matters only once the price gives some, but the price is made of what the sheets show:
   letting it hide what takes values would make what is priced depend on its own price. So

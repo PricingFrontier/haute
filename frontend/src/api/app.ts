@@ -71,15 +71,26 @@ export async function fetchAppForm(): Promise<WorkbenchAppFormResponse> {
   )
 }
 
-/** The rows the Import `componentId` gives its table, run on the quote typed, `values`, drawn for that revision of release `release`. */
+/**
+ * The rows the Import `componentId` gives its table, run on the quote typed, `values`, drawn for
+ * that revision of release `release`, with `entry` as `priceAppQuote` takes it.
+ */
 export async function importAppRows(
   revision: string,
   release: string,
   componentId: string,
   values: Record<string, SampleRow[]>,
+  entry: WorkbenchAppQuoteEntry | null,
   file: File | null,
 ): Promise<WorkbenchImportResponse> {
-  const body: WorkbenchAppImportRequest = { form_revision: revision, release, component: componentId, values, file: file === null ? null : await fileText(file) }
+  const body: WorkbenchAppImportRequest = {
+    form_revision: revision,
+    release,
+    component: componentId,
+    values,
+    entry,
+    file: file === null ? null : await fileText(file),
+  }
   return importedRows(await post<unknown>("/api/app/import", body, { timeout: IMPORT_TIMEOUT_MS }))
 }
 

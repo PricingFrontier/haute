@@ -32,6 +32,7 @@ from haute._quote_store import (
 from haute._workbench_change import Priced
 from haute._workbench_form import FormSpec, PreviousVersion, with_own_tables
 from haute._workbench_tables import quote_request
+from haute._workbench_versions import opening_cells
 from tests._store_servers import Target
 from tests._workbench_helpers import documented_sql, reading_quotes
 from tests.test_quote_book import (
@@ -401,10 +402,12 @@ def test_an_mta_starts_with_what_its_version_holds(store: Target, case: dict[str
     to the same examples."""
     spec = copy.deepcopy(STARTED["form"])
     values = spec.pop("sample")
+    values["policy"][0].update(case.get("typed", {}))
     for widget in spec["pages"][0]["sections"][0]["widgets"]:
         [field] = widget["fields"]
         widget["show_when"]["conditions"] = case["shows"].get(field["column"], [])
     form = FormSpec.model_validate(spec)
+    assert opening_cells(form, quote_request(form, values))["policy"] == [case["cells"]]
     store.make(form)
     with _opened(store, form) as book:
         quote = save(book, make(book, "A-1", values=values), values=values, document={})

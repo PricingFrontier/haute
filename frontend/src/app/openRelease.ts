@@ -22,9 +22,9 @@ function changeEntry(form: FormSpec, values: Values): WorkbenchAppQuoteEntry | n
  * Put the underwriter app's release (specs/workbench) in the stores Preview draws from:
  * the form read as at `revision`, Preview showing the app's quote rather than a sample, the
  * quote priced through the app's own route on that
- * revision of release `release` rather than on a pipeline in an editor, an MTA or a
- * cancellation as the entry it is, its Imports run
- * through the app's route on that revision too, a pricing the quote store's tables refuse
+ * revision of release `release` rather than on a pipeline in an editor, its Imports run
+ * through the app's route on that revision too, an MTA or a cancellation as the entry it is
+ * in both, a pricing the quote store's tables refuse
  * said in the bar naming each table and column that does not fit, and a new quote, holding
  * its columns' defaults, until a quote opens.
  */
@@ -50,6 +50,8 @@ export function openRelease(form: FormSpec, revision: string, release: string): 
       },
     )
   })
-  useWorkbenchPreviewStore.getState().setImporter((componentId, values, file) => importAppRows(revision, release, componentId, values, file))
+  useWorkbenchPreviewStore
+    .getState()
+    .setImporter((componentId, values, file) => importAppRows(revision, release, componentId, values, changeEntry(form, values), file))
   useWorkbenchPreviewStore.getState().open(structuredClone(newQuoteValues(form.schema)) as Record<string, SampleRow[]>, null, false)
 }

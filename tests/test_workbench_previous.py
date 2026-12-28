@@ -39,7 +39,7 @@ from haute._workbench_tables import (
     version_as_held,
     workbench_tables,
 )
-from haute._workbench_versions import sample_request
+from haute._workbench_versions import opening_cells, sample_request
 from haute.deploy._config import DeployConfig, resolve_config
 from haute.deploy._utils import shipped_graph
 from haute.routes._error_handlers import install_failure_answers
@@ -89,6 +89,7 @@ def _priced(form: FormSpec, tables: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "sample": to_json_safe(sample_quote(form)),
         "priced": to_json_safe(request),
+        "cells": opening_cells(form, request),
         "tables": tables,
         "charge": work_out(entry, priced).answer.model_dump(mode="json"),
     }
@@ -139,6 +140,12 @@ def test_the_cancellation_of_an_mta_whose_sheets_hide_some_of_its_policy_holds_a
     fixture = json.loads(HIDDEN.read_text(encoding="utf-8"))
     mta = FormSpec.model_validate(fixture["form"])
     assert _priced(mta, fixture["price"]["tables"]) == fixture["price"]
+    # A change of one that took what it hides off the policy opens without it.
+    inputs = {**fixture["form"]["previous"]["inputs"], "policy": fixture["unticked"]["policy"]}
+    previous = {**fixture["form"]["previous"], "inputs": inputs}
+    unticked = FormSpec.model_validate({**fixture["form"], "previous": previous})
+    opened = opening_cells(unticked, sample_request(unticked))
+    assert opened == {**fixture["price"]["cells"], **fixture["unticked"]["cells"]}
 
     cancelled = FormSpec.model_validate({**fixture["form"], **fixture["changed"]})
     version = fixture["changed"]["previous"]

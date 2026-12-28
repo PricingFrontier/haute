@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { answer, changed, charging } from "../../app/__tests__/fixtures"
 import {
+  validateWorkbenchAppImportRequest,
   validateWorkbenchAppPolicyArchive,
   validateWorkbenchAppPriceRequest,
   validateWorkbenchAppQuoteReopen,
@@ -19,7 +20,7 @@ import {
   validateWorkbenchAppQuoteUndo,
 } from "../../generated/api-contracts.workbench-app-requests.validators.mjs"
 import { validateWorkbenchAppPolicyEntries } from "../../generated/api-contracts.workbench-app.validators.mjs"
-import { archiveAppPolicy, changeAppQuote, changeAppQuoteOnce, createAppQuote, fetchAppQuoteActivity, openAppQuote, priceAppQuote, restoreAppPolicy, saveAppQuote, type QuoteCreation, type QuoteSave } from "../app"
+import { archiveAppPolicy, changeAppQuote, changeAppQuoteOnce, createAppQuote, fetchAppQuoteActivity, importAppRows, openAppQuote, priceAppQuote, restoreAppPolicy, saveAppQuote, type QuoteCreation, type QuoteSave } from "../app"
 import { sentHeld } from "../../testSupport/keyedWrites"
 
 const CREATION: QuoteCreation = {
@@ -85,6 +86,25 @@ describe("the app's quote routes on the wire", () => {
     const { body } = sent()
     expect(validateWorkbenchAppPriceRequest(body)).toBe(true)
     expect(body).toMatchObject({ entry: { reference: "ABC 1", option: 2 } })
+  })
+
+  it("runs an Import on the values typed, naming the MTA they are of as a price does, with the file picked", async () => {
+    const rows = { table: "gear", mode: "append", rows: [{ item: "Crane" }] }
+    answering(rows)
+
+    expect(await importAppRows("rev-9", "rel-1", "w_in", SAVE.values, { reference: "ABC 1", option: 2 }, new File(["item"], "gear.csv"))).toEqual(rows)
+
+    const { method, url, body } = sent()
+    expect([method, url]).toEqual(["POST", "/api/app/import"])
+    expect(validateWorkbenchAppImportRequest(body)).toBe(true)
+    expect(body).toEqual({
+      form_revision: "rev-9",
+      release: "rel-1",
+      component: "w_in",
+      values: SAVE.values,
+      entry: { reference: "ABC 1", option: 2 },
+      file: btoa("item"),
+    })
   })
 
   it("creates a quote, unpriced, with its operation key, values, source and the reference keyed", async () => {

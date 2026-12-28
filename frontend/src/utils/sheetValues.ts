@@ -366,9 +366,10 @@ const keyed = (row: Record<string, unknown>, name: string): boolean => row[name]
  * a grid row holding nothing the server sends, or none keyed like it, and for every row
  * without `keys`. `typedRows` are the input table's rows as the server typed them, the
  * filled rows in order, and `outputRows` the answer: the input table's own, or that of a
- * table of outputs alone whose index lines up with it. An entry that `changes` a policy is
- * priced on its rows whatever the sheets send of them, so in a table numbered as its rows
- * stand, a row they send nothing of takes the answer's of its number, unless one they send has it.
+ * table of outputs alone whose index lines up with it. An entry can be priced on a row its
+ * sheets send nothing of, as an MTA is on all its policy holds and a saved quote was before a
+ * release hid the row's fields or took them off the form. So in a table numbered as its rows
+ * stand, such a row takes the answer's of its number, unless one the sheets send has it.
  */
 export function pricedRows(
   input: SchemaTable,
@@ -376,15 +377,14 @@ export function pricedRows(
   gridRows: readonly (SampleRow | undefined)[],
   typedRows: PricedRows,
   outputRows: PricedRows,
-  changes = false,
 ): (Record<string, unknown> | undefined)[] {
   if (keys === null) return gridRows.map(() => undefined)
   let next = 0
   const sent = gridRows.map((row) => (rowFilled(input, row) ? typedRows[next++]?.[keys.typed] : undefined))
   const numbers = new Set(sent.map(String))
-  const held = changes && tableIndex(input)?.index === "numbered"
+  const numbered = tableIndex(input)?.index === "numbered"
   return sent.map((value, at) => {
-    const own = held && !rowFilled(input, gridRows[at]) && !numbers.has(String(at + 1)) ? at + 1 : value
+    const own = numbered && !rowFilled(input, gridRows[at]) && !numbers.has(String(at + 1)) ? at + 1 : value
     return own === undefined || own === null ? undefined : outputRows.find((candidate) => keyed(candidate, keys.answer) && String(candidate[keys.answer]) === String(own))
   })
 }

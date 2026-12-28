@@ -6,8 +6,7 @@
 import { describe, expect, it } from "vitest"
 import type { FormSpec } from "../../api/types"
 import type { PricedSample } from "../../api/workbench"
-import { changeDates, withoutPolicyChange, withPolicyChange, type AskedOfChange, type PolicyChange } from "../policyChange"
-import type { TransactionType } from "../quoteIdentity"
+import { changeDates, withoutPolicyChange, withPolicyChange, type AskedOfChange } from "../policyChange"
 import cancelled from "./fixtures/policyCancelled.json"
 import fixture from "./fixtures/policyChange.json"
 import hidden from "./fixtures/policyHidden.json"
@@ -73,12 +72,9 @@ describe("withPolicyChange", () => {
     const over = { ...version, sample: { ...version.sample, transaction_details: [{ premium_override: "10", refund_fees: true }] } }
     expect(withPolicyChange(over, priced, "mta", on("2026-09-01")).sample.transaction_details).toEqual([{ transaction_type: "mta", effective_date: "2026-09-01", rates_basis: "Inception" }])
     expect(withPolicyChange(over, priced, "cancellation", on("2026-09-01")).sample.transaction_details).toEqual([{ transaction_type: "cancellation", effective_date: "2026-09-01" }])
-    // An MTA is typed, so its cells stay as they are, the hidden among them, and each box its version holds unticked is said to be.
-    expect(withPolicyChange(version, priced, "mta", on("2026-09-01")).sample).toMatchObject({
-      policy: [{ state: "NY", excess: "500", alarm: false }],
-      extensions: [{ extension: "Keys", chosen: true }],
-      items: [{ value: "10", alarmed: false }, {}, { value: "30", alarmed: true }],
-    })
+    // And an MTA the same.
+    const mta = { transaction_type: "mta", effective_date: "2026-09-01", rates_basis: "Inception" }
+    expect(withPolicyChange(version, priced, "mta", on("2026-09-01")).sample).toEqual({ ...cancelled.changed.sample, transaction_details: [mta] })
   })
 
   it("makes a cancellation of what an MTA was priced holding, what its sheets hide of the policy among it", () => {
@@ -88,29 +84,16 @@ describe("withPolicyChange", () => {
     expect(withPolicyChange(mta, priced, "cancellation", on("2026-10-01"))).toEqual({ ...mta, ...hidden.changed })
   })
 
-  describe("of a version whose sheets hide its excess", () => {
-    /** The excess of 500 a `change` of a `version` starts with, where it shows while `column` of `table` is `value`. */
-    const excess = (version: TransactionType, change: PolicyChange, table: string, column: string, value: string) => {
-      const spec = structuredClone(cancelled.form) as unknown as FormSpec
-      const [shown, hiding] = spec.pages[0].sections[0].widgets
-      if (shown.type !== "collection") throw new Error("The first component is not a Collection")
-      shown.fields.push({ table: "transaction_details", column: "transaction_type" })
-      hiding.show_when.conditions = [{ table, column, op: "equals", values: [value], field: null, days: 0 }]
-      spec.sample = { ...spec.sample, transaction_details: [{ transaction_type: version }] }
-      const made = withPolicyChange(spec, cancelled.price as unknown as PricedSample, change, on("2026-09-01"))
-      return made.sample.policy[0].excess
+  it("makes a change with nothing its version took off the policy, which waits on that one's sheets, hidden", () => {
+    const mta = hidden.form as unknown as FormSpec
+    const cells = { ...hidden.price.cells, ...hidden.unticked.cells }
+    const priced = { ...hidden.price, cells } as unknown as PricedSample
+    expect(mta.sample.policy[0].worth).toBe("100")
+
+    for (const change of ["mta", "cancellation"] as const) {
+      const { policy, gear } = withPolicyChange(mta, priced, change, on("2026-10-01")).sample
+      expect({ policy, gear }).toEqual(hidden.unticked.cells)
     }
-
-    it("makes a cancellation hold what an MTA hid only for its being one, which the MTA holds too", () => {
-      expect(excess("mta", "cancellation", "transaction_details", "transaction_type", "quote")).toBe("500")
-      expect(excess("mta", "cancellation", "policy", "state", "CA")).toBeUndefined()
-    })
-
-    it("starts an MTA without what a quote hid for its being one, which the policy does not hold, and with what an MTA leaves out as it does", () => {
-      expect(excess("quote", "mta", "transaction_details", "transaction_type", "mta")).toBeUndefined()
-      expect(excess("quote", "mta", "policy", "state", "CA")).toBe("500")
-      expect(excess("mta", "mta", "transaction_details", "transaction_type", "quote")).toBe("500")
-    })
   })
 
   describe("starts an MTA holding what its version does, as the app does", () => {
@@ -122,7 +105,10 @@ describe("withPolicyChange", () => {
         widget.show_when.conditions = shows[widget.fields[0].column] ?? []
       }
 
-      expect(withPolicyChange(spec, price, "mta", on("2027-06-01")).sample.policy).toEqual([example.started])
+      Object.assign(spec.sample.policy[0], example.typed)
+      const priced = { ...price, cells: { policy: [example.cells] } } as PricedSample
+
+      expect(withPolicyChange(spec, priced, "mta", on("2027-06-01")).sample.policy).toEqual([example.started])
     })
   })
 
@@ -156,9 +142,12 @@ describe("withPolicyChange", () => {
 })
 
 describe("withoutPolicyChange", () => {
+  /** The quote as an MTA of it leaves it, its numbers as the server writes them. */
+  const quote = { ...form, sample: { ...form.sample, policy: [{ state: "NY", limit: "1000" }] } }
+
   it("makes an MTA the new quote it was made of, whatever was typed since kept", () => {
     const changed = withPolicyChange(form, price, "mta", on("2026-08-08"))
-    expect(withoutPolicyChange(changed)).toEqual(form)
+    expect(withoutPolicyChange(changed)).toEqual(quote)
 
     const typed = { ...changed, sample: { ...changed.sample, policy: [{ state: "CA", limit: "2,000" }] } }
     expect(withoutPolicyChange(typed)).toEqual({ ...form, sample: { ...form.sample, policy: [{ state: "CA", limit: "2,000" }] } })
@@ -167,7 +156,7 @@ describe("withoutPolicyChange", () => {
   it("keeps nothing the change's own entry held, the project's own columns as they were before it", () => {
     const changed = withPolicyChange(form, price, "mta", on("2026-08-08"))
     const typed = { ...changed, sample: { ...changed.sample, transaction_details: [{ ...changed.sample.transaction_details[0], fee: "25", premium_override: "60", override_reason: "Agreed", laid_up_days: "45" }] } }
-    expect(withoutPolicyChange(typed)).toEqual(form)
+    expect(withoutPolicyChange(typed)).toEqual(quote)
   })
 
   it("makes a cancellation a new quote, without its reason and what it charged and with no cell for an unticked box, as a new quote's", () => {

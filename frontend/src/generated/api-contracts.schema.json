@@ -29781,12 +29781,23 @@
       "type": "object"
     },
     "WorkbenchAppImportRequest": {
-      "description": "An Import run in the app on the quote typed: as :class:`WorkbenchImportRequest`, named\nby the form revision and the release the page was drawn from in place of a form.",
+      "description": "An Import run in the app on the quote typed, which its parameters read: the Import by its\nid (``component``) on the form revision and the release the page was drawn from, the quote's\nvalues, an MTA's with the quote it is (``entry``), as a price's are, and the file picked, as\n:class:`WorkbenchImportRequest` holds one.",
       "properties": {
         "component": {
           "maxLength": 512,
           "title": "Component",
           "type": "string"
+        },
+        "entry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchAppQuoteEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "file": {
           "anyOf": [
@@ -33283,8 +33294,28 @@
       "type": "object"
     },
     "WorkbenchPriceResponse": {
-      "description": "What pricing a form's sample gave: the sample as the server typed what its sheets send,\nwhose rows are theirs (``sample``), what was priced (``priced``), which is all the sample\nholds, on an MTA or a cancellation what its sheets do not show of the policy and the version\nit changes among it, each output table's rows by its name (``tables``), none for a\ncancellation, which no pipeline prices, and what it charges (``charge``). Where the pipeline\ncould not price it they are empty and ``error`` says why.",
+      "description": "What pricing a form's sample gave: the sample as the server typed what its sheets send,\nwhose rows are theirs (``sample``), what was priced (``priced``), which is all the sample\nholds, on an MTA or a cancellation what its sheets do not show of the policy and the version\nit changes among it, that in the cells a change of it opens with (``cells``), each output\ntable's rows by its name (``tables``), none for a cancellation, which no pipeline prices, and\nwhat it charges (``charge``). Where the pipeline could not price it they are empty and\n``error`` says why.",
       "properties": {
+        "cells": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "title": "Cells",
+          "type": "object"
+        },
         "charge": {
           "anyOf": [
             {
@@ -33333,6 +33364,7 @@
       "required": [
         "sample",
         "priced",
+        "cells",
         "tables",
         "charge",
         "error"

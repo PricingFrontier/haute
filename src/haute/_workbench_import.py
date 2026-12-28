@@ -41,7 +41,7 @@ from haute._workbench_form import (
     managed_details,
     with_own_tables,
 )
-from haute._workbench_tables import quote_request, sheet_cell
+from haute._workbench_tables import sheet_cell
 from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
 
 #: The most rows an Import fills a table with.
@@ -237,18 +237,18 @@ def import_of(form: FormSpec, component: str) -> ImportWidget:
 def run_import(
     form: FormSpec,
     component: str,
-    values: Mapping[str, Any],
+    request: Mapping[str, Any],
     *,
     source: Callable[[str], Source],
     upload: bytes | None = None,
 ) -> Imported:
-    """The Import of id *component* of *form* run on the quote typed, *values*: its rows read
-    from the file sent (*upload*), the database or the API its connection, resolved by
-    *source*, names, and answered as the cells its table's columns hold
-    (:func:`imported_rows`). Refused (:class:`ImportRefusedError`) for settings it cannot run
-    on, a parameter with no value, a query not a single read, a host not its connection's,
-    and more rows than :data:`IMPORT_ROW_LIMIT`; a source that fails is an
-    :class:`ImportSourceError`."""
+    """The Import of id *component* of *form* run on the entry *request* is priced by, which is all
+    it holds (:func:`haute._workbench_versions.entry_request`): its rows read from the file sent
+    (*upload*), the database or the API its connection, resolved by *source*, names, and answered
+    as the cells its table's columns hold (:func:`imported_rows`). Refused
+    (:class:`ImportRefusedError`) for settings it cannot run on, a parameter with no value, a query
+    not a single read, a host not its connection's, and more rows than :data:`IMPORT_ROW_LIMIT`; a
+    source that fails is an :class:`ImportSourceError`."""
     spec = with_own_tables(form)
     widget = import_of(spec, component)
     label = widget.label.strip() or widget.name
@@ -273,7 +273,7 @@ def run_import(
         check_query(read.query)
         what = "query's answer"
         held = query_parameters(read.query)
-        parameters = _parameters(spec, read.parameters, held, values, label)
+        parameters = _parameters(spec, read.parameters, held, request, label)
         names, rows = _sql_rows(source(read.connection), read.query, parameters, keep)
     else:
         assert isinstance(read, HttpImport)
@@ -283,7 +283,7 @@ def run_import(
         held = _PATH_PARAMETER.findall(read.path)
         if read.method == "POST":
             held = [*held, *(given.name for given in read.parameters)]
-        parameters = _parameters(spec, read.parameters, held, values, label)
+        parameters = _parameters(spec, read.parameters, held, request, label)
         names, rows = _http_rows(source(read.connection), read, parameters, keep)
     # Nothing read would fill nothing, and a Replace would empty the table.
     if not names and (rows or not isinstance(read, HttpImport)):
@@ -486,12 +486,11 @@ def _parameters(
     spec: FormSpec,
     given: Sequence[Any],
     held: Iterable[str],
-    values: Mapping[str, Any],
+    request: Mapping[str, Any],
     label: str,
 ) -> dict[str, Any]:
-    """Each parameter *held* given the value its column holds in the quote typed, read as
-    pricing reads it; one given no column, or holding nothing, refused naming it."""
-    request = quote_request(spec, values)
+    """Each parameter *held* given the value its column holds in the entry's *request*; one given
+    no column, or holding nothing, refused naming it."""
     by_name = {parameter.name: parameter for parameter in given}
     parameters: dict[str, Any] = {}
     for name in dict.fromkeys(held):

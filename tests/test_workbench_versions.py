@@ -16,7 +16,13 @@ from hypothesis import strategies as st
 from haute._quote_store._rows import cells
 from haute._workbench_differences import Compared, matched
 from haute._workbench_form import FormSpec
-from haute._workbench_versions import UnknownPolicyError, Versions, entry_request, mta_rows
+from haute._workbench_versions import (
+    UnknownPolicyError,
+    Versions,
+    entry_request,
+    mta_rows,
+    opening_cells,
+)
 from tests._property_budget import pr_budget
 from tests._workbench_helpers import on_sheets, tables_form
 from tests.test_quote_book import column
@@ -80,17 +86,21 @@ def fleet(
     return on_sheets(form, *sides)
 
 
+#: What an MTA's sheets hold of the MTA itself.
+ENTRY = {"transaction_details": [{"transaction_type": "mta"}]}
+
+
 def opened(form: FormSpec, policy: Mapping[str, Any]) -> Sheets:
     """The sheets of an MTA of *policy* as the app opens them."""
     rows = {name: part if isinstance(part, list) else [part] for name, part in policy.items()}
-    values, dropped = cells(form, {**rows, "transaction_details": [{"transaction_type": "mta"}]})
+    values, dropped = cells(form, {**rows, **ENTRY})
     assert dropped == []
     return {name: [dict(row) for row in held] for name, held in values.items()}
 
 
 def mta(form: FormSpec, policy: Mapping[str, Any], *edits: Edit) -> dict[str, Any]:
     """The policy an MTA of *policy* leaves with *edits* typed on it, and leaves again once it is
-    saved and opened."""
+    saved and opened, or a change of it is made in Preview."""
     sheets = opened(form, policy)
     for edit in edits:
         edit(sheets)
@@ -102,6 +112,7 @@ def mta(form: FormSpec, policy: Mapping[str, Any], *edits: Edit) -> dict[str, An
 
     after = left(sheets)
     assert left(opened(form, after)) == after
+    assert left({**opening_cells(form, after), **ENTRY}) == after
     return after
 
 
@@ -495,6 +506,46 @@ def test_blank_lines_are_not_weighed_as_what_a_row_became(
         {**PUMP, "line": 3, "worth": 8.0},
         {**saw, "line": 4, "worth": 9.0},
     ]
+
+
+@pytest.mark.parametrize("policy", [SOLD, BERTHED, {}], ids=["sold", "hidden", "nothing"])
+def test_a_change_made_in_preview_opens_on_the_cells_the_app_opens_it_on(
+    policy: dict[str, Any],
+) -> None:
+    """All of them whatever its version's sheets show, a line below a gap at its number."""
+    form = BERTHS if policy is BERTHED else FLEET
+
+    assert {**opening_cells(form, filled(policy)), **ENTRY} == opened(form, policy)
+
+
+def test_a_change_made_in_preview_opens_with_nothing_its_version_took_off_the_policy() -> None:
+    """It is still on that one's sheets, which hide it."""
+    covered = {"policy": {**SOLD["policy"], "cover": True}}
+    sheets = opened(FLEET, covered)
+    UNCOVERED(sheets)
+    assert sheets["policy"][0]["excess"] == "7"
+
+    version = entry_request(FLEET, sheets, {"inputs": covered, "charges": []})
+
+    [policy] = opening_cells(FLEET, version)["policy"]
+    assert policy == {"limit": "5", "cover": False, "crewed": True}
+
+
+def test_a_line_numbered_in_text_opens_at_its_number_and_names_in_the_order_priced() -> None:
+    """In which the version the change is compared with holds them too."""
+    document = FLEET.model_dump(mode="json")
+    [gear] = [table for table in document["schema"]["tables"] if table["name"] == "gear"]
+    next(each for each in gear["inputs"] if each["name"] == "line")["type"] = "str"
+    form = FormSpec.model_validate(document)
+    version = {
+        "gear": [{"line": "2", "item": "Winch"}, {"line": "10", "item": "Pump"}],
+        "craft": [{"name": "Tug"}, {"name": "Barge"}],
+    }
+
+    sheets = opening_cells(form, version)
+
+    assert sheets["gear"] == [{}, {"item": "Winch"}, *[{}] * 7, {"item": "Pump"}]
+    assert sheets["craft"] == [{"name": "Tug"}, {"name": "Barge"}]
 
 
 @pytest.mark.parametrize("part", [5, "Winch", [5], [WINCH, None], {}, None])
