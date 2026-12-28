@@ -93,7 +93,7 @@ An Export to **Excel** has a **Layout**: **Sheet per table**, as above, or **Cel
 
 ## An Export of cells
 
-**Cells** writes chosen fields into chosen cells of a workbook Haute makes. The workbook's name is the file **Name** with `.xlsx`; a character a file name can't hold becomes `_`.
+**Cells** writes chosen fields into chosen cells of a workbook Haute makes. The workbook's name is the file **Name** with `.xlsx`; a character a file name can't hold becomes `_`, and a date is written without dashes, as in `20270101`.
 
 ### The workbook's sheets
 
@@ -118,7 +118,8 @@ Under each sheet, the pane lists the fields that go on it. Each row of the list 
 Each cell of the workbook holds the field's value as the workbench's sheets hold it:
 
 - Numbers stay numbers, in the field's number format while **Values** is **Formatted**, or plain while it is **Raw** (10000 rather than US$10,000, for a system that reads the workbook).
-- Dates are dates, and text is always text, even if it starts with `=`.
+- Dates are real dates. **Dates**, under **File**, chooses how they are shown: **yyyy-mm-dd**, **mm/dd/yyyy (US)** or **dd/mm/yyyy (UK)**. It applies to every date in the workbook, raw or formatted, and not to the file name. Tick **Dates as text** to write them as text in that format instead, for a system that reads the date as typed.
+- Text is always text, even if it starts with `=`.
 - Ticks are TRUE or FALSE. Under a True/false field, **True/False** chooses what its tick writes instead:
     - **X / blank**
     - **blank / X**: an X when the box is not ticked, for a "not provided" box

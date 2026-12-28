@@ -327,6 +327,41 @@ def test_a_raw_workbook_of_cells_writes_each_number_as_it_is_in_general() -> Non
     assert slip["B4"].number_format == "yyyy-mm-dd"
 
 
+@pytest.mark.parametrize("values", ["raw", "formatted"])
+@pytest.mark.parametrize("dates", ["yyyy-mm-dd", "mm/dd/yyyy", "dd/mm/yyyy"])
+def test_a_workbook_of_cells_shows_its_dates_as_chosen(dates: str, values: str) -> None:
+    form = with_blocks(
+        block("quote_details", ["inception_date"], "Details", "A1"),
+        cells=(cell("quote_details.inception_date", "Slip", "B4"),),
+    )
+    target_of(form).update(values=values, dates=dates)
+
+    _, data = export(form)
+
+    book = load_workbook(io.BytesIO(data))
+    # A date still, in a cell and in a block alike: only how it is shown changes.
+    for held in (book["Slip"]["B4"], book["Details"]["A2"]):
+        assert (held.value, held.number_format) == (datetime.datetime(2026, 11, 12), dates)
+
+
+@pytest.mark.parametrize(
+    ("dates", "text"),
+    [("yyyy-mm-dd", "2026-11-12"), ("mm/dd/yyyy", "11/12/2026"), ("dd/mm/yyyy", "12/11/2026")],
+)
+def test_a_workbook_of_cells_writes_its_dates_as_text_when_asked(dates: str, text: str) -> None:
+    form = with_blocks(
+        block("quote_details", ["inception_date"], "Details", "A1"),
+        cells=(cell("quote_details.inception_date", "Slip", "B4"),),
+    )
+    target_of(form).update(dates=dates, dates_as_text=True)
+
+    _, data = export(form)
+
+    book = load_workbook(io.BytesIO(data))
+    for held in (book["Slip"]["B4"], book["Details"]["A2"]):
+        assert (held.value, held.data_type) == (text, "s")
+
+
 @pytest.mark.parametrize("text", ['=HYPERLINK("http://x")', "#N/A", "-2", "+1", "@SUM(A1)"])
 def test_text_is_written_as_text_whatever_it_starts_with(text: str) -> None:
     form = with_cells(cell("policy.note", "Slip", "A1"))
@@ -1463,7 +1498,17 @@ def test_a_file_name_says_each_detail_as_text() -> None:
         "{is_renewal}-{lapsed}-{inception_date}-{quote_option}-{share}-{limit}-{broker}", details
     )
 
-    assert named == "true-false-2026-11-12-2-0.5-3-.xlsx"
+    assert named == "true-false-20261112-2-0.5-3-.xlsx"
+
+
+def test_a_file_name_writes_the_quotes_own_date_without_dashes() -> None:
+    form = with_cells(
+        SLIP_B3, cell("policy.note", "Slip", "B4"), file_name="{insured}_{inception_date}"
+    )
+
+    named, _ = export(form)
+
+    assert named == "Acme Ltd_20261112.xlsx"
 
 
 def test_a_file_name_blank_for_the_quote_is_refused() -> None:

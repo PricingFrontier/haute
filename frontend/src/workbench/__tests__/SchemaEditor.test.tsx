@@ -1132,6 +1132,8 @@ describe("SchemaEditor", () => {
     const cells: ExcelCellsExport = {
       format: "excel_cells",
       values: "formatted",
+      dates: "yyyy-mm-dd",
+      dates_as_text: false,
       file_name: "slip",
       cells: [{ table: "policy_details", column: "state", sheet: "Slip", cell: "B3", label_cell: "", label: "", empty_text: "", true_false: null }],
       blocks: [{ table: "layers", columns: ["limit"], sheet: "Slip", cell: "A12", header: "labels", true_false: null, column_texts: [] }],

@@ -6326,6 +6326,8 @@ export interface ExcelExport {
 export interface ExcelCellsExport {
   blocks: ExportBlock[];
   cells: ExportCell[];
+  dates: 'yyyy-mm-dd' | 'mm/dd/yyyy' | 'dd/mm/yyyy';
+  dates_as_text: boolean;
   file_name: string;
   format: 'excel_cells';
   values: 'raw' | 'formatted';

@@ -3855,6 +3855,8 @@ describe("the quote's reference under the project's own name", () => {
           // Its token twice, beside others' and beside text that only looks like it.
           file_name: `{${reference}}_{insured}_{${reference}}-${reference}-{${reference}_2}-{${kept}_old}`,
           values: "formatted",
+          dates: "yyyy-mm-dd",
+          dates_as_text: false,
           cells: [
             { ...ref, sheet: "Slip", cell: "B3", label_cell: "A3", label: "", empty_text: "", true_false: null },
             { ...own, sheet: "Slip", cell: "B4", label_cell: "", label: "", empty_text: "", true_false: null },

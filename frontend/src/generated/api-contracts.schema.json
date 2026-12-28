@@ -5898,6 +5898,21 @@
           "title": "Cells",
           "type": "array"
         },
+        "dates": {
+          "default": "yyyy-mm-dd",
+          "enum": [
+            "yyyy-mm-dd",
+            "mm/dd/yyyy",
+            "dd/mm/yyyy"
+          ],
+          "title": "Dates",
+          "type": "string"
+        },
+        "dates_as_text": {
+          "default": false,
+          "title": "Dates As Text",
+          "type": "boolean"
+        },
         "file_name": {
           "title": "File Name",
           "type": "string"
@@ -5921,6 +5936,8 @@
         "format",
         "file_name",
         "values",
+        "dates",
+        "dates_as_text",
         "cells",
         "blocks"
       ],

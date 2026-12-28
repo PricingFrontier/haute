@@ -29,6 +29,7 @@ from haute._workbench_form import (
     ExcelCellsExport,
     ExportBlock,
     ExportCell,
+    ExportDates,
     ExportWidget,
     FormSpec,
     SchemaColumn,
@@ -367,7 +368,7 @@ def number_format(column: SchemaColumn, value: float) -> str:
 
 def _text(value: Any) -> str:
     """A ``quote_details`` value as a file name says it: a whole number without a point, a
-    date as ``yyyy-mm-dd``, text as it is, nothing for none."""
+    date as ``yyyymmdd``, text as it is, nothing for none."""
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -375,7 +376,7 @@ def _text(value: Any) -> str:
     if isinstance(value, float):
         return str(int(value)) if value.is_integer() else repr(value)
     if isinstance(value, date):
-        return value.isoformat()
+        return value.isoformat().replace("-", "")
     return str(value)
 
 
@@ -439,6 +440,12 @@ def _is_empty(value: Any) -> bool:
     return value is None or (isinstance(value, str) and value.strip() == "")
 
 
+def _date_text(value: date, dates: ExportDates) -> str:
+    """*value* as the format *dates* shows it."""
+    year, month, day = value.isoformat()[:10].split("-")
+    return dates.replace("yyyy", year).replace("mm", month).replace("dd", day)
+
+
 def _write(
     cell: Any,
     column: SchemaColumn,
@@ -448,11 +455,14 @@ def _write(
     empty_text: str = "",
     *,
     formatted: bool = True,
+    dates: ExportDates = "yyyy-mm-dd",
+    dates_as_text: bool = False,
 ) -> None:
     """*value*, of *column*'s type, into the openpyxl *cell*: text held as text, so neither a
     leading ``=`` nor an error value is read; a whole number Excel cannot hold exactly (past
     2**53, as its numbers are doubles) written as its digits, as text, so none is lost; a
-    date shown ``yyyy-mm-dd``; a number in its column's format while *formatted*, else in
+    date shown in the format *dates*, or that text while
+    *dates_as_text*; a number in its column's format while *formatted*, else in
     Excel's General format, as it is; a True/false value given
     *true_false* that text (:func:`_write_true_false`), even when it is none; an empty
     value (:func:`_is_empty`) given an *empty_text* that is not blank that text, as text;
@@ -472,9 +482,12 @@ def _write(
     if column.type == "str":
         _write_text(cell, str(value), field, "the sample")
         return
+    if column.type == "date" and dates_as_text:
+        _write_text(cell, _date_text(value, dates), field, "the sample")
+        return
     cell.value = value
     if column.type == "date":
-        cell.number_format = "yyyy-mm-dd"
+        cell.number_format = dates
     elif column.type in ("int", "float") and formatted:
         cell.number_format = number_format(column, value)
 
@@ -494,9 +507,9 @@ def cells_workbook(
     sheets in the order their names are first given; *target* has no :func:`cells_problems`.
     An empty value holds its cell's, or its column's, empty text where it has one.
     Its numbers are in their columns' formats while its ``values`` are ``formatted``, and as
-    they are, in General, while ``raw``. A block whose rows run past the sheet's last row is
-    refused, naming it. *release*, the release that priced the quote, is the workbook's
-    :data:`RELEASE_PROPERTY`."""
+    they are, in General, while ``raw``; its dates are shown as its ``dates`` says. A block
+    whose rows run past the sheet's last row is refused, naming it. *release*, the release
+    that priced the quote, is the workbook's :data:`RELEASE_PROPERTY`."""
     # Imported here: only an export loads openpyxl.
     from openpyxl import Workbook
     from openpyxl.packaging.custom import StringProperty
@@ -533,6 +546,8 @@ def cells_workbook(
             cell.true_false,
             cell.empty_text,
             formatted=formatted,
+            dates=target.dates,
+            dates_as_text=target.dates_as_text,
         )
         if cell.label_cell.strip() == "":
             continue
@@ -586,6 +601,8 @@ def cells_workbook(
                     block.true_false,
                     empty_texts.get(column.name, ""),
                     formatted=formatted,
+                    dates=target.dates,
+                    dates_as_text=target.dates_as_text,
                 )
             row += 1
     buffer = io.BytesIO()
@@ -801,5 +818,12 @@ def _written(
         ]
 
     data = cells_workbook(spec, target, value_of, rows_of, release=release)
-    details = quote.get(QUOTE_DETAILS_NAME)
-    return export_file_name(target.file_name, details if isinstance(details, dict) else {}), data
+    held = quote.get(QUOTE_DETAILS_NAME)
+    details = dict(held) if isinstance(held, dict) else {}
+    # A request holds a date as its ISO text, which the file name writes as a date.
+    for table in spec.data_schema.tables:
+        if table.name == QUOTE_DETAILS_NAME:
+            for column in table.columns:
+                if column.type == "date" and column.name in details:
+                    details[column.name] = _typed_value(table, column, details, {})
+    return export_file_name(target.file_name, details), data

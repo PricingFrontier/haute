@@ -1565,6 +1565,12 @@ describe("PropertiesPanel", () => {
     expect(screen.getByRole("combobox", { name: "Values" })).toHaveValue("formatted")
     fireEvent.change(screen.getByRole("combobox", { name: "Values" }), { target: { value: "raw" } })
     expect(exported().target).toMatchObject({ format: "excel_cells", values: "raw" })
+    // Its Dates, year first to start; a CSV or a sheet per table has none.
+    expect(screen.getByRole("combobox", { name: "Dates" })).toHaveValue("yyyy-mm-dd")
+    fireEvent.change(screen.getByRole("combobox", { name: "Dates" }), { target: { value: "mm/dd/yyyy" } })
+    expect(exported().target).toMatchObject({ values: "raw", dates: "mm/dd/yyyy", dates_as_text: false })
+    fireEvent.click(screen.getByRole("checkbox", { name: "Dates as text" }))
+    expect(exported().target).toMatchObject({ dates: "mm/dd/yyyy", dates_as_text: true })
     expect(screen.queryByRole("checkbox", { name: "policy" })).not.toBeInTheDocument()
     expect(screen.queryByRole("group", { name: /^Sheet / })).not.toBeInTheDocument()
 
@@ -1777,7 +1783,7 @@ describe("PropertiesPanel", () => {
     addTo(form, { ...createWidget("export", { x: 16, y: 380, w: 160, h: 40 }, form), id: "w_out" })
     const widget = findWidget(form, "w_out")!.widget as ExportWidget
     const cell = (column: string, sheet: string, address: string) => ({ table: "policy", column, sheet, cell: address, label_cell: "", label: "", empty_text: "", true_false: null })
-    widget.target = { format: "excel_cells", file_name: "slip", values: "formatted", cells: [cell("state", "Slip", "B1"), cell("year", "Other", "B1"), cell("year", "SLIP", "B2")], blocks: [] }
+    widget.target = { format: "excel_cells", file_name: "slip", values: "formatted", dates: "yyyy-mm-dd", dates_as_text: false, cells: [cell("state", "Slip", "B1"), cell("year", "Other", "B1"), cell("year", "SLIP", "B2")], blocks: [] }
     form.schema.tables.find((held) => held.name === "policy")!.inputs.find((held) => held.name === "state")!.label = "Risk state"
     loadForm(form)
     select("w_out")
@@ -1807,6 +1813,8 @@ describe("PropertiesPanel", () => {
     widget.target = {
       format: "excel_cells",
       values: "formatted",
+      dates: "yyyy-mm-dd",
+      dates_as_text: false,
       file_name: "slip",
       cells: [{ table: "policy", column: "state", sheet: "Slip", cell: "B1", label_cell: "", label: "", empty_text: "", true_false: null }],
       blocks: [block("Sheet1", "A1"), block("Slip", "D1")],
@@ -1851,6 +1859,8 @@ describe("PropertiesPanel", () => {
     widget.target = {
       format: "excel_cells",
       values: "formatted",
+      dates: "yyyy-mm-dd",
+      dates_as_text: false,
       file_name: "slip",
       cells: [
         { table: "policy", column: "state", sheet: "First", cell: "B1", label_cell: "", label: "", empty_text: "", true_false: null },

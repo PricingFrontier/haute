@@ -171,6 +171,8 @@ ImportMode = Literal["replace", "append", "update"]
 #: value as the quote holds it or as the sheets show it, in its column's format.
 ExportHeaders = Literal["names", "labels"]
 ExportValues = Literal["raw", "formatted"]
+#: How a workbook of cells shows its dates: year first, as in the US, or day first.
+ExportDates = Literal["yyyy-mm-dd", "mm/dd/yyyy", "dd/mm/yyyy"]
 #: What heads a block's columns in an Excel workbook of cells: their labels, their names,
 #: or nothing, its rows starting at its top-left cell.
 ExportHeader = Literal["labels", "names", "none"]
@@ -839,6 +841,10 @@ class ExcelCellsExport(_Strict):
     #: ``formatted`` writes a number in its column's format, as the sheets show it; ``raw``
     #: as it is, in Excel's General format, for a system that reads the workbook.
     values: ExportValues = "formatted"
+    #: How each date is shown, whether ``values`` is ``raw`` or ``formatted``.
+    dates: ExportDates = "yyyy-mm-dd"
+    #: Whether each date is written as text, as ``dates`` shows it, rather than as a date.
+    dates_as_text: bool = False
     #: In the order chosen; a column may be written into more than one cell.
     cells: list[ExportCell]
     #: In the order chosen; a table may be written as more than one block.

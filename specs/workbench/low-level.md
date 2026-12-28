@@ -2389,7 +2389,7 @@ no longer has; and `InputSource` in
     are first given, and writes each cell: text set then held as text (`data_type` `s`,
     so neither `=` nor an error value is read), a character Excel cannot hold an
     `ExportRefusedError` naming the field; a whole number past 2**53 - 1, which Excel's
-    doubles cannot hold exactly, its digits as text; a date with `yyyy-mm-dd`; a number with
+    doubles cannot hold exactly, its digits as text; a date with the target's `dates`, or as that text (`_date_text`) while `dates_as_text`; a number with
     `number_format` while the target's `values` is `formatted`, and with no format set,
     Excel's General, while `raw`, a block's numbers likewise; a boolean as itself, unless its cell, or its block, gives `true_false`, when it is that text, held as text: `true` for true, `false` for false and for none, so an empty box takes its False text (decided 23 November 2026), a blank text leaving the cell empty, and a character Excel cannot hold or text past `CELL_TEXT_LIMIT` an `ExportRefusedError` naming the field and the Export's settings; none as an empty cell, unless its cell, or its column's entry among its block's `column_texts`, gives an `empty_text` that is not blank, when none, and text that is blank (`_is_empty`), is that text as typed, held as text and refused as True/False text is, while 0 is still the number. A cell whose `label_cell`
     is not blank then writes its `label`, or, while that is blank, its column's name
@@ -3125,7 +3125,7 @@ no longer has; and `InputSource` in
   and one of outputs alone, a table with no rows writing its header alone, a
   block whose rows run past the last row refused and one ending on it written, each
   `number_format` rule, a Raw workbook's numbers, a cell's and a block's, in General and a
-  date still `yyyy-mm-dd`, a True/false cell's and a block's True/False text written as
+  date still `yyyy-mm-dd`, each of its `dates` raw and formatted, a True/false cell's and a block's True/False text written as
   text (true, false and an empty box its False text, a blank text an empty cell, a block's
   other columns as they were, a cell without it TRUE or FALSE), a character Excel cannot
   hold in it refused naming the Export's settings,

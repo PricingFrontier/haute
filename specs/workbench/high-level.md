@@ -811,7 +811,9 @@ Out of scope:
   `names` or `labels`) and whether its values are as the quote holds them or as the sheets
   show them, in their columns' formats (`values`, `raw` or `formatted`), and a CSV with the
   `delimiter` that splits its fields (`comma`, `semicolon` or `tab`); or an Excel workbook
-  of cells (`excel_cells`), with its `file_name` and its `cells`, each a column of a
+  of cells (`excel_cells`), with its `file_name`, its `values`, how it shows its dates
+  (`dates`, `yyyy-mm-dd`, `mm/dd/yyyy` or `dd/mm/yyyy`, the first while its file gives
+  none) and whether it writes them as text (`dates_as_text`), and its `cells`, each a column of a
   one-row table by `table` and `column`, written into the cell `cell` (an address such as
   `B3`) of the sheet named `sheet`, and its `label`, or its column's name while that is
   blank, into the cell `label_cell` of that sheet (`A3`, say; empty for none), and its
@@ -1850,7 +1852,8 @@ Out of scope:
   holds, to Excel, its Layout, Sheet per table or Cells, a select, a layout chosen keeping
   the file name and starting the other's settings afresh; a file's File name, a CSV's
   Delimiter (Comma, Semicolon or Tab), but for Cells Headers (Names or Labels), and
-  Values (Raw or Formatted, a workbook of cells Formatted until Raw is chosen); or a
+  Values (Raw or Formatted, a workbook of cells Formatted until Raw is chosen), and for Cells Dates (yyyy-mm-dd,
+  mm/dd/yyyy (US) or dd/mm/yyyy (UK)) and a Dates as text tick; or a
   database's Connection. Then, of Cells, Cells: the workbook's sheets, as the
   workbook makes them, those its cells name in the order first named, then those only its
   tables are written to, then those added and holding nothing yet (a name matched whatever
@@ -2409,7 +2412,7 @@ Out of scope:
   outputs as priced, lined up and typed as the workbook's are, the rules of an input the
   sheets hide for the sample left unchecked; it never takes the view's word for it. In
   the app each holds what the store keeps for the quote, as above. A number
-  is a number, a date a date shown `yyyy-mm-dd`, a tick TRUE or FALSE, or, where its cell
+  is a number, a date a date shown as its `dates` says, or that text while it has `dates_as_text`, a tick TRUE or FALSE, or, where its cell
   or block gives True/False text, that text, as text: the True text for a ticked box and the
   False text for one unticked or empty, a blank text leaving the cell empty; and text is always
   text, never read as a formula or an error value, whatever it starts with; a whole number
@@ -2435,14 +2438,14 @@ Out of scope:
   run past row 1,048,576 is refused, naming it. While its Values are Raw, a number is
   written as it is in Excel's General format, with no currency sign, grouping or fixed
   places (10000, a percent as its fraction, 0.175), for a system that reads the workbook;
-  a date is still shown `yyyy-mm-dd`. While they are Formatted, a number cell
+  a date is still shown as its `dates` says. While they are Formatted, a number cell
   takes its column's format as the sheets show it (decimal places fixed when set, a
   percent shown as the value times 100, a currency's sign before it, thousands grouped
   unless the column says not), the value itself written unrounded; where the sheets trim
   a value's trailing zeros, which Excel's formats cannot, the cell shows the places its
   value has: a number's own, a percent's up to two, a currency always two. The file
   name's `{name}` is the value of that column of `quote_details` as text (a whole number
-  without a point, a date `yyyy-mm-dd`, nothing for none), and each character a file name
+  without a point, a date `yyyymmdd`, nothing for none), and each character a file name
   cannot hold (`\ / : * ? " < > |` and control characters) is written `_`. What its settings say it is for: an Import reads the file the underwriter
   picks as they press it, a CSV split by its delimiter, found from the file while Auto, or
   a workbook's sheet under its header row, or runs its query on its connection, each

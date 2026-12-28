@@ -2233,6 +2233,23 @@ def test_an_export_of_cells_keeps_raw_values_and_leaves_formatted_out(project: P
     assert form_files(document.spec, form_folder(project)) == files
 
 
+def test_an_export_of_cells_keeps_its_dates_and_leaves_year_first_out(project: Path) -> None:
+    form = _cells_form()
+    # Year first, as every Export of cells written before Dates was: no key in its file.
+    files = write_form(project, form)
+    held = json.loads(files["components/export.json"])["target"]
+    assert "dates" not in held and "dates_as_text" not in held
+
+    widget_of(form, EXPORTER)["target"].update(dates="mm/dd/yyyy", dates_as_text=True)
+    files = write_form(project, form)
+
+    held = json.loads(files["components/export.json"])["target"]
+    assert (held["dates"], held["dates_as_text"]) == ("mm/dd/yyyy", True)
+    document = read_form_document(config(project))
+    assert document.spec == spec_of(form)
+    assert form_files(document.spec, form_folder(project)) == files
+
+
 def test_an_export_of_cells_keeps_a_column_the_schema_does_not_hold_and_names_it(
     project: Path,
 ) -> None:

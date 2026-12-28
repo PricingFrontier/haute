@@ -1975,7 +1975,7 @@ export const IMPORT_SOURCES: { readonly [F in ImportFormat]: Readonly<Extract<Im
 const exportTargets = (file_name: string): { [F in ExportFormat]: Extract<ExportWidget["target"], { format: F }> } => ({
   csv: { file_name, headers: "names", values: "raw", format: "csv", delimiter: "comma" },
   excel: { file_name, headers: "names", values: "raw", format: "excel" },
-  excel_cells: { format: "excel_cells", file_name, values: "formatted", cells: [], blocks: [] },
+  excel_cells: { format: "excel_cells", file_name, values: "formatted", dates: "yyyy-mm-dd", dates_as_text: false, cells: [], blocks: [] },
 })
 
 /** The sheet a workbook's first cell is written to, as Excel names a new workbook's first sheet. */
@@ -2191,15 +2191,15 @@ export function setExcelLayout(spec: FormSpec, id: string, layout: ExcelLayout):
 }
 
 /** The settings a format of an Export has of its own, beside the names of the tables it writes to and the cells it writes. */
-export type ExportTargetPatch = Partial<Pick<CsvExport, "file_name" | "headers" | "values" | "delimiter">>
+export type ExportTargetPatch = Partial<Pick<CsvExport, "file_name" | "headers" | "values" | "delimiter"> & Pick<ExcelCellsExport, "dates" | "dates_as_text">>
 
 const TARGET_KEYS: Record<ExportFormat, readonly string[]> = {
   csv: ["file_name", "headers", "values", "delimiter"],
   excel: ["file_name", "headers", "values"],
-  excel_cells: ["file_name", "values"],
+  excel_cells: ["file_name", "values", "dates", "dates_as_text"],
 }
 
-/** Change the settings of an Export's format: a file's name, headers and values, a CSV's delimiter. */
+/** Change the settings of an Export's format: a file's name, headers and values, a CSV's delimiter, a workbook of cells' dates. */
 export function updateExportTarget(spec: FormSpec, id: string, patch: ExportTargetPatch): FormSpec {
   const { target } = exportOf(spec, id)
   const foreign = Object.keys(patch).find((key) => !TARGET_KEYS[target.format].includes(key))
