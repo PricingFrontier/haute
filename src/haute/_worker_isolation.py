@@ -19,6 +19,7 @@ from haute._cpu_performance import configure_process_high_qos
 from haute._failure_answers import worker_failure_payload
 from haute._file_ops import path_too_long_error
 from haute._logging import get_logger
+from haute._memory_errors import memory_error_in
 from haute._native_memory_limit import (
     MALLOC_ARENA_MAX_ENV,
     NativeMemoryLease,
@@ -845,7 +846,7 @@ def _worker_error_envelope(
             type(reported).__name__,
             str(reported),
             "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
-            isinstance(exc, MemoryError),
+            memory_error_in(exc) is not None,
             worker_failure_payload(exc),
         ),
     )

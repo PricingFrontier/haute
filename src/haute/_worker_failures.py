@@ -54,8 +54,10 @@ class WorkerHostError(WorkerError):
 def remote_failure_terminal_reason(remote_type: str, *, is_memory: bool) -> WorkerTerminalReason:
     """The terminal reason for an exception a child reported: one rule for every parent.
 
-    *is_memory* is the child's own ``isinstance(exc, MemoryError)``, so every subclass
-    (an admission refusal, a sampled checkpoint over budget) counts whatever its name.
+    *is_memory* is whether the child found memory refused behind it
+    (:func:`haute._memory_errors.memory_error_in`): any ``MemoryError`` whatever its name
+    (an admission refusal, a sampled checkpoint over budget), one another error carries and
+    a library's own.
     A native cap the child could not install is a contract error.
     """
     if remote_type.startswith("NativeMemoryLimit"):
@@ -299,8 +301,8 @@ def worker_failure_is_memory(exc: BaseException) -> bool:
 
     An RSS breach and an unsupported native cap always are; a crashed child
     is memory-bound only when its exit-code heuristic said so; a remote
-    exception is when the child's exception was a ``MemoryError`` or its native cap
-    could not be installed.
+    exception is when the child found memory refused behind it or its native cap could
+    not be installed.
     """
     if isinstance(exc, WorkerMemoryLimitError | WorkerMemoryLimitUnsupportedError):
         return True

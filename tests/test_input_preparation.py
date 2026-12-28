@@ -1433,6 +1433,25 @@ def test_an_in_process_build_refused_a_path_for_its_length_is_path_too_long() ->
     assert reason == "path_too_long"
 
 
+def test_an_in_process_build_refused_memory_is_memory_limited_however_it_is_carried() -> None:
+    """As one in a worker is: the refusal another error carries, and a library's own."""
+    from haute._input_preparation import _classify_local_failure
+
+    native = pl.exceptions.ComputeError("Cannot allocate memory (os error 12)")
+    try:
+        try:
+            raise MemoryError
+        except MemoryError as exc:
+            raise RuntimeError("publishing the snapshot failed") from exc
+    except RuntimeError as carried:
+        reasons = [
+            _classify_local_failure(refused, deadline=time.monotonic() + 60, cancelled=False)
+            for refused in (carried, native)
+        ]
+
+    assert reasons == ["memory_limited", "memory_limited"]
+
+
 def test_a_cache_folder_windows_refuses_for_its_length_is_path_too_long(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -25,6 +25,7 @@ from typing import Any, Literal, cast
 
 from haute._cpu_performance import configure_process_high_qos
 from haute._failure_answers import FAILURE_ANSWER_PAYLOAD_KEY, worker_failure_payload
+from haute._memory_errors import memory_error_in
 from haute._native_memory_limit import (
     NativeMemoryLease,
     NativeMemoryLimitUnsupportedError,
@@ -901,9 +902,7 @@ def _terminal_reason_for_exception(exc: BaseException) -> str:
     if isinstance(exc, NativeMemoryLimitUnsupportedError):
         # The same outcome as a parent-side WorkerMemoryLimitUnsupportedError.
         return "contract_error"
-    if isinstance(exc, MemoryError):
-        return "memory_limited"
-    return "error"
+    return "error" if memory_error_in(exc) is None else "memory_limited"
 
 
 def _terminate_and_confirm(process: Any) -> None:
