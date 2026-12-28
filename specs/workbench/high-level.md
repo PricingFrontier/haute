@@ -653,7 +653,7 @@ Out of scope:
 
   **When cover ends.** The form says of every policy whether cover ends as its `expiry_date` ends,
   `end_of_day`, as a new form does, or as that day starts, `start_of_day`. A policy's *last day
-  covered* is so its expiry date or the day before it, and from 1 January to the next is 366 days or
+  covered* is so its expiry date or the day before it, and from 1 January 2026 to 1 January 2027 is 366 days or
   365. Whatever counts a policy's days, or holds a date within them, goes by the last day covered. The
   pipeline receives the dates as they are typed. The setting is the running form's, for policies bound
   before it was changed as for any other.
@@ -2368,7 +2368,7 @@ Out of scope:
   Preview can
   be pressed while it has no problems and the sample's price is the price of the sample as
   it stands, not out of date; in the app while it has no problems and the quote open is
-  final, bound or actioned, or is an MTA or a cancellation at quote that could be actioned as
+  final, bound, not taken up or actioned, or is an MTA or a cancellation at quote that could be actioned as
   it stands, which has no stage before that to be sent out from; otherwise, and while a
   press is answered, it is drawn disabled. An entry at quote can be saved again after, so the
   Export's row of the activity holds the quote's version and the release that priced it,
@@ -4096,7 +4096,7 @@ Out of scope:
   a row's kept values among them. The server writes them over whatever a page sends, as
   it does the details it sets, as the entry is made and at every save. What a cancellation
   holds does not depend on what its sheets show: an input they hide on the cancellation alone,
-  as a condition on `transaction_type` can, is stored and priced as the version holds it. One
+  as a condition on `transaction_type` can, is stored as the version holds it. One
   the version holds nothing in holds nothing: no default is filled in, a value its table's
   index allows since gives it no row, and a tick box is
   unticked only where the version's is, which a cancellation's cells say with `false`, where
@@ -4118,9 +4118,9 @@ Out of scope:
   puts it back in date.
 
   Action makes an entry at quote `actioned`, the current version from then, as it was last
-  saved and priced: nothing it holds changes and nothing is priced again. It needs what
-  marking final needs, a price of the running release and every check passed, and that the
-  entry is not out of date. An actioned entry takes no save or archiving, and says who
+  saved and priced: nothing it holds changes and nothing is priced again. It needs every
+  check passed, as marking final does, that the entry is not out of date and, of an MTA, a price
+  of the running release: a cancellation is priced by none. An actioned entry takes no save or archiving, and says who
   actioned it, and when.
 
   Undo corrects a mistaken Bind or Action: the current version goes back from bound to final,
@@ -4769,8 +4769,10 @@ changes what the later one charged, and that change counts here with the later o
   back all it was charged and nothing is left on it. What is typed on one is too: a refund of
   1,234.56 typed in a project that has shown whole amounts since goes back as 1,234.56.
 - **Exact arithmetic.** The sums are made on exact fractions of the numbers as they are written, never
-  on binary floats, so a half is a half. One module does them; the browser never does, and shows what
-  the server answers.
+  on binary floats, so a half is a half. An amount is a Decimal as any other in Haute is, a 64-bit
+  number, which holds 15 significant digits exactly: one with more, typed or worked out in Polars' own
+  Decimal type, is the nearest such number, and is rounded from that. One module does the sums; the
+  browser never does, and shows what the server answers.
 - **Charges that can be used.** A cancellation uses an entry's charges while they count (What the store
   keeps, below). While any entry of the term has none that count, no refund of the premium is worked
   out, and none of the fees while `refund_fees` is ticked, saying which entry: "ABC-1/1 holds no
@@ -4815,8 +4817,9 @@ those an Import does not read.
 | `rates_basis` | An MTA |
 | `effective_date`, `fee`, `premium_override`, `override_reason` | An MTA and a cancellation |
 
-On any other entry each of these is empty and takes no typing, whatever a page sends. `effective_date`
-takes none on a cancellation from inception either. `rating_date`, `premium_charged`, `fee_charged` and
+On any other entry each of these takes no typing, whatever a page sends, and is empty but for `fee`,
+which the pipeline gives on a quote or a renewal. `effective_date` takes none on a cancellation from
+inception either. `rating_date`, `premium_charged`, `fee_charged` and
 `total_charged` take no typing on any entry and are of every one: a charge or a total is empty only
 where it is not worked out yet, or cannot be. `full_term_premium` takes none, as an output does.
 
@@ -6039,7 +6042,8 @@ form's file is refused, naming it.
   twice, on one sheet or two, or two placed components' names differ only in case,
   naming the sheet files and sections; a file's name on disk is not its table's, sheet's
   or component's name in lower case; a file cannot be
-  read, is not UTF-8 text, is not JSON, holds a key twice or does not fit its shape, the
+  read, is not UTF-8 text, is not JSON, holds a key twice, holds `NaN` or an infinity for a
+  number or does not fit its shape, the
   message naming the place; an identity column is written, a table's file names two
   columns alike, in one block or one in each, `schema/quote_details.json`
   sets something Haute's, an output holds a rule but `required` (or allowed values, the

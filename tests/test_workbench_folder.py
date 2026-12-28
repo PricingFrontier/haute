@@ -2700,6 +2700,17 @@ READ_REFUSALS = [
     ),
     pytest.param(
         _edit(
+            "schema/layers.json",
+            '{"name": "limit", "type": "float"}',
+            '{"name": "limit", "type": "float", "min": NaN}',
+        ),
+        f"{FOLDER}/schema/layers.json: inputs.1.min: ",
+        ("finite number",),
+        ValidationError,
+        id="a range from a number that is none, which every value would keep to",
+    ),
+    pytest.param(
+        _edit(
             "components/limits.json",
             '"chart_type": "line"\n',
             '"chart_type": "line",\n  "colour": "red"\n',

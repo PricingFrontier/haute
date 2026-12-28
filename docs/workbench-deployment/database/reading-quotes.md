@@ -122,7 +122,7 @@ GROUP BY d.quote_reference, COALESCE(d.term, 1);
 - **full_term_premium** is what the policy costs from inception to expiry, as the quote or MTA leaves it. Adding these up counts the same cover more than once.
 - **premium_charged** is what that quote, MTA or cancellation charged, negative for a refund. Added up over the bound quote and its actioned changes, it is the policy's written premium. **total_charged** is the same with the fees.
 
-An MTA made out of order charges some of its premium from the date of the later one. The `parts` in the **charge** of its last save, in `haute_activity`, hold each amount with the day it runs from.
+An MTA made out of order charges some of its premium from the date of the later one. The `by_date` in the **charge** of its last save, in `haute_activity`, holds each amount with the day it runs from: what this MTA charged in `charged`, and what the policy as a whole did in `total`.
 
 Everything charged or refunded from a day in 2026:
 
@@ -286,7 +286,7 @@ A table holds each quote as it was last saved:
 
 - A save replaces the quote's rows.
 - The outputs hold the price the quote was saved with. When it was saved unpriced they are `NULL`, and a table of outputs alone has no rows for the quote.
-- A value that a **Show when** [left out of the price](../../building-the-workbench/show-when.md#hidden-values-are-not-priced) is saved as `NULL`.
+- A value that a **Show when** [left out of the price](../../building-the-workbench/show-when.md#hidden-values-are-not-priced) is saved as `NULL`. A cancellation holds everything the policy did.
 - An output that wasn't a number, such as infinity, is saved as `NULL`.
 
 `quote_details`' own columns, such as **broker** and **stage** in the query above, are listed in [Quote details](../../building-the-workbench/schema.md#quote-details). In the database, `quote_details` also holds what the app keeps about each quote. The schema pane doesn't show these columns:

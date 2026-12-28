@@ -235,7 +235,9 @@ class WorkbenchFormError(WorkbenchError):
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Python reads ``NaN`` and ``Infinity`` in JSON, which has neither: as an end of a range each
+    # value would keep to it, and as an amount charged no sum could be made with it.
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 #: The longest name a sheet's title makes.

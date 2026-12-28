@@ -250,6 +250,12 @@ def _config(tmp_path: Path) -> Any:
     ("name", "content", "refusal"),
     [
         ("previous.json", b'{"inputs": {}}', "previous.json: charges: Field required"),
+        (
+            "previous.json",
+            b'{"inputs": {}, "charges": [{"option": 1, "from": "2026-01-01", '
+            b'"premium_charged": NaN, "fee_charged": 0}]}',
+            "previous.json: charges.0.premium_charged: Input should be a finite number",
+        ),
         ("Previous.json", b"{}", "Previous.json must be named in lower case"),
     ],
 )

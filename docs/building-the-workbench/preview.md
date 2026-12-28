@@ -75,7 +75,7 @@ The sample is priced live. There is no **Price** to press.
 
 - Haute prices it as soon as the schema or the sample changes, and each time you open Preview.
 - It is priced on the pipeline open in the editor, as the pipeline stands, saved or not.
-- It is priced exactly as a deployed pipeline would price it, as quote `PREVIEW`, option 1.
+- It is priced exactly as a deployed pipeline would price it, as quote `PREVIEW`, option 1. Whichever source is chosen in the toolbar, its [Model Score](../building-models/nodes/model-score.md) nodes score as they do live, and it is priced [in memory](../building-models/nodes/workbench-input.md#pricing-in-memory).
 - A value counts once it is entered: press Enter or Tab, or leave a text or number cell. A tick, a choice or a date counts as you make it.
 - Every output column shows its value. A Collection shows its table's one row. In a Table, each grid row shows the row of the answer that has the same key. Values are dimmed while a newer answer is on its way, and every Chart plots the sample with the prices it gave.
 - A Table of output columns alone, such as a premium by peril, shows a row for each row of the answer, as a Chart of them does. Until it is priced (or while its table has nothing connected) it shows its starting rows of dashes.

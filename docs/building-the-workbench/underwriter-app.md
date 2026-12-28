@@ -205,8 +205,9 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 | A detail of a draft is wrong | Type over it |
 | A final or bound quote is wrong, in its details or its premium | **[Amend](#amending-a-quote)** it. Once a bound quote is too old to amend, make an [MTA](#mtas-and-cancellations) |
 | An actioned MTA is wrong | **Undo action**, change it and action it again. If anything has been made from it since, make another MTA instead |
-| The quote's name is wrong | Press **Create alternative**, key the right name, and archive the wrong one |
-| The reference is wrong | Archive the quote, and make it again under the right one. The wrong reference is free for another quote |
+| The quote's name is wrong, before it is bound | Press **Create alternative**, key the right name, and archive the wrong one |
+| The reference is wrong, before it is bound | Archive the quote, and make it again under the right one. The wrong reference is free for another quote |
+| The name or the reference of a bound quote is wrong | [**Undo bind**](#binding-a-quote), and put it right as above. It can't be undone while an MTA, a cancellation or a renewal has been made from it |
 | A renewal was started with **New quote** | Tick **is_renewal**. To link it to the policy it renews as well, archive it and press **Renew** on that policy instead. You can key the same reference again |
 | New business was started with **Renew** | Archive it, and start again with **New quote**. If you keyed a new reference for it, you can key the same one again |
 | A quote was marked final, declined or not taken up by mistake | **Reopen** |

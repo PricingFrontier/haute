@@ -7430,7 +7430,8 @@ export interface WorkbenchAppImportRequest {
 /**
  * A quote typed into the app's sheets, with the form revision and the release the page
  * was drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store
- * holds the version it changes; one the app does not keep gives that version (``previous``).
+ * holds the version it changes; one the app does not keep gives that version (``previous``), and
+ * is priced by nothing priced before, as the impact report compares two apps on it.
  */
 export interface WorkbenchAppPriceRequest {
   entry?: WorkbenchAppQuoteEntry | null;

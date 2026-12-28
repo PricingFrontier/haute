@@ -325,7 +325,7 @@ def price_request(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[
     """*request* priced and charged on *release* as the underwriter app prices and charges a
     quote (:mod:`haute._workbench_change`): its answer rendered as the app's price route renders
     it, whole, and what it charges. An MTA or a cancellation dated a day it cannot take effect on
-    is refused, as the app refuses to mark one final."""
+    is refused, as the app refuses to make one."""
     entry = entry_of(release.form, request)
     if entry.version is not None and isinstance(entry.dates, str):
         raise WorkbenchInputError(f"The change cannot be charged: {entry.dates}")

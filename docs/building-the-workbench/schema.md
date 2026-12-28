@@ -177,7 +177,7 @@ The created and modified dates are in UTC, so near midnight they can differ by a
 
 A policy's last day of cover is either its expiry date or the day before. Choose which in the settings of **expiry_date**, under **Cover ends**:
 
-| Cover ends | Last day of cover | 1 January to the next 1 January |
+| Cover ends | Last day of cover | 1 January 2026 to 1 January 2027 |
 |---|---|---|
 | **End of the day** | The expiry date. Every project starts with this | 366 days |
 | **Start of the day** | The day before the expiry date, for cover that ends at 12:01 a.m. | 365 days |
