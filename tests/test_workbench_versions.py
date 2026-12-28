@@ -34,9 +34,11 @@ def ticked(*names: str, match: str = "all") -> dict[str, Any]:
     return {"match": match, "conditions": conditions}
 
 
-def fleet(shown: Mapping[str, Any] | None = None) -> FormSpec:
+def fleet(
+    shown: Mapping[str, Any] | None = None, *, port: Mapping[str, Any] | None = None
+) -> FormSpec:
     """A table of each kind, each with columns that always show and some shown while *shown*, by
-    default the cover's being ticked, says so."""
+    default the cover's being ticked, says so, the port of a line while *port* does if given."""
     shown = ticked("cover") if shown is None else shown
     source = {"file": "perils.csv", "column": "peril"}
     peril = column("peril", options=["Fire", "Storm"], index="values", options_source=source)
@@ -70,6 +72,11 @@ def fleet(shown: Mapping[str, Any] | None = None) -> FormSpec:
         for table, (always, some) in tables.items()
         for columns, when in ((always, None), (some, shown))
     ]
+    if port is not None:
+        sides = [
+            (of, [each for each in names if each != "port"], when) for of, names, when in sides
+        ]
+        sides.append(("gear", ["port"], port))
     return on_sheets(form, *sides)
 
 
@@ -82,13 +89,20 @@ def opened(form: FormSpec, policy: Mapping[str, Any]) -> Sheets:
 
 
 def mta(form: FormSpec, policy: Mapping[str, Any], *edits: Edit) -> dict[str, Any]:
-    """The policy an MTA of *policy* leaves with *edits* typed on it."""
+    """The policy an MTA of *policy* leaves with *edits* typed on it, and leaves again once it is
+    saved and opened."""
     sheets = opened(form, policy)
     for edit in edits:
         edit(sheets)
-    request, _ = mta_rows(form, sheets, policy)
-    del request["transaction_details"]
-    return request
+
+    def left(held: Sheets) -> dict[str, Any]:
+        request, _ = mta_rows(form, held, policy)
+        del request["transaction_details"]
+        return request
+
+    after = left(sheets)
+    assert left(opened(form, after)) == after
+    return after
 
 
 def filled(policy: Mapping[str, Any]) -> dict[str, Any]:
@@ -125,6 +139,7 @@ def on(table: str, at: int, **values: str | bool) -> Edit:
 
 
 FLEET = fleet()
+UNCOVERED = typed("policy", cover=False)
 #: A policy sold before the form gained ``laid_up`` and ``hired``, and hid its excess, which its
 #: cover's being unticked does now, with a line whose item it has lost, and a gap below that.
 SOLD: dict[str, Any] = {
@@ -187,6 +202,11 @@ TYPED: dict[str, tuple[Edit, dict[str, Any]]] = {
         typed("gear", 3, item="Saw", worth="8", hired=None),
         {"gear": [WINCH, SHELF, {**PUMP, "item": "Saw", "worth": 8.0, "hired": False}]},
     ),
+    # Nothing shows on it, so it is no row, as on a quote.
+    "all that shows of that line cleared": (
+        typed("gear", 3, item=None, worth=None, hired=None),
+        {"gear": [WINCH, SHELF]},
+    ),
     "a tick in the line whose item is lost": (
         typed("gear", 1, hired=True),
         {"gear": [WINCH, {"line": 2, "hired": True}, PUMP]},
@@ -227,6 +247,7 @@ TYPED: dict[str, tuple[Edit, dict[str, Any]]] = {
         },
     ),
     "another name": (typed("craft", name="Barge"), {"craft": [{"name": "Barge", "worth": 9.0}]}),
+    "a name alone": (on("craft", 1, name="Yacht"), {"craft": [*HELD["craft"], {"name": "Yacht"}]}),
     # Two of one name, and one of none, are refused by whoever reads them.
     "a name twice": (
         on("craft", 1, name="Tug", worth="1"),
@@ -279,6 +300,124 @@ def test_what_is_typed_hides_what_the_policy_showed_and_the_lines_that_showed_no
     assert after == {**held, "gear": [{"line": 1, "item": "Winch"}]}
 
 
+def test_a_line_with_nothing_but_unticked_boxes_is_there_whichever_the_mta_hides_or_shows() -> None:
+    """As one whose item the form has lost is, by its place where no row has just the same boxes."""
+    lines = [
+        {"line": 1, "item": "Winch"},
+        {"line": 2, "hired": False, "spare": False},
+        {"line": 3, "item": "Pump"},
+        {"line": 4, "hired": False},
+    ]
+    policy = {**SOLD, "gear": lines}
+    shown, hidden = (
+        {**policy["policy"], "cover": cover, "towed": False} for cover in (True, False)
+    )
+
+    uncovered = mta(FLEET, {**policy, "policy": shown}, typed("policy", cover=False))
+    assert uncovered["gear"] == [lines[0], {"line": 2, "hired": False}, *lines[2:]]
+    covered = mta(FLEET, {**policy, "policy": hidden}, typed("policy", cover=True))
+    assert covered["gear"] == [
+        {**lines[0], "spare": False},
+        lines[1],
+        {**lines[2], "spare": False},
+        {**lines[3], "spare": False},
+    ]
+    # A box ticked and unticked again, and the first of the two taken off.
+    assert mta(FLEET, {**policy, "policy": shown}, typed("gear", 3, spare=False))["gear"] == lines
+    assert mta(FLEET, {**policy, "policy": shown}, off("gear", 1))["gear"] == [
+        lines[0],
+        {**lines[2], "line": 2},
+        {**lines[3], "line": 3},
+    ]
+
+
+#: A line the form has lost all but an unticked box of, between others it holds a box or more of.
+BARE: list[dict[str, Any]] = [
+    {"line": 1, "item": "Winch", "worth": 3.0},
+    {"line": 2, "hired": False},
+    {"line": 3, "hired": True},
+    {"line": 4, "hired": True},
+]
+_, SECOND, *BELOW = BARE
+ADDED = {"item": "Saw", "hired": False, "spare": False}
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        # Which makes it look like each of those below it.
+        ([typed("gear", 1, hired=True)], [{**SECOND, "hired": True}, *BELOW]),
+        ([typed("gear", 1, item="Saw")], [{**SECOND, "item": "Saw"}, *BELOW]),
+        (
+            [typed("gear", 1, spare=False), on("gear", 1, item="Saw")],
+            [{**ADDED, "line": 2}, *({**row, "line": row["line"] + 1} for row in BARE[1:])],
+        ),
+        # Hidden before it was saved.
+        ([typed("gear", 1, port="Hull"), typed("policy", cover=False)], BARE[1:]),
+    ],
+    ids=[
+        "a box of it ticked",
+        "an item typed on it",
+        "a line put on above it",
+        "what is hidden typed on it",
+    ],
+)
+def test_a_line_of_unticked_boxes_alone_is_told_by_its_place(
+    edits: list[Edit], lines: list[dict[str, Any]]
+) -> None:
+    """Its other box, which the form has gained since, holds nothing still."""
+    policy = {**SOLD, "policy": {**SOLD["policy"], "cover": True}, "gear": BARE}
+
+    assert mta(FLEET, policy, *edits)["gear"] == [BARE[0], *lines]
+
+
+def test_a_line_that_shares_a_cell_with_a_row_is_it_before_one_told_by_its_place() -> None:
+    winch, pump = {"item": "Winch", "spare": False}, {"line": 3, "item": "Pump"}
+    lines = [{"line": 1, "hired": False}, {**winch, "line": 2}, pump]
+    policy = {**SOLD, "policy": {**SOLD["policy"], "cover": True}, "gear": lines}
+    edits = off("gear", 0), typed("gear", worth="9"), on("gear", 1, item="Saw")
+
+    assert mta(FLEET, policy, *edits)["gear"] == [
+        {**winch, "line": 1, "worth": 9.0},
+        {**ADDED, "line": 2},
+        pump,
+    ]
+
+
+#: Lines of one port each, which a condition added since hides, and of what else shows on them.
+BERTHS = fleet(port=ticked("laid_up"))
+BERTHED: dict[str, Any] = {
+    **SOLD,
+    "policy": {**SOLD["policy"], "cover": True, "towed": True},
+    "gear": [
+        {"line": 1, "port": "Leith", "spare": True},
+        {"line": 2, "port": "Leith", "spare": False},
+        {"line": 3, "port": "Leith"},
+    ],
+}
+
+
+def test_a_line_that_goes_is_none_of_those_left_however_alike_they_are() -> None:
+    """The first shows its ticked box alone, which the cover's being unticked hides; the others
+    showed nothing typed, so they are there as they were."""
+    left = [{"line": 2, "port": "Leith"}, {"line": 3, "port": "Leith"}]
+
+    assert mta(BERTHS, BERTHED, UNCOVERED)["gear"] == left
+    # Typed on as well it is there, with the port it had.
+    retyped = mta(BERTHS, BERTHED, UNCOVERED, typed("gear", item="Saw"))
+    assert retyped["gear"] == [{"line": 1, "item": "Saw", "port": "Leith"}, *left]
+
+
+def test_a_line_all_that_showed_on_is_hidden_is_told_by_its_place_once_typed_on() -> None:
+    """A box it holds nothing in is none of what was typed, so it holds nothing still."""
+    pump = {"line": 2, "item": "Pump"}
+    policy = {**BERTHED, "gear": [{"line": 1, "spare": True}, pump]}
+
+    after = mta(FLEET, policy, UNCOVERED, typed("gear", item="Saw"))
+
+    assert after["gear"] == [{"line": 1, "item": "Saw"}, pump]
+
+
 def test_a_line_that_shows_nothing_on_either_is_the_policys_still() -> None:
     saw = {"line": 3, "item": "Saw", "worth": 1.0}
     policy = {**SOLD, "gear": [{"line": 1, "port": "Leith"}, {"line": 2, "spare": True}, saw]}
@@ -287,6 +426,59 @@ def test_a_line_that_shows_nothing_on_either_is_the_policys_still() -> None:
     assert mta(FLEET, policy, typed("gear", 2, worth="2"))["gear"] == [
         *policy["gear"][:2],
         {**saw, "worth": 2.0},
+    ]
+
+
+def test_a_detail_of_the_quote_is_the_mtas_whatever_hides_it() -> None:
+    """As every request holds them all."""
+    form = on_sheets(
+        FLEET, ("policy", ["cover"], None), ("quote_details", ["insured"], ticked("cover"))
+    )
+    policy = {**SOLD, "quote_details": {"insured": "Acme"}}
+    policy["policy"] = {"cover": True}
+
+    uncovered = typed("policy", cover=False)
+    assert mta(form, policy, uncovered)["quote_details"]["insured"] == "Acme"
+    renamed = typed("quote_details", insured="Beta")
+    assert mta(form, policy, uncovered, renamed)["quote_details"]["insured"] == "Beta"
+
+
+def test_a_tick_is_typed_over_the_number_one() -> None:
+    """Which it is no reading of, so that whoever reads the request refuses it."""
+    policy = {**SOLD, "policy": {**SOLD["policy"], "limit": 1.0}}
+
+    assert mta(FLEET, policy, typed("policy", limit=True))["policy"]["limit"] is True
+
+
+def test_a_line_carried_for_what_no_sheet_shows_is_a_row_where_the_policy_has_none() -> None:
+    sheets = opened(FLEET, SOLD)
+    typed("perils", 1, lost="5")(sheets)
+    typed("gear", 5, lost="6")(sheets)
+
+    kept, numbers = mta_rows(FLEET, sheets, SOLD, carried=lambda line: "lost" in line)
+
+    assert kept["perils"] == [{"peril": "Fire"}, {"peril": "Storm"}]
+    assert kept["gear"][:3] == HELD["gear"]
+    assert (numbers["perils"], numbers["gear"]) == ([1, 2], [1, 2, 4, 6])
+    # Which nothing says is held, it is none.
+    request, _ = mta_rows(FLEET, sheets, SOLD)
+    assert (request["perils"], request["gear"]) == (HELD["perils"], HELD["gear"])
+
+
+def test_blank_lines_are_not_weighed_as_what_a_row_became(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A grid shows many more than are filled."""
+    from haute import _workbench_differences
+
+    saw = {**PUMP, "item": "Saw", "port": "Oslo"}
+    policy = {**SOLD, "gear": [{**PUMP, "line": 1}, {**saw, "line": 2}]}
+    edits = (typed("gear", 0, worth="8"), typed("gear", 1, worth="9"), on("gear", 0), on("gear", 0))
+    monkeypatch.setattr(_workbench_differences, "_WEIGHED", 4)
+
+    assert mta(FLEET, policy, *edits)["gear"] == [
+        {**PUMP, "line": 3, "worth": 8.0},
+        {**saw, "line": 4, "worth": 9.0},
     ]
 
 
@@ -321,6 +513,102 @@ def test_only_an_mtas_request_is_read_by_its_policy() -> None:
 
 
 # ── The policy with some of its MTAs made ───────────────────────────────────
+
+
+def counted(policy: Mapping[str, Any]) -> dict[str, Any]:
+    """*policy* without what it holds nothing in, its lines counted afresh as those of a day's."""
+    held = filled(policy)
+    if "gear" in held:
+        held["gear"] = [{**row, "line": at} for at, row in enumerate(held["gear"], 1)]
+    return held
+
+
+#: The same policy with its cover ticked, which shows the rest of it, and two lines more: one of
+#: which shows a box alone, the other an item with it.
+COVERED: dict[str, Any] = {
+    **SOLD,
+    "policy": {**SOLD["policy"], "cover": True, "towed": True},
+    "gear": [*SOLD["gear"], {"line": 5, "spare": True}, {"line": 6, "item": "Saw", "spare": True}],
+}
+EITHER, BOTH = (fleet(ticked("cover", "crewed", match=match)) for match in ("any", "all"))
+#: Two MTAs of a policy, each of which hides or shows what the other types on or holds.
+TOGETHER: dict[str, tuple[FormSpec, dict[str, Any], Edit, Edit]] = {
+    "a value typed where the other's tick shows it": (
+        FLEET,
+        SOLD,
+        typed("policy", cover=True),
+        typed("policy", excess="8", towed=True),
+    ),
+    "a line put on where it does": (
+        FLEET,
+        SOLD,
+        typed("policy", cover=True),
+        on("gear", 0, item="Saw"),
+    ),
+    "a line that shows no more": (FLEET, COVERED, typed("policy", limit="6"), UNCOVERED),
+    "one that does not beside others like it": (
+        BERTHS,
+        BERTHED,
+        typed("policy", limit="6"),
+        UNCOVERED,
+    ),
+    "a line that would show without what the other cleared": (
+        FLEET,
+        COVERED,
+        typed("gear", 5, item=None),
+        UNCOVERED,
+    ),
+    "what shows still by the box the other unticked": (
+        EITHER,
+        COVERED,
+        typed("policy", crewed=False),
+        UNCOVERED,
+    ),
+    "what shows once both have ticked theirs": (
+        BOTH,
+        {**SOLD, "policy": {**SOLD["policy"], "crewed": False}},
+        typed("policy", cover=True),
+        typed("policy", crewed=True),
+    ),
+}
+
+
+@pytest.mark.parametrize("what", TOGETHER)
+def test_an_mta_leaves_without_another_what_it_would_have_typed_on_the_policy_alone(
+    what: str,
+) -> None:
+    form, policy, first, second = TOGETHER[what]
+    one = mta(form, policy, first)
+    both = mta(form, one, second)
+    versions = Versions(form, [policy, one, both])
+
+    assert counted(versions.holding([2])) == counted(mta(form, policy, second))
+    assert counted(versions.holding([1])) == counted(one)
+    assert counted(versions.holding([1, 2])) == counted(both)
+
+
+#: The form while everything on it showed, whatever was ticked.
+ALWAYS = fleet({"match": "all", "conditions": []})
+
+
+def test_what_an_mta_holds_where_a_condition_added_since_hides_it_is_what_it_left() -> None:
+    one = mta(ALWAYS, COVERED, typed("policy", limit="6"))
+    second = typed("policy", cover=False, excess="8")
+    versions = Versions(FLEET, [COVERED, one, mta(ALWAYS, one, second)])
+
+    assert counted(versions.holding([2])) == counted(mta(ALWAYS, COVERED, second))
+
+
+def test_with_every_mta_up_to_one_made_a_line_that_one_left_is_there_though_nothing_shows() -> None:
+    """The port was all it left there, which a condition added since hides."""
+    one = mta(ALWAYS, SOLD, typed("policy", limit="6"))
+    both = mta(ALWAYS, one, typed("gear", 3, item=None, worth=None, hired=None, spare=None))
+
+    policy = Versions(FLEET, [SOLD, one, both]).holding([1, 2])
+
+    assert policy["gear"][-1] == {"line": 3, "hired": False, "port": "Hull", "spare": False}
+    assert counted(policy) == counted(both)
+
 
 #: A voyage as the policy holds it: where to, and for how many days.
 Voyage = tuple[str | None, int | None]

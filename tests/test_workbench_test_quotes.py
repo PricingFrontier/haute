@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from haute import _workbench_test_quotes as test_quotes
 from haute._project_context import current_project
 from haute._workbench_app import TestQuotesFailedError, build_release, resolve_release
-from haute._workbench_form import FormSpec
+from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_test_quotes import (
     TestQuoteError,
     basis,
@@ -1185,6 +1185,28 @@ def test_a_number_no_sheet_gives_a_row_is_named_as_it_opens(
 
     assert [row.get("sum", "") for row in sample.values["items"]] == sums
     assert named == not_opened
+
+
+def test_an_mtas_test_quote_opens_with_each_line_its_policy_shows_an_unticked_box_alone_on() -> (
+    None
+):
+    """As a release that took its item off the form leaves one, so that it prices as it was kept."""
+    line = {"name": "line", "type": "int", "index": "numbered"}
+    gear = {"name": "gear", "rows": "many", "inputs": [line, {"name": "hired", "type": "bool"}]}
+    spec = FormSpec.model_validate({**form(), "schema": {"tables": [gear]}})
+    sold = [{"line": 1, "hired": True}, {"line": 2, "hired": False}]
+    kept = {
+        "gear": sold,
+        "transaction_details": {"transaction_type": "mta"},
+        "haute_previous": {"inputs": {"gear": sold}, "charges": []},
+    }
+
+    sample, not_opened = test_quotes.opened_values(with_own_tables(spec), kept)
+
+    assert (sample.values["gear"], not_opened) == ([{"hired": True}, {"hired": False}], [])
+    held = {"sample": sample.values, "previous": sample.previous}
+    opened = with_own_tables(spec).model_copy(update=held)
+    assert test_quotes.effective_request(opened)["gear"] == sold
 
 
 def test_an_opened_test_quotes_row_whose_value_is_no_longer_allowed_is_left_out_whole() -> None:

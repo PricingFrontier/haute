@@ -1237,15 +1237,32 @@ class TestWhatChanged:
     def test_a_numbered_tables_rows_match_by_what_they_hold(
         self, ports: list[str], changed: list[tuple[str, str, Any]]
     ) -> None:
-        def voyages(names: list[str]) -> list[dict[str, Any]]:
+        assert self.sailed(["Leith", "Hull", "Oslo"], ports) == changed
+
+    def sailed(
+        self, before: list[str | None], after: list[str | None], days: int = 3
+    ) -> list[tuple[str | None, str, Any]]:
+        """What changed where the voyages to the ports *before*, all of as many *days*, are to
+        those *after*: of each, its row, how, and what it holds now."""
+
+        def voyages(ports: list[str | None]) -> list[dict[str, Any]]:
             return [
-                {"voyage": number, "port": port, "days": 3} for number, port in enumerate(names, 1)
+                {"voyage": number, "port": port, "days": days}
+                for number, port in enumerate(ports, 1)
             ]
 
         previous = version(FERRY, TUG)
-        previous["inputs"]["voyages"] = voyages(["Leith", "Hull", "Oslo"])
-        request = mta(FERRY, TUG, previous=previous, voyages=voyages(ports))
-        assert [(row, how, after) for _, row, how, _, _, after in self.changed(request)] == changed
+        previous["inputs"]["voyages"] = voyages(before)
+        request = mta(FERRY, TUG, previous=previous, voyages=voyages(after))
+        return [(row, how, now) for _, row, how, _, _, now in self.changed(request)]
+
+    def test_a_row_made_like_those_below_it_is_the_one_changed(self) -> None:
+        assert self.sailed(["Leith", "Hull", "Hull"], ["Hull"] * 3) == [("1", "changed", "Hull")]
+
+    def test_a_row_that_fills_nothing_is_the_next_in_its_place(self) -> None:
+        """It has nothing to share with what it became, 0 days being nothing two rows share."""
+        ports = ["Leith", None, "Oslo"]
+        assert self.sailed(ports, ["Leith", "Hull", "Oslo"], days=0) == [("2", "changed", "Hull")]
 
 
 class TestNotices:

@@ -184,13 +184,14 @@ def _matched_by_place(
     elsewhere is closer, as it is to one moved and changed (:func:`_closer_elsewhere`)."""
     texts = [[held_text(row, columns) for row in rows] for rows in (before, after)]
     cells = [[[row.get(name) for name in columns] for row in rows] for rows in (before, after)]
-    # The rows alike from the top are each its own, whatever holds the same below them.
-    top = next(
-        (place for place, (old, new) in enumerate(zip(*texts, strict=False)) if old != new),
-        min(map(len, texts)),
-    )
+    # The rows alike from the top are each its own, whatever holds the same below them, and so are
+    # those alike from the bottom.
+    top = _alike(*texts)
+    bottom = _alike(*(rows[top:][::-1] for rows in texts))
     was, now = (
-        [(text, place) for place, text in enumerate(rows[:top])] + _numbered(rows[top:], top)
+        [(text, place) for place, text in enumerate(rows[:top])]
+        + _numbered(rows[top : len(rows) - bottom], top)
+        + [(text, place - bottom) for place, text in enumerate(rows[len(rows) - bottom :])]
         for rows in texts
     )
     places, held = {row: place for place, row in enumerate(was)}, set(now)
@@ -283,9 +284,10 @@ def _by_shared_cells(
     gone: Sequence[Sequence[Any]], come: Sequence[Sequence[Any]]
 ) -> tuple[list[tuple[int | None, int | None]], bool]:
     """The rows *gone* and those that have *come* in their place, each as its cells, matched in
-    their order so that the most cells are shared, a cell shared being one filled alike in both;
-    and whether that is surely what became of each: not where another way shares as many, nor
-    where a row and what it became, or one come in its place, share less than half of them."""
+    their order so that the most cells are shared, a cell shared being one filled alike in both; a
+    row gone that fills none has none to share, and is the next come that no other is. And whether
+    that is surely what became of each: not where another way does as well, nor where a row and
+    what it became, or one come in its place, share less than half of them."""
     chosen: list[tuple[int, int]] = []
     sure = True
     if len(gone) * len(come) > _WEIGHED:
@@ -313,19 +315,24 @@ def _most_shared(
 
     rows, columns = len(gone), len(come)
     shared, filled = _shared_cells(gone, come)
-    # The most cells shared by the rows of each before a place in both, and by those from it on.
-    above = np.zeros((rows + 1, columns + 1), dtype=np.int32)
+    # A row that fills nothing goes to one come in its place, sooner to one that fills nothing
+    # either; and a cell shared counts for more than all of those.
+    empty = [side == 0 for side in filled]
+    counts = shared.astype(np.int64) * (2 * min(rows, columns) + 1)
+    counts += np.outer(empty[0], 1 + empty[1])
+    # The most that counts of the rows of each before a place in both, and of those from it on.
+    above = np.zeros((rows + 1, columns + 1), dtype=np.int64)
     below = np.zeros_like(above)
     for i in range(rows):
-        best = np.maximum(above[i, 1:], above[i, :-1] + shared[i])
+        best = np.maximum(above[i, 1:], above[i, :-1] + counts[i])
         above[i + 1, 1:] = np.maximum.accumulate(best)
     for i in reversed(range(rows)):
-        best = np.maximum(below[i + 1, :-1], below[i + 1, 1:] + shared[i])
+        best = np.maximum(below[i + 1, :-1], below[i + 1, 1:] + counts[i])
         below[i, :-1] = np.maximum.accumulate(best[::-1])[::-1]
     # Every pair that some best way of matching them has.
     could = [
         (i, int(j))
-        for i, row in enumerate(shared)
+        for i, row in enumerate(counts)
         for j in np.flatnonzero(
             (row > 0) & (above[i, :-1] + row + below[i + 1, 1:] == above[rows, columns])
         )
@@ -335,7 +342,7 @@ def _most_shared(
     for i, j in could:
         if i >= from_i and j >= from_j and above[i, j] == held:
             chosen.append((i, j))
-            held += int(shared[i, j])
+            held += int(counts[i, j])
             from_i, from_j = i + 1, j + 1
     half = all(2 * shared[i, j] >= max(filled[0][i], filled[1][j]) for i, j in chosen)
     return chosen, len(could) == len(chosen) and half
@@ -353,6 +360,12 @@ def held_text(row: Row, columns: Sequence[str]) -> str:
         ensure_ascii=False,
         default=str,
     )
+
+
+def _alike(before: Sequence[str], after: Sequence[str]) -> int:
+    """How many of the first of both are the same."""
+    pairs = enumerate(zip(before, after, strict=False))
+    return next((at for at, (old, new) in pairs if old != new), min(len(before), len(after)))
 
 
 def _numbered(texts: Sequence[str], start: int) -> list[tuple[str, int]]:

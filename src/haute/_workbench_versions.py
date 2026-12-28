@@ -24,10 +24,17 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
-from haute._workbench_differences import Compared, Row, compared_tables, held_text, matched
+from haute._workbench_differences import (
+    Compared,
+    Matched,
+    Row,
+    compared_tables,
+    held_text,
+    matched,
+)
 from haute._workbench_form import (
     PREVIOUS_KEY,
     TRANSACTION_TYPE,
@@ -63,6 +70,9 @@ _Names = Collection[str]
 #: Which row of its table one is, in every version of a term.
 _Name = Hashable
 _Rows = Mapping[_Name, Row]
+#: Beside a row's columns while rows are matched: ``False`` where it is no row, else nothing. No
+#: column has this name.
+_GONE = "$gone"
 
 
 # ── What an MTA holds ───────────────────────────────────────────────────────
@@ -221,10 +231,38 @@ class _PolicyTable:
         nothing shows on it that did, as on a quote."""
         values = self.values(held, typed, then, now)
         if self.compared.numbered:
-            gone = not values or (self.shows(held, then) and not self.shows(values, now))
-            return None if gone else values
+            # What a version holds where a condition added since hides it was typed all the same.
+            hidden = [name for name in now if name not in typed]
+            return None if self._gone(held, values, then, hidden) else values
         key = self.compared.key
         return values if key is None else {key: held.get(key), **values}
+
+    def _gone(self, held: Row, values: Row, then: _Names, now: _Names) -> bool:
+        """Whether *held*, a numbered table's, is no row where it is left with *values*."""
+        return not values or (self.shows(held, then) and not self.shows(values, now))
+
+    def matched(
+        self, held: Sequence[Row], rows: Sequence[Row], then: _Names, now: _Names
+    ) -> Matched:
+        """Which of *held*, a numbered table's rows of a policy whose sheets leave out *then*, each
+        of *rows* is: the lines of an MTA of it whose sheets leave out *now*, or the rows it left.
+        They are matched as What changed matches rows
+        (:func:`haute._workbench_differences.matched`), but each as the MTA's sheets leave it with
+        nothing typed on it.
+
+        So a line is told the same before the MTA is saved, while it still holds what its sheets
+        hide, as once it is opened again, when it doesn't. A row that they leave none is not on
+        them then, so one that is there is taken for it only where no other is as like it."""
+
+        def left(row: Row) -> Row:
+            values = self.values(row, {}, then, now)
+            # Two that say otherwise here are not alike, and an unticked box is nothing to share.
+            return {**values, _GONE: False} if self._gone(row, values, then, now) else values
+
+        columns = (*self.compared.columns, _GONE)
+        return matched(
+            replace(self.compared, columns=columns), [*map(left, held)], [*map(left, rows)]
+        )
 
     def numbered(self, row: Row, number: int) -> Row:
         """*row* as the one at *number*, which the index of a numbered table holds."""
@@ -291,7 +329,7 @@ class _Typing:
     def _places(self, index: SchemaColumn, lines: Sequence[tuple[int, _Cells]]) -> dict[int, int]:
         """The place of the policy's row each of *lines* shows, by the line's number: told by its
         index, or in a numbered table, where one taken off moves those below it, by what the two
-        say (:func:`haute._workbench_differences.matched`), a line that says nothing being none."""
+        say (:meth:`_PolicyTable.matched`), a line that says nothing being none."""
         if not self.table.compared.numbered:
             held = {key_text(row.get(index.name)): place for place, row in enumerate(self.held)}
             keys = {number: typed_cell(index, line.get(index.name)) for number, line in lines}
@@ -309,7 +347,9 @@ class _Typing:
             }
 
         said = [(number, row) for number, line in lines if (row := says(line))]
-        same = matched(self.table.compared, [*map(says, self.cells)], [row for _, row in said])
+        same = self.table.matched(
+            [*map(says, self.cells)], [row for _, row in said], self.then, self.now
+        )
         return {said[new][0]: old for old, new in same.pairs if old is not None and new is not None}
 
 
@@ -457,7 +497,7 @@ class _Followed:
         elif not at:
             names = [next(self._fresh) for _ in rows]
         else:
-            were, match = list(before), matched(compared, list(left.values()), rows)
+            were, match = list(before), self.table.matched([*before.values()], rows, *hidden)
             follows = {new: old for old, new in match.pairs}
             names = [
                 next(self._fresh) if (old := follows[place]) is None else were[old]

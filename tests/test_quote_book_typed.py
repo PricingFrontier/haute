@@ -119,12 +119,17 @@ class Sold:
         self._monkeypatch.setattr(made_in, "FORM", form)
 
     def changed(self, *mtas: Mta) -> None:
-        """Each of *mtas* made and actioned in that order, each saved again as it opens."""
+        """Each of *mtas* made and actioned in that order, each saved again as it opens, which
+        leaves what it holds and charges as they were."""
         with _opened(self._store) as book:
             for mta in mtas:
                 quote = at_quote(book, self.stands, mta)
+                of = quote.option, quote.reference
+                was = self.held(*of), charges(self._store, quote.reference)
                 again = {k: [dict(row) for row in rows] for k, rows in _values(book, quote).items()}
-                self.stands = action(book, made_in.saved(book, quote, again))
+                quote = made_in.saved(book, quote, again)
+                assert (self.held(*of), charges(self._store, quote.reference)) == was
+                self.stands = action(book, quote)
 
     def held(self, option: int, reference: str = "A-1") -> dict[str, list[tuple[Any, ...]]]:
         """Every value the store holds of *option*, its kept columns' among them, by table."""
@@ -214,6 +219,12 @@ SINCE: dict[str, tuple[FormSpec, Sheets, FormSpec]] = {
         },
         _form([LIMIT, COVER], [ITEM, HIRED], item=COVERED),
     ),
+    # Which a line that shows something is asked for, and this one no longer does.
+    "the only field typed on a line is hidden, and another is asked for": (
+        _form([LIMIT, COVER], [ITEM, SPARE]),
+        {"policy": FIVE, "gear": [{"item": "Winch"}, {"spare": True}]},
+        _form([LIMIT, COVER], [{**ITEM, "required": True}, SPARE], spare=COVERED),
+    ),
     "fields hidden are shown": (
         _form([LIMIT, COVER, HIRED], [ITEM, WORTH, SPARE], hired=COVERED, spare=COVERED),
         {"policy": FIVE, "gear": [{"item": "Winch"}, {"worth": "9"}]},
@@ -292,6 +303,30 @@ def test_a_line_that_shows_an_unticked_box_alone_is_changed_and_moves_as_any_oth
     ]
     # At 50 for a line, 200 for a box unticked and 300 for one ticked, a twentieth dearer.
     assert policy.charged[1:] == [round(dearer * 1.05, 2)]
+
+
+@pytest.mark.parametrize("covered", [True, False], ids=["hides", "shows"])
+def test_an_mta_that_moves_which_boxes_a_line_shows_leaves_the_rest_of_it(
+    sold: Seller, covered: bool
+) -> None:
+    """On lines that show nothing but unticked boxes, the item of each off the form since."""
+    lines = [{"item": "Winch"}, {"item": "Saw", "worth": "9"}, {"item": "Pump"}]
+    policy = sold(
+        _form([LIMIT, COVER], [ITEM, WORTH, HIRED, SPARE], hired=COVERED),
+        {"policy": [{"limit": "5", "cover": covered}], "gear": lines},
+    )
+    policy.released(_form([LIMIT, COVER], [WORTH, HIRED, SPARE], hired=COVERED))
+
+    policy.changed(Mta(INCEPTION.isoformat(), _set("policy", {}, cover=not covered)))
+
+    hired = None if covered else False
+    assert policy.held(2)["gear"] == [
+        (1, "Winch", None, hired, False),
+        (2, "Saw", 9.0, hired, False),
+        (3, "Pump", None, hired, False),
+    ]
+    # At 200 for a box unticked, 300 for one ticked and 100 for one that holds nothing.
+    assert policy.charged[1:] == [420.0 * (-1 if covered else 1)]
 
 
 #: Two MTAs, what each types showing or making more only together: the form, and what each types.

@@ -2049,6 +2049,8 @@ def test_the_canvas_reads_an_mta_made_in_preview_as_it_is_priced() -> None:
 
     assert sample["policy"] == {"port": "Hull"}
     assert sample["perils"] == [{"peril": "Fire"}, {"peril": "Storm", "limit": 5.0}]
+    # The version is Haute's to read, and no pipeline's.
+    assert sample.keys() == {"quote_details", "transaction_details", "policy", "perils"}
     spec.sample["transaction_details"] = []
     assert workbench_tables(spec).sample["policy"] == {"port": "Hull", "towed": False}
 

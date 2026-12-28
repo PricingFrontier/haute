@@ -4135,14 +4135,17 @@ Out of scope:
     typed in it, a box ticked among them, it is a row the MTA adds.
   - A line of the sheets is the row of the policy its index names. In a Numbered table, where
     deleting a row moves those below it, lines and rows are matched by what they hold, as What
-    changed matches rows, the cells the sheets hide among them: a line that shares nothing with any
-    row is one the MTA puts on, and a row no line is matched with one it takes off. There too, a row
-    on which nothing typed shows any more, where something did, is no row, as on a quote.
+    changed matches rows, both as the MTA's sheets leave them: so a line is the same row once the
+    MTA is saved and opened again, when it no longer holds what those hide. A line that shares
+    nothing with any row is one the MTA puts on, and a row no line is matched with one it takes
+    off. There too, a row on which nothing typed shows any more, where something did, is no row, as
+    on a quote.
 
-  So an MTA with nothing typed on it charges nothing, and the same MTAs come to one total in
-  whatever order they are made, but where one types on what another types on or hides. The request
-  the sheets themselves send, which holds the box as unticked and the blank row, is what a price
-  answers with, whose rows are the sheets' own.
+  So an MTA with nothing typed on it charges nothing, one saved as it opens is as it was, and the
+  same MTAs come to one total in whatever order they are made, but where one types on what another
+  types on, hides what another types on or shows, or leaves nothing of a row another types on. The
+  request the sheets themselves send, which holds the box as unticked and the blank row, is what a
+  price answers with, whose rows are the sheets' own.
 
   *Out of date.* An entry at quote is out of date once the version it was made from is no
   longer the current one, or that version's `content_version` is no longer its
@@ -5135,8 +5138,10 @@ sheet, stands what it charges. An analyst places nothing for it.
 - **What changed** lists every input that differs between the two versions but those of
   `transaction_details`: the table, the row, the column and both values, a row added or taken off
   whole. A field added to the form since the policy was bound is empty on the old version, and is
-  here once it is typed in or ticked. Rows match by their index; in a Numbered table two rows holding the same match first, so
-  deleting the first row does not list all those after it, then those that share the most cells.
+  here once it is typed in or ticked. Rows match by their index. In a Numbered table two rows
+  holding the same match first, those alike from the top and from the bottom each with its own, so
+  deleting the first row does not list all those after it; then those that share the most cells. A
+  row with nothing to share, as one of unticked boxes alone, is the next left in its place.
 - Unpriced since it was typed in, the amounts show as the prices do then.
 - Actioned, or opened again later, it shows what the last save worked out.
 
