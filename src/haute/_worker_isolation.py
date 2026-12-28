@@ -857,10 +857,10 @@ def _serialise_worker_payload(envelope: tuple[str, Any]) -> bytes:
     try:
         return pickle.dumps(envelope, protocol=pickle.HIGHEST_PROTOCOL)
     except BaseException as exc:
-        return pickle.dumps(
-            _worker_error_envelope(RuntimeError(f"worker result was not serialisable: {exc}")),
-            protocol=pickle.HIGHEST_PROTOCOL,
-        )
+        unsent = RuntimeError(f"worker result was not serialisable: {exc}")
+        # Memory refused it, among others, is told by what it was.
+        unsent.__cause__ = exc
+        return pickle.dumps(_worker_error_envelope(unsent), protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def _read_worker_payload(

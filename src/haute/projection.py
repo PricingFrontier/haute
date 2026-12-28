@@ -36,6 +36,7 @@ from haute._estimate_calibration import (
 )
 from haute._execution_context import ExecutionProfile, execution_node_name
 from haute._graph_utils import _sanitize_func_name, build_parents_of, edge_input_name
+from haute._memory_errors import memory_error_in
 from haute._model_source import model_score_output_column
 from haute._node_specs import REQUEST_INPUT_NODE_TYPES, node_spec, node_type_table
 from haute._polars_call_shapes import (
@@ -3722,10 +3723,13 @@ class OptimiserApplyParentDemandRule:
         else:
             try:
                 artifact = load_configured_optimiser_artifact(config)
-            except Exception:
+            except Exception as exc:
                 # The apply loads the same artifact when it runs and reports the
                 # failure on its own node, so planning keeps the generic rules
-                # rather than failing every node in the run.
+                # rather than failing every node in the run. But memory refused is
+                # the run's, and loading it again would only ask for more.
+                if memory_error_in(exc) is not None:
+                    raise
                 return None
             if not isinstance(artifact, Mapping) or artifact.get("mode", "online") == "ratebook":
                 return None

@@ -2154,11 +2154,27 @@ def test_worker_entrypoint_reports_native_setup_failure(monkeypatch: pytest.Monk
     assert pickle.loads(queue.value)[0] == "error"
 
 
-def test_worker_payload_serialization_returns_remote_error_for_unpicklable_result() -> None:
-    payload = isolation._serialise_worker_payload(("ok", lambda: None))
-    status, evidence = pickle.loads(payload)
-    assert status == "error"
-    assert evidence[0] == "RuntimeError"
+class _RefusedMemory:
+    """A result that is refused memory as it is made into the bytes it is sent as."""
+
+    def __reduce__(self) -> str:
+        raise MemoryError("bad allocation")
+
+
+@pytest.mark.parametrize(
+    ("result", "refused"),
+    [(lambda: None, False), (_RefusedMemory(), True)],
+    ids=["unpicklable", "refused memory"],
+)
+def test_worker_payload_serialization_returns_remote_error_for_a_result_it_cannot_send(
+    result: object, refused: bool
+) -> None:
+    payload = isolation._serialise_worker_payload(("ok", result))
+    status, (name, _message, _traceback, memory_refused, said) = pickle.loads(payload)
+    assert (status, name, memory_refused) == ("error", "RuntimeError", refused)
+    # What the failure is to be answered as, which only one Haute names is sent with.
+    codes = [] if said is None else [answer["code"] for answer in said.values()]
+    assert codes == (["memory_limit"] if refused else [])
 
 
 def test_watchdog_and_finalization_preserve_primary_error(monkeypatch: pytest.MonkeyPatch) -> None:

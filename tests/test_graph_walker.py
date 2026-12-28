@@ -390,9 +390,9 @@ def test_a_walk_that_only_resolves_schemas_works_nothing_out(one_quote: Executio
     assert worked_out == []
 
 
-def _typed(source: Path, first: str, second: str) -> PipelineGraph:
+def _typed(source: Path, first: str, second: str, built: str = "not a year") -> PipelineGraph:
     """A request whose columns, one of which cannot be typed, two nodes read by their code."""
-    frame = pl.DataFrame({"limit": ["100"], "built": ["not a year"]})
+    frame = pl.DataFrame({"limit": ["100"], "built": [built]})
     typed = "limit=pl.col('limit').cast(pl.Int64), built=pl.col('built').cast(pl.Int64)"
     return PipelineGraph(
         nodes=[
@@ -442,20 +442,22 @@ def test_a_held_frame_holds_only_what_its_readers_ask_for(
     assert walked.frames["second"].collect().to_dicts() == [{"half": 50.0}]
 
 
+@pytest.mark.parametrize("built", ["not a year", "out of memory"])
 def test_a_frame_that_cannot_be_held_is_refused_only_by_what_reads_it(
-    haute_scratch: Path, one_quote: ExecutionContext
+    haute_scratch: Path, one_quote: ExecutionContext, built: str
 ) -> None:
     # Code the analysis cannot read asks for every column, among them one that fails.
     graph = _typed(
         haute_scratch,
         "df = typed.pipe(lambda frame: frame.select('limit'))",
         "df = typed.pipe(lambda frame: frame.select('built'))",
+        built,
     )
 
     walked = _walk_request(graph, one_quote)
 
     assert walked.frames["first"].collect().to_dicts() == [{"limit": 100}]
-    with pytest.raises(pl.exceptions.InvalidOperationError, match="not a year"):
+    with pytest.raises(pl.exceptions.InvalidOperationError, match=built):
         walked.frames["second"].collect()
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 
 import pytest
@@ -4105,6 +4106,52 @@ def test_deployed_optimiser_apply_plans_from_its_annotated_columns_without_a_loa
     assert pair_value(projection.edge_demands, "source", "child") == frozenset(
         {"quote_id", "step", "adjustment", "m"}
     )
+
+
+def _refused_loading(cause: Exception) -> Exception:
+    """An artifact's failure to load, as its reader raises it from *cause*."""
+    failure = ValueError("The optimiser artifact could not be read")
+    failure.__cause__ = cause
+    return failure
+
+
+@pytest.mark.parametrize(
+    ("raised", "ends"),
+    [
+        (MemoryError("bad allocation"), True),
+        (_refused_loading(OSError(errno.ENOMEM, "Cannot allocate memory")), True),
+        (_refused_loading(ValueError("no such column: out of memory")), False),
+    ],
+    ids=["memory", "memory behind it", "any other"],
+)
+def test_an_optimiser_artifact_refused_memory_ends_the_plan_and_any_other_failure_does_not(
+    monkeypatch, raised, ends
+):
+    """The apply says any other as its own, loading it again: memory refused it is the run's."""
+    asked = []
+
+    def load(*_args, **_kwargs):
+        asked.append(1)
+        raise raised
+
+    monkeypatch.setattr("haute._node_apply.load_configured_optimiser_artifact", load)
+    graph = _single_parent_graph(
+        "optimiserApply", {"source_type": "file", "artifact_path": "optimiser.json"}
+    )
+    request = ProjectionRequest(
+        graph=graph,
+        target_node_id="child",
+        profile=ExecutionProfile.LAZY_SINK,
+        required_columns_by_node={"child": {"quote_id"}},
+    )
+
+    if ends:
+        with pytest.raises(type(raised)) as ended:
+            plan(request)
+        assert ended.value is raised
+    else:
+        plan(request)
+    assert asked == [1]
 
 
 @pytest.mark.parametrize("value", ["../../outside/optimiser.json", ["quote_id", ""], None])
