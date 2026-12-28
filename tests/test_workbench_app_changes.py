@@ -19,6 +19,7 @@ import pytest
 from openpyxl import load_workbook
 
 import haute._workbench_app as workbench_app
+import haute._workbench_change as workbench_change
 from haute._project_context import current_project
 from haute._workbench_app_quotes import _charge_moved
 from haute._workbench_change import charged_amounts
@@ -813,16 +814,19 @@ def test_an_mta_dated_before_more_than_there_is_time_to_price_has_its_premium_ty
     def slow(request: dict[str, Any]) -> None:
         nonlocal passed
         asked.append(day := request["transaction_details"]["effective_date"])
-        # Each pricing of the one from June takes two thirds of the time there is for them all.
-        passed += 40.0 if day == "2027-06-01" else 0.0
+        # The one from June is priced on three policies, and there is time for two of them.
+        passed += 25.0 if day == "2027-06-01" else 0.0
 
     clock = SimpleNamespace(monotonic=lambda: time.monotonic() + passed)
     monkeypatch.setattr(workbench_app, "time", clock)
+    # So long after that one was made that what it was priced at is known no more.
+    later = SimpleNamespace(monotonic=lambda: time.monotonic() + 601.0)
+    monkeypatch.setattr(workbench_change, "time", later)
     _answering(monkeypatch, slow)
     priced = _ok(_price(page, changed("2000"), entry=_entry(made)))
 
     # What it holds is what the policy does with it on its own day, so it is priced for both.
-    assert asked == ["2027-03-01"] * 2 + ["2027-06-01"]
+    assert asked == ["2027-03-01"] * 2 + ["2027-06-01"] * 2
     assert priced["tables"]["pricing_output"][0]["premium"] == 1000.0
     assert _charged(priced) == {**charging(), "premium": None, "total": None}
     slow_one = f"{made['reference']}/2: it took too long"
@@ -830,12 +834,12 @@ def test_an_mta_dated_before_more_than_there_is_time_to_price_has_its_premium_ty
     assert priced["charge"]["other"]["why"] == "it took too long"
     asked.clear()
     again = _ok(_price(page, changed("2000"), entry=_entry(made)))
-    # The MTA itself, whose answer is shown, and what there was no time for.
-    assert asked == ["2027-03-01", "2027-06-01"]
+    # The MTA itself, whose answer is shown, what there was no time for, and the other rates.
+    assert asked == ["2027-03-01", "2027-06-01"] + ["2027-03-01"] * 2
     assert _charged(again) == charging(premium=round(round(500 * LEFT, 2) - JUNES, 2))
     asked.clear()
     kept = _ok(page.save(made, values=changed("2000"), shown=again["tables"]))
-    assert asked == ["2027-03-01"] * 2 + ["2027-06-01"]
+    assert asked == ["2027-03-01"] * 2 + ["2027-06-01"] * 2
     assert (kept["charge"]["premium"]["why"], kept["charge"]["total"]) == (slow_one, None)
     values = changed("2000", premium_override="10", override_reason="Agreed")
     saved = _ok(page.save(kept["quote"], values=values, shown=priced["tables"]))
