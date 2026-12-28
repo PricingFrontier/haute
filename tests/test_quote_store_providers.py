@@ -983,6 +983,7 @@ def test_a_statement_past_its_deadline_is_cancelled_as_the_store_not_answering(
         ) as book,
         make_engine(server.url, sign_in=server.sign_in).connect() as other,
     ):
+        make(book, "A-1", values={"policy": [{"region": "north"}]})
         # Another session holds the table's schema lock, as a migration left open does.
         holding = other.begin()
         other.execute(text(adding))

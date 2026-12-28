@@ -87,9 +87,8 @@ Out of scope:
   ([WB-07](../roadmap/workbench.md#wb-07--the-underwriter-app-on-other-hosts)).
 - The underwriter app's host-side delivery: rolling a host to a release and checking it
   there ([WB-08](../roadmap/workbench.md#wb-08--the-workbench-projects-cicd)).
-- Running an Export but to an Excel workbook of cells, in Preview and on a final or
-  bound quote in the underwriter app
-  ([WB-11](../roadmap/workbench.md#wb-11--exports-from-templates)).
+- Running an Export but to an Excel workbook of cells, in Preview and in the underwriter
+  app ([WB-11](../roadmap/workbench.md#wb-11--exports-from-templates)).
 - Of a policy: undoing an amendment, which another corrects, or any entry but the current
   version; reinstating a policy cancelled; changing the policy's period from a day; a policy
   bound outside the workbench; carrying what was typed on an entry gone out of date onto a new
