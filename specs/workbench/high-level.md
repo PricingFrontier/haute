@@ -2115,12 +2115,12 @@ Out of scope:
   unticked, and `quote_details` is kept whole, so its cells read back as saved. The store
   cannot tell a cell left blank while it showed from one saved blank because it hid, so a
   cell left blank and hidden since, by a change to the details the app sets or by a new
-  release, opens at its default too. An MTA starts without the defaults its version opens with so,
-  and without anything else that version left out and an MTA does not: the policy holds none of it,
-  and the MTA would be charged for it with nothing typed. A default is not typing: a quote holding nothing else typed,
-  the details the app sets aside, is neither marked nor priced nor saved, as a blank one is
-  not, and a value typed equal to its column's default counts as the default. A many-row
-  table's columns take no default.
+  release, opens at its default too. An MTA starts with nothing in a cell that its version left
+  out and it does not, not even that default: the policy holds none of it, so the MTA would be
+  charged for it with nothing typed. One the MTA leaves out too opens at its default, as on any
+  quote. A default is not typing: a quote holding nothing else typed, the details the app sets
+  aside, is neither marked nor priced nor saved, as a blank one is not, and a value typed equal
+  to its column's default counts as the default. A many-row table's columns take no default.
 - **A row for each value.** A many-row input table whose index takes its values from a
   params file (`values`, The form, above) has a row for each of them, in their order, such
   as a coverage table with a row for each peril: the table then has those rows, each

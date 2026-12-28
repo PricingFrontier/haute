@@ -156,18 +156,18 @@ export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Va
   return merged
 }
 
-/**
- * For each of `answered`, a table's rows as a save answered them, the row of `typed`, its
- * rows as they were sent, that it is: in a table keyed by an index typed or of values, the
- * row whose index names the same row (`indexKey`), since the server answers such rows in its
- * index's order, not as typed; else the row in its place, as the server numbers rows.
- */
 /** Whether `table`'s rows are keyed by an index typed or of values, not in their places. */
 const keyedRows = (table: SchemaTable): boolean => {
   const index = table.rows === "many" ? tableIndex(table) : null
   return index !== null && index.index !== "numbered"
 }
 
+/**
+ * For each of `answered`, a table's rows as a save answered them, the row of `typed`, its
+ * rows as they were sent, that it is: in a table keyed by an index typed or of values, the
+ * row whose index names the same row (`indexKey`), since the server answers such rows in its
+ * index's order, not as typed; else the row in its place, as the server numbers rows.
+ */
 function sentRows(table: SchemaTable, answered: readonly SampleRow[], typed: readonly SampleRow[]): (SampleRow | undefined)[] {
   const index = table.rows === "many" ? tableIndex(table) : null
   if (index === null || index.index === "numbered") return answered.map((_, place) => typed[place])

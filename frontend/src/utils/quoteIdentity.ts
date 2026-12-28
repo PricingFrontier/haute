@@ -8,9 +8,10 @@
  * Integer `quote_option`, whatever the first is named (`ledBy`). Also here: a table's two
  * blocks, its inputs and its outputs, as the server's `SchemaTable` reads them; and the columns
  * of an entry's details, by name, quote_details' and those of `transaction_details` that say what
- * the entry is, with those the app sets, which every request holds whatever the sheets hide. Who types which column on which entry is `entryTyping`'s. A table and a
- * column are known by their names (READ-23). Imported by `workbenchForm` and
- * `sheetVisibility` alike, which import each other, so it imports neither.
+ * the entry is, with those the app sets, which every request holds whatever the sheets hide.
+ * Who types which column on which entry is `entryTyping`'s. A table and a column are known by
+ * their names (READ-23). Imported by `workbenchForm` and `sheetVisibility` alike, which import
+ * each other, so it imports neither.
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import { dayBefore } from "./isoDate"

@@ -40,8 +40,8 @@ function QuestionForm({ question, answer }: { question: Question; answer: (answe
         <ModalFormHeader title={question.title}>{question.text}</ModalFormHeader>
         {question.list !== undefined && question.list.length > 0 && (
           <ul className="max-h-40 overflow-y-auto px-4 pt-2 text-[12px]" data-testid="question-list">
-            {question.list.map((name) => (
-              <li key={name} className="break-words">
+            {question.list.map((name, at) => (
+              <li key={at} className="break-words">
                 {name}
               </li>
             ))}
