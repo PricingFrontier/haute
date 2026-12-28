@@ -51,6 +51,7 @@ from haute._workbench_form import (
     entry_details,
     entry_type,
     from_inception,
+    kept_whole,
     locked_inputs,
 )
 from haute._workbench_tables import allowed_values, holds_typed, index_values
@@ -236,11 +237,11 @@ def _on_sheets(
     rows: Sequence[Mapping[str, Any]],
     left_out: Collection[tuple[str, str]],
 ) -> list[Mapping[str, Any]]:
-    """A quote's *rows* of *table* as its sheets show them, which leave out *left_out*: with one for
-    each value its index allows, blank where the quote holds none, in the values' order. A box not
-    ticked is unticked, which is a value, in a row with something typed, and holds nothing in any
-    other; and one of a numbered table with nothing typed is no row, but for what it holds in the
-    store's columns outside the form."""
+    """A quote's *rows* of *table* as its sheets show them, which leave out *left_out*, but for
+    Haute's own: with one for each value its index allows, blank where the quote holds none, in the
+    values' order. A box not ticked is unticked, which is a value, in a row with something typed,
+    and holds nothing in any other; and one of a numbered table with nothing typed is no row, but
+    for what it holds in the store's columns outside the form."""
     held, index = list(rows), table.index
     if not table.has_inputs:
         return held
@@ -254,7 +255,8 @@ def _on_sheets(
     typing = [
         column.name
         for column in table.own_inputs
-        if column.index != "numbered" and (table.name, column.name) not in left_out
+        if column.index != "numbered"
+        and (kept_whole(table.name, column.name) or (table.name, column.name) not in left_out)
     ]
     boxes = [column.name for column in table.own_inputs if column.type == "bool"]
     shown: list[Mapping[str, Any]] = []

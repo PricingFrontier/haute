@@ -247,6 +247,22 @@ def test_a_numbered_row_nothing_shows_on_is_asked_for_nothing_but_for_what_the_s
     assert failing({**left, "size": "1 m"}) == [("item", ("2",)), ("hired", ("2",))]
 
 
+def test_a_detail_of_the_quote_that_is_hidden_is_typed_all_the_same() -> None:
+    """The quote holds it whatever hides it, so a box beside it is unticked, as the page has it."""
+    form = tables_form([])
+    details = next(table for table in form.data_schema.tables if table.name == "quote_details")
+    details.inputs[[each.name for each in details.inputs].index("is_renewal")].required = True
+    insured = ("quote_details", "insured")
+
+    def renewal(row: dict[str, Any]) -> bool:
+        checks = quote_checks(form, {"quote_details": [row]}, {insured}, {insured})
+        [passed] = [each.passed for each in checks if each.column == "is_renewal"]
+        return passed
+
+    assert renewal({"insured": "Acme", "is_renewal": False})
+    assert not renewal({"insured": None, "is_renewal": None})
+
+
 def test_a_changes_own_checks_are_made_whatever_the_sheets_hide() -> None:
     case = CASES["change_cases"][0]
     date = ("transaction_details", "effective_date")
