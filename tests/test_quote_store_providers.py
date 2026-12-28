@@ -971,7 +971,6 @@ def test_a_sign_in_the_server_refuses_closes_the_quotes_naming_no_server_or_user
 def test_a_statement_past_its_deadline_is_cancelled_as_the_store_not_answering(
     server: Target, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(providers_module, "STATEMENT_TIMEOUT_SECONDS", 1)
     server.script(server.sql(form(POLICY)))
     adding = (
         "ALTER TABLE policy ADD held INT NULL"
@@ -985,6 +984,10 @@ def test_a_statement_past_its_deadline_is_cancelled_as_the_store_not_answering(
         make_engine(server.url, sign_in=server.sign_in).connect() as other,
     ):
         make(book, "A-1", values={"policy": [{"region": "north"}]})
+        # Given to a connection as it is made: the read has one of its own, as on a busy machine
+        # opening the store takes longer.
+        monkeypatch.setattr(providers_module, "STATEMENT_TIMEOUT_SECONDS", 1)
+        book._engine.dispose()
         # Another session holds the table's schema lock, as a migration left open does.
         holding = other.begin()
         other.execute(text(adding))

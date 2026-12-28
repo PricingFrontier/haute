@@ -1666,13 +1666,14 @@ class QuoteBook:
     ) -> OpenQuote:
         """A new quote, unpriced, with *actor*, its details from *values* with the app's set
         over them, written at *at*, with what it holds as written; made from *source* when
-        given. An alternative, an MTA, a cancellation and a renewal that continues take their
-        source's reference and the next option under it and name no *reference*; any other quote
-        takes *reference* (:func:`check_reference`), refused (:class:`ReferenceTakenError`) while a
-        quote under it is not archived, and option 1, or the one after those that are.
-        What *source* can be made into goes by its stage and the versions of its
-        policy (:meth:`_made_of`). Repeated with *operation*'s key, it answers the quote that key
-        made as it stands and writes nothing."""
+        given. An MTA and a cancellation take of *values* what is typed of the entry itself, and
+        the rest of the version they change (:func:`as_version`). An alternative, an MTA, a
+        cancellation and a renewal that continues take their source's reference and the next
+        option under it and name no *reference*; any other quote takes *reference*
+        (:func:`check_reference`), refused (:class:`ReferenceTakenError`) while a quote under it is
+        not archived, and option 1, or the one after those that are. What *source* can be made
+        into goes by its stage and the versions of its policy (:meth:`_made_of`). Repeated with
+        *operation*'s key, it answers the quote that key made as it stands and writes nothing."""
         _check_operation(operation)
         actor = _check_principal(actor, "Who makes a quote")
         under_source = source is not None and source.under
