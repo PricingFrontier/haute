@@ -2146,6 +2146,8 @@ def test_a_note_written_again_as_it_stands_is_no_other_in_the_activity(book: Quo
     # Another's of the same words is theirs, and another of the same person's is another.
     assert noted(ANA, "Call the broker") == [JO, ANA]
     assert noted(ANA, "Called") == [JO, ANA, ANA]
+    # Cleared, it is no one's, whoever clears it again.
+    assert noted(JO, "") == noted(JO, "") == noted(ANA, "  ") == [JO, ANA, ANA, JO]
 
 
 # ── The index's kinds ──────────────────────────────────────────────────────

@@ -136,10 +136,6 @@ ALLOWED_BROAD_CATCHES: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "the failure being explained is the one said, as there is no step to name",
     ),
-    ("src/haute/routes/workbench_price.py", "_compared"): (
-        1,
-        "answered through the module already: said beside the price, which stands without it",
-    ),
     ("src/haute/routes/pipeline.py", "get_first_pipeline._find_first"): (
         1,
         "the other pipelines are tried first; the first failure is raised once they are",

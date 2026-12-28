@@ -896,8 +896,7 @@ def _database_answer(exc: BaseException) -> FailureAnswer | None:
         # With no statement to name, it was lost as its work was committed, which the database
         # may have done before its answer was lost; after a statement, never committed.
         ended = (
-            f"{lost} at the last step, so a change may have been saved. Send it again: it is "
-            "saved once."
+            f"{lost} at the last step, so this may have been saved. Check before you send it again."
             if refused.statement is None
             else f"{lost} part-way through, so nothing was saved. Send it again."
         )

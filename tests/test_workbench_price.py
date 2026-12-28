@@ -450,6 +450,40 @@ def test_a_price_past_its_memory_is_no_steps_failure_and_runs_nothing_again(
     again.assert_not_called()
 
 
+@pytest.mark.in_process
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_an_mta_refused_memory_prices_nothing_more_and_its_own_price_outlasts_the_comparison(
+    monkeypatch: pytest.MonkeyPatch, wrapped: bool
+) -> None:
+    """Priced itself, then the policy it changes, then both on the other rates: refused memory for
+    the second it has no price, and for either of the others only what they compare has none."""
+    refused: Exception = MemoryError("bad allocation")
+    if wrapped:
+        refused = _wrapping(WorkbenchOutputError("The answer could not be read"), refused)
+
+    def refusing(number: int) -> tuple[list[int], Any]:
+        asked: list[int] = []
+
+        def priced(*args: Any, **options: Any) -> Any:
+            asked.append(len(asked) + 1)
+            if asked[-1] == number:
+                raise refused
+            return execute_lazy_graph(*args, **options)
+
+        monkeypatch.setattr(workbench_price, "execute_lazy_graph", priced)
+        return asked, _price(_changed())
+
+    asked, answer = refusing(2)
+    assert (answer.status_code, asked) == (507, [1, 2]), answer.text
+    for number in (3, 4):
+        asked, answer = refusing(number)
+        assert (answer.status_code, asked[-1]) == (200, number), answer.text
+        charge = answer.json()["charge"]
+        assert (charge["total"], charge["other"]["total"]) == (480.0, None)
+        assert "memory" in charge["other"]["why"]
+
+
 def test_a_price_is_the_apps_own_whole_and_nothing_it_leaves_out(project: Path) -> None:
     tables = [
         form_table(

@@ -32,6 +32,7 @@ from haute._execution_context import (
     ExecutionCancelledError,
     ExecutionContext,
 )
+from haute._failure_answers import answer_failure
 from haute._flatten import flatten_executable_graph
 from haute._json_safe import to_json_safe
 from haute._memory_errors import memory_error_in
@@ -339,7 +340,8 @@ async def _compared(
     until: float,
 ) -> OtherRates | None:
     """What *entry* would charge on the rates it is not at, priced by *until*, a time of the
-    event loop's clock, or why that is not known; None where there are no others."""
+    event loop's clock, or why that is not known, memory refused it among other reasons: its own
+    price stands whatever stops this. None where there are no others."""
     rates = entry.compared
     if rates is None:
         return None
@@ -351,7 +353,8 @@ async def _compared(
                 raise TimeoutError
             return await _run(run, _compare, pipeline, entry, affinity_key, left)
     except Exception as exc:
-        return OtherRates(rates_basis=rates, total=None, why=failure_text(exc))
+        stopped = answer_failure(exc, operation=_OPERATION)
+        return OtherRates(rates_basis=rates, total=None, why=stopped.message)
 
 
 @router.post("/price", response_model=WorkbenchPriceResponse)

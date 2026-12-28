@@ -8,10 +8,13 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 import polars as pl
+import pyarrow as pa
 import pytest
 
 from haute import _graph_walker, projection
+from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import (
     ExecutionAdmission,
     ExecutionContext,
@@ -496,17 +499,36 @@ def test_a_frame_longer_than_a_quotes_own_stays_a_plan_each_reader_filters(
     assert len(worked_out) == worked
 
 
+def _refused_by_numpy() -> Exception:
+    """NumPy's own kind of memory error, as it raises it for an array no machine can hold."""
+    try:
+        np.empty(1 << 62, dtype=np.int8)
+    except MemoryError as exc:
+        return exc
+    raise AssertionError("an array of 2^62 bytes was held")
+
+
+def _wrapping(inner: Exception) -> Exception:
+    """A failure of a library's caller raised from *inner*."""
+    outer = ValueError("The table could not be read")
+    outer.__cause__ = inner
+    return outer
+
+
 @pytest.mark.parametrize(
     "refused",
     [
         MemoryError("bad allocation"),
         OSError(errno.ENOMEM, "Cannot allocate memory"),
         pl.exceptions.ComputeError("Cannot allocate memory (os error 12)"),
+        pa.ArrowMemoryError("malloc of size 64 failed"),
+        _refused_by_numpy(),
     ],
-    ids=["native", "the-machine's", "polars"],
+    ids=["native", "the-machine's", "polars", "arrow", "numpy"],
 )
+@pytest.mark.parametrize("wrapped", [False, True])
 def test_a_quote_refused_memory_ends_where_its_frame_is_held_and_works_nothing_out_again(
-    one_quote: ExecutionContext, refused: Exception
+    one_quote: ExecutionContext, refused: Exception, wrapped: bool
 ) -> None:
     tried: list[str] = []
 
@@ -516,7 +538,7 @@ def test_a_quote_refused_memory_ends_where_its_frame_is_held_and_works_nothing_o
 
         def fails(frame: pl.DataFrame) -> pl.DataFrame:
             tried.append(node.id)
-            raise refused
+            raise _wrapping(refused) if wrapped else refused
 
         return node.id, lambda frame: frame.map_batches(fails), False
 
@@ -941,12 +963,14 @@ def test_a_shaping_node_that_does_not_create_a_promised_column_still_fails(
 @pytest.mark.parametrize(
     "refused",
     [
-        "MemoryError('bad allocation')",
-        "OSError(12, 'Cannot allocate memory')",
-        "pl.exceptions.ComputeError('Cannot allocate memory (os error 12)')",
-        "ValueError('The table could not be read') from MemoryError('bad allocation')",
+        "raise MemoryError('bad allocation')",
+        "raise OSError(12, 'Cannot allocate memory')",
+        "raise pl.exceptions.ComputeError('Cannot allocate memory (os error 12)')",
+        "raise ValueError('The table could not be read') from MemoryError('bad allocation')",
+        "import numpy as np\ndf = pl.LazyFrame({'x': np.empty(1 << 62, dtype=np.int8)})",
+        "import pyarrow as pa\nraise pa.ArrowMemoryError('malloc of size 64 failed')",
     ],
-    ids=["native", "the-machine's", "polars", "wrapped"],
+    ids=["native", "the-machine's", "polars", "wrapped", "numpy", "arrow"],
 )
 def test_a_native_allocation_failure_ends_the_walk_as_a_memory_error(
     haute_scratch: Path, budgeted: bool, refused: str
@@ -954,14 +978,14 @@ def test_a_native_allocation_failure_ends_the_walk_as_a_memory_error(
     """Memory refused is the run exceeding its memory cap, never the node's own failure.
 
     Native code (CatBoost's ``bad allocation``) fails an allocation the
-    process's cap refuses with a bare MemoryError, the operating system and
-    Polars with errors of their own; recorded at the node it read as a fault
-    of whichever node happened to allocate.
+    process's cap refuses with a bare MemoryError, NumPy and Arrow with a kind
+    of their own, the operating system and Polars with other errors; recorded
+    at the node it read as a fault of whichever node happened to allocate.
     """
     from haute._execution_context import ExecutionMemoryLimitExceededError, current_rss_bytes
 
     graph = _chain_graph(haute_scratch)
-    graph.nodes[1] = _node("double", NodeType.POLARS, code=f"raise {refused}")
+    graph.nodes[1] = _node("double", NodeType.POLARS, code=refused)
     limit = 4 * 1024**3
     context = (
         ExecutionContext(
@@ -988,7 +1012,56 @@ def test_a_native_allocation_failure_ends_the_walk_as_a_memory_error(
         assert "memory growth budget" in str(raised.value)
     else:
         # No budget to name: the allocation failure itself ends the walk.
-        assert type(raised.value) is MemoryError
+        assert not isinstance(raised.value, ExecutionMemoryLimitExceededError)
+
+
+def _shown_with(refused: Exception, context: ExecutionContext) -> WalkResult:
+    """A request's one step, which raises *refused*, walked as a preview shows it."""
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "src":
+            return node.id, lambda: pl.LazyFrame({"x": [1]}), True
+
+        def fails(frame: pl.LazyFrame) -> pl.LazyFrame:
+            raise refused
+
+        return node.id, fails, False
+
+    graph, _build = _asked([("src", "rated")], [], "src")
+    return walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.display(record_failures=True),
+        execution_context=context,
+    )
+
+
+def test_a_run_past_its_budget_ends_with_the_figures_it_was_found_with(
+    one_quote: ExecutionContext,
+) -> None:
+    past = ExecutionMemoryLimitExceededError("price", rss_bytes=2, limit_bytes=1)
+
+    with pytest.raises(ExecutionMemoryLimitExceededError) as raised:
+        _shown_with(past, one_quote)
+
+    assert raised.value is past
+
+
+def test_a_step_whose_own_run_is_turned_away_has_failed_and_not_the_run_it_is_in(
+    one_quote: ExecutionContext,
+) -> None:
+    """No memory was refused this run: another was given no room to start."""
+    turned_away = ExecutionAdmissionError(
+        "score",
+        profile=ExecutionProfile.DEPLOY_LIVE,
+        memory_limit_bytes=1,
+        rss_at_admission_bytes=None,
+        reason="in_flight_limit_reached",
+    )
+
+    walked = _shown_with(turned_away, one_quote)
+
+    assert walked.errors == {"rated": str(turned_away)}
 
 
 @pytest.mark.parametrize(
@@ -1244,6 +1317,36 @@ def test_a_measuring_walk_records_each_failure_against_the_node_it_belongs_to(
     # Each measured frame is cut to the row bound.
     assert independent.inputs[0] == ("src", {"rows": 2, "x": 0})
     assert independent.outputs == ((None, {"rows": 2, "x": 0, "y": 0}),)
+
+
+@pytest.mark.parametrize("at", ["node", "producer"])
+@pytest.mark.parametrize(
+    "refused",
+    [MemoryError("bad allocation"), pa.ArrowMemoryError("malloc of size 64 failed")],
+    ids=["native", "arrow"],
+)
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_measuring_walk_ends_where_memory_is_refused(
+    refused: Exception, wrapped: bool, at: str
+) -> None:
+    """It is the run's failure, not one of the node measured or of the one it reads."""
+
+    def fails(frame: pl.DataFrame) -> pl.DataFrame:
+        raise _wrapping(refused) if wrapped else refused
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "src":
+            return node.id, lambda: pl.LazyFrame({"x": [1]}), True
+        failing = node.id == ("child" if at == "node" else "between")
+        return node.id, lambda frame: frame.map_batches(fails) if failing else frame, False
+
+    graph, _build = _asked([("src", "between"), ("between", "child")], [], "src")
+    with pytest.raises(MemoryError):
+        walk_graph(
+            graph,
+            build,
+            policy=CollectPolicy.measuring(checked=("child",), row_bound=2, queries=_RowCounts()),
+        )
 
 
 def test_a_measuring_policy_carries_queries_and_a_row_bound() -> None:

@@ -160,8 +160,8 @@ def _matched_by_place(
     before: Sequence[Row], after: Sequence[Row], columns: Sequence[str]
 ) -> Matched:
     """The rows holding the same in both, a row that only moved among them, then those between
-    them by the cells they share (:func:`_by_shared_cells`). Those left could be others where they
-    are closer to one elsewhere, as one moved and changed is (:func:`_closer_elsewhere`)."""
+    them by the cells they share (:func:`_by_shared_cells`). Those left could be others where one
+    elsewhere is closer, as it is to one moved and changed (:func:`_closer_elsewhere`)."""
     texts = [[held_text(row, columns) for row in rows] for rows in (before, after)]
     cells = [[[row.get(name) for name in columns] for row in rows] for rows in (before, after)]
     # The rows alike from the top are each its own, whatever holds the same below them.
@@ -207,9 +207,10 @@ def _closer_elsewhere(
     left: Sequence[tuple[int | None, int | None]],
 ) -> list[tuple[int | None, int | None]]:
     """The pairs of *left*, places of rows of *before* and *after* taken for one row, or for one
-    taken off or added, that could be otherwise: a row of one of them and one of another share
-    more with each other than either does with what it was taken for, and at least half of the
-    cells they fill. More than can be weighed all could."""
+    taken off or added, that could be otherwise: a row of one of them and one of another share as
+    much with each other as either does with what it was taken for, more than one of them does, and
+    at least half of the cells they fill. One closer to a row that is closer still to its own is
+    no other. More than can be weighed all could."""
     gone = [(at, old) for at, (old, _) in enumerate(left) if old is not None]
     come = [(at, new) for at, (_, new) in enumerate(left) if new is not None]
     if not gone or not come:
@@ -227,9 +228,10 @@ def _closer_elsewhere(
     for at in row_of.keys() & column_of.keys():
         taken[at] = shared[row_of[at], column_of[at]]
     rows, columns = (np.array([at for at, _ in side]) for side in (gone, come))
+    own = (taken[rows][:, None], taken[columns][None, :])
     closer = (
-        (shared > taken[rows][:, None])
-        & (shared > taken[columns][None, :])
+        (shared >= np.maximum(*own))
+        & (shared > np.minimum(*own))
         & (2 * shared >= np.maximum(filled[0][:, None], filled[1][None, :]))
     )
     doubted = {*rows[closer.any(axis=1)].tolist(), *columns[closer.any(axis=0)].tolist()}

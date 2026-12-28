@@ -3115,13 +3115,13 @@ class QuoteBook:
             quote = self._get(connection, reference, option)
             if quote.archived:
                 raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
-            writes = (note or None, actor if note else None)
-            if (quote.note, quote.note_by) == writes:
+            by = actor if note else None
+            if (quote.note, quote.note_by) == (note, by):
                 return quote
             connection.execute(
                 update(self._details)
                 .where(*self._is(reference, option))
-                .values(handover_note=writes[0], note_by=writes[1], note_at=at if note else None)
+                .values(handover_note=note or None, note_by=by, note_at=at if note else None)
             )
             self._record(
                 connection, _server_key(), reference, option, None, at, actor, "noted", note=note

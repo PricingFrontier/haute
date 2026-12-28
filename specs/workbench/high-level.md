@@ -2856,9 +2856,11 @@ Out of scope:
   the quotes left open), a file that is not a database `quote_store_damaged`, and a connection
   lost part-way through a write `quote_store_connection_lost` (503: nothing was saved, send it
   again, or, lost at the last step, as the database was told to keep the change, that it may
-  have been saved; the retry lands once either way). A connection never made was not lost: that
-  is a database the app cannot reach, as above. Any other failure of the app's own is answered with words and
-  an incident, never a bare "Internal Server Error". `GET /health` answers throughout.
+  have been saved, to be checked before it is sent again: a change of a quote sent twice lands
+  once, but an export is one more, and a note takes the place of one left meanwhile). A
+  connection never made was not lost: that is a database the app cannot reach, as above. Any
+  other failure of the app's own is answered with words and an incident, never a bare "Internal
+  Server Error". `GET /health` answers throughout.
   A quote is named by its reference and option, the reference URL-encoded. The Quotes page
   reads a page of policies (`GET /api/app/policies`: the filters on, search, assignee,
   order, cursor and size) and the policy's page one (`GET /api/app/policies/{reference}`:
@@ -4862,10 +4864,11 @@ says the price moved: that total is then cleared until the next one.
 policy it changes: the app keeps what each policy it has priced came to for the full term. So once an MTA
 has been priced, an edit of it prices the MTA on each of the rates and nothing else.
 
-A save goes by none of that. It prices the MTA, and everything its charge is worked out from, on the rates
-chosen, as a pipeline may read more than its request: what day it is, or a file its own code opens. A
-premium priced before such a rate moved, taken from one priced after, would charge the insured for the
-rate moving. What is shown until then can be ten minutes behind, and the save says so where it moved.
+A save goes by none of that, nor by what another pricing works out while it runs. It prices the MTA itself,
+and everything its charge is worked out from, on the rates chosen, as a pipeline may read more than its
+request: what day it is, or a file its own code opens. A premium priced before such a rate moved, taken from
+one priced after, would charge the insured for the rate moving. What is shown until then can be ten minutes
+behind, and the save says so where it moved.
 
 - The MTA itself is always priced, whatever is kept, as its answer is what the quote keeps. Of any other
   request only the premium is kept, never an answer.
@@ -4884,8 +4887,8 @@ rate moving. What is shown until then can be ten minutes behind, and the save sa
 | New, on the rates chosen | The MTA is not priced, refused as any quote is, naming why |
 | New, with `full_term_premium` empty | It is priced, and Haute works out no charge for the premium. The output is Required, so Action is stopped, with an override or without |
 | Old, on the rates chosen, or no time is left for it, or its `full_term_premium` is empty | It is priced, and Haute works out no charge for the premium, saying why. The underwriter can type it |
-| Either, on the other rates, or no time is left for them | That choice shows why in place of its total |
-| An app too busy to price | Refused to be tried again, as any pricing is |
+| Any of these, by an app too busy to price or refused memory for it | Refused as any pricing is, to be tried again, and nothing more is priced |
+| Either, on the other rates, whatever stops it: no time left for them or memory refused, among others | That choice shows why in place of its total, and the MTA's own price stands |
 
 The MTA's outputs are those of **new** on the rates chosen, saved as the pipeline answered them. On
 the effective date's rates `full_term_premium` so holds 16,500: what the policy would cost sold that day.
@@ -4947,8 +4950,11 @@ comes in September.
 *Following a row.* The policy on a date is rebuilt from the versions the term holds. A row is the one its index
 names. In a Numbered table it is followed from each version to the next as What changed matches rows,
 and of rows holding exactly the same, the one an MTA changed is one the policy held. One both moved and
-changed may look taken off with another put on, so a row is sure only while none elsewhere in the table is
-closer to it. A change to a row that is not
+changed may look taken off with another put on, or like another row. So two rows taken for one are not sure
+where one of them and a row elsewhere in the table share as many cells with each other as each does with what
+it was taken for, and more than one of them does. Two that are closer still to each other stay sure: an MTA
+that takes one row off and changes another is charged as any other, unless what the second became is as close
+to the first. A change to a row that is not
 on the policy yet is left out until it is. Each policy rebuilt is priced as its sheets would send it.
 Haute never guesses a premium: where one of these matters to the policy on a date it is needed for, none is worked
 out, saying why, and the underwriter types it.

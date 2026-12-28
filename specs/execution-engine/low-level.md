@@ -582,8 +582,9 @@ consumes the limit is Model Score, whose row-local scan scores every row a consu
 A capture's `SourceCacheError` or `OSError` is the store's failure and propagates even
 when the walk records failures; any other failure while capturing is the node's own computation
 failing and is recorded at the node like any other. Memory refused is never recorded, however it is
-said: a bare `MemoryError` (CatBoost's `bad allocation`), the operating system's or a library's own
-error for it, or one of those behind a translation (`memory_error_in`, `_memory_refused`). It is an
+said: a `MemoryError` of any kind (CatBoost's bare `bad allocation`, NumPy's and Arrow's own), the
+operating system's error for it or a library's that carries it, or one of those behind a translation
+(`memory_error_in`, `_memory_refused`). It is an
 allocation the process's memory cap or the machine refused, which is the run exceeding its budget
 rather than a fault of the node that happened to
 allocate. Under a context with a memory limit and a working sampler it ends the walk (`_end_on_memory`) as

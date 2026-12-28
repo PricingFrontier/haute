@@ -378,6 +378,29 @@ def test_old_details_that_cannot_be_priced_say_why_and_the_mta_is_saved(
     assert _ok(done)["quote"]["stage"] == "actioned"
 
 
+def test_an_mta_refused_memory_for_the_policy_it_changes_is_neither_priced_nor_saved(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As one refused it for itself is: its premium is no pipeline's to leave to be typed."""
+    made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
+    asked: list[float] = []
+
+    def no_memory(request: dict[str, Any]) -> None:
+        asked.append(request["policy_details"]["exposure"])
+        if asked[-1] == 1000.0:
+            raise MemoryError("bad allocation")
+
+    _answering(monkeypatch, no_memory)
+    priced = _price(page, changed(), entry=_entry(made))
+    saved = page.save(made, values=changed(), shown=shown(800.0))
+
+    assert (priced.status_code, saved.status_code) == (507, 507)
+    assert "memory" in priced.text
+    assert asked == [1600.0, 1000.0] * 2
+    held = _ok(page.client.get(address(made), headers=ANA))["quote"]
+    assert held["version"] == made["version"]
+
+
 def test_an_edit_of_an_mta_prices_what_it_edits_and_a_save_all_it_is_worked_out_from(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -415,11 +438,13 @@ def test_an_edit_of_an_mta_prices_what_it_edits_and_a_save_all_it_is_worked_out_
     assert (saved["moved"], asked) == (False, [(2000.0, effective), (1000.0, effective)])
 
 
+@pytest.mark.parametrize("meanwhile", [False, True])
 def test_an_mta_is_saved_with_what_it_charges_at_one_moment_whatever_was_shown(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, meanwhile: bool
 ) -> None:
     """A rate the pipeline reads from outside its request moves while the MTA is open. The policy
-    goes from 550 to 880 at it, and is never charged from the 500 shown before it moved."""
+    goes from 550 to 880 at it, and is never charged from the 500 shown before it moved: not by a
+    save already begun either, where another page's pricing is shown *meanwhile*."""
     rates = tmp_path / "rates.csv"
     rates.write_text("by\n1.0\n", encoding="utf-8")
     amounts = (
@@ -431,10 +456,29 @@ def test_an_mta_is_saved_with_what_it_charges_at_one_moment_whatever_was_shown(
     with client_of(release, tmp_path / "store.sqlite") as client:
         page = Page(client)
         made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
-        before = _ok(_price(page, changed(), entry=_entry(made)))
-        rates.write_text("by\n1.1\n", encoding="utf-8")
-        sent = {"shown": before["tables"], "shown_charge": as_shown(before)}
+        answers: list[dict[str, Any]] = []
+
+        def show_and_move_the_rate() -> None:
+            answers.append(_ok(_price(page, changed(), entry=_entry(made))))
+            rates.write_text("by\n1.1\n", encoding="utf-8")
+
+        read = workbench_app.entry_of
+
+        def read_once_shown(*given: Any) -> Any:
+            monkeypatch.setattr(workbench_app, "entry_of", read)
+            show_and_move_the_rate()
+            return read(*given)
+
+        if meanwhile:
+            monkeypatch.setattr(workbench_app, "entry_of", read_once_shown)
+        else:
+            show_and_move_the_rate()
+        premium = round(300 * LEFT, 2)
+        charge = {"premium_charged": premium, "fee_charged": 0.0, "total_charged": premium}
+        sent = {"shown": shown(800.0), "shown_charge": charge}
         saved = _ok(page.save(made, values=changed(), **sent))
+        [before] = answers
+        assert as_shown(before) == charge
 
     assert _charged(before) == charging(premium=round(300 * LEFT, 2))
     assert (_charged(saved), saved["moved"]) == (charging(premium=round(330 * LEFT, 2)), True)
@@ -477,9 +521,15 @@ def test_the_other_rates_failing_or_hanging_leave_what_the_mta_charges(
     def missing() -> None:
         raise ValueError("no rates for 2027")
 
+    def no_memory() -> None:
+        raise MemoryError("bad allocation")
+
     with monkeypatch.context() as patched:
         _answering(patched, later(missing))
         failed = _ok(_price(page, changed(), entry=_entry(made)))
+    with monkeypatch.context() as patched:
+        _answering(patched, later(no_memory))
+        refused = _ok(_price(page, changed(), entry=_entry(made)))
     with monkeypatch.context() as patched:
         patched.setattr(workbench_app, "PRICE_TIMEOUT_SECONDS", 5.0)
         _answering(patched, later(lambda: let_go.wait(60) and None))
@@ -488,9 +538,10 @@ def test_the_other_rates_failing_or_hanging_leave_what_the_mta_charges(
         finally:
             let_go.set()
 
-    for answer in (failed, hung):
+    for answer in (failed, refused, hung):
         assert _charged(answer) == charging(premium=round(300 * LEFT, 2))
         assert answer["charge"]["other"]["total"] is None
+    assert "memory" in refused["charge"]["other"]["why"]
     assert hung["charge"]["other"]["why"] == "it took too long"
     assert "incident" in failed["charge"]["other"]["why"].lower()
 

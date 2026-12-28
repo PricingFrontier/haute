@@ -1070,12 +1070,14 @@ def create_app(
     ) -> Pricing:
         """What a quote holding *values* prices at and charges, through the release's pipeline,
         a change's worked out from the *previous* version of the policy as a request holds it,
-        None for a new quote's; or an HTTP error saying why not. All of it is priced now, for
-        what keeps it: only what is *shown*, while a quote is typed, takes what was priced a few
-        minutes ago. With *compare*, an MTA says too what it would charge on the other rates,
-        priced after it in the time that is left."""
+        None for a new quote's; or an HTTP error saying why not. All of it is priced by this
+        pricing, for what keeps it: only what is *shown*, while a quote is typed, takes what
+        another priced a few minutes ago. With *compare*, an MTA says too what it would charge
+        on the other rates, priced after it in the time that is left; what stops that is said
+        beside the price."""
         until = asyncio.get_running_loop().time() + PRICE_TIMEOUT_SECONDS
-        pricer = Pricer(_in_time(price_one, PRICE_TIMEOUT_SECONDS), said, known, afresh=not shown)
+        goes_by = known if shown else known.afresh()
+        pricer = Pricer(_in_time(price_one, PRICE_TIMEOUT_SECONDS), said, goes_by)
         request = typed_request(values)
         sent = request if previous is None else {**request, PREVIOUS_KEY: previous}
         try:
@@ -1112,6 +1114,9 @@ def create_app(
                     other = await _by(running, until)
                 except TimeoutError:
                     other = OtherRates(rates_basis=rates, total=None, why=_TOO_LONG)
+                except Exception as exc:
+                    stopped = answer_app_pricing_failure(exc, operation="workbench_app_price")
+                    other = OtherRates(rates_basis=rates, total=None, why=stopped.message)
         worked = await run_in_threadpool(work_out, entry, priced, other)
         return Pricing(
             tables=priced_tables(priced.document),

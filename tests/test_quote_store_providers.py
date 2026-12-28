@@ -1018,7 +1018,7 @@ def _end(engine: Any, session: int) -> None:
     [
         ("as a statement runs", "so nothing was saved. Send it again."),
         ("between two statements", "so nothing was saved. Send it again."),
-        ("before the commit", "a change may have been saved. Send it again: it is saved once."),
+        ("before the commit", "so this may have been saved. Check before you send it again."),
     ],
 )
 def test_a_session_the_server_ends_is_a_connection_lost(

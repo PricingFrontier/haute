@@ -64,6 +64,7 @@ from haute._execute_lazy import (
     missing_input_columns,
     node_failure_message,
 )
+from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import (
     ExecutionCancelledError,
     ExecutionContext,
@@ -2066,16 +2067,17 @@ class _Walk:
     def _end_on_memory(self, exc: Exception) -> None:
         """End the run where memory refused it is behind *exc*, however many translations wrap it.
 
-        Native code fails a request the process's memory cap refuses with a bare
-        ``MemoryError`` (CatBoost's ``bad allocation``, for one) or an error of its
-        own that carries the refusal (``memory_error_in``). That is the run exceeding
-        its budget, not a fault of the node that happened to allocate, so it ends the
-        run with the budget named, as a sampled overrun does.
+        Native code fails a request the process's memory cap refuses with a
+        ``MemoryError`` (CatBoost's ``bad allocation``, or a kind of its own, as NumPy's
+        and Arrow's are) or another error that carries the refusal (``memory_error_in``).
+        That is the run exceeding its budget, not a fault of the node that happened to
+        allocate, so it ends the run with the budget named, as a sampled overrun does.
         """
         refused = _memory_refused(exc)
         if refused is None:
             return
-        named = self._budget_error(refused) if type(refused) is MemoryError else refused
+        budgeted = isinstance(refused, ExecutionMemoryLimitExceededError)
+        named = refused if budgeted else self._budget_error(refused)
         if named is refused:
             raise refused
         raise named from exc
@@ -2401,9 +2403,7 @@ def _memory_refused(exc: BaseException) -> MemoryError | None:
     """The memory refused to the run behind *exc*, by the machine or by the run's own budget;
     None for any other failure, another run turned away for want of room among them."""
     refused = memory_error_in(exc)
-    if type(refused) is MemoryError or isinstance(refused, ExecutionMemoryLimitExceededError):
-        return refused
-    return None
+    return None if isinstance(refused, ExecutionAdmissionError) else refused
 
 
 def _raising(exc: Exception) -> Callable[..., Any]:

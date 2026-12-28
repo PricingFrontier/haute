@@ -290,7 +290,7 @@ class TestQuoteStore:
 
         assert answer is not None
         assert (answer.status, answer.code) == (503, "quote_store_connection_lost")
-        assert "a change may have been saved" in answer.message
+        assert answer.message.endswith("may have been saved. Check before you send it again.")
 
     def test_a_statement_the_database_refuses_is_said_with_an_incident(self) -> None:
         refused = OperationalError("UPDATE quote_details ...", {}, Exception("trigger said no"))

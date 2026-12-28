@@ -4,7 +4,7 @@ which row it changed cannot be known."""
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from itertools import permutations
 from typing import Any
 
@@ -27,6 +27,12 @@ def voyages(*rows: Voyage) -> dict[str, Any]:
     """A version of the policy holding *rows* in its numbered table."""
     held = [{"voyage": n, "port": port, "days": days} for n, (port, days) in enumerate(rows, 1)]
     return {"voyages": held}
+
+
+def alike(*rows: Voyage) -> dict[str, Any]:
+    """:func:`voyages`, each under the same flag with the same cargo, half of what it holds."""
+    held = voyages(*rows)["voyages"]
+    return {"voyages": [{**row, "flag": "UK", "cargo": "Grain"} for row in held]}
 
 
 def vessels(**worth: float) -> dict[str, Any]:
@@ -166,12 +172,29 @@ def test_rows_are_surely_what_they_were_unless_one_is_closer_to_another(
     assert (matched(table, was, now).unsure == (frozenset(), frozenset())) is sure
 
 
-def test_two_rows_that_changed_places_and_were_changed_are_neither_of_them_sure() -> None:
-    versions = [voyages(LEITH, HULL), voyages(("Hull", 6), ("Leith", 4)), voyages(("Hull", 6))]
+@pytest.mark.parametrize("held", [voyages, alike])
+@pytest.mark.parametrize("days", [4, 5])
+def test_two_rows_that_changed_places_and_were_changed_are_neither_of_them_sure(
+    held: Callable[..., dict[str, Any]], days: int
+) -> None:
+    """At five days Leith shares as much with Hull as it was, which it stands in the place of, and
+    more than Leith does, which Hull stands in the place of."""
+    versions = [held(LEITH, HULL), held(("Hull", 6), ("Leith", days)), held(("Hull", 6))]
 
     with pytest.raises(UnknownPolicyError):
         sailed(versions, 2)
     assert sailed(versions, 1, 2) == [("Hull", 6)]
+
+
+def test_a_row_taken_off_is_never_taken_for_one_changed_that_is_closer_to_its_own() -> None:
+    """However much of what they hold is the same in every row."""
+    versions = [
+        alike(LEITH, HULL, OSLO),
+        alike(HULL, ("Oslo", 8)),
+        alike(HULL, ("Oslo", 9)),
+    ]
+
+    assert sailed(versions, 2) == [LEITH, HULL, ("Oslo", 9)]
 
 
 @pytest.mark.parametrize(
