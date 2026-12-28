@@ -49,9 +49,13 @@ designed, and is separate from them.
 `WB-84` comes from the owner's question of 25 December 2026, whether what each entry charges
 suits credit and political risk, where the premium is on a loan.
 
+`WB-85` and `WB-86` are what was left when work on binding, amending, changing, cancelling and
+renewing policies stopped on 28 December 2026: what has to be done before it is merged, and what
+the owner hasn't decided.
+
 ## Priorities
 
-**Start with:** `WB-50`
+**Start with:** `WB-85`
 
 | Package | State | Priority | Outcome |
 |---|---|---:|---|
@@ -75,6 +79,8 @@ suits credit and political risk, where the premium is on a loan.
 | WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
 | WB-82 | Planned | P3 | The SQL exported for a renamed field carries its saved values into the new column. |
 | WB-84 | Planned | P3 | A premium that isn't even over the policy, such as one on a loan being repaid, is charged and refunded right by an MTA and a cancellation. |
+| WB-85 | Planned | P1 | Binding, amending, changing, cancelling and renewing policies is reviewed, tested on every database and in a browser, and merged. |
+| WB-86 | Decision | P3 | Each thing left open on policies is built or turned down. |
 
 ## Planned improvements
 
@@ -628,3 +634,72 @@ over the days left). On 26 December 2026 both figures above came from those func
 sums, but for its rounding and its overrides, were tried on 20,000 random policies of up to three
 MTAs and a cancellation, and each cost exactly what the days it ran came to, worked out a day at a
 time.
+
+### WB-85 — Finish the policies branch
+**Why:** Binding, amending, changing by MTA, cancelling and renewing policies, and what each
+charges, are built on the branch `workbench-policies` (pull request #530). Work stopped on
+28 December 2026 before the last checks. GitHub has the branch as it was on 23 December, 161
+commits back, so the rest is on one computer only. The last commits to the code decide which row of
+the policy each line of an MTA is, and so what the MTA charges. The workbench and quote tests pass
+on them with SQLite. The checks in the first two steps below haven't been made on them.
+
+**Plan:** In this order:
+1. *Codex's last check.* Its review of the whole branch has approved the app's server, the engine,
+   the pages and the docs. The quote store, the charging sums, Preview and the solution as a whole
+   were sent the last fixes on 28 December. A Critical or a Major is put right before the push. If
+   it is another way for an MTA to charge for what nobody typed on it, the owner chooses what to
+   do, since the rule has already been rebuilt once for that.
+2. *The push.* CI then runs what hasn't run on the last commits: the quote store's tests on SQL
+   Server and PostgreSQL, the browser specs (not run since the review's fixes began), the page's
+   tests, the meta tests and the coverage of changed lines. The one job that fails on GitHub now,
+   `backend-compat (3.14, 3)`, is a timing test of the job store that a slow machine fails: run it
+   again.
+3. *The pull request's title and description.* They are from 23 December. The new ones say what the
+   branch does, how a charge is worked out, and what a deployed workbench's database needs before
+   it is upgraded.
+4. *A random test.* The check that found the last three faults isn't in the repository. It makes
+   random forms, releases and MTAs, and asks that an MTA with nothing typed on it charges nothing,
+   that one saved again as it opens is as it was, and that MTAs total the same in whatever order
+   they are made. Add it as a property test.
+
+**Acceptance:** Codex has no Critical or Major open on the branch's last commit, CI passes on it,
+and #530 is merged with a description of what it holds.
+
+**Dependencies:** None.
+
+**Evidence:** `src/haute/_workbench_versions.py`; `src/haute/_workbench_differences.py`;
+`tests/test_workbench_versions.py`; `specs/workbench/high-level.md` (*An MTA is its policy and what
+is typed on it*).
+
+### WB-86 — What is left open on policies
+**Why:** Each of these came up while policies were built and was put to the owner or left for
+later. None is decided, and none is built.
+
+**Plan:** The owner takes or turns down each. The first two change what the database keeps, so they
+are cheaper before the first policy is bound.
+- *Reading an earlier step.* A quote's history keeps each step's premiums, but not the rest of what
+  the quote held, so an earlier row can't be opened to read.
+- *Money's type.* Money is kept as a floating-point number. An exact decimal would let the database
+  add up charges to the penny without rounding.
+- *A renewal made before an MTA.* The renewal doesn't have what the MTA changed, and nothing warns
+  of it.
+- *A field two MTAs set.* The MTA made last holds, even when the other is dated later. Nothing warns
+  of it while it is typed.
+- *How far back an MTA can be dated.* Any day of the term, with no limit a project can set.
+- *After a cancellation.* Nothing more can be charged or refunded on the policy.
+- *Expired policies.* One past its expiry date still reads **Bound**.
+- *A quote opened under the wrong reference.* It is archived and typed again. A draft's reference
+  could be changed instead, or a **Duplicate** button could save the typing.
+- *Names in the Actions menu.* **Undo bind** and **Undo action** could be one **Undo**, and
+  **Action** could be **Action change**.
+- *The Quotes page.* Its column titles could be white, as on the policy's page. With 10,000 policies
+  the list takes about a second on SQLite.
+- *Upkeep.* `_book.py` could be split, its reading of terms and versions into a module of its own.
+  One Windows picture of the browser tests is out of date.
+
+**Acceptance:** Each line is a package of its own, or is listed in the specification's Out of scope.
+
+**Dependencies:** `WB-85` first.
+
+**Evidence:** `src/haute/_quote_store/_book.py`; `src/haute/_quote_store/_schema.py`;
+`docs/building-the-workbench/underwriter-app.md` (*Putting a mistake right*).
