@@ -35,7 +35,15 @@ FORM = FormSpec.model_validate(CASES["form"])
 CHANGE_FORM = FormSpec.model_validate(CASES["change_form"])
 #: Each shared case with the form it is on.
 SHARED = [(FORM, case) for case in CASES["cases"]] + [
-    (CHANGE_FORM.model_copy(update={"cover_ends": case.get("cover_ends", "end_of_day")}), case)
+    (
+        FormSpec.model_validate(
+            {
+                **CASES["change_form"],
+                **{key: case[key] for key in ("cover_ends", "pages") if key in case},
+            }
+        ),
+        case,
+    )
     for case in CASES["change_cases"]
 ]
 NAMED = [case["name"] for _, case in SHARED]

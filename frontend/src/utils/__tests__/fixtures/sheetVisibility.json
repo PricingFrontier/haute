@@ -1,5 +1,5 @@
 {
-  "description": "The cases the workbench's visibility rules are held to, on the server (src/haute/_workbench_visibility.py, tests/test_workbench_visibility.py) and in the view (frontend/src/utils/sheetVisibility.ts, sheetVisibility.test.ts) alike (specs/workbench). Each case names a form, replaces the show_when of the sheets, sections and components it lists, and of the fields field_show_when lists (each a component, a table and a column, its look given that show_when), and says, for the values typed (rows by table name, cells by column name), which sheets, sections, components and input columns are hidden, and which fields hide in components that show (none where hidden_fields is left out); a section on a hidden sheet is hidden too, as is a component in a hidden section and a field of a hidden component.",
+  "description": "The cases the workbench's visibility rules are held to, on the server (src/haute/_workbench_visibility.py, tests/test_workbench_visibility.py) and in the view (frontend/src/utils/sheetVisibility.ts, sheetVisibility.test.ts) alike (specs/workbench). Each case names a form, replaces the show_when of the sheets, sections and components it lists, and of the fields field_show_when lists (each a component, a table and a column, its look given that show_when), and says, for the values typed (rows by table name, cells by column name), which sheets, sections, components and input columns are hidden, which of those columns the quote holds all the same rather than leaving them out (none where held_columns is left out), and which fields hide in components that show (none where hidden_fields is left out); a section on a hidden sheet is hidden too, as is a component in a hidden section and a field of a hidden component.",
   "forms": {
     "quote": {
       "version": 1,
@@ -5494,6 +5494,10 @@
                     {
                       "table": "quote_details",
                       "column": "inception_date"
+                    },
+                    {
+                      "table": "quote_details",
+                      "column": "stage"
                     }
                   ],
                   "show_when": {
@@ -5623,7 +5627,50 @@
       "hidden_pages": ["p_bi", "p_ext"],
       "hidden_sections": ["s_bi", "s_ext"],
       "hidden_widgets": ["w_bi", "w_ext", "w_fleet", "w_items"],
-      "hidden_columns": []
+      "hidden_columns": [
+        [
+          "business_interruption",
+          "bi_extensions"
+        ],
+        [
+          "business_interruption",
+          "bi_sum_insured"
+        ],
+        [
+          "extensions",
+          "extension_days"
+        ],
+        [
+          "items",
+          "item"
+        ],
+        [
+          "items",
+          "value"
+        ]
+      ],
+      "held_columns": [
+        [
+          "business_interruption",
+          "bi_extensions"
+        ],
+        [
+          "business_interruption",
+          "bi_sum_insured"
+        ],
+        [
+          "extensions",
+          "extension_days"
+        ],
+        [
+          "items",
+          "item"
+        ],
+        [
+          "items",
+          "value"
+        ]
+      ]
     },
     {
       "name": "a ticked box shows the sheet waiting on it",
@@ -10250,6 +10297,568 @@
       ]
     },
     {
+      "name": "what hides on an MTA only for what the entry is, is held as the policy holds it",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "effective_date",
+              "op": "empty",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "what hides on an MTA for what is typed too is left out, as on any quote",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "effective_date",
+              "op": "empty",
+              "values": [],
+              "field": null,
+              "days": 0
+            },
+            {
+              "table": "quote_details",
+              "column": "inception_date",
+              "op": "at_least",
+              "values": [
+                "2026-06-01"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "inception_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "what waits on a field an MTA hides only for what the entry is, is held with it",
+      "form": "entries",
+      "show_when": {
+        "w_dates": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "effective_date",
+              "op": "empty",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        },
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "inception_date",
+              "op": "filled",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "inception_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_dates",
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "quote_details",
+          "inception_date"
+        ],
+        [
+          "quote_details",
+          "stage"
+        ],
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "quote_details",
+          "inception_date"
+        ],
+        [
+          "quote_details",
+          "stage"
+        ],
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "the day whose rates price a quote decides what an MTA at its own rates holds of what that hides",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "rating_date",
+              "op": "below",
+              "values": [
+                "2026-06-01"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "inception_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Effective date"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "a project's own column of transaction_details is left out on an MTA that hides it, as it is of the entry alone",
+      "form": "entries",
+      "show_when": {
+        "w_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "effective_date",
+              "op": "empty",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "field_show_when": [
+        {
+          "widget": "w_entry",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "show_when": {
+            "match": "all",
+            "conditions": [
+              {
+                "table": "transaction_details",
+                "column": "effective_date",
+                "op": "empty",
+                "values": [],
+                "field": null,
+                "days": 0
+              }
+            ]
+          }
+        }
+      ],
+      "values": {
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception",
+            "surcharge": "5"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [],
+      "hidden_sections": [],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ],
+        [
+          "transaction_details",
+          "surcharge"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "hidden_fields": [
+        [
+          "w_entry",
+          "transaction_details",
+          "surcharge"
+        ]
+      ]
+    },
+    {
+      "name": "what hides once a quote is past draft is held, as nothing typed hides it",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "stage",
+              "op": "equals",
+              "values": [
+                "draft"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "stage": "final"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "what shows on a draft alone is held on an MTA, which is never one",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "stage",
+              "op": "equals",
+              "values": [
+                "draft"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "stage": "quote"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "what shows past draft alone is left out of a draft",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "stage",
+              "op": "not_equals",
+              "values": [
+                "draft"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "stage": "draft"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "a quote with no stage, as Preview's sample, leaves out what waits on a draft",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "stage",
+              "op": "equals",
+              "values": [
+                "draft"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
       "name": "a cancellation leaves out a project's own column of transaction_details as any entry does, and nothing of any other table",
       "form": "entries",
       "show_when": {
@@ -10260,7 +10869,22 @@
       "hidden_pages": ["p_target"],
       "hidden_sections": ["s_target"],
       "hidden_widgets": ["w_entry", "w_target"],
-      "hidden_columns": [["transaction_details", "surcharge"]]
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ],
+        [
+          "transaction_details",
+          "surcharge"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
     },
     {
       "name": "a cancellation counts the rows its version holds, none for a value allowed since",
@@ -10299,7 +10923,26 @@
         "w_claims",
         "w_occupations"
       ],
-      "hidden_columns": []
+      "hidden_columns": [
+        [
+          "claims",
+          "amount"
+        ],
+        [
+          "drivers",
+          "occupation"
+        ]
+      ],
+      "held_columns": [
+        [
+          "claims",
+          "amount"
+        ],
+        [
+          "drivers",
+          "occupation"
+        ]
+      ]
     }
   ]
 }

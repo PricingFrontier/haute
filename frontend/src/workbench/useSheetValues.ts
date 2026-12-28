@@ -96,7 +96,7 @@ const NO_ROWS: RowsByTable = {}
  * Nothing shown and nothing hidden: the visibility of values not read yet, and of what draws
  * fields apart from any sheet, the New quote window.
  */
-export const NO_VISIBILITY: SheetVisibility = { pages: new Set(), sections: new Set(), widgets: new Set(), fields: new Set(), hidden: new Set() }
+export const NO_VISIBILITY: SheetVisibility = { pages: new Set(), sections: new Set(), widgets: new Set(), fields: new Set(), hidden: new Set(), leftOut: new Set() }
 // Before the form is read nothing draws a sheet; this only fills the shape.
 const NO_SCHEMA: FormSchema = { tables: [] }
 const TYPE_NOTHING = () => {}
@@ -116,7 +116,8 @@ function useSteadyVisibility(next: SheetVisibility): SheetVisibility {
       && sameMembers(kept.sections, next.sections)
       && sameMembers(kept.widgets, next.widgets)
       && sameMembers(kept.fields, next.fields)
-      && sameMembers(kept.hidden, next.hidden))
+      && sameMembers(kept.hidden, next.hidden)
+      && sameMembers(kept.leftOut, next.leftOut))
   ) {
     return kept
   }
@@ -167,7 +168,7 @@ function withWorkedOut(form: FormSpec, values: RowsByTable, rows: RowsByTable, p
 
 /** The schema as a quote with `visibility` reads it, made again only when either changes. */
 const useQuoted = (schema: FormSchema | null, visibility: SheetVisibility): FormSchema =>
-  useMemo(() => (schema === null ? NO_SCHEMA : quotedSchema(schema, visibility.hidden)), [schema, visibility])
+  useMemo(() => (schema === null ? NO_SCHEMA : quotedSchema(schema, visibility.leftOut)), [schema, visibility])
 
 /** `form` with its sheet `page` always shown: the sheet's conditions set aside, the rest as they are. */
 function withSheetShown(form: FormSpec, page: Page): FormSpec {
@@ -302,7 +303,7 @@ export function useQuoteValues(active = true): SheetValues {
   // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
   const typed = useMemo(() => !readOnly && form !== null && quoteEligible(form, quote, appSet), [readOnly, form, quote, appSet])
   const problems = useMemo(() => (typed && form !== null ? cellProblems(form, quoted, rows) : NO_PROBLEMS), [typed, form, quoted, rows])
-  const basis = useMemo(() => (form === null ? "" : basisOf(form, quote, visibility.hidden)), [form, visibility, quote])
+  const basis = useMemo(() => (form === null ? "" : basisOf(form, quote, visibility.leftOut)), [form, visibility, quote])
   const importRows = useMemo<RowsImporter | null>(
     () => (importer === null || readOnly || type === "cancellation" ? null : (componentId, file) => importer(componentId, quote, file)),
     [importer, readOnly, type, quote],

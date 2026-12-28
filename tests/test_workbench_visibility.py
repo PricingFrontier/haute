@@ -75,6 +75,9 @@ def test_what_shows_is_what_the_shared_cases_say(case: dict[str, Any]) -> None:
     assert hiding <= fields, "the case hides a field no component that shows has"
     assert result.fields == fields - hiding
     assert sorted([list(pair) for pair in result.hidden]) == case["hidden_columns"]
+    held = case.get("held_columns", [])
+    assert sorted([list(pair) for pair in result.hidden - result.left_out]) == held
+    assert result.left_out <= result.hidden
 
 
 @pytest.mark.parametrize("ticked", [True, False])

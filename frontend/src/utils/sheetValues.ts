@@ -152,7 +152,7 @@ export function newQuoteValues(schema: FormSchema): RowsByTable {
  * so it does not count; nor does a numbered index's value or an index of values', which the
  * sheets give, nor a cell holding the default a new quote starts its column with, so a new
  * quote waits for the underwriter's typing as a blank one does; a typed index's value is
- * typing. `quoteEligible` supplies `reads` to exclude hidden values and the app's own
+ * typing. `quoteEligible` supplies `reads` to exclude what the quote leaves out and the app's own
  * columns while the original schema still determines which tables have inputs.
  */
 export const quoteTyped = (schema: FormSchema, rows: RowsByTable, reads: ReadsColumn = () => true): boolean =>
@@ -275,8 +275,8 @@ export interface IndexProblem {
  * holding anything in its other inputs but the index blank, two rows holding one value
  * (compared as typed), or a value of Text longer than `INDEX_TEXT_LENGTH`, in the server's
  * order and words (`typed_index_problems`): the store keys a quote's rows by the index, so
- * while one stands the quote is neither priced nor saved. `reads` excludes hidden ordinary
- * inputs while the original schema identifies input tables; the index stays whatever hides.
+ * while one stands the quote is neither priced nor saved. `reads` excludes the inputs the quote
+ * leaves out while the original schema identifies input tables; the index stays whatever hides.
  */
 export function typedIndexProblems(schema: FormSchema, rows: RowsByTable, reads: ReadsColumn = () => true): IndexProblem[] {
   const problems: IndexProblem[] = []
@@ -327,13 +327,13 @@ export function indexProblemCells(problems: readonly IndexProblem[]): Record<str
 
 /**
  * What pricing the values depends on, as one string to compare: the whole schema (the
- * server declares a column the sheets hide too, its value left out), which columns the
- * sheets hide, and the values. A sheet laid out differently prices the same; a column
+ * server declares a column the quote leaves out too, its value left out), which columns the
+ * quote leaves out, and the values. A sheet laid out differently prices the same; a column
  * renamed or retyped, hidden or shown, or a value typed does not, and a price for another
  * basis is out of date.
  */
-export const valuesBasis = (schema: FormSchema, hidden: ReadonlySet<string>, rows: RowsByTable): string =>
-  JSON.stringify([schema, [...hidden].sort(), rows])
+export const valuesBasis = (schema: FormSchema, leftOut: ReadonlySet<string>, rows: RowsByTable): string =>
+  JSON.stringify([schema, [...leftOut].sort(), rows])
 
 /** A priced table's rows, as the Workbench Output's preview gives them. */
 export type PricedRows = readonly Record<string, unknown>[]

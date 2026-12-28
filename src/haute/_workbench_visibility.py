@@ -23,6 +23,11 @@ table's column or rows, the price, holds here whenever it fits: the view tests i
 shows is decided, on what takes nothing typed alone, so the price never decides what is
 priced.
 
+A quote leaves out what hides for what is typed, as a cover's limit does once the cover is
+unticked. What hides only for what the entry is, its transaction type, when and at whose rates a
+change takes effect, or its stage, it holds as it did: a field shown on a quote and not on an MTA
+is still the policy's, priced and kept with it, so an MTA that changes nothing charges nothing.
+
 The view applies the same rules in ``frontend/src/utils/sheetVisibility.ts``; both are
 held to the cases in ``frontend/src/utils/__tests__/fixtures/sheetVisibility.json``.
 """
@@ -31,7 +36,7 @@ from __future__ import annotations
 
 import operator
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
@@ -39,6 +44,8 @@ from typing import Any
 
 from haute._typed_numbers import trim_typed
 from haute._workbench_form import (
+    HAUTE_TABLES,
+    QUOTE_DETAILS_NAME,
     TRANSACTION_TYPE,
     CollectionWidget,
     ColumnType,
@@ -68,7 +75,12 @@ from haute._workbench_form import (
     worked_out,
 )
 from haute._workbench_tables import _filled, _typed, preset_rows
-from haute._workbench_transaction import CHARGE_NAMES, HAUTE_NAMES, TRANSACTION_NAME
+from haute._workbench_transaction import (
+    CHARGE_NAMES,
+    ENTRY_NAMES,
+    HAUTE_NAMES,
+    TRANSACTION_NAME,
+)
 
 #: The values typed into the sheets: rows by table name, each a cell (text, or a tick) by
 #: column name, as the sample holds them.
@@ -132,17 +144,82 @@ class Visibility:
     #: The fields that show of the Tables and Collections that show, each a component id, a
     #: table name and a column name.
     fields: frozenset[tuple[str, str, str]]
-    #: The input columns left out of the quote, each a table name and a column name: columns
+    #: The input columns the sheets hide, each a table name and a column name: columns
     #: other than the index on at least one Table or Collection, none of which shows them
-    #: as a field that shows. None on a cancellation, which holds every input as the version it
-    #: cancels does, whatever its own sheets show; and none of Haute's own of
-    #: ``transaction_details``, which the charge panel shows whatever the sheets do.
+    #: as a field that shows. None of Haute's own of ``transaction_details``, which the charge
+    #: panel shows whatever the sheets do.
     hidden: frozenset[tuple[str, str]]
+    #: Those of them the quote leaves out: every one that hides for what is typed. One that hides
+    #: only for what the entry is, which a draft of a quote holding the same would show, is held
+    #: all the same, as nothing typed says it no longer applies. So is every one of a cancellation,
+    #: which holds what the version it cancels does. A column a project adds to
+    #: ``transaction_details`` is of the entry alone, so it is left out however it hides.
+    left_out: frozenset[tuple[str, str]]
 
 
 def visibility(spec: FormSpec, rows: Rows) -> Visibility:
-    """Which of *spec*'s sheets, sections, components and fields show for *rows*, and which
-    columns hide."""
+    """Which of *spec*'s sheets, sections, components and fields show for *rows*, which columns
+    hide, and which of those the quote leaves out."""
+    pages, sections, widgets, fields = _showing(spec, rows)
+    inputs = {
+        (table.name, column.name)
+        for table in spec.data_schema.tables
+        if table.has_inputs
+        for column in table.inputs
+        if not column.index and not (table.name == TRANSACTION_NAME and column.name in HAUTE_NAMES)
+    }
+    on_widgets = {
+        (field.table, field.column)
+        for page in spec.pages
+        for section in page.sections
+        for widget in section.widgets
+        for field, _ in _entered(widget)
+    }
+    hidden = (on_widgets - _columns(fields)) & inputs
+    held: Collection[tuple[str, str]] = ()
+    if cancels(rows):
+        held = hidden
+    elif hidden and (draft := _as_draft(rows)) is not None:
+        held = _columns(_showing(spec, draft)[3])
+    left_out = {key for key in hidden if key[0] == TRANSACTION_NAME or key not in held}
+    return Visibility(
+        frozenset(pages),
+        frozenset(sections),
+        frozenset(widgets),
+        frozenset(fields),
+        frozenset(hidden),
+        frozenset(left_out),
+    )
+
+
+def _as_draft(rows: Rows) -> Rows | None:
+    """*rows* as a draft of a quote's holding the same, without what says which entry they are of:
+    what a change is, and a stage past draft. None where they already are."""
+    details, transaction = (next(iter(rows.get(name, ())), {}) for name in HAUTE_TABLES)
+    stage = details.get("stage")
+    if entry_type(transaction.get(TRANSACTION_TYPE) or None) == "quote" and stage in _DRAFT:
+        return None
+    return {
+        **rows,
+        QUOTE_DETAILS_NAME: [{**details, **({"stage": "draft"} if stage else {})}],
+        TRANSACTION_NAME: [{n: cell for n, cell in transaction.items() if n not in ENTRY_NAMES}],
+    }
+
+
+#: The ``stage`` a draft of a quote holds: ``draft`` in the app, and none in Preview.
+_DRAFT: frozenset[str | bool | None] = frozenset({"draft", "", None})
+
+
+def _columns(fields: Iterable[tuple[str, str, str]]) -> set[tuple[str, str]]:
+    """The columns *fields*, each a component id, a table name and a column name, are of."""
+    return {(table, column) for _, table, column in fields}
+
+
+def _showing(
+    spec: FormSpec, rows: Rows
+) -> tuple[set[str], set[str], set[str], set[tuple[str, str, str]]]:
+    """The sheets, sections, components and fields that show for *rows*, as :class:`Visibility`
+    holds each."""
     placed = [
         (page, section, widget)
         for page in spec.pages
@@ -162,7 +239,7 @@ def visibility(spec: FormSpec, rows: Rows) -> Visibility:
         # A field still shown is of a component, in a section and on a sheet, still shown:
         # each round hides a sheet's sections, a section's components and a component's
         # fields with it.
-        shown = {(table, column) for _, table, column in fields}
+        shown = _columns(fields)
         hiding_pages = {
             page.id
             for page in spec.pages
@@ -193,26 +270,7 @@ def visibility(spec: FormSpec, rows: Rows) -> Visibility:
         sections -= hiding_sections
         widgets -= hiding_widgets
         fields -= hiding_fields
-    on_widgets = {
-        (field.table, field.column) for _, _, widget in placed for field, _ in _entered(widget)
-    }
-    # A cancellation holds every input as its version does, but its own of transaction_details.
-    whole = cancels(rows)
-    inputs = {
-        (table.name, column.name)
-        for table in spec.data_schema.tables
-        if table.has_inputs and (not whole or table.name == TRANSACTION_NAME)
-        for column in table.inputs
-        if not column.index and not (table.name == TRANSACTION_NAME and column.name in HAUTE_NAMES)
-    }
-    hidden = (on_widgets - shown) & inputs
-    return Visibility(
-        frozenset(pages),
-        frozenset(sections),
-        frozenset(widgets),
-        frozenset(fields),
-        frozenset(hidden),
-    )
+    return pages, sections, widgets, fields
 
 
 _ALWAYS = ShowWhen()

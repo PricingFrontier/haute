@@ -145,12 +145,12 @@ export function withoutPolicyChange(form: FormSpec): FormSpec {
 /**
  * `sample`, made of `form`'s as a cancellation of it, each input but its own of
  * `transaction_details` as the version it cancels holds it (`cells` with `whole`): every row
- * priced of it, those an index of values gives among them, without what the sheets hid of that
- * version, which it leaves out, and with each of its unticked boxes a cell of its own, as a
+ * priced of it, those an index of values gives among them, without what that version
+ * leaves out, and with each of its unticked boxes a cell of its own, as a
  * cancellation's one left out holds nothing.
  */
 function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["sample"] {
-  const { hidden } = sheetVisibility(form, form.sample)
+  const { leftOut } = sheetVisibility(form, form.sample)
   // The app sets these itself, and Preview's sample holds none of them.
   const managed = managedDetails(referenceName(form))
   const priced = withPresetRows(form.schema, sample, false)
@@ -158,10 +158,10 @@ function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["samp
   for (const table of form.schema.tables) {
     const rows = priced[table.name]
     if (rows === undefined || !hasInputs(table) || isTransaction(table)) continue
-    const inputs = table.inputs.filter((column) => (keptWhole(table, column) ? !managed.has(column.name) : !hidden.has(columnKey(table.name, column.name))))
+    const inputs = table.inputs.filter((column) => (keptWhole(table, column) ? !managed.has(column.name) : !leftOut.has(columnKey(table.name, column.name))))
     const boxes = Object.fromEntries(inputs.filter((column) => column.type === "bool").map((column) => [column.name, false]))
     held[table.name] = rows.map((row) => {
-      const cells = Object.fromEntries(Object.entries(row).filter(([name]) => keptWhole(table, { name }) || !hidden.has(columnKey(table.name, name))))
+      const cells = Object.fromEntries(Object.entries(row).filter(([name]) => keptWhole(table, { name }) || !leftOut.has(columnKey(table.name, name))))
       return rowFilled(table, cells) ? { ...boxes, ...cells } : cells
     })
   }

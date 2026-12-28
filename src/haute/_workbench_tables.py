@@ -730,9 +730,9 @@ def sample_quote(
     (:func:`preset_rows`), each filled by its value; but those values are not typing, nor is a
     numbered index's, so a quote holding nothing else
     is empty, as a blank one is, and so are the defaults a new quote starts with, which are
-    not typing either. A value in a column the sheets hide is left out, as if it had
-    never been typed, save in Haute's own tables, which every request holds whole whatever the
-    sheets hide, but for the columns no request holds
+    not typing either. A value in a column the quote leaves out (:func:`visibility`) is no part
+    of it, as if it had never been typed, save in Haute's own tables, which every request holds
+    whole whatever the sheets hide, but for the columns no request holds
     (:func:`haute._workbench_form.request_inputs`). Values
     take their column's type: a number typed with a currency sign or separators becomes a
     number, and an unticked box in a filled row is false. A value that isn't of its column's
@@ -743,8 +743,8 @@ def sample_quote(
     # Imported here: the visibility rules read cells as this module types them.
     from haute._workbench_visibility import visibility
 
-    hidden = visibility(spec, spec.sample).hidden
-    sample, _, typed = _quoted(spec, hidden, untyped)
+    left_out = visibility(spec, spec.sample).left_out
+    sample, _, typed = _quoted(spec, left_out, untyped)
     return sample if typed else {}
 
 
@@ -838,7 +838,7 @@ def _as_column(column: SchemaColumn, value: Any) -> Any:
 
 def _quoted(
     spec: FormSpec,
-    hidden: Collection[tuple[str, str]],
+    left_out: Collection[tuple[str, str]],
     untyped: Collection[tuple[str, str]],
     carried: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> tuple[dict[str, Any], dict[str, list[int]], bool]:
@@ -866,7 +866,7 @@ def _quoted(
             if (
                 kind is None or (on := typed_on(table, column.name)) is None or kind in on
                 if kept_whole(table.name, column.name)
-                else (table.name, column.name) not in hidden or column.index is not None
+                else (table.name, column.name) not in left_out or column.index is not None
             )
         ]
         typed = typed or any(
@@ -917,7 +917,7 @@ def quote_request_rows(
 
     priced = spec.model_copy(update={"sample": dict(values)})
     request, numbers, _ = _quoted(
-        priced, visibility(priced, priced.sample).hidden, frozenset(), carried
+        priced, visibility(priced, priced.sample).left_out, frozenset(), carried
     )
     return request, numbers
 
@@ -929,14 +929,14 @@ def quote_request(
     untyped: Collection[tuple[str, str]] = frozenset(),
 ) -> dict[str, Any]:
     """The request a pricing builds from *values* typed into *spec*'s sheets: each input
-    table's filled rows by name, read as :func:`sample_quote` reads the sample, the cells the
-    sheets hide left out, and empty when nothing but the cells of *untyped* is typed."""
+    table's filled rows by name, read as :func:`sample_quote` reads the sample, and empty when
+    nothing but the cells of *untyped* is typed."""
     return sample_quote(spec.model_copy(update={"sample": dict(values)}), untyped=untyped)
 
 
 def as_typed(spec: FormSpec, request: Mapping[str, Any]) -> dict[str, Any]:
     """The request the sheets would send of a quote holding what *request*'s input tables do
-    (:func:`quote_request`): without what they would hide of it, and its numbered rows counted
+    (:func:`quote_request`): without what it would leave out, and its numbered rows counted
     afresh."""
     values: dict[str, list[dict[str, str | bool]]] = {}
     for table in spec.data_schema.tables:
@@ -1104,7 +1104,7 @@ def typed_index_problems(
     from haute._workbench_visibility import visibility
 
     priced = spec.model_copy(update={"sample": dict(values)})
-    hidden = visibility(priced, priced.sample).hidden
+    left_out = visibility(priced, priced.sample).left_out
     problems: list[IndexProblem] = []
     for table in spec.data_schema.tables:
         index = table.index
@@ -1113,7 +1113,7 @@ def typed_index_problems(
         read = [
             column
             for column in table.inputs
-            if column is not index and (table.name, column.name) not in hidden
+            if column is not index and (table.name, column.name) not in left_out
         ]
         rows = values.get(table.name) or []
         blank: list[int] = []

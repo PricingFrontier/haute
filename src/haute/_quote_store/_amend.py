@@ -75,7 +75,7 @@ class TableWrites:
 @dataclass(frozen=True, slots=True)
 class Amended:
     """An amendment worked out: its *changes* as the history keeps them, in the form's order;
-    each cell it leaves hidden that holds a value, which a quote written whole is *cleared* of, a
+    each cell it leaves out that holds a value, which a quote written whole is *cleared* of, a
     change too; what each table's *writes* are where the quote keeps the price it has; and whether
     it *keeps* each priced row, so that price is still of the rows it would be left with."""
 
@@ -103,11 +103,13 @@ def amended(
         QUOTE_DETAILS_NAME: [_details(form, renews, opened, values)],
         TRANSACTION_NAME: [_transaction(opened, values)],
     }
+    shown = visibility(form, sent)
     comparison = _Comparison(
         form=form,
         label=label,
-        was_hidden=visibility(form, opened).hidden,
-        hidden=visibility(form, sent).hidden,
+        was_left_out=visibility(form, opened).left_out,
+        left_out=shown.left_out,
+        hidden=shown.hidden,
         cancelled=cancels(sent),
     )
     [details] = rows[QUOTE_DETAILS_NAME]
@@ -189,8 +191,10 @@ class _Comparison:
 
     form: FormSpec
     label: str
-    #: The input columns the sheets hide for the values stored, and for those sent.
-    was_hidden: Collection[tuple[str, str]]
+    #: The input columns the quote leaves out for the values stored, and for those sent; and
+    #: those the sheets hide for these, some of which it holds all the same.
+    was_left_out: Collection[tuple[str, str]]
+    left_out: Collection[tuple[str, str]]
     hidden: Collection[tuple[str, str]]
     #: Whether the quote is a cancellation, which gains no row of a value allowed since.
     cancelled: bool
@@ -297,11 +301,11 @@ class _Comparison:
             )
 
     def _alike(self, table: SchemaTable, was: Mapping[str, Any], sent: Mapping[str, Any]) -> bool:
-        """Whether every cell the sheets show of a row holds what it opened with."""
+        """Whether every cell the quote holds of a row holds what it opened with."""
         return all(
             _entered(sent.get(column.name)) == _entered(was.get(column.name))
             for column in table.own_inputs
-            if column.index != "numbered" and (table.name, column.name) not in self.hidden
+            if column.index != "numbered" and (table.name, column.name) not in self.left_out
         )
 
     def _cells(
@@ -315,8 +319,8 @@ class _Comparison:
     ) -> dict[str, Any]:
         """The cells of a row the amendment changes, by column, each by its value after: the
         *stored* row, *now* the values the sheets send for it, *was* and *sent* its cells as it
-        was opened and as it is sent. One the sheets hide is no change of it, and one they did not
-        show before is written as a save would write it, whatever was entered."""
+        was opened and as it is sent. One the quote leaves out is no change of it, and one it left
+        out before is written as a save would write it, whatever was entered."""
         changed: dict[str, Any] = {}
         for column in table.own_inputs:
             named = (table.name, column.name)
@@ -324,11 +328,11 @@ class _Comparison:
             whole = kept_whole(*named)
             if column.index:
                 continue
-            if not whole and named in self.hidden:
+            if not whole and named in self.left_out:
                 if stored.get(column.name) is not None:
                     self.cleared.append(_change(table, key, column, stored[column.name], None))
                 continue
-            appeared = not whole and named in self.was_hidden
+            appeared = not whole and named in self.was_left_out
             if not appeared and _entered(sent.get(column.name)) == _entered(was.get(column.name)):
                 continue
             before, after = stored.get(column.name), now.get(column.name)
@@ -344,7 +348,7 @@ class _Comparison:
         key = row_key(row[index.name])
         self.changes.append({"table": table.name, "row": key, "added": self._whole(table, row)})
         for column in table.own_inputs:
-            if not column.index and (table.name, column.name) not in self.hidden:
+            if not column.index:
                 self._check(table, key, column, row.get(column.name))
 
     def _whole(self, table: SchemaTable, row: Mapping[str, Any]) -> dict[str, Any]:
@@ -356,6 +360,9 @@ class _Comparison:
         return {name: value for name, value in held.items() if value is not None}
 
     def _check(self, table: SchemaTable, key: str | None, column: SchemaColumn, value: Any) -> None:
+        if not kept_whole(table.name, column.name) and (table.name, column.name) in self.hidden:
+            # Nobody can reach it on the sheets to put it right.
+            return
         for kind in broken_rules(column, value):
             rows = self.broken.setdefault((kind, table.name, column.name), [])
             if key is not None:

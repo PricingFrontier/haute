@@ -156,7 +156,7 @@ const valuesOf = (spec: FormSpec, rows: RowsByTable, price: Price | null = null,
   rows,
   price,
   basis,
-  quoted: quotedSchema(spec.schema, sheetVisibility(spec, rows).hidden),
+  quoted: quotedSchema(spec.schema, sheetVisibility(spec, rows).leftOut),
 })
 
 const priced = (tables: Record<string, PricedRows>, sample: Record<string, unknown> = {}, basis = "now"): Price => ({ basis, sample, tables })

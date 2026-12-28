@@ -4,7 +4,7 @@
  * fixture (`tests/test_workbench_previous.py`), with the dates a change may take effect on.
  */
 import { describe, expect, it } from "vitest"
-import type { FormSpec } from "../../api/types"
+import type { FormSpec, ShowWhen } from "../../api/types"
 import type { PricedSample } from "../../api/workbench"
 import { changeDates, withoutPolicyChange, withPolicyChange, type AskedOfChange } from "../policyChange"
 import cancelled from "./fixtures/policyCancelled.json"
@@ -72,6 +72,23 @@ describe("withPolicyChange", () => {
     expect(withPolicyChange(over, priced, "cancellation", on("2026-09-01")).sample.transaction_details).toEqual([{ transaction_type: "cancellation", effective_date: "2026-09-01" }])
     // An MTA is typed, so its cells stay as they are, the hidden among them.
     expect(withPolicyChange(version, priced, "mta", on("2026-09-01")).sample).toMatchObject({ policy: version.sample.policy, items: version.sample.items })
+  })
+
+  it("makes a cancellation hold what an MTA's sheets hid only for its being one, which the MTA holds too", () => {
+    /** The excess a cancellation of an MTA holds, shown on it as `condition` says. */
+    const excess = (condition: ShowWhen["conditions"][number]) => {
+      const version = structuredClone(cancelled.form) as unknown as FormSpec
+      const [shown, hiding] = version.pages[0].sections[0].widgets
+      if (shown.type !== "collection") throw new Error("The first component is not a Collection")
+      shown.fields.push({ table: "transaction_details", column: "transaction_type" })
+      hiding.show_when.conditions = [condition]
+      version.sample = { ...version.sample, transaction_details: [{ transaction_type: "mta" }] }
+      const made = withPolicyChange(version, cancelled.price as unknown as PricedSample, "cancellation", on("2026-09-01"))
+      return made.sample.policy[0].excess
+    }
+
+    expect(excess({ table: "transaction_details", column: "transaction_type", op: "equals", values: ["quote"], field: null, days: 0 })).toBe("500")
+    expect(excess({ table: "policy", column: "state", op: "equals", values: ["CA"], field: null, days: 0 })).toBeUndefined()
   })
 
   it("makes an MTA at the rates asked for", () => {

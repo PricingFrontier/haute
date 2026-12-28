@@ -54,6 +54,7 @@ interface VisibilityCase {
   hidden_widgets: string[]
   hidden_fields?: [string, string, string][]
   hidden_columns: [string, string][]
+  held_columns?: [string, string][]
 }
 
 // The JSON's literal types widen a test to string and the version to number.
@@ -94,11 +95,16 @@ describe("sheetVisibility, held to the shared cases", () => {
     )
     expect(fields.filter((key) => hiding.has(key)).length, "the case hides a field no component that shows has").toBe(hiding.size)
     expect([...visibility.fields].sort(byText)).toEqual(fields.filter((key) => !hiding.has(key)).sort(byText))
-    const hidden = [...visibility.hidden].map((key): [string, string] => {
-      const [table, column] = key.split(":")
-      return [table, column]
-    })
-    expect(hidden.sort(byPair)).toEqual(testCase.hidden_columns)
+    const pairs = (keys: Iterable<string>) =>
+      [...keys]
+        .map((key): [string, string] => {
+          const [table, column] = key.split(":")
+          return [table, column]
+        })
+        .sort(byPair)
+    expect(pairs(visibility.hidden)).toEqual(testCase.hidden_columns)
+    expect(pairs([...visibility.hidden].filter((key) => !visibility.leftOut.has(key)))).toEqual(testCase.held_columns ?? [])
+    expect([...visibility.leftOut].every((key) => visibility.hidden.has(key))).toBe(true)
   })
 })
 

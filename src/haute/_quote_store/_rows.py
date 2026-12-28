@@ -2,9 +2,9 @@
 
 A save's input rows come from one path: the cells, with the app's details set over them,
 built into the request a pricing builds (:func:`haute._workbench_tables.quote_request_rows`:
-hidden cells left out, preset rows placed, numbers typed), each value then read by the rule
-a request is read by (:func:`haute._json_values.json_value`), with the quote's identity on
-every row and a many-row table's rows keyed by its index, a numbered one holding each row's
+without what the quote leaves out, preset rows placed, numbers typed), each value then read by
+the rule a request is read by (:func:`haute._json_values.json_value`), with the quote's identity
+on every row and a many-row table's rows keyed by its index, a numbered one holding each row's
 number on the sheet. A value its column's type does not hold, or a typed index blank,
 repeated or too long, refuses the save, naming every such cell. Output rows are the
 pricing's typed document's, a value that is not finite kept as null. Read back, each value is
@@ -583,8 +583,8 @@ def _row_number(value: Any) -> int | None:
 
 def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows]) -> Values:
     """*values*, which *rows* read back as (:func:`cells`), with each cell of a one-row input
-    table that the sheets hide for them, and that the store holds null, holding the default a
-    new quote starts its column with: the store keeps nothing of a hidden cell, so a sheet
+    table that the quote leaves out for them, and that the store holds null, holding the default a
+    new quote starts its column with: the store keeps nothing of a cell left out, so a sheet
     hidden when the quote was saved shows its defaults once it shows. A box held unticked is
     false, not null, and stays unticked, and Haute's own columns are stored whole, their cells
     read as saved. A default can show what holds it, as a box ticked by default showing the sheet it
@@ -598,7 +598,7 @@ def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows
         for column in table.columns
         if not kept_whole(table.name, column.name)
         and (start := starting_value(table, column)) is not None
-        and (table.name, column.name) in shown.hidden
+        and (table.name, column.name) in shown.left_out
         and _stored(rows, table.name, column.name) is None
     ]
     if not starts:

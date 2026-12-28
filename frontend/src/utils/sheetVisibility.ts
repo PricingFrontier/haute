@@ -3,11 +3,13 @@
  * each column's type takes and their words, what stops a condition holding as written, and
  * which sheets, sections, components and fields show for values typed into the sheets, none
  * while building, the sample or the underwriter app's quote in Preview, and so which input
- * columns a quote leaves out. The server applies the same rules in src/haute/_workbench_visibility.py, and both
- * are held to the cases in __tests__/fixtures/sheetVisibility.json.
+ * columns a quote leaves out: those that hide for what is typed, and not those that hide only
+ * for what the entry is, which it holds as it did. The server applies the same rules in
+ * src/haute/_workbench_visibility.py, and both are held to the cases in
+ * __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { detailsHome, ENTRY_DETAILS, entryDetails, entryType, fromInception, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, sheetColumns, tableColumns, tableIndex, TRANSACTION_NAME, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
+import { detailsHome, ENTRY_DETAILS, entryDetails, entryType, fromInception, hasInputs, isEntryDetail, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, ratingDate, referenceName, sheetColumns, tableColumns, tableIndex, TRANSACTION_NAME, transactionType, typedInputs, type TransactionType } from "./quoteIdentity"
 import { isHautes, isLockedInput, isUntested, keptWhole, requestInputs, typedOn } from "./entryTyping"
 import { isDay } from "./isoDate"
 import {
@@ -453,8 +455,15 @@ export interface SheetVisibility {
   widgets: ReadonlySet<string>
   /** The fields that show, by `fieldKey`, each of a Table or a Collection that shows. */
   fields: ReadonlySet<string>
-  /** The input columns left out of the quote, by `columnKey`. */
+  /** The input columns the sheets hide, by `columnKey`: none of Haute's own of `transaction_details`, which the charge panel shows. */
   hidden: ReadonlySet<string>
+  /**
+   * Those of them the quote leaves out: every one that hides for what is typed. One that hides
+   * only for what the entry is, which a draft of a quote holding the same would show, is held
+   * all the same, as is every one of a cancellation; a column a project adds to
+   * `transaction_details`, of the entry alone, is left out however it hides.
+   */
+  leftOut: ReadonlySet<string>
 }
 
 /** Whether a component takes values typed into its fields: a Table, a Collection or a Text Box. */
@@ -630,10 +639,15 @@ export function priceProblem(spec: Pick<FormSpec, "schema">, condition: SingleCo
   return `tests ${tested}, a part of the price, which hides only what takes nothing typed: here it is never applied`
 }
 
-function decide(spec: FormSpec, rows: RowsByTable): SheetVisibility {
+/** The components of `spec`, each with its section. */
+const placedWidgets = (spec: FormSpec): { section: Section; widget: Widget }[] =>
+  spec.pages.flatMap((page) => page.sections.flatMap((section) => section.widgets.map((widget) => ({ section, widget }))))
+
+/** The sheets, sections, components and fields that show for `rows`, and the columns those fields are of, by `columnKey` (`_showing` on the server). */
+function showing(spec: FormSpec, rows: RowsByTable): Pick<SheetVisibility, "pages" | "sections" | "widgets" | "fields"> & { columns: ReadonlySet<string> } {
   const tester = conditionTester(spec, rows)
 
-  const placed = spec.pages.flatMap((page) => page.sections.flatMap((section) => section.widgets.map((widget) => ({ section, widget }))))
+  const placed = placedWidgets(spec)
   const entered = placed.flatMap(({ widget }) => enteredFields(widget).map((field) => ({ widgetId: widget.id, ...field })))
   let pages = new Set(spec.pages.map((page) => page.id))
   let sections = new Set(spec.pages.flatMap((page) => page.sections.map((section) => section.id)))
@@ -671,21 +685,44 @@ function decide(spec: FormSpec, rows: RowsByTable): SheetVisibility {
     widgets = nextWidgets
     fields = nextFields
   }
+  return { pages, sections, widgets, fields, columns: shownColumns() }
+}
 
-  const shown = shownColumns()
-  const onWidgets = new Set(entered.map(({ column }) => column))
+/**
+ * `rows` as a draft of a quote's holding the same, without what says which entry they are of:
+ * what a change is, and a stage past draft; null where they already are (`_as_draft`).
+ */
+function asDraft(rows: RowsByTable): RowsByTable | null {
+  const [details = {}] = rows[QUOTE_DETAILS_NAME] ?? []
+  const [transaction = {}] = rows[TRANSACTION_NAME] ?? []
+  const { [QUOTE_DETAILS.stage]: stage } = details
+  // The app's draft says so, and Preview's sample holds no stage.
+  if (entryType(transaction[ENTRY_DETAILS.transaction_type] || null) === "quote" && (!stage || stage === "draft")) return null
+  return {
+    ...rows,
+    [QUOTE_DETAILS_NAME]: [stage ? { ...details, [QUOTE_DETAILS.stage]: "draft" } : details],
+    [TRANSACTION_NAME]: [Object.fromEntries(Object.entries(transaction).filter(([name]) => !isEntryDetail(name)))],
+  }
+}
+
+function decide(spec: FormSpec, rows: RowsByTable): SheetVisibility {
+  const { columns, ...shown } = showing(spec, rows)
+  const onWidgets = new Set(placedWidgets(spec).flatMap(({ widget }) => fieldKeys(widget)))
   const hidden = new Set<string>()
-  // A cancellation holds every input as the version it cancels does, but its own of
-  // transaction_details. Nothing hides Haute's own of that, which the charge panel shows.
-  const whole = transactionType(rows) === "cancellation"
+  const ofEntry = new Set<string>()
   for (const table of spec.schema.tables) {
-    if (!hasInputs(table) || (whole && !isTransaction(table))) continue
+    if (!hasInputs(table)) continue
     for (const column of table.inputs) {
       const key = columnKey(table.name, column.name)
-      if (!column.index && !isHauteColumn(table, column.name) && onWidgets.has(key) && !shown.has(key)) hidden.add(key)
+      if (column.index || isHauteColumn(table, column.name) || !onWidgets.has(key) || columns.has(key)) continue
+      hidden.add(key)
+      if (isTransaction(table)) ofEntry.add(key)
     }
   }
-  return { pages, sections, widgets, fields, hidden }
+  const draft = hidden.size === 0 ? null : asDraft(rows)
+  if (draft === null) return { ...shown, hidden, leftOut: hidden }
+  const held = transactionType(rows) === "cancellation" ? hidden : showing(spec, draft).columns
+  return { ...shown, hidden, leftOut: new Set([...hidden].filter((key) => ofEntry.has(key) || !held.has(key))) }
 }
 
 const decided = new WeakMap<FormSpec, WeakMap<RowsByTable, SheetVisibility>>()
@@ -714,11 +751,11 @@ export function sheetVisibility(spec: FormSpec, rows: RowsByTable): SheetVisibil
 
 /**
  * What a pricing of `rows` on `spec`'s sheets is for (`valuesBasis`): the schema, the columns
- * the sheets hide for those values, `hidden` when they were read already, and the values. A
+ * the quote leaves out for those values, `leftOut` when they were read already, and the values. A
  * price for another basis is out of date.
  */
-export const basisOf = (spec: FormSpec, rows: RowsByTable, hidden: ReadonlySet<string> = sheetVisibility(spec, rows).hidden): string =>
-  valuesBasis(spec.schema, hidden, rows)
+export const basisOf = (spec: FormSpec, rows: RowsByTable, leftOut: ReadonlySet<string> = sheetVisibility(spec, rows).leftOut): string =>
+  valuesBasis(spec.schema, leftOut, rows)
 
 /** A sheet, a section, a component or a field (by its column) whose `show_when` is a condition's holder. */
 type Holder = Page | Section | Widget | FieldRef
@@ -774,8 +811,8 @@ function priceRows(spec: FormSpec, price: PricedTables | null): RowsByTable {
  * as the rounds left them; a section going with its sheet, a component with its section and a
  * field with its component. A condition on the price on anything else is a problem the view
  * names, never applied: it held in the rounds, so what takes values shows as they decided.
- * `hidden`, what the quote leaves out, is the rounds'; and `visibility` itself while the form
- * holds no condition on the price.
+ * `hidden` and `leftOut` are the rounds'; and `visibility` itself while the form holds no
+ * condition on the price.
  */
 export function withPrice(spec: FormSpec, rows: RowsByTable, visibility: SheetVisibility, price: PricedTables | null): SheetVisibility {
   const priced = (showWhen: ShowWhen): boolean => leafConditions(showWhen).some((condition) => onPrice(spec, condition))
@@ -817,7 +854,7 @@ export function withPrice(spec: FormSpec, rows: RowsByTable, visibility: SheetVi
     }
   }
   const same = pages.size === visibility.pages.size && sections.size === visibility.sections.size && widgets.size === visibility.widgets.size && fields.size === visibility.fields.size
-  return same ? visibility : { pages, sections, widgets, fields, hidden: visibility.hidden }
+  return same ? visibility : { ...visibility, pages, sections, widgets, fields }
 }
 
 /**
@@ -856,15 +893,15 @@ function unsentColumns(schema: FormSchema): ReadonlySet<string> {
 
 /**
  * The schema without the columns no request holds, the quote's tables as the server reads
- * them: the hidden columns but Haute's own (`keptWhole`), which a request holds whatever the
+ * them: those it leaves out but Haute's own (`keptWhole`), which a request holds whatever the
  * sheets hide, and the inputs of its tables the quote store keeps alone or Haute works out
  * (`requestInputs`). Each table's index stays whatever the sheets hide, an index of
  * values with its allowed values, as the server sends it, so `presetRows` reads the table as
  * the server does.
  */
-export function quotedSchema(schema: FormSchema, hidden: ReadonlySet<string>): FormSchema {
+export function quotedSchema(schema: FormSchema, leftOut: ReadonlySet<string>): FormSchema {
   const whole = new Set(schema.tables.flatMap((table) => tableColumns(table).filter((column) => keptWhole(table, column)).map((column) => columnKey(table.name, column.name))))
-  return withoutColumns(schema, new Set([...[...hidden].filter((key) => !whole.has(key)), ...unsentColumns(schema)]))
+  return withoutColumns(schema, new Set([...[...leftOut].filter((key) => !whole.has(key)), ...unsentColumns(schema)]))
 }
 
 const NO_COLUMNS: ReadonlySet<string> = new Set()
@@ -951,18 +988,18 @@ export const rowsLocked = (table: Pick<SchemaTable, "name" | "inputs">, locked: 
 
 /**
  * Whether a quote has anything typed to price or save, as the server counts it: a value in
- * a column the sheets show, other than a column the app sets (`locked`, by `columnKey`),
+ * a column the quote holds, other than a column the app sets (`locked`, by `columnKey`),
  * a numbered index, an index of values (`withPresetRows`) and the default a new quote
  * starts a column with (`quoteTyped`), a typed index's value counting. Preview and the
  * app's pricing and its Save all ask this one rule, which the server's is held to by a
  * shared fixture.
  */
 export function quoteEligible(form: FormSpec, values: RowsByTable, locked: ReadonlySet<string> = NO_COLUMNS): boolean {
-  const { hidden } = sheetVisibility(form, values)
+  const { leftOut } = sheetVisibility(form, values)
   return quoteTyped(form.schema, withPresetRows(form.schema, values), (table, column) => {
     const key = columnKey(table.name, column.name)
     return !locked.has(key) && !unsentColumns(form.schema).has(key)
-      && (keptWhole(table, column) || column.index !== null || !hidden.has(key))
+      && (keptWhole(table, column) || column.index !== null || !leftOut.has(key))
   })
 }
 
@@ -997,12 +1034,12 @@ export function changedColumns(schema: FormSchema, values: RowsByTable, keys: It
 
 /**
  * A quote's typed indexes' problems (`typedIndexProblems`), its rows read as the server reads
- * them, a column the sheets hide for these values holding nothing: while one stands, Preview
+ * them, a column the quote leaves out for these values holding nothing: while one stands, Preview
  * and the app price nothing and the app saves nothing, as the server refuses both.
  */
 export function quoteIndexProblems(form: FormSpec, values: RowsByTable): IndexProblem[] {
-  const { hidden } = sheetVisibility(form, values)
-  return typedIndexProblems(form.schema, values, (table, column) => !hidden.has(columnKey(table.name, column.name)))
+  const { leftOut } = sheetVisibility(form, values)
+  return typedIndexProblems(form.schema, values, (table, column) => !leftOut.has(columnKey(table.name, column.name)))
 }
 
 /**

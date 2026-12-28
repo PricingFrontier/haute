@@ -274,9 +274,10 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
     assert (_amounts(store, 1), _amounts(store, 2)) == (new, amounts)
 
 
-def _hiding() -> FormSpec:
-    """The policy with sheets hiding on a cancellation what they show on any other entry, and,
-    unless the region is the south, a limit started at 5,000 and a box."""
+def _hiding(kind: str = "cancellation", *typed: str) -> FormSpec:
+    """The policy with sheets hiding on a *kind* what they show on any other entry, its columns
+    *typed* there aside, and, unless the region is the south, a limit started at 5,000 and a
+    box."""
     schema = FORM.model_dump(mode="json", by_alias=True)["schema"]
     policy = next(table for table in schema["tables"] if table["name"] == "policy")
     limit = column("cover_limit", "float", default_value="5000")
@@ -293,13 +294,15 @@ def _hiding() -> FormSpec:
         }
 
     kept = {"table": "transaction_details", "column": "transaction_type"}
-    whole: dict[str, Any] = {**kept, "op": "not_equals", "values": ["cancellation"]}
+    whole: dict[str, Any] = {**kept, "op": "not_equals", "values": [kind]}
     south = {"table": "policy", "column": "region", "op": "equals", "values": ["south"]}
+    others = [name for name in ("region", "drivers", "telematics") if name not in typed]
     widgets = [
-        widget(0, "collection", "policy", ["region", "drivers", "telematics"], whole),
+        widget(0, "collection", "policy", others, whole),
         widget(1, "tableInput", "vehicles", ["value", "garaged"], whole),
-        widget(2, "collection", "policy", ["cover_limit", "flood"], south),
+        widget(2, "collection", "policy", ["cover_limit", "flood"], south, whole),
         widget(3, "collection", "transaction_details", ["transaction_type"]),
+        widget(4, "collection", "policy", list(typed)),
     ]
     section = {"id": "s", "title": "s", "height": 600, "widgets": widgets}
     page = {"id": "p", "title": "Sheet 1", "width": 1280, "sections": [section]}
@@ -339,6 +342,49 @@ def test_a_cancellation_holds_and_prices_what_its_sheets_hide_as_its_version_doe
     }
     assert request["policy"]["telematics"] is False and "flood" not in request["policy"]
     assert [row["garaged"] for row in request["vehicles"]] == [True, False]
+
+
+def test_an_mta_holds_what_its_sheets_hide_but_what_they_hide_for_what_is_typed(
+    store: Target,
+) -> None:
+    """Hidden for what the entry is, a value is the policy's still, whatever its rules, which
+    nobody can reach it to put right; hidden for the region typed, it is left out as on a quote."""
+    form = _hiding("mta", "region")
+    policy = next(table for table in form.data_schema.tables if table.name == "policy")
+    next(each for each in policy.inputs if each.name == "drivers").required = True
+    store.make(form)
+    held = "SELECT region, drivers, telematics, cover_limit, flood FROM policy"
+    with _opened(store, form) as book:
+        values = policy_values()
+        values["policy"][0].update(region="south", cover_limit="7500", flood=True)
+        quote = save(book, make(book, "A-1", values=values), values=values)
+        bound = bind(
+            book, book.finalise("A-1", 1, version=quote.version, actor=ANA, release=RELEASE)
+        )
+        [version] = sql(store, held)
+        # As one priced by hand could be stored.
+        store.script("UPDATE policy SET drivers = NULL;")
+        sheets = {
+            **book.read("A-1", 1).values,
+            "transaction_details": [{"effective_date": MIDYEAR, "rates_basis": "Inception"}],
+        }
+        source = Source("A-1", 1, "mta", bound.content_version)
+
+        mta = make(book, None, source=source, values=sheets)  # type: ignore[arg-type]
+        mta = save_change(book, mta, values=book.read("A-1", 2).values)
+
+        assert version[0] == "south" and version[3:] == (7500.0, 1)
+        kept = (version[0], None, *version[2:])
+        assert sql(store, f"{held} WHERE quote_option = 2") == [kept]
+        assert mta.details["validation_passed"] is True
+        rows = "SELECT row_number, reg, value, garaged FROM vehicles WHERE quote_option = "
+        assert sorted(sql(store, rows + "2")) == sorted(sql(store, rows + "1")) != []
+
+        moved = book.read("A-1", 2).values
+        moved["policy"][0]["region"] = "north"
+        save_change(book, mta, values=moved)
+
+    assert sql(store, f"{held} WHERE quote_option = 2") == [("north", None, kept[2], None, None)]
 
 
 def test_a_change_is_made_only_of_the_version_the_policy_stands_at(book: QuoteBook) -> None:

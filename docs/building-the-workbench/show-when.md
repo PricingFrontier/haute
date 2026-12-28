@@ -124,7 +124,8 @@ Values typed into hidden cells are left out of what is priced, as if they had ne
 - The values are kept, so ticking the cover again brings them back.
 - A Chart takes nothing typed. So a column that only a Chart plots is never left out of what is priced, and a condition that tests that column never holds. A value that only a hidden component or field takes is left out, even when a Chart that shows plots it.
 - A Heading takes nothing either; it just hides and shows.
-- A [cancellation](mtas-and-cancellations.md) is the exception: it keeps everything the policy holds, whatever its sheets hide. So you can hide the cover sheets on it, waiting on **transaction_type** **does not equal** `cancellation`, and none of the policy's values are lost. Its refund is worked out from what the policy was charged, not by your pipeline.
+- Values hidden because of what the quote is, not because of what is typed on it, are kept and priced. So you can hide a sheet on an [MTA](mtas-and-cancellations.md), waiting on **transaction_type** **does not equal** `mta`, and the MTA is still priced on what the policy holds there. The same goes for a sheet that shows only while **stage** **equals** `draft`, once the quote is final.
+- A [cancellation](mtas-and-cancellations.md) keeps everything the policy holds, whatever its sheets hide. Its refund is worked out from what the policy was charged, not by your pipeline.
 
 ### Problems
 

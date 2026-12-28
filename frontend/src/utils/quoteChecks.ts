@@ -148,14 +148,14 @@ export const checkedPrice = (price: Pick<PricedQuote, "tables" | "charge"> | nul
  * (null for none), passed or not.
  */
 export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedPrice | null): QuoteCheck[] {
-  const hidden = sheetVisibility(form, values).hidden
+  const { hidden, leftOut } = sheetVisibility(form, values)
   const type = transactionType(values)
   const period = changePeriod(form, values[QUOTE_DETAILS_NAME]?.[0] ?? {})
   const undated = fromInception(entryDetails(values))
   const rows = withPresetRows(form.schema, values)
-  // The tables as a request holds them, the columns the sheets hide left out: a value typed
-  // into a hidden column is stored nowhere, so it makes no row and fills none.
-  const sent = new Map(quotedSchema(form.schema, hidden).tables.map((table) => [table.name, table]))
+  // The tables as a request holds them, without the columns the quote leaves out: a value typed
+  // into one is stored nowhere, so it makes no row and fills none.
+  const sent = new Map(quotedSchema(form.schema, leftOut).tables.map((table) => [table.name, table]))
   const checks: QuoteCheck[] = []
   for (const table of form.schema.tables) {
     const index = tableIndex(table)

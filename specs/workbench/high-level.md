@@ -2105,8 +2105,8 @@ Out of scope:
 - **Defaults.** A new quote starts with each one-row input table's row holding its
   columns' defaults, as if typed: while building, and in the underwriter app's new quote.
   The sample keeps what was typed into it, and a quote made from another quote its
-  values. The quote store keeps nothing of a cell the sheets hide, so a quote the app
-  opens starts each such cell of a one-row input table at its column's default too, as a
+  values. The quote store keeps nothing of a cell the quote leaves out (Shown when, below),
+  so a quote the app opens starts each such cell of a one-row input table at its column's default too, as a
   new quote does: a sheet hidden as the quote is made, such as a cover's sheet before the
   cover is ticked, shows its defaults once it shows. Only where that changes nothing that
   shows, though: a box ticked by default can show the sheet it is on, which would show and
@@ -2392,8 +2392,8 @@ Out of scope:
   meanwhile. The workbook holds a sheet for each sheet name its cells and then its blocks
   give, in the order first given, Excel holding two names that differ only in case as one (a problem,
   below), and each cell its column's value as that pricing's quote holds it: an input as
-  the server typed the sample, which leaves out an input the sheets hide but in
-  `quote_details`, held whole; an output as priced; and nothing for one holding no value
+  the server typed the sample, without those a quote leaves out (Shown when, below),
+  `quote_details` held whole; an output as priced; and nothing for one holding no value
   or, in Preview, one only the app sets, which Preview's sample holds none of, but for
   three: the quote's reference and option, Preview's stand-in, `PREVIEW` and 1, and
   `validation_passed`, which holds what the checks come to on the sample and that price,
@@ -2584,8 +2584,8 @@ Out of scope:
   (above), read as a request is, so it prices as it would deployed: every output column
   shows its value, a Collection's its table's one row and a Table's the row keyed like each
   grid row, and every Chart plots it. A value typed in a column since removed, in a second
-  row of a table now with one row per quote, or in a column the sheets hide counts for
-  nothing, as the server leaves it out of the quote. Once anything is typed, each cell that
+  row of a table now with one row per quote, or in a column the quote leaves out (Shown
+  when, below) counts for nothing. Once anything is typed, each cell that
   breaks its column's rules is outlined, naming its problem on hover: a required cell left
   empty, text that is not a number in a number column or not a whole number in a
   whole-number column, text that is not a day in a Date column, a number outside the
@@ -2605,7 +2605,7 @@ Out of scope:
   test-quote folder, `[test_quotes] dir` of `haute.toml` (`tests/quotes` when it names
   none), where deploy's test quotes are kept: `<name>.json`, the one-row array deploy's test
   quotes take, `[{"input": ..., "expected": ...}]`. `input` is the request the sheets'
-  values build as a pricing builds it (a cell the sheets hide left out, `quote_details`
+  values build as a pricing builds it (without what a quote leaves out, `quote_details`
   whole but for the columns the quote store keeps alone), tables and columns by name, under
   the identity Preview prices a quote under (reference `PREVIEW`, option 1), so the file
   prices as it stands wherever it is read; an MTA's or a cancellation's holds
@@ -3110,9 +3110,9 @@ Out of scope:
   save, and nothing new to save while the values are as saved and priced as saved on this
   release (a price made since, or one of an earlier release, is new). A save holding a value
   not of its column's type is refused, naming each, its values kept on the sheets unsaved.
-  A save keeps on the sheets what was typed into the cells hidden as it was written, the
-  details the app sets on it, such as who saved it, deciding as any value does, though the
-  store keeps nothing of them: a sheet hidden, saved and shown again shows what was typed while
+  A save keeps on the sheets what was typed into the cells the quote left out as it was
+  written, the details the app sets on it, such as who saved it, deciding as any value does,
+  though the store keeps nothing of them: a sheet hidden, saved and shown again shows what was typed while
   the quote stays open, and a quote opened again starts those cells as Defaults says.
   Mark final is off while the quote has unsaved values or no price of this release, and
   while Validation says it fails a check ("The quote does not pass Validation"), so the
@@ -3390,8 +3390,14 @@ Out of scope:
     quote as typed, the sample saved with them, and are in the quote again once their
     column shows. The server leaves them out where it makes a quote of the form's values,
     so the sample priced in Preview, the sample a Workbench Input previews on and the
-    app's quote leave out the same values. A cancellation leaves out nothing but a project's own
-    column of `transaction_details`, holding every other input as the version it cancels does
+    app's quote leave out the same values. What is left out is what the sheets hide for the
+    values typed. What they hide only for what the entry is (its transaction type, dates or
+    rates, a cancellation's reason, a stage past draft) is held all the same, priced and
+    stored, its rules unchecked as those of anything hidden are: it is hidden here, and shows
+    on a draft of a new quote holding the same values, so the policy has it still, and an MTA
+    with nothing typed on it is priced on all its version was. A project's own column of
+    `transaction_details` is left out however it hides, being the one entry's. A cancellation
+    leaves out nothing else, holding every other input as the version it cancels does
     (What it takes from its version, below).
   - **While building** a new quote decides, its defaults alone typed: a hidden sheet's tab, a hidden section, a
     hidden component and a hidden field are drawn faded, still shown, selected and edited
@@ -3446,8 +3452,8 @@ Out of scope:
   place kept as it is then (In Preview, above). A section whose `collapse` is `never`, the
   default, has no bar and cannot close. Closing changes only what is drawn: a closed
   section's components and fields still show for every other purpose, their values kept,
-  priced, saved and exported as typed, where a hidden section's are left out (In Preview,
-  above), and a section that does not show has no bar. Each section starts as its
+  priced, saved and exported as typed, where a hidden section's may be left out (A quote is
+  what the sheets show, above), and a section that does not show has no bar. Each section starts as its
   `collapse` says, and one that starts closed opens of itself once a field of it that
   shows has changed as "changed" counts it, so a quote opened with changes there shows
   them, a default unticked among them, and a value an Import puts there comes into view;
@@ -3902,9 +3908,8 @@ Out of scope:
   whatever the sample or the quote holds for it: unticked until priced where a
   validation is the pipeline's to fill; the quote's reference, `quote_option`, `created_date`, `created_by` and the details the
   underwriter types do. Every column of `quote_details` is stored, and each that reaches the
-  pipeline is priced, whatever the sheets hide; any other cell a Show when hides is saved
-  blank, as the request leaves it out, so the input tables hold what the quote was priced on,
-  but on a cancellation, which leaves nothing out.
+  pipeline is priced, whatever the sheets hide; any other cell the quote leaves out is saved
+  blank, so the input tables hold what the quote was priced on.
   Read back, such a cell of a one-row table, null in the store, holds its column's default
   (`cells`), as a new quote starts it, where the defaults change nothing that shows: they
   are filled together when together they change nothing, else one at a time in the
@@ -4082,7 +4087,9 @@ Out of scope:
   index allows since gives it no row, and a tick box is
   unticked only where the version's is, which a cancellation's cells say with `false`, where
   any other entry's leave an unticked box out. An MTA is typed, so it leaves out what its
-  sheets hide as any quote does.
+  sheets hide for the values typed, such as the limit of a cover unticked on it, as any quote
+  does. What they hide only because it is an MTA it holds as its version does (Shown when,
+  above): left out, that would be charged for as if it had been taken off the policy.
 
   *Out of date.* An entry at quote is out of date once the version it was made from is no
   longer the current one, or that version's `content_version` is no longer its
@@ -4155,8 +4162,8 @@ Out of scope:
     types to is not the one stored. So a number typed again with its separators changes
     nothing, and nor does a stored value the form reads otherwise than it is held.
   - A cell the sheets hide, for the values as amended, is no change of theirs. An entry given a new
-    price is written whole, which clears it as a save would, and the history lists it then; one that
-    keeps its price keeps it too, as that price was made with it. One the amendment shows is
+    price is written whole, which clears one left out as a save would, and the history lists it then;
+    one that keeps its price keeps it too, as that price was made with it. One the amendment shows is
     written as a save would write it, its default or false for a box left unticked, and is
     checked as a changed cell is.
   - What the sheets cannot hold is no change either: a row the form no longer allows, and the
@@ -4692,7 +4699,8 @@ reads or writes the table goes by it:
 
 Haute's columns are kept whole whatever the sheets hide, as `quote_details`' are: the panel above the
 sheets shows them whatever the sheets do. The project's own are
-left out of a request while the sheets hide them, as any other table's are.
+left out of a request while the sheets hide them, for what the entry is too, since they are of that
+entry alone.
 
 *An amount left empty:*
 
@@ -5367,6 +5375,15 @@ form's file is refused, naming it.
   the sample priced in Preview, the Workbench Input's sample and the app's quote all come
   from, and the view, which hides and shows as each value is typed, applies the same
   rules, the two held to one set of cases both test against.
+- **What an entry is takes nothing off a policy.** Sheets can hide for what an entry is: a
+  sheet of a new quote's own questions, shown while `transaction_type` is `quote`. Were its
+  values left out as an unticked cover's are, any MTA would take them off the policy and
+  charge for that with nothing typed, and the next entry would hold the policy without them.
+  So the values are asked whether they show on a draft of a new quote: hidden there too, what
+  was typed switched them off, and they are left out; shown there, the policy has them still,
+  and the MTA holds, prices and stores them (decided 28 December 2026). Going by which columns
+  a condition tests was set aside, since one Show when can test both what the entry is and
+  what is typed.
 - **The price decides what shows, never what is priced.** A section of referral reasons
   matters only once the price gives some, but the price is made of what the sheets show:
   letting it hide what takes values would make what is priced depend on its own price. So

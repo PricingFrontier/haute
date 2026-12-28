@@ -1,5 +1,5 @@
 {
-  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day.",
+  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day, and a case may lay the form's sheets out otherwise (`pages`).",
   "form": {
     "version": 1,
     "name": "checks",
@@ -4859,6 +4859,255 @@
           "kind": "range",
           "table": "drivers",
           "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA holds what its sheets show on a quote alone, and is held to none of its rules",
+      "pages": [
+        {
+          "id": "p",
+          "title": "Sheet 1",
+          "width": 1280,
+          "show_when": {
+            "match": "all",
+            "conditions": []
+          },
+          "sections": [
+            {
+              "id": "s",
+              "title": "s",
+              "height": 400,
+              "show_when": {
+                "match": "all",
+                "conditions": []
+              },
+              "collapse": "never",
+              "description": "",
+              "widgets": [
+                {
+                  "id": "w0",
+                  "name": "w0",
+                  "type": "collection",
+                  "x": 0,
+                  "y": 0,
+                  "w": 400,
+                  "h": 80,
+                  "fields": [
+                    {
+                      "table": "transaction_details",
+                      "column": "transaction_type"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": []
+                  },
+                  "column_looks": []
+                },
+                {
+                  "id": "w1",
+                  "name": "w1",
+                  "type": "collection",
+                  "x": 0,
+                  "y": 100,
+                  "w": 400,
+                  "h": 80,
+                  "fields": [
+                    {
+                      "table": "policy",
+                      "column": "sum_insured"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": []
+                  },
+                  "column_looks": []
+                },
+                {
+                  "id": "w2",
+                  "name": "w2",
+                  "type": "collection",
+                  "x": 0,
+                  "y": 200,
+                  "w": 400,
+                  "h": 80,
+                  "fields": [
+                    {
+                      "table": "policy",
+                      "column": "region"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": [
+                      {
+                        "table": "transaction_details",
+                        "column": "transaction_type",
+                        "op": "equals",
+                        "values": [
+                          "quote"
+                        ],
+                        "field": null,
+                        "days": 0
+                      }
+                    ]
+                  },
+                  "column_looks": []
+                },
+                {
+                  "id": "w3",
+                  "name": "w3",
+                  "type": "tableInput",
+                  "x": 0,
+                  "y": 300,
+                  "w": 400,
+                  "h": 80,
+                  "fields": [
+                    {
+                      "table": "drivers",
+                      "column": "age"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": [
+                      {
+                        "table": "transaction_details",
+                        "column": "transaction_type",
+                        "op": "equals",
+                        "values": [
+                          "quote"
+                        ],
+                        "field": null,
+                        "days": 0
+                      }
+                    ]
+                  },
+                  "column_looks": []
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "16"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
           "passed": true,
           "rows": []
         }

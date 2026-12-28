@@ -34,6 +34,7 @@ from haute._quote_store import (
 )
 from haute._workbench_change import Priced
 from haute._workbench_form import FormSpec, details_home, with_own_tables
+from haute._workbench_tables import quote_request
 from tests._store_servers import Target
 from tests._workbench_helpers import AMOUNTS, documented_sql, entry_rows
 from tests.test_quote_book import (
@@ -73,10 +74,15 @@ def _collection(at: int, *columns: str, **rest: Any) -> dict[str, Any]:
     }
 
 
-def form_of(covers: tuple[str, ...] = COVERS, limit_from: int = 0) -> FormSpec:
-    """A policy whose sheets hide its breakdown wording while it has no breakdown cover, clauses
-    under a typed index, interests numbered, covers of an index of values, and items whose premium
-    is kept beside them."""
+def form_of(
+    covers: tuple[str, ...] = COVERS, limit_from: int = 0, *, drafts_alone: bool = False
+) -> FormSpec:
+    """A policy whose sheets hide its breakdown wording while it has no breakdown cover, and past
+    draft with *drafts_alone*, clauses under a typed index, interests numbered, covers of an index
+    of values, and items whose premium is kept beside them."""
+    ticked = {"table": "policy", "column": "breakdown", "op": "ticked", "values": []}
+    drafted = {"table": "quote_details", "column": "stage", "op": "equals", "values": ["draft"]}
+    staged = _collection(2, fields=[{"table": "quote_details", "column": "stage"}])
     return with_own_tables(
         FormSpec.model_validate(
             {
@@ -159,16 +165,10 @@ def form_of(covers: tuple[str, ...] = COVERS, limit_from: int = 0) -> FormSpec:
                                         "breakdown_agreed",
                                         show_when={
                                             "match": "all",
-                                            "conditions": [
-                                                {
-                                                    "table": "policy",
-                                                    "column": "breakdown",
-                                                    "op": "ticked",
-                                                    "values": [],
-                                                }
-                                            ],
+                                            "conditions": [ticked, *([drafted] * drafts_alone)],
                                         },
                                     ),
+                                    *([staged] * drafts_alone),
                                 ],
                             }
                         ],
@@ -463,6 +463,38 @@ def test_what_the_sheets_hide_is_left_as_it_is_stored_and_what_an_amendment_show
     amend(book, never, values)
     # One it shows starts as a save would write it: at its default, and unticked.
     assert sql(store, f"{wording} WHERE quote_reference = 'B-1'") == [(1, "As standard", 0)]
+
+
+def test_what_the_sheets_hide_past_draft_is_priced_and_kept_as_it_was(store: Target) -> None:
+    """Hidden for the stage alone, it is the quote's still; for what is typed, it is left out."""
+    form = form_of(drafts_alone=True)
+    policy = next(table for table in form.data_schema.tables if table.name == "policy")
+    next(each for each in policy.inputs if each.name == "breakdown_wording").required = True
+    covered = {"address": "1 High St", "breakdown": True, "breakdown_wording": "Hoists"}
+    store.make(form)
+    with opened_on(store, form) as book:
+        quote = bound(book, values={**VALUES, "policy": [covered]})
+        values = _moved(book, quote)
+        request = quote_request(form, values)
+        quote = amend(book, quote, values).quote
+
+        assert request["policy"]["breakdown_wording"] == "Hoists"
+        wording = "SELECT address, breakdown, breakdown_wording, breakdown_agreed FROM policy"
+        assert sql(store, wording) == [("2 Low Rd", 1, "Hoists", 0)]
+        assert of(book.activity("A-1", 1).entries[-1].changes, "policy") == [
+            (None, "address", "1 High St", "2 Low Rd")
+        ]
+
+        # What the amendment itself hides goes, and what it would show on a draft comes with it,
+        # its rules unasked, as nobody can reach it to put it right.
+        values = sheets(book, quote)
+        values["policy"][0]["breakdown"] = False
+        quote = amend(book, quote, values).quote
+        assert sql(store, wording) == [("2 Low Rd", 0, None, None)]
+        values = sheets(book, quote)
+        values["policy"][0].update(breakdown=True, breakdown_wording="")
+        amend(book, quote, values)
+        assert sql(store, wording) == [("2 Low Rd", 1, None, 0)]
 
 
 def test_a_row_the_form_no_longer_allows_is_left_as_it_is(store: Target) -> None:

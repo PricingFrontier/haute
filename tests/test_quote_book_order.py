@@ -9,6 +9,7 @@ whose changes multiply; and held to the same sums done here in the order of thei
 from __future__ import annotations
 
 import copy
+import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -203,6 +204,39 @@ def book(store: Target) -> Iterator[QuoteBook]:
         sign_in=store.sign_in,
     ) as opened:
         yield opened
+
+
+@pytest.fixture
+def hiding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same policy on sheets that show its limit and its equipment, which it is priced on, on
+    a quote alone, and its vessels on every entry. Taken before :func:`book`, which opens on it."""
+    on_a_quote = {
+        "table": "transaction_details",
+        "column": "transaction_type",
+        "op": "equals",
+        "values": ["quote"],
+    }
+
+    def widget(at: int, table: str, columns: list[str], *tests: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": f"w_{at}",
+            "name": f"w_{at}",
+            "type": "tableInput" if table in ("vessels", "equipment") else "collection",
+            **{"x": 0, "y": at * 120, "w": 400, "h": 100},
+            "fields": [{"table": table, "column": name} for name in columns],
+            "show_when": {"match": "all", "conditions": list(tests)},
+        }
+
+    spec = FORM.model_dump(mode="json", by_alias=True)
+    [section] = spec["pages"][0]["sections"]
+    section["height"] = 600
+    section["widgets"] = [
+        widget(0, "transaction_details", ["transaction_type"]),
+        widget(1, "policy", ["limit"], on_a_quote),
+        widget(2, "equipment", ["item", "port", "worth"], on_a_quote),
+        widget(3, "vessels", ["vessel", "worth"]),
+    ]
+    monkeypatch.setattr(sys.modules[__name__], "FORM", FormSpec.model_validate(spec))
 
 
 def saved(book: QuoteBook, quote: Any, sheets: Sheets) -> Any:
@@ -504,6 +538,27 @@ def test_one_dated_before_an_mta_that_changed_nothing_charges_what_it_would_with
     [_, alone] = charges(store, "A-1")
     assert charges(store, "B-1") == [10_000.0, 0.0, alone]
     assert "versions" in book.previous("B-1", 3) and "versions" not in book.previous("A-1", 2)
+
+
+def test_what_an_mtas_sheets_hide_for_what_it_is_is_still_priced_and_kept_as_the_policys(
+    hiding: None, book: QuoteBook, store: Target
+) -> None:
+    """An MTA charges for what is typed on it alone, made in either order, and each leaves the
+    policy holding what it did."""
+    tug = Mta("2027-09-01", _set("vessels", {"vessel": "Tug"}, worth="400000"))
+    ferry = Mta("2027-06-01", _set("vessels", {"vessel": "Ferry"}, worth="350000"))
+
+    made(book, tug, ferry, reference="A-1")
+    made(book, ferry, tug, reference="B-1")
+
+    [(new, _), (ferrys, _), (tugs, _)] = in_date_order(ferry, tug)
+    assert (new, ferrys, tugs) == (10_000.0, 293.15, 668.49)
+    assert charges(store, "A-1") == [new, tugs, ferrys]
+    assert charges(store, "B-1") == [new, ferrys, tugs]
+    for reference in ("A-1", "B-1"):
+        for option in (2, 3):
+            held = book.read(reference, option).values
+            assert (held["policy"], held["equipment"]) == (POLICY["policy"], POLICY["equipment"])
 
 
 def test_a_premium_typed_over_one_dated_before_another_is_all_it_charges_from_its_own_day(

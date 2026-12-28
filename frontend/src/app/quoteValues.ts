@@ -110,9 +110,9 @@ export function withAppDetails(values: Values, saved: Values, reference: string)
 export const withoutAppDetails = (values: Values, reference: string): Values => withAppDetails(values, {}, reference)
 
 /**
- * `saved`, the values a save of `sent` answered, with the cells the sheets hid as it was
- * written taken from `sent`: the store keeps nothing of a hidden cell, so what was typed into
- * one stays on the sheets while the quote is open (specs/workbench). What hid is decided as
+ * `saved`, the values a save of `sent` answered, with the cells the quote left out as it was
+ * written taken from `sent`: the store keeps nothing of one, so what was typed into
+ * it stays on the sheets while the quote is open (specs/workbench). What was left out is decided as
  * the server decided it, on `sent` with the details the app set on the save, as who saved
  * it, since those decide what shows as any value does. A hidden cell goes back on the row it
  * was typed on (`sentRows`); one on a row the answer does not hold stays on its own row in a
@@ -121,13 +121,13 @@ export const withoutAppDetails = (values: Values, reference: string): Values => 
  * Haute's own columns are stored whole, so they are the answer's.
  */
 export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Values {
-  const { hidden } = sheetVisibility(form, withAppDetails(sent, saved, referenceName(form)))
-  if (hidden.size === 0) return saved
+  const { leftOut } = sheetVisibility(form, withAppDetails(sent, saved, referenceName(form)))
+  if (leftOut.size === 0) return saved
   const placed = withPresetRows(form.schema, sent)
   const merged: Values = { ...saved }
   for (const table of form.schema.tables) {
     if (!hasInputs(table)) continue
-    const kept = new Set(table.inputs.filter((column) => !keptWhole(table, column) && hidden.has(columnKey(table.name, column.name))).map((column) => column.name))
+    const kept = new Set(table.inputs.filter((column) => !keptWhole(table, column) && leftOut.has(columnKey(table.name, column.name))).map((column) => column.name))
     if (kept.size === 0) continue
     const hiddenOf = (row: SampleRow | undefined): SampleRow => Object.fromEntries(Object.entries(row ?? {}).filter(([id]) => kept.has(id)))
     const typed = (placed[table.name] ?? []).slice(0, table.rows === "one" ? 1 : undefined)

@@ -286,7 +286,7 @@ A table holds each quote as it was last saved:
 
 - A save replaces the quote's rows.
 - The outputs hold the price the quote was saved with. When it was saved unpriced they are `NULL`, and a table of outputs alone has no rows for the quote.
-- A value that a **Show when** hid is saved as `NULL`.
+- A value that a **Show when** [left out of the price](../../building-the-workbench/show-when.md#hidden-values-are-not-priced) is saved as `NULL`.
 - An output that wasn't a number, such as infinity, is saved as `NULL`.
 
 `quote_details`' own columns, such as **broker** and **stage** in the query above, are listed in [Quote details](../../building-the-workbench/schema.md#quote-details). In the database, `quote_details` also holds what the app keeps about each quote. The schema pane doesn't show these columns:

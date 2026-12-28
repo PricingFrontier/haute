@@ -8,8 +8,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "../../api/client"
 import type { FormSpec, SchemaColumn, ShowWhen, WorkbenchAppQuoteActivityEntry } from "../../api/types"
+import { ENTRY_DETAILS, TRANSACTION_NAME } from "../../utils/quoteIdentity"
 import { TABLE_OPTIONS, type Widget } from "../../utils/workbenchForm"
-import { addTo, column, coverForm, detailsTable, fieldsWidget, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
+import { addTo, column, coverForm, detailsTable, fieldsWidget, indexColumn, sheetForm, table, transactionTable } from "../../workbench/__tests__/fixtures"
 import {
   activityText,
   appDetails,
@@ -142,6 +143,21 @@ describe("a quote's identity and the details the app sets", () => {
     const answered = { quote_details: [{ modified_by: "jo@example.com" }], policy: [{ state: "NY" }] }
 
     expect(withHiddenCells(form, answered, sent)).toEqual({ ...answered, policy: [{ state: "NY", year: "1990" }] })
+  })
+
+  it("take what a save stored of a cell the sheets hid only for what the quote is", () => {
+    // The Cover sheet's year shows on a new quote alone, so an MTA holds its version's still.
+    const form = coverForm()
+    form.schema.tables.push(transactionTable())
+    fieldsWidget(form, "w_boxes").fields.push({ table: TRANSACTION_NAME, column: ENTRY_DETAILS.transaction_type })
+    form.pages[1].show_when = {
+      match: "all",
+      conditions: [{ table: TRANSACTION_NAME, column: ENTRY_DETAILS.transaction_type, op: "equals", values: ["quote"], field: null, days: 0 }],
+    }
+    const sent = { transaction_details: [{ transaction_type: "mta" }], policy: [{ state: "NY", year: "1,990" }] }
+    const answered = { transaction_details: [{ transaction_type: "mta" }], policy: [{ state: "NY", year: "1990" }] }
+
+    expect(withHiddenCells(form, answered, sent)).toEqual(answered)
   })
 
   // A table keyed by an index the underwriter types, whose limits show only while the policy's box is ticked.

@@ -1884,7 +1884,7 @@ def entry_type(value: object) -> TransactionType | None:
 def cancels(rows: Mapping[str, Any]) -> bool:
     """Whether a quote's *rows*, by table name, as its sheets, the store or a request holds them,
     are a cancellation's, whose every input but its own of ``transaction_details`` is as the version
-    it cancels holds it: one its sheets hide too, and a box unticked or holding nothing as that one
+    it cancels holds it, whatever its sheets hide, a box unticked or holding nothing as that one
     is."""
     return entry_type(entry_details(rows).get(TRANSACTION_TYPE)) == "cancellation"
 

@@ -3,7 +3,7 @@
  * server's checks are held to (`tests/test_workbench_checks.py`), and how the list says one.
  */
 import { describe, expect, it } from "vitest"
-import type { ChargedAmounts, FormSpec } from "../../api/types"
+import type { ChargedAmounts, FormSpec, ShowWhen } from "../../api/types"
 import { dayText } from "../isoDate"
 import { changePeriod, checkLine, inPeriod, periodText, quoteChecks, type QuoteCheck } from "../quoteChecks"
 import type { PricedRows, RowsByTable } from "../sheetValues"
@@ -22,6 +22,8 @@ interface Case {
 interface ChangeCase extends Case {
   /** When cover ends on the expiry date, where not as that day ends. */
   cover_ends?: FormSpec["cover_ends"]
+  /** The form's sheets, where not its own. */
+  pages?: FormSpec["pages"]
   charged: ChargedAmounts | null
 }
 /** What was priced: nothing, or the tables given and what they were charged. */
@@ -32,8 +34,24 @@ describe("quoteChecks", () => {
     expect(quoteChecks(form, values, priced(tables))).toEqual(expected)
   })
 
-  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ cover_ends = "end_of_day", values, tables, charged, expected }) => {
-    expect(quoteChecks({ ...changeForm, cover_ends }, values, priced(tables, charged))).toEqual(expected)
+  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ cover_ends = "end_of_day", pages = changeForm.pages, values, tables, charged, expected }) => {
+    expect(quoteChecks({ ...changeForm, cover_ends, pages }, values, priced(tables, charged))).toEqual(expected)
+  })
+
+  it("asks for what is worked out on a row holding what its sheets show on a quote alone, which an MTA holds, and not on one they hide for what is typed", () => {
+    const { pages = [], values } = (fixture.change_cases as unknown as ChangeCase[]).find((each) => each.pages !== undefined)!
+    /** The check of a loading worked out on each driver, whose ages show as `when` says. */
+    const asked = (when: ShowWhen) => {
+      const loaded = structuredClone({ ...changeForm, pages })
+      const premium = loaded.schema.tables.find((table) => table.name === "policy")!.outputs[0]
+      loaded.schema.tables.find((table) => table.name === "drivers")!.outputs.push({ ...premium, name: "loading", label: "Loading" })
+      loaded.pages[0].sections[0].widgets[3].show_when = when
+      return quoteChecks(loaded, values, null).find((check) => check.column === "loading")
+    }
+
+    expect(asked(pages[0].sections[0].widgets[3].show_when)).toEqual({ kind: "required", table: "drivers", column: "loading", passed: false, rows: ["1"] })
+    const uninsured: ShowWhen = { match: "all", conditions: [{ table: "policy", column: "sum_insured", op: "empty", values: [], field: null, days: 0 }] }
+    expect(asked(uninsured)).toEqual({ kind: "required", table: "drivers", column: "loading", passed: true, rows: [] })
   })
 
   it("checks a typed index's rows by the value typed, read as the index's type", () => {
