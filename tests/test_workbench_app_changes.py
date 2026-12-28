@@ -605,28 +605,32 @@ def test_the_other_rates_failing_or_hanging_leave_what_the_mta_charges(
     assert "incident" in failed["charge"]["other"]["why"].lower()
 
 
+@pytest.mark.parametrize("before_another", [False, True])
 def test_an_mta_priced_itself_is_saved_though_time_runs_out_on_what_it_changes(
-    page: Page, monkeypatch: pytest.MonkeyPatch
+    before_another: bool, page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """What it changes can be begun in time and end past it, and is then as what no time was left
-    to begin: its premium is to be typed."""
-    made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
+    """What it changes, the policy or an MTA dated after it, can be begun in time and end past it,
+    and is then as what no time was left to begin: its premium is to be typed."""
+    changes = _changed_in_june(page) if before_another else _bound(page)
+    made = _ok(_change(page, changes, changed("2000"), "mta"))["quote"]
     let_go = threading.Event()
 
     def hanging(request: dict[str, Any]) -> None:
-        if request["policy_details"]["exposure"] == 1000.0:
+        day = request["transaction_details"]["effective_date"]
+        exposure = request["policy_details"]["exposure"]
+        if day == "2027-06-01" if before_another else exposure == 1000.0:
             let_go.wait(60)
 
     monkeypatch.setattr(workbench_app, "PRICE_TIMEOUT_SECONDS", 3.0)
     _answering(monkeypatch, hanging)
-    typed = changed(premium_override="10", override_reason="Agreed")
+    typed = changed("2000", premium_override="10", override_reason="Agreed")
     try:
-        priced = _ok(_price(page, changed(), entry=_entry(made)))
+        priced = _ok(_price(page, changed("2000"), entry=_entry(made)))
         saved = _ok(page.save(made, values=typed, shown=priced["tables"]))
     finally:
         let_go.set()
 
-    assert priced["tables"]["pricing_output"][0]["premium"] == 800.0
+    assert priced["tables"]["pricing_output"][0]["premium"] == 1000.0
     assert _charged(priced) == {**charging(), "premium": None, "total": None}
     charge = priced["charge"]
     assert (charge["premium"]["why"], charge["other"]["why"]) == ("it took too long",) * 2
