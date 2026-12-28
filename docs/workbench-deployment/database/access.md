@@ -51,7 +51,7 @@ CREATE USER [marine-staging] FROM EXTERNAL PROVIDER;
 GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO [marine-staging];
 ```
 
-This grant is on the whole schema, so it gives more than the table above lists, and it covers the tables your schema adds later.
+This grant is on the whole schema, so it gives more than the table above lists. It covers the tables your form adds later, and the ones it no longer has.
 
 A user-assigned identity's user takes the identity's name instead. Two more things are then needed outside the database: in `haute.toml`, `client_id_env` names the variable that holds the identity's client ID, and your IT team sets that variable on the app:
 
