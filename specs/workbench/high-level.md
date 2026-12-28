@@ -3044,7 +3044,7 @@ Out of scope:
   - its full-term premium, which a cancellation has none of, and beneath it what that differs by,
     unless that is nothing: an option's from its row before, and an MTA's from the version it changes;
   - its premium charged, what the entry charges itself: an option's premium, and what an MTA or a
-    cancellation adds or gives back, with its sign;
+    cancellation adds or, below 0, gives back, with no plus sign;
   - the total charged, Haute's own heading: what the policy is charged in all with the entry, an
     option's premium and, for a change, what was charged up to the version it changes with its own
     charge added. Like the premium charged it leaves out fees, so the one column adds up to the other

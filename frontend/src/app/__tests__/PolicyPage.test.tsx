@@ -191,7 +191,7 @@ describe("PolicyPage", () => {
     expect(past[3]).toHaveTextContent(/You$/)
     expect(cells("ABC-1/1").slice(2, 7)).toEqual(["BoundAmended", dayText("2026-01-01"), "10,500.00", "10,500.00", "10,500.00"])
     // A change says what it charges itself, then what is charged in all with it, in one row: Actioned, and not the Quote it was.
-    expect(cells("ABC-1/2").slice(1, 7)).toEqual(["MTA", "Actioned", dayText("2026-08-08"), "12,000.00+1,500.00", "+750.00", "11,250.00"])
+    expect(cells("ABC-1/2").slice(1, 7)).toEqual(["MTA", "Actioned", dayText("2026-08-08"), "12,000.00+1,500.00", "750.00", "11,250.00"])
     expect(cells("ABC-1/3").slice(4, 7)).toEqual(["", "-5,624.50", "5,625.50"])
     // An entry's steps are read down to it, the oldest first.
     expect(screen.getAllByTestId(/^(step|entry)-/).map((each) => each.getAttribute("data-testid"))).toEqual([...Array<string>(5).fill("step-ABC-1/1"), "entry-ABC-1/1", "entry-ABC-1/2", "entry-ABC-1/3"])

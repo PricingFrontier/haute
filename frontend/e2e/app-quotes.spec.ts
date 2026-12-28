@@ -437,9 +437,9 @@ test.describe("the underwriter app's quotes", () => {
         await expect(page.getByTestId(`entry-${REFERENCE}/${change}`)).toContainText("Actioned")
         await expect(page.getByTestId(`step-${REFERENCE}/${change}`)).toHaveCount(0)
       }
-      await expect(page.getByTestId(`entry-${REFERENCE}/3`)).toContainText("350.00+90.00+40.00300.00")
-      await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("400.00+50.00+12.60312.60")
-      await expect(page.getByTestId(`entry-${REFERENCE}/5`)).toContainText("450.00+50.00+25.48338.08")
+      await expect(page.getByTestId(`entry-${REFERENCE}/3`)).toContainText("350.00+90.0040.00300.00")
+      await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("400.00+50.0012.60312.60")
+      await expect(page.getByTestId(`entry-${REFERENCE}/5`)).toContainText("450.00+50.0025.48338.08")
       await expect(page.getByTestId(`entry-${REFERENCE}/6`)).toContainText("-338.080.00")
       await page.getByTestId(`entry-${REFERENCE}/6`).scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath("app-policy.png") })
