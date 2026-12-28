@@ -45,7 +45,7 @@ from haute._quote_store._schema import (
     StoreSchema,
 )
 from haute._quote_store._store import QuoteStoreError
-from haute._workbench_change import EntryCharge, Worked
+from haute._workbench_change import EntryCharge, Worked, notices_of
 from haute._workbench_charge import summed
 from haute._workbench_transaction import FULL_TERM_PREMIUM, PREMIUM_CHARGED
 
@@ -425,12 +425,14 @@ def read_by_date(kept: str | None, quote: str) -> list[KeptPremium] | None:
 def read_charge(kept: str | None, quote: str) -> EntryCharge | None:
     """What the history *kept* of what a save of *quote*, its label, charged (:func:`kept_charge`).
     The history outlives the release that wrote it: what this one does not know of it is passed
-    over, and text it cannot read, which none should meet, is logged and is None, as nothing kept
-    is."""
+    over, its notices are what this one says of its amounts, and text it cannot read, which none
+    should meet, is logged and is None, as nothing kept is."""
     if kept is None:
         return None
     try:
-        return EntryCharge.model_validate_json(kept, extra="ignore")
+        charge = EntryCharge.model_validate_json(kept, extra="ignore")
     except ValidationError as exc:
         logger.warning("quote_charge_unreadable", quote=quote, problems=exc.error_count())
         return None
+    charge.notices = notices_of(charge)
+    return charge

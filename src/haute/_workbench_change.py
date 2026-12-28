@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -717,7 +717,7 @@ def work_out(entry: Entry, priced: Priced, other: OtherRates | None = None) -> W
     if entry.kind == "mta":
         before = Amounts(_change(entry, priced).before.amount)
     elif entry.kind == "cancellation":
-        before = _so_far(entry)
+        before = _so_far(_term(entry))
     dates = None if isinstance(entry.dates, str) else entry.dates
     changed = _changed(entry)
     answer = EntryCharge(
@@ -735,8 +735,9 @@ def work_out(entry: Entry, priced: Priced, other: OtherRates | None = None) -> W
         term=list(_term(entry)),
         other=other,
         changed=changed,
-        notices=_notices(entry, worked),
+        notices=[],
     )
+    answer.notices = notices_of(answer)
     return Worked(worked, answer)
 
 
@@ -867,10 +868,9 @@ def _term_charge(entry: Entry, held: TermEntry) -> TermCharge:
     )
 
 
-def _so_far(entry: Entry) -> Amounts:
-    """What the term *entry* changes has been charged of the premium and in fees; neither known
-    while the amounts of any entry of it do not count."""
-    term = _term(entry)
+def _so_far(term: Sequence[TermEntry]) -> Amounts:
+    """What *term* has been charged of the premium and in fees; neither known while the amounts of
+    any entry of it do not count."""
     if any(held.premium_charged is None for held in term):
         return Amounts()
     return Amounts(
@@ -890,19 +890,20 @@ def _changed(entry: Entry) -> list[ChangedInput]:
     )
 
 
-def _notices(entry: Entry, worked: Charges) -> list[str]:
-    """What an underwriter is told of a change's charge, none of which stops anything."""
-    if entry.version is None:
+def notices_of(answer: EntryCharge) -> list[str]:
+    """What an underwriter is told of what a change charges, as *answer* says it, none of which
+    stops anything. By its amounts alone, so one the history kept is told of as one priced now."""
+    if answer.kind == "quote":
         return []
     notices: list[str] = []
-    premium, fee = worked.premium.charged or 0.0, worked.fee.charged or 0.0
-    so_far = _so_far(entry)
+    premium, fee = answer.premium.charged or 0.0, answer.fee.charged or 0.0
+    so_far = _so_far(answer.term)
     for charge, paid, what in (
         (premium, so_far.premium, "premium"),
         (fee, so_far.fee, "in fees"),
     ):
         if charge < 0 and paid is not None and summed((paid, charge)) < 0:
             notices.append(f"This refunds more {what} than was charged.")
-    if entry.kind == "cancellation" and (worked.total or 0) > 0:
+    if answer.kind == "cancellation" and (answer.total or 0) > 0:
         notices.append("This cancellation charges the customer.")
     return notices

@@ -227,7 +227,28 @@ def test_a_charge_kept_with_a_save_is_read_by_every_later_release(
     [_, saved] = book.activity("A-1", 1).entries
 
     assert saved.charge is not None
-    assert _within(KEPT[kind], saved.charge.model_dump(mode="json"))
+    kept = {name: held for name, held in KEPT[kind].items() if name != "notices"}
+    assert _within(kept, saved.charge.model_dump(mode="json"))
+
+
+def test_a_saved_entry_is_told_of_by_the_release_that_opens_it(
+    book: QuoteBook, store: Target
+) -> None:
+    """Its amounts are read as they were kept, and what is said of them is worked out again, so a
+    notice taken out since is not said, and one its amounts call for is."""
+    _saved(book, make(book, values=TYPED))
+    kept = KEPT["mta"]
+    assert kept["notices"]
+    _keep(store, kept)
+    opened = book.read("A-1", 1).charge
+    assert opened is not None and opened.notices == []
+
+    [charged] = [held["premium_charged"] for held in kept["term"]]
+    dear = {**kept["premium"], "charged": -charged - 1}
+    _keep(store, {**kept, "premium": dear, "notices": []})
+    opened = book.read("A-1", 1).charge
+    assert opened is not None
+    assert opened.notices == ["This refunds more premium than was charged."]
 
 
 def test_what_runs_from_each_date_is_read_whatever_else_a_release_kept_of_the_charge() -> None:

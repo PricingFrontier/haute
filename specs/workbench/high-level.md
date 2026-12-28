@@ -5208,7 +5208,8 @@ a new price, holds in `charge`, JSON text, the Haute version
 that did the sums, since a quote's own `haute_version` is that of its latest change, and what was worked
 out: the rates chosen and their rating date, days and days left, the premium's old and new or why not,
 Haute's own figure and what was typed over it, the reason, the fee, the term's charges, the total and the
-notices. The history shows its total, and the override with the reason. The panel of a saved entry is drawn from
+notices as they were said then. Read back, its notices are worked out again from those amounts, so an entry opened
+later says what the release running says and nothing one before it did. The history shows its total, and the override with the reason. The panel of a saved entry is drawn from
 it, the other choice's total left out until the next pricing. It holds an MTA's lines in date order too, with
 what it charged from each date. A refund of one dated before another goes by those: where they cannot be read
 it holds no amounts, never all of its charge from its own date. The next MTA shows each entry's full-term
