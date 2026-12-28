@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "../../api/client"
 import type { FormSpec, SchemaColumn, ShowWhen, WorkbenchAppQuoteActivityEntry } from "../../api/types"
 import { ENTRY_DETAILS, TRANSACTION_NAME } from "../../utils/quoteIdentity"
+import { withPresetRows } from "../../utils/sheetValues"
 import { TABLE_OPTIONS, type Widget } from "../../utils/workbenchForm"
 import { addTo, column, coverForm, detailsTable, fieldsWidget, indexColumn, sheetForm, table, transactionTable } from "../../workbench/__tests__/fixtures"
 import {
@@ -213,6 +214,16 @@ describe("a quote's identity and the details the app sets", () => {
     const answered = { equipment: [{ item: "B", units: "1" }] }
 
     expect(withHiddenCells(form, answered, sent)).toEqual({ equipment: [{ item: "B", units: "1", limit: "200" }, { limit: "50" }] })
+  })
+
+  it("keep a hidden cell typed on the row an index of values gives, where an MTA's answer has none for it", () => {
+    const form = keyedForm("str")
+    // Its policy was bound with a row for A and C alone, B and D allowed since.
+    form.schema.tables[1].inputs[0] = column("item", { type: "str", index: "values", options: ["A", "B", "C", "D"] })
+    const sent: Values = { equipment: [{ item: "A", units: "1" }, { item: "B" }, { item: "C" }, { item: "D", limit: "50" }] }
+    const answered: Values = { equipment: [{ item: "A", units: "1" }, { item: "C" }] }
+
+    expect(withPresetRows(form.schema, withHiddenCells(form, answered, sent)).equipment).toEqual(sent.equipment)
   })
 
   it("keep a hidden cell of a numbered table on its own row past those answered, blank rows before it", () => {

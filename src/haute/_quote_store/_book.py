@@ -1105,29 +1105,32 @@ class QuoteBook:
             )
         return made
 
-    def _worked(
+    def _request(
         self,
         connection: Connection,
         kind: TransactionType,
         source: Source | None,
         term: int,
         written: Values,
-        priced: Priced | None,
-    ) -> Worked | None:
-        """What a quote, *kind*, holding *written* and *priced* charges, a change of the version
-        *source* names worked out from that as *connection* reads it; None for one unpriced, but
-        for a cancellation, which nothing prices."""
-        if kind == "cancellation":
-            priced = Priced({})
-        if priced is None:
-            return None
+    ) -> dict[str, Any]:
+        """The request of a quote, *kind*, holding *written*: a change's with the version *source*
+        names, an entry of *term*, as *connection* reads it."""
         request = quote_request(self._form, written)
         if kind != "quote":
             assert source is not None
             request[PREVIOUS_KEY] = self._version_held(
                 connection, kind, source, term, entry_details(request)
             )
-        return work_out(entry_of(self._form, request), priced)
+        return request
+
+    def _worked(
+        self, kind: TransactionType, request: Mapping[str, Any], priced: Priced | None
+    ) -> Worked | None:
+        """What a quote, *kind*, of *request* and *priced* charges; None for one unpriced, but for
+        a cancellation, which nothing prices."""
+        if kind == "cancellation":
+            priced = Priced({})
+        return None if priced is None else work_out(entry_of(self._form, request), priced)
 
     def _open(
         self,
@@ -1751,10 +1754,13 @@ class QuoteBook:
         if made.held is not None:
             values = as_version(values, made.held, self._reference)
         written = as_written(_starting(values, made, relation, self._form), managed, self._form)
-        rows = input_rows(self._form, written, (reference, option), self._schema.kept)
+        rows = input_rows(self._form, written, (reference, option), self._schema.kept, made.policy)
         if made.version is not None:
             self._refuse_misdated(made.kind, made.version, rows)
-        worked = self._worked(connection, made.kind, source, made.term, written, None)
+        worked = None
+        if made.kind == "cancellation":
+            request = self._request(connection, made.kind, source, made.term, written)
+            worked = self._worked(made.kind, request, None)
         rows = with_charges(rows, None if worked is None else worked.charges)
         details = rows.pop(QUOTE_DETAILS_NAME)[0]
         connection.execute(
@@ -1881,16 +1887,17 @@ class QuoteBook:
         which is answered too, as worked out here (:meth:`_worked`)."""
         identity = (quote.reference, quote.option)
         document = None if priced is None else priced.priced.document
+        request = self._request(connection, quote.kind, quote.source, quote.term, written)
+        policy = request[PREVIOUS_KEY]["inputs"] if quote.kind == "mta" else None
         rows = with_outputs(
             self._form,
             {
-                **input_rows(self._form, written, identity, self._schema.kept),
+                **input_rows(self._form, written, identity, self._schema.kept, policy),
                 **output_rows(self._form, document, identity),
             },
             document,
         )
-        given = None if priced is None else priced.priced
-        worked = self._worked(connection, quote.kind, quote.source, quote.term, written, given)
+        worked = self._worked(quote.kind, request, None if priced is None else priced.priced)
         return with_charges(rows, None if worked is None else worked.charges), worked
 
     def _put(
@@ -2183,8 +2190,12 @@ class QuoteBook:
             # Another MTA of the same version of the policy, holding what this one does.
             _refuse_out_of_date(quote)
             assert quote.source is not None
-            self._refuse_unplaced(connection, "mta", quote.source)
-            return _Made("mta", quote.source, quote.term, _renews(quote), version=quote)
+            rows = self._rows(connection, quote.source.reference, quote.source.option)
+            _refuse_dropped(quote.source.label, "mta", cells(self._form, rows)[1])
+            policy = version_inputs(self._form, rows)
+            return _Made(
+                "mta", quote.source, quote.term, _renews(quote), version=quote, policy=policy
+            )
         if source.relation == "alternative":
             if quote.bound_option is not None:
                 bound = identity_label(quote.reference, quote.bound_option)
@@ -2228,7 +2239,8 @@ class QuoteBook:
         rows = self._rows(connection, quote.reference, quote.option)
         held, dropped = cells(self._form, rows, self._schema.kept, whole=kind == "cancellation")
         _refuse_dropped(quote.label, kind, dropped)
-        return _Made(kind, source, quote.term, _renews(quote), version=quote, held=held)
+        policy = version_inputs(self._form, rows) if kind == "mta" else None
+        return _Made(kind, source, quote.term, _renews(quote), quote, held, policy)
 
     def _refuse_unplaced(
         self, connection: Connection, kind: TransactionType, source: Source
@@ -3272,9 +3284,9 @@ class _Made:
     """What a new quote is by what it is made from: an option of its own, or an MTA or a
     cancellation; the *source* its row names, with that one's contents; for a change, the entry
     its policy's dates and name are taken from, the *version* it changes or an MTA of the same
-    one; and made from the version itself the values that *held*, a cancellation's own and what an
-    MTA starts from. *term* is the one of its reference it is of, and *renews* whether Renew made
-    that."""
+    one; made from the version itself the values that *held*, a cancellation's own and what an
+    MTA starts from; and for an MTA the inputs of that version, its *policy*, as a request holds
+    them. *term* is the one of its reference it is of, and *renews* whether Renew made that."""
 
     kind: TransactionType
     source: Source | None
@@ -3282,6 +3294,7 @@ class _Made:
     renews: bool
     version: AppQuote | None = None
     held: Values | None = None
+    policy: Mapping[str, Any] | None = None
 
 
 def _renews(quote: AppQuote) -> bool:

@@ -25,6 +25,7 @@ from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
 from haute._workbench_charge import Charges
+from haute._workbench_differences import untouched
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
@@ -194,10 +195,13 @@ def input_rows(
     values: Values,
     identity: tuple[str, int],
     kept: KeptColumns | None = None,
+    policy: Mapping[str, Any] | None = None,
 ) -> dict[str, Rows]:
     """Each input table's rows for *values*, by table name, as the store writes them: a one-row
     table its one row, nulls where nothing is typed; a many-row table its typed rows, each
-    under its index's value, a numbered one's its number on the sheet. Refused
+    under its index's value, a numbered one's its number on the sheet; and an MTA's what nobody
+    typed in as its *policy* holds it, the inputs of the version it changes
+    (:func:`version_inputs`, :func:`haute._workbench_differences.untouched`). Refused
     (:class:`QuoteValuesError`), naming each cell, when a typed index is blank on a row holding
     anything, repeated or too long (:func:`typed_index_problems`), or any value is not of its
     column's type. With *kept*, the store's columns outside the form, each row also writes back
@@ -226,6 +230,13 @@ def input_rows(
     request, numbers = quote_request_rows(
         form, values, carried=None if kept is None else _carries_kept
     )
+    if policy is not None:
+        sent, request = request, untouched(form, policy, request)
+        for table in form.data_schema.tables:
+            if table.index is not None and table.index.index == "values" and table.name in numbers:
+                there = {row[table.index.name] for row in request[table.name]}
+                rows_sent = zip(numbers[table.name], sent[table.name], strict=True)
+                numbers[table.name] = [n for n, row in rows_sent if row[table.index.name] in there]
     by_name = {table.name: table for table in input_tables(form)}
     reference, option = identity
     misfits: list[MisfitCell] = []

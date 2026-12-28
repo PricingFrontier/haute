@@ -20,7 +20,7 @@ import pytest
 
 from haute._quote_store import PricedOutputs, QuoteBook, QuoteNotReadyError, Source, open_book
 from haute._workbench_change import Pricer, entry_of, price_entry
-from haute._workbench_form import FormSpec
+from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import quote_request
 from tests._store_servers import Target
 from tests._workbench_helpers import on_sheets, tables_form, with_details
@@ -73,15 +73,23 @@ POLICY: Sheets = {
 }
 
 
-def rated(request: Mapping[str, Any]) -> dict[str, Any]:
-    """The full-term premium of *request*: a hundredth of all it holds, a tenth dearer above a
-    limit of a million and by another hundredth for each month of the day whose rates price it."""
-    worth = sum(row["worth"] for name in ("vessels", "equipment") for row in request[name])
+def rated(request: Mapping[str, Any], beside: float = 0.0) -> dict[str, Any]:
+    """The full-term premium of *request*: a hundredth of all it holds and what is charged
+    *beside* that, a tenth dearer above a limit of a million and by another hundredth for each
+    month of the day whose rates price it."""
+    worth = sum(
+        row["worth"] for name in ("vessels", "equipment") for row in request.get(name) or ()
+    )
     month = int(str(request["transaction_details"]["rating_date"])[5:7])
     held = request.get("policy", {}).get("limit") or 0
     limit = 1.1 if held > 1_000_000 else 1.0
-    premium = worth * 0.01 * limit * (1 + (month - 1) / 100)
+    premium = (worth * 0.01 + beside) * limit * (1 + (month - 1) / 100)
     return {"transaction_details": {"full_term_premium": round(premium, 2), "fee": 0.0}}
+
+
+#: What a tick box adds to the premium, as a rating table with a row for true and one for false
+#: has it: nothing where it holds nothing.
+BOX = {None: 0.0, False: 100.0, True: 1_000.0}
 
 
 @dataclass(frozen=True)
@@ -647,6 +655,238 @@ def test_an_mta_holds_what_the_policy_does_where_that_is_hidden_and_is_its_defau
     assert charges(store) == [11_000.0, 0.0]
     assert sql(store, 'SELECT "limit" FROM policy') == [(2_000_000.0,)] * 2
     assert sql(store, "SELECT broker FROM quote_details") == [("House",)] * 2
+
+
+TOWED = _set("policy", {}, towed=True)
+
+
+@pytest.fixture
+def boxed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same policy with a box on it, which is required, one on each vessel and one on each line
+    of equipment, that its sheets show on an MTA alone, so it holds nothing in them, and one that
+    waits on another; each priced by what it holds (:data:`BOX`). Taken before :func:`book`."""
+    spec = FORM.model_dump(mode="json", by_alias=True)
+    inputs = {table["name"]: table["inputs"] for table in spec["schema"]["tables"]}
+    inputs["policy"] += [
+        column("towed", "bool", required=True),
+        column("laid_up", "bool"),
+        column("ice", "bool"),
+    ]
+    inputs["vessels"].append(column("hired", "bool"))
+    inputs["equipment"].append(column("hired", "bool"))
+    on_an_mta = {
+        "table": "transaction_details",
+        "column": "transaction_type",
+        "op": "equals",
+        "values": ["mta"],
+    }
+    form = on_sheets(
+        FormSpec.model_validate(spec),
+        ("transaction_details", ["transaction_type"], None),
+        ("policy", ["limit", "laid_up"], None),
+        ("policy", ["ice"], {"table": "policy", "column": "laid_up", "op": "ticked"}),
+        ("policy", ["towed"], on_an_mta),
+        ("equipment", ["item", "port", "worth"], None),
+        ("equipment", ["hired"], on_an_mta),
+        ("vessels", ["vessel", "worth"], None),
+        ("vessels", ["hired"], on_an_mta),
+    )
+
+    def priced(request: Mapping[str, Any]) -> dict[str, Any]:
+        rows = [request["policy"], *request["vessels"], *(request.get("equipment") or ())]
+        boxes = [row.get(name) for row in rows for name in ("towed", "hired", "ice")]
+        return plain(request, sum(BOX[held] for held in boxes))
+
+    plain = rated
+    monkeypatch.setattr(sys.modules[__name__], "FORM", form)
+    monkeypatch.setattr(sys.modules[__name__], "rated", priced)
+
+
+def held_boxes(store: Target, option: int) -> tuple[list[Any], list[Any], list[Any]]:
+    """What *option* holds in its boxes: the policy's, its vessels' and its equipment's."""
+    of = f"WHERE quote_option = {option}"
+    [policy] = sql(store, f"SELECT towed, laid_up, ice FROM policy {of}")
+    vessels = sql(store, f"SELECT hired FROM vessels {of} ORDER BY vessel")
+    equipment = sql(store, f"SELECT hired FROM equipment {of} ORDER BY line")
+    return list(policy), [held for (held,) in vessels], [held for (held,) in equipment]
+
+
+def test_an_mta_holds_nothing_in_a_box_left_alone_that_the_policy_holds_nothing_in(
+    boxed: None, book: QuoteBook, store: Target
+) -> None:
+    """Shown on it for the first time, unticked, a box is what the policy was sold with until it is
+    ticked; and one ticked and unticked again is as it was."""
+    stands = made(
+        book,
+        Mta("2027-03-01", _nothing),
+        Mta("2027-06-01", _all(TOWED, _set("policy", {}, towed=False))),
+        Mta("2027-09-01", TOWED),
+    )
+
+    nothing = ([None, False, None], [None, None], [None, None, None])
+    assert [held_boxes(store, option) for option in (1, 2, 3)] == [nothing] * 3
+    assert held_boxes(store, 4) == ([True, False, None], *nothing[1:])
+    ticked = round(1_000 * Mta("2027-09-01", TOWED).left / DAYS, 2)
+    assert charges(store) == [10_000.0, 0.0, 0.0, ticked]
+    charge = book.read(stands.reference, stands.option).charge
+    assert charge is not None
+    assert [(each.column, each.before, each.after) for each in charge.changed] == [
+        ("towed", None, True)
+    ]
+
+
+def test_a_box_an_mta_brings_into_view_and_one_in_a_row_it_adds_are_unticked(
+    boxed: None, book: QuoteBook, store: Target
+) -> None:
+    """As they are on a quote with the same on its sheets; and beside them each of the others
+    holds nothing still, a row that moved up among them."""
+    ice = _set("policy", {}, laid_up=True)
+    tender = _add("vessels", vessel="Tender", worth="1")
+    winchless = _all(_drop("equipment", item="Winch"), _add("equipment", item="Buoy", worth="1"))
+
+    made(book, Mta("2027-03-01", _all(ice, tender, winchless)))
+
+    assert held_boxes(store, 2) == ([None, True, False], [None, False, None], [None, None, False])
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_a_box_left_alone_charges_nothing_whichever_order_its_mtas_are_made_in(
+    boxed: None, book: QuoteBook, store: Target, order: tuple[int, int]
+) -> None:
+    mtas = [Mta("2027-03-01", _all(DEARER, TOWED)), Mta("2027-09-01", CRANE)]
+
+    made(book, *(mtas[at] for at in order))
+
+    # The limit makes all of it a tenth dearer, and the crane's box, a new row's, is unticked.
+    towed = round((11_000 * 1.1 - 10_000) * mtas[0].left / DAYS, 2)
+    crane = round((5_000 + 100) * 1.1 * mtas[1].left / DAYS, 2)
+    assert sum(charges(store)) == pytest.approx(10_000 + towed + crane, abs=0.011)
+
+
+def test_the_policy_on_each_day_is_shown_at_what_it_was_sold_at(
+    boxed: None, book: QuoteBook
+) -> None:
+    """Its boxes hold nothing on every day they did, those of rows that a later MTA took off too."""
+    off = Mta("2027-06-01", _all(*(_drop("equipment", item=item) for item in ("Winch", "Barge"))))
+    rest = Mta("2027-09-01", _drop("equipment", item="Pump"))
+    stands = made(book, off, rest)
+
+    dearer = at_quote(book, stands, Mta("2027-03-01", DEARER))
+
+    assert by_date(book, dearer) == [
+        (1, None, 10_000.0),
+        (None, 10_000.0, 11_000.0),
+        (2, 11_000.0, 7_150.0),
+        (3, 7_150.0, 5_500.0),
+    ]
+
+
+def test_a_box_the_form_gained_since_holds_nothing_from_the_day_an_mta_would_show_it(
+    boxed: None, store: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The policy as bound hides it, as what it waits on is ticked by an MTA made before the form
+    had it."""
+    here, since = sys.modules[__name__], FORM
+    monkeypatch.setattr(here, "FORM", _without(since, "ice"))
+    store.make(FORM)
+    with _opened(store) as book:
+        stands = made(book, Mta("2027-06-01", _set("policy", {}, laid_up=True)))
+    store.make(since, base=FORM)
+    monkeypatch.setattr(here, "FORM", since)
+
+    with _opened(store) as book:
+        mta = at_quote(book, stands, Mta("2027-03-01", DEARER))
+        assert by_date(book, mta) == [
+            (1, None, 10_000.0),
+            (None, 10_000.0, 11_000.0),
+            (2, 11_000.0, 11_000.0),
+        ]
+        charge = book.read(mta.reference, mta.option).charge
+        assert charge is not None
+        assert [each.column for each in charge.changed] == ["limit"]
+    assert sql(store, "SELECT ice FROM policy") == [(None,)] * 3
+
+
+def _without(form: FormSpec, name: str) -> FormSpec:
+    """*form* before it had the column *name*, on its sheets or anywhere."""
+    spec = form.model_dump(mode="json", by_alias=True)
+    for table in spec["schema"]["tables"]:
+        table["inputs"] = [each for each in table["inputs"] if each["name"] != name]
+    for widget in spec["pages"][0]["sections"][0]["widgets"]:
+        widget["fields"] = [each for each in widget["fields"] if each["column"] != name]
+    return FormSpec.model_validate(spec)
+
+
+def _with_perils(form: FormSpec, *perils: str) -> FormSpec:
+    """*form* with a table of a row for each of *perils*, a sum insured and a box on each."""
+    spec = form.model_dump(mode="json", by_alias=True)
+    peril = column(
+        "peril",
+        options=list(perils),
+        index="values",
+        options_source={"file": "perils.csv", "column": "peril"},
+    )
+    inputs = [peril, column("sum_insured", "float"), column("excluded", "bool")]
+    spec["schema"]["tables"].append({"name": "perils", "rows": "many", "inputs": inputs})
+    return with_own_tables(FormSpec.model_validate(spec))
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_the_row_of_a_value_allowed_since_is_an_mtas_once_something_is_typed_in_it(
+    store: Target, monkeypatch: pytest.MonkeyPatch, order: tuple[int, int]
+) -> None:
+    """The sheets give every MTA the row, blank until then, and a pipeline can price a blank one:
+    left on it, that would be charged for with nothing typed."""
+    here, form, plain = sys.modules[__name__], FORM, rated
+    monkeypatch.setattr(here, "FORM", _with_perils(form, "Fire", "Storm"))
+
+    def priced(request: Mapping[str, Any]) -> dict[str, Any]:
+        return plain(request, sum(50.0 + BOX[row.get("excluded")] for row in request["perils"]))
+
+    monkeypatch.setattr(here, "rated", priced)
+    store.make(FORM)
+    with _opened(store) as book:
+        stands = bound(book)
+    monkeypatch.setattr(here, "FORM", _with_perils(form, "Fire", "Flood", "Storm"))
+    blank = Mta("2027-03-01", _all(DEARER, _peril("Flood")))
+    mtas = [blank, Mta("2027-09-01", _peril("Flood", sum_insured="5"))]
+
+    with _opened(store) as book:
+        for at in order:
+            stands = action(book, at_quote(book, stands, mtas[at]))
+
+    held = sql(
+        store, "SELECT quote_option, peril, excluded FROM perils ORDER BY quote_option, peril"
+    )
+    flood = [(option, "Flood", False) for option in ((3,) if order == (0, 1) else (2, 3))]
+    as_sold = [(option, peril, False) for option in (1, 2, 3) for peril in ("Fire", "Storm")]
+    assert held == sorted([*flood, *as_sold])
+    dearer = round(10_300 * 0.1 * mtas[0].left / DAYS, 2)
+    covered = round(150 * 1.1 * mtas[1].left / DAYS, 2)
+    assert sum(charges(store)) == pytest.approx(10_300 + dearer + covered, abs=0.011)
+
+
+def _peril(peril: str, **typed: str) -> Edit:
+    """*typed* in the row the sheets give *peril*, blank before it where the entry has none."""
+
+    def done(sheets: Sheets) -> None:
+        rows = {row["peril"]: row for row in sheets["perils"]}
+        rows.setdefault(peril, {"peril": peril}).update(typed)
+        sheets["perils"] = list(rows.values())
+
+    return done
+
+
+def _opened(store: Target) -> QuoteBook:
+    """The *store* opened by an app of its own on the form as it now is."""
+    return open_book(
+        store.url,
+        FORM,
+        environment=store.environment,
+        haute_version=HAUTE,
+        clock=Clock(),
+        sign_in=store.sign_in,
+    )
 
 
 def test_a_premium_typed_over_one_dated_before_another_is_all_it_charges_from_its_own_day(

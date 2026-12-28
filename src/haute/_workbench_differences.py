@@ -5,6 +5,10 @@ Both are read as a request holds them, each table under its name. A many-row tab
 by their index (:func:`matched`). A numbered index is a row's place, which deleting a row above it
 moves, so there two rows holding the same match first, in their order, and those left between
 them by the most cells they share; two that share none are one row taken off and another added.
+
+What nobody typed is no change (:func:`untouched`): the boxes left unticked and the rows left
+blank that an MTA's sheets send are read as the version it changes holds them before the two are
+compared, priced or stored.
 """
 
 from __future__ import annotations
@@ -18,9 +22,23 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
-from haute._workbench_tables import input_tables, key_text, request_columns
+from haute._workbench_form import (
+    QUOTE_DETAILS_NAME,
+    TRANSACTION_TYPE,
+    FormSpec,
+    kept_whole,
+    managed_details,
+)
+from haute._workbench_tables import (
+    empty_boxes,
+    input_tables,
+    key_text,
+    request_columns,
+    rows_held,
+    sheet_values,
+)
 from haute._workbench_transaction import TRANSACTION_NAME
+from haute._workbench_visibility import visibility
 
 if TYPE_CHECKING:
     import numpy as np
@@ -93,7 +111,8 @@ class Compared:
         part = inputs.get(self.name)
         if self.key is None:
             return [part if isinstance(part, Mapping) else {}]
-        return [row for row in part if isinstance(row, Mapping)] if isinstance(part, list) else []
+        rows = part if isinstance(part, list) else []
+        return rows if all(isinstance(row, Mapping) for row in rows) else []
 
     def named(self, row: Row) -> str | None:
         """*row* as an answer names it, by its index's value; None in a one-row table."""
@@ -127,6 +146,74 @@ def compared_tables(form: FormSpec, *, leaving: Collection[str] = frozenset()) -
         for table in input_tables(form)
         if table.name != TRANSACTION_NAME
     ]
+
+
+def held_empty(form: FormSpec, policy: Mapping[str, Any]) -> dict[str, list[frozenset[str]]]:
+    """The tick boxes *policy*, a version's inputs as a request holds them, holds nothing in
+    (:func:`haute._workbench_tables.empty_boxes`) that an MTA of it sends with nothing typed on
+    it, as its sheets show them for that policy, or hide them for nothing but which entry it is
+    (:func:`haute._workbench_visibility.visibility`): by table, those of each of its rows, and
+    only the tables that have any."""
+    tables = compared_tables(form, leaving=managed_details(form.reference))
+    named = {table.name: table for table in form.data_schema.tables}
+    rows = {table.name: table.rows_in(policy) for table in tables}
+    empty = {
+        table.name: [
+            empty_boxes(named[table.name], row).intersection(table.columns)
+            for row in rows[table.name]
+        ]
+        for table in tables
+    }
+    if not any(map(any, empty.values())):
+        return {}
+    mta = {**rows, TRANSACTION_NAME: {TRANSACTION_TYPE: "mta"}}
+    left_out = visibility(form, sheet_values(form, mta)).left_out
+    sent = {
+        table: [
+            frozenset(box for box in row if kept_whole(table, box) or (table, box) not in left_out)
+            for row in boxes
+        ]
+        for table, boxes in empty.items()
+    }
+    return {table: boxes for table, boxes in sent.items() if any(boxes)}
+
+
+def untouched(form: FormSpec, policy: Mapping[str, Any], sent: Mapping[str, Any]) -> dict[str, Any]:
+    """*sent*, an MTA's inputs as a request holds them, with what nobody typed in as *policy*, the
+    version it changes, holds it: a box left unticked that the policy holds nothing in holds
+    nothing still, and a row left blank that the policy has none of is no row.
+
+    The sheets send both with nothing typed: the box wherever its row holds anything, which the
+    policy holds nothing in where a quote's sheets hide it or the form has gained it since; and
+    the row of each value its table's index allows, one allowed since among them. Read as typed
+    they would be charged for wherever a pipeline prices them. A box the MTA itself brings into
+    view is unticked, as on a quote that shows it (:func:`held_empty`), and so is each in a row
+    the policy does not have."""
+    held = held_empty(form, policy)
+    named = {table.name: table for table in form.data_schema.tables}
+    left = dict(sent)
+    for table in compared_tables(form):
+        was, now = table.rows_in(policy), table.rows_in(sent)
+        rows = rows_held(named[table.name], was, now)
+        empty = held.get(table.name)
+        if empty is not None:
+            # Matched as the sheets send them, which show a box holding nothing as one unticked.
+            shown = [
+                {**row, **dict.fromkeys(boxes, False)}
+                for row, boxes in zip(was, empty, strict=True)
+            ]
+            alone = {
+                new: {name for name in empty[old] if rows[new].get(name) is False}
+                for old, new in matched(table, shown, rows).pairs
+                if old is not None and new is not None
+            }
+            rows = [
+                {name: value for name, value in row.items() if name not in alone.get(at, ())}
+                for at, row in enumerate(rows)
+            ]
+        if rows != now:
+            left[table.name] = rows[0] if table.key is None else rows
+    return left
 
 
 @dataclass(frozen=True, slots=True)

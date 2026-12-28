@@ -35,7 +35,7 @@ from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_input import WorkbenchInputError
 from haute._workbench_tables import quote_request
 from haute._workbench_transaction import WORKED_OUT
-from tests._workbench_helpers import tables_form
+from tests._workbench_helpers import on_sheets, tables_form
 
 
 def _with_own(tables: list[dict[str, Any]]) -> FormSpec:
@@ -1210,9 +1210,74 @@ class TestWhatChanged:
             ("vessels", "Tug", "removed", None, None, None),
         ]
 
-    def test_a_field_the_version_was_bound_before_is_empty_on_it(self) -> None:
+    def test_a_box_the_version_holds_nothing_in_is_changed_once_it_is_ticked(self) -> None:
+        """One the form gained since is empty on the version, which its sheets show as unticked."""
         request = mta({**FERRY, "laid_up": False}, TUG)
-        assert self.changed(request) == [("vessels", "Ferry", "changed", "laid_up", None, False)]
+        assert self.changed(request) == []
+        assert "laid_up" not in entry_of(FORM, request).request["vessels"][0]
+        request = mta({**FERRY, "laid_up": True}, TUG)
+        assert self.changed(request) == [("vessels", "Ferry", "changed", "laid_up", None, True)]
+        # One the version holds unticked, and one in a row it does not have, are as typed.
+        unticked = {**FERRY, "laid_up": False}
+        request = mta(unticked, {**TUG, "laid_up": False}, previous=version(unticked))
+        assert self.changed(request) == [("vessels", "Tug", "added", None, None, None)]
+        assert entry_of(FORM, request).request["vessels"] == request["vessels"]
+
+    def test_a_row_added_beside_one_that_moved_up_has_its_box_unticked(self) -> None:
+        """Rows are matched as the sheets show both versions: by what the policy holds, which is
+        nothing in its boxes, no two would be the same, and each would be the row in its place."""
+        named = [{"name": name, "type": "str"} for name in ("item", "port", "size")]
+        line = {"name": "line", "type": "int", "index": "numbered"}
+        columns = [line, *named, {"name": "hired", "type": "bool"}]
+        form = tables_form([{"name": "gear", "rows": "many", "inputs": columns}])
+
+        def gear(hired: bool | None, *sizes: str) -> list[dict[str, Any]]:
+            alike = {"item": "Saw", "port": "Leith", "hired": hired}
+            return [{"line": at, "size": size, **alike} for at, size in enumerate(sizes, 1)]
+
+        previous = version()
+        previous["inputs"]["gear"] = gear(None, "1 m", "2 m")
+        entry = entry_of(form, mta(previous=previous, gear=gear(False, "2 m", "3 m")))
+
+        assert [row.get("hired") for row in entry.request["gear"]] == [None, False]
+
+    def test_a_box_of_the_quotes_details_is_sent_though_its_sheet_is_hidden(self) -> None:
+        """Those are held whole, so one the version holds nothing in is no change, hidden or not."""
+        ferry = {"table": "vessels", "column": "vessel", "op": "equals", "values": ["Tug"]}
+        form = on_sheets(FORM, ("quote_details", ["is_renewal"], ferry))
+        request = mta(FERRY, TUG)
+        request["quote_details"]["is_renewal"] = False
+        assert "is_renewal" not in entry_of(form, request).request["quote_details"]
+
+    def test_a_row_left_blank_of_a_value_the_version_has_none_of_is_no_row(self) -> None:
+        """The form allows Storm since the version was bound, so the sheets give each entry its
+        row. One of a value the form does not allow is the Workbench Input's to refuse."""
+        previous = version(FERRY)
+        previous["inputs"]["perils"] = [{"peril": "Fire", "excess": None}]
+
+        def sent(*rows: dict[str, Any]) -> dict[str, Any]:
+            return mta(FERRY, previous=previous, perils=[{"peril": "Fire"}, *rows])
+
+        assert self.changed(sent({"peril": "Storm", "excess": None})) == []
+        assert entry_of(FORM, sent({"peril": "Storm"})).request["perils"] == [{"peril": "Fire"}]
+        typed = {"peril": "Storm", "excess": 0.0}
+        assert self.changed(sent(typed)) == [("perils", "Storm", "added", None, None, None)]
+        for odd in ({"peril": "Strom"}, {"peril": [1]}, {"peril": "Storm", "depth": 1}):
+            assert entry_of(FORM, sent(odd)).request["perils"][1] == odd
+
+    @pytest.mark.parametrize("part", [5, "Ferry", [5], [FERRY, None], {}, None])
+    def test_a_part_of_another_shape_is_left_as_it_came(self, part: Any) -> None:
+        previous = version(FERRY)
+        previous["inputs"]["vessels"] = [{**FERRY, "laid_up": None}]
+        assert entry_of(FORM, {**mta(previous=previous), "vessels": part}).request["vessels"] == (
+            part
+        )
+        # As is a cell that is none of a box's.
+        request = mta({**FERRY, "laid_up": 0}, previous=previous)
+        assert entry_of(FORM, request).request["vessels"] == request["vessels"]
+        previous["inputs"]["vessels"] = part
+        request = mta({**FERRY, "laid_up": False}, previous=previous)
+        assert entry_of(FORM, request).request["vessels"] == request["vessels"]
 
     @pytest.mark.parametrize(
         ("ports", "changed"),

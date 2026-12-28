@@ -20,6 +20,7 @@ from haute._json_shred._shred import _POLARS_TYPE_MAP
 from haute._workbench_form import (
     QUOTE_DETAILS_STORE_ONLY,
     FormSpec,
+    PreviousVersion,
     SchemaColumn,
     SchemaTable,
     with_own_tables,
@@ -1471,6 +1472,49 @@ def test_a_request_typed_again_is_what_its_sheets_would_send_of_it() -> None:
     }
 
 
+def _perils(*allowed: str) -> FormSpec:
+    """A form with a box on its policy, and a row with one for each peril *allowed*."""
+    peril = column(
+        "peril",
+        options=list(allowed),
+        index="values",
+        options_source={"file": "perils.csv", "column": "peril"},
+    )
+    return with_own_tables(
+        form(
+            {"name": "policy", "inputs": [column("port"), column("towed", "bool")]},
+            {
+                "name": "perils",
+                "rows": "many",
+                "inputs": [peril, column("limit", "float"), column("excluded", "bool")],
+            },
+        )
+    )
+
+
+def test_a_request_typed_again_has_no_row_it_had_none_of_and_unticks_no_box_it_is_told_not_to() -> (
+    None
+):
+    """One policy is held as it was sold: a value allowed since gives it no row."""
+    held = {
+        "policy": {"port": "Leith", "towed": None},
+        "perils": [{"peril": "Fire", "excluded": None}, {"peril": "Storm", "excluded": True}],
+    }
+    since = _perils("Fire", "Flood", "Storm")
+
+    assert as_typed(since, held) == {
+        "policy": {"port": "Leith", "towed": False},
+        "perils": [{"peril": "Fire", "excluded": False}, {"peril": "Storm", "excluded": True}],
+    }
+    empty = {("policy", "towed"), ("perils", "excluded")}
+    assert as_typed(since, held, empty) == {
+        "policy": {"port": "Leith"},
+        "perils": [{"peril": "Fire"}, {"peril": "Storm", "excluded": True}],
+    }
+    # Nor any where it had none at all, as the table is one the form gained since.
+    assert as_typed(since, {"policy": {"port": "Leith"}})["perils"] == []
+
+
 def test_a_value_in_a_column_the_sheets_hide_is_left_out_of_the_sample() -> None:
     spec = form(
         {
@@ -2001,6 +2045,35 @@ def test_workbench_tables_gathers_the_three_as_the_route_serves_them() -> None:
     assert gathered.tables == input_tables(spec)
     assert gathered.sample == {"policy_details": {"state": "NY"}}
     assert gathered.response_tables == output_tables(spec)
+
+
+def test_the_canvas_reads_an_mta_made_in_preview_as_it_is_priced() -> None:
+    """What nobody typed in is as the version it changes holds it, sold before the boxes were on
+    the form and Flood was allowed; made a new quote, the same sample is what its sheets show."""
+    dated = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
+    sold = {
+        "quote_details": dated,
+        "policy": {"port": "Leith"},
+        "perils": [{"peril": "Fire"}, {"peril": "Storm"}],
+    }
+    spec = _perils("Fire", "Flood", "Storm").model_copy(
+        update={
+            "sample": {
+                "quote_details": [dated],
+                "transaction_details": [{"transaction_type": "mta"}],
+                "policy": [{"port": "Hull"}],
+                "perils": [{"peril": "Fire"}, {"peril": "Flood"}, {"peril": "Storm", "limit": "5"}],
+            },
+            "previous": PreviousVersion.model_validate({"inputs": sold, "charges": []}),
+        }
+    )
+
+    sample = workbench_tables(spec).sample
+
+    assert sample["policy"] == {"port": "Hull"}
+    assert sample["perils"] == [{"peril": "Fire"}, {"peril": "Storm", "limit": 5.0}]
+    spec.sample["transaction_details"] = []
+    assert workbench_tables(spec).sample["policy"] == {"port": "Hull", "towed": False}
 
 
 _CODES = {"file": "codes.csv", "column": "code"}

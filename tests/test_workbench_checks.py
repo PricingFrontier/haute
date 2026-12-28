@@ -21,10 +21,10 @@ from haute._workbench_change import charged_amounts
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
-from haute._workbench_tables import previewed_quote
+from haute._workbench_tables import previewed_quote, quote_request
 from haute._workbench_transaction import TRANSACTION_NAME
 from haute._workbench_visibility import visibility
-from tests._workbench_helpers import AMOUNTS, charge_of
+from tests._workbench_helpers import AMOUNTS, charge_of, tables_form
 
 FIXTURE = (
     Path(__file__).resolve().parents[1] / "frontend/src/utils/__tests__/fixtures/quoteChecks.json"
@@ -166,6 +166,56 @@ def test_a_hidden_inputs_rules_are_checked_once_it_shows() -> None:
 
     assert Check("required", "policy", "trade", passed=False) in shown
     assert all(check.column != "trade" for check in hidden)
+
+
+def test_an_mta_is_checked_as_its_sheets_show_it_whatever_its_policy_holds() -> None:
+    """They show a box its policy holds nothing in as unticked, which is a value, and a blank row
+    for a value allowed since, which the store has for neither."""
+    peril = {
+        "name": "peril",
+        "type": "str",
+        "index": "values",
+        "options": ["Fire", "Flood", "Storm"],
+        "options_source": {"file": "perils.csv", "column": "peril"},
+    }
+    excess = {"name": "excess", "type": "float", "required": True}
+    agreed = {"name": "agreed", "type": "bool", "required": True}
+    form = tables_form(
+        [
+            {"name": "policy", "rows": "one", "inputs": [{"name": "port", "type": "str"}, agreed]},
+            {"name": "perils", "rows": "many", "inputs": [peril, excess, agreed]},
+        ]
+    )
+    sheets: dict[str, Any] = {
+        "quote_details": [{"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}],
+        "transaction_details": [{"transaction_type": "mta"}],
+        "policy": [{"port": "Leith"}],
+        "perils": [{"peril": "Fire", "excess": "1"}, {"peril": "Storm"}],
+    }
+    # Bound before the boxes, and before a row for Flood.
+    policy = quote_request(form, sheets)
+    del policy["policy"]["agreed"]
+    policy["perils"] = [
+        {"peril": row["peril"], "excess": row.get("excess")}
+        for row in policy["perils"]
+        if row["peril"] != "Flood"
+    ]
+    held, shown = (input_rows(form, sheets, IDENTITY, policy=of) for of in (policy, None))
+    assert held["policy"][0]["agreed"] is None
+    assert [(row["peril"], row["agreed"]) for row in held["perils"]] == [
+        ("Fire", None),
+        ("Storm", None),
+    ]
+
+    checks = quote_checks(form, held)
+
+    assert checks == quote_checks(form, shown)
+    failing = [check for check in checks if check.table in ("policy", "perils") if not check.passed]
+    assert failing == [Check("required", "perils", "excess", False, rows=("Flood", "Storm"))]
+    # A cancellation has no such row, and none of what it takes from its policy is checked.
+    sheets["transaction_details"] = [{"transaction_type": "cancellation"}]
+    cancelled = quote_checks(form, input_rows(form, sheets, IDENTITY))
+    assert {check.table for check in cancelled} == {"transaction_details"}
 
 
 def test_a_changes_own_checks_are_made_whatever_the_sheets_hide() -> None:

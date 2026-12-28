@@ -992,10 +992,11 @@ def test_a_change_made_before_its_versions_row_was_disallowed_is_neither_priced_
         assert save(book, made, values=values, document=COVERED_PRICE).priced
 
 
-def test_a_cancellation_has_no_row_for_a_value_allowed_since_its_policy_was_saved(
+def test_a_change_has_no_row_for_a_value_allowed_since_its_policy_was_saved(
     store: Target,
 ) -> None:
-    """It holds what its version does; an MTA is typed on the sheets as they are now."""
+    """It holds what its version does: an MTA until something is typed in the row its sheets give
+    it, and a cancellation, on which nothing of the policy is typed, always."""
     bound = _covered(store)
     wider = _covering("fire", "flood", "theft")
     rows = "SELECT cover, sum_insured FROM covers WHERE quote_option = {} ORDER BY cover"
@@ -1012,8 +1013,17 @@ def test_a_cancellation_has_no_row_for_a_value_allowed_since_its_policy_was_save
         save(book, cancellation, values=values, document=COVERED_PRICE)
         assert sql(store, rows.format(2)) == held
 
-        _change_covered(book, bound, "mta")
-        assert sql(store, rows.format(3)) == [("fire", 1), ("flood", None), ("theft", 2)]
+        mta = _change_covered(book, bound, "mta")
+        assert sql(store, rows.format(3)) == held
+        sheets = book.read("A-1", 3).values
+        sheets["covers"].insert(1, {"cover": "flood"})
+        saved = save(book, mta, values=sheets, document=COVERED_PRICE)
+        assert sql(store, rows.format(3)) == held
+        make(book, None, source=Source("A-1", 3, "alternative"), values=sheets)  # type: ignore[arg-type]
+        assert sql(store, rows.format(4)) == held
+        sheets["covers"][1]["sum_insured"] = "3"
+        save(book, saved, values=sheets, document=COVERED_PRICE)
+        assert sql(store, rows.format(3)) == [("fire", 1), ("flood", 3), ("theft", 2)]
 
 
 def test_a_change_at_quote_is_exported_once_it_could_be_actioned(

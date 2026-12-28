@@ -26,8 +26,9 @@ checked, as nobody can put it right there either, and none of a cancellation's o
 pipeline runs on one.
 
 The checks read the quote as the store holds it: each table's rows, its inputs and outputs
-together, typed as their columns. The view makes the same checks on what the sheets hold in
-``frontend/src/utils/quoteChecks.ts``; both are held to the cases in
+together, typed as their columns. What it does not hold is read as the sheets show it, as on an MTA
+of a policy sold without it (:func:`_on_sheets`). The view makes the same checks on what the sheets
+hold in ``frontend/src/utils/quoteChecks.ts``; both are held to the cases in
 ``frontend/src/utils/__tests__/fixtures/quoteChecks.json``.
 """
 
@@ -44,6 +45,7 @@ from haute._workbench_form import (
     TRANSACTION_TYPE,
     FormSpec,
     SchemaColumn,
+    SchemaTable,
     TransactionType,
     column_label,
     entry_details,
@@ -51,7 +53,7 @@ from haute._workbench_form import (
     from_inception,
     locked_inputs,
 )
-from haute._workbench_tables import allowed_values
+from haute._workbench_tables import allowed_values, empty_boxes, index_values
 from haute._workbench_transaction import (
     FEE_CHARGED,
     FULL_TERM_PREMIUM,
@@ -182,7 +184,7 @@ def quote_checks(
     period = (inception, last)
     checks: list[Check] = []
     for table in form.data_schema.tables:
-        held = list(rows.get(table.name, []))
+        held = _on_sheets(table, rows.get(table.name, []))
         # A one-row table is one row whether or not the store holds it yet.
         tested = held if table.rows == "many" else [held[0] if held else {}]
         # A many-row table's rows are named by its index; a one-row table has none.
@@ -225,6 +227,19 @@ def quote_checks(
                     )
                 )
     return checks
+
+
+def _on_sheets(table: SchemaTable, rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """A quote's *rows* of *table* as its sheets show them: with one for each value its index
+    allows, blank where the quote holds none, in the values' order, and each box holding nothing
+    in a row that holds something unticked, which is a value."""
+    held, index = list(rows), table.index
+    if index is not None and table.has_inputs:
+        by_value = {row.get(index.name): row for row in held}
+        values = index_values(index)
+        given = [by_value.get(value, {index.name: value}) for value in values]
+        held = [*given, *(row for row in held if row.get(index.name) not in values)]
+    return [{**row, **dict.fromkeys(empty_boxes(table, row), False)} for row in held]
 
 
 def in_period(day: str | None, period: tuple[str | None, str | None]) -> bool:

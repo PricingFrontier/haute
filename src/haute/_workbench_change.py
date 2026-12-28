@@ -58,7 +58,7 @@ from haute._workbench_charge import (
     summed,
 )
 from haute._workbench_checks import day_text, in_period, period_text
-from haute._workbench_differences import ChangedInput, changed_inputs
+from haute._workbench_differences import ChangedInput, changed_inputs, held_empty, untouched
 from haute._workbench_form import (
     CHANGE_NAMES,
     PREVIOUS_KEY,
@@ -114,7 +114,9 @@ class Entry:
     form: FormSpec
     kind: TransactionType
     #: The request as the pipeline reads it: without what is typed of its charges and without
-    #: the version it changes, its ``transaction_details`` holding the day whose rates price it.
+    #: the version it changes, its ``transaction_details`` holding the day whose rates price it,
+    #: and on an MTA what nobody typed in as that version holds it
+    #: (:func:`haute._workbench_differences.untouched`).
     request: Mapping[str, Any]
     #: What is typed on the entry: its fee, the premium over what Haute works out, whether the
     #: term's fees are refunded, and why the premium is typed over.
@@ -215,6 +217,8 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
             **{n: v for n, v in sent.get(TRANSACTION_NAME, {}).items() if n not in ENTRY_NAMES},
             **{n: said[n] for n in ENTRY_NAMES if n in said},
         }
+    if version is not None and kind == "mta":
+        sent = untouched(form, version.inputs, sent)
     own = _typed_charge(form, kind, request)
     places = amount_places(form)
     if version is not None and kind == "cancellation":
@@ -489,6 +493,15 @@ class _Term:
         self._entry, self._pricer = entry, pricer
         self._made = entry.version.versions
         self._policy = Versions(entry.form, [*(each.inputs for each in self._made), entry.request])
+        #: The boxes a version of the term holds nothing in, as each MTA of it did until one is
+        #: ticked: any other the policy holds nothing in on some day is one brought into view.
+        self._empty = frozenset(
+            (table, box)
+            for made in self._made
+            for table, rows in held_empty(entry.form, made.inputs).items()
+            for boxes in rows
+            for box in boxes
+        )
         #: The place of the last made, and the day each takes effect, by the place of its version.
         self._last = len(self._made)
         self._days = {
@@ -536,7 +549,7 @@ class _Term:
         except UnknownPolicyError as exc:
             unknown = FullTerm(failed=str(exc))
             return Change(unknown, unknown)
-        requests = (as_typed(entry.form, entry.over(side)) for side in sides)
+        requests = (as_typed(entry.form, entry.over(side), self._empty) for side in sides)
         return Change(*(self._pricer.full_term(request) for request in requests))
 
 

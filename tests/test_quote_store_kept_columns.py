@@ -259,6 +259,37 @@ def test_a_row_moved_to_its_values_place_takes_its_kept_value_with_it(store: Tar
     ]
 
 
+def test_an_mtas_rows_keep_their_kept_values_beside_a_row_it_has_none_of(store: Target) -> None:
+    """The sheets give it a row for REG2, a value allowed since, above the row for REG3."""
+    keyed = _by_reg(FORM, ["REG1", "REG3"])
+    store.make(keyed)
+    typed = policy_values()
+    typed["vehicles"] = [
+        {"reg": reg, "value": "1000", "mileage": mileage}
+        for reg, mileage in (("REG1", "100"), ("REG3", "300"))
+    ]
+    with _open(store, keyed) as book:
+        ready = save(book, make(book, "A-1", values=typed), values=typed)
+        final = book.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE)
+        policy = bind(book, final)
+    kept = _without(keyed, {"vehicles": {"mileage"}})
+    store.make(kept, base=keyed)
+    with _open(store, _by_reg(kept, ["REG1", "REG2", "REG3"])) as book:
+        dated = {"effective_date": "2027-06-01", "rates_basis": "Inception"}
+        source = Source(policy.reference, policy.option, "mta", policy.content_version)
+        change = {"transaction_details": [dated]}
+        made = make(book, None, source=source, values=change)  # type: ignore[arg-type]
+        identity = (made.reference, made.option)
+        sheets = book.read(*identity).values
+        sheets["vehicles"].insert(1, {"reg": "REG2"})
+        _save(book, identity, sheets, priced=False)
+
+    rows = "SELECT reg, mileage FROM vehicles WHERE quote_option = {} ORDER BY reg"
+    assert [store.read(rows.format(option)) for option in (1, 2)] == [
+        [("REG1", 100), ("REG3", 300)]
+    ] * 2
+
+
 def test_a_replayed_save_answers_the_rows_with_their_kept_values(
     store: Target, before: tuple[str, int]
 ) -> None:

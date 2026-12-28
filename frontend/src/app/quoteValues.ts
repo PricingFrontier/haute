@@ -17,7 +17,7 @@ import { dayText } from "../utils/isoDate"
 import { operationKey } from "../utils/operationKey"
 import { keptWhole } from "../utils/entryTyping"
 import { detailsHome, type EntryDetailName, hasInputs, tableIndex, TRANSACTION_NAME, TRANSACTION_TYPES, transactionType, type TransactionType } from "../utils/quoteIdentity"
-import { formattedNumber, indexKey, KEPT_KEY, ROW_KEY, withPresetRows } from "../utils/sheetValues"
+import { formattedNumber, indexKey, KEPT_KEY, ROW_KEY, valuesIndex, withPresetRows } from "../utils/sheetValues"
 import { basisOf, columnKey, sheetVisibility } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, detailsColumns, managedDetails, readableName, referenceName, type QuoteDetailName, type SampleRow } from "../utils/workbenchForm"
 
@@ -117,7 +117,7 @@ export const withoutAppDetails = (values: Values, reference: string): Values => 
  * it, since those decide what shows as any value does. A hidden cell goes back on the row it
  * was typed on (`sentRows`); one on a row the answer does not hold stays on its own row in a
  * table whose rows are in their places, blank rows before it, and after the rows answered in
- * one keyed by an index typed or of values.
+ * one keyed by an index typed or of values, a value the index gave its row there with it.
  * Haute's own columns are stored whole, so they are the answer's.
  */
 export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Values {
@@ -139,8 +139,11 @@ export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Va
     }))
     if (keyedRows(table)) {
       const placedRows = new Set(from)
+      const given = valuesIndex(table)
       for (const row of typed) {
-        if (!placedRows.has(row) && Object.keys(hiddenOf(row)).length > 0) rows.push(hiddenOf(row))
+        const cells = hiddenOf(row)
+        if (placedRows.has(row) || Object.keys(cells).length === 0) continue
+        rows.push(given === null ? cells : { [given.name]: row[given.name], ...cells })
       }
     } else {
       // Rows in their places: one past those answered stays on its row, blank rows before it.

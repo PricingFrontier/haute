@@ -388,6 +388,15 @@ class WorkbenchTables:
 
 def workbench_tables(spec: FormSpec) -> WorkbenchTables:
     sample = sample_quote(spec)
+    if (
+        spec.previous is not None
+        and entry_type(entry_details(sample).get(TRANSACTION_TYPE)) == "mta"
+    ):
+        # Imported here: the comparison of two versions reads the tables of this module.
+        from haute._workbench_differences import untouched
+
+        # As it is priced (haute._workbench_change.entry_of).
+        sample = untouched(spec, version_in_request(spec, spec.previous)["inputs"], sample)
     # What is typed of its charges is Haute's to read, as the version it changes is.
     said = {n: v for n, v in sample.pop(TRANSACTION_NAME, {}).items() if n not in CHARGE_NAMES}
     if said:
@@ -973,24 +982,49 @@ def quote_request(
     return sample_quote(spec.model_copy(update={"sample": dict(values)}), untyped=untyped)
 
 
-def as_typed(spec: FormSpec, request: Mapping[str, Any]) -> dict[str, Any]:
-    """The request the sheets would send of a quote holding what *request*'s input tables do
-    (:func:`quote_request`): without what it would leave out, and its numbered rows counted
-    afresh."""
-    values: dict[str, list[dict[str, str | bool]]] = {}
+def sheet_values(
+    spec: FormSpec,
+    request: Mapping[str, Any],
+    empty: Collection[tuple[str, str]] = frozenset(),
+) -> dict[str, list[dict[str, Any]]]:
+    """The cells of *request*'s input tables on the sheets, by table name. A box it holds nothing
+    in has none, as an unticked one has none, but where *empty* names it, by its table and its
+    column: there its cell is None, which holds nothing still (:func:`_record`)."""
+    values: dict[str, list[dict[str, Any]]] = {}
     for table in spec.data_schema.tables:
         part = request.get(table.name) if table.has_inputs else None
         rows = part if isinstance(part, list) else [] if part is None else [part]
+        columns = [column for column in table.inputs if column.index != "numbered"]
+        boxes = [column.name for column in columns if (table.name, column.name) in empty]
         values[table.name] = [
             {
-                column.name: cell
-                for column in table.inputs
-                if column.index != "numbered"
-                and (cell := sheet_cell(column, row.get(column.name))) is not None
+                **{
+                    column.name: cell
+                    for column in columns
+                    if (cell := sheet_cell(column, row.get(column.name))) is not None
+                },
+                **{name: None for name in boxes if row.get(name) is None},
             }
             for row in rows
         ]
-    return quote_request(spec, values)
+    return values
+
+
+def as_typed(
+    spec: FormSpec,
+    request: Mapping[str, Any],
+    empty: Collection[tuple[str, str]] = frozenset(),
+) -> dict[str, Any]:
+    """The request the sheets would send of a quote holding what *request*'s input tables do
+    (:func:`quote_request`): without what it would leave out, its numbered rows counted afresh,
+    no row for a value its table's index allows since (:func:`rows_held`), and each box it holds
+    nothing in unticked but those of *empty*, which hold nothing still (:func:`sheet_values`)."""
+    typed = quote_request(spec, sheet_values(spec, request, empty))
+    for table in spec.data_schema.tables:
+        if _values_index(table) is not None and table.name in typed:
+            held = request.get(table.name) or []
+            typed[table.name] = rows_held(table, held, typed[table.name])
+    return typed
 
 
 def stored_quote(spec: FormSpec, values: Mapping[str, Any]) -> dict[str, Any]:
@@ -1206,18 +1240,19 @@ def typed_index_problems(
 def _record(
     table: SchemaTable,
     columns: Sequence[SchemaColumn],
-    row: Mapping[str, str | bool],
+    row: Mapping[str, str | bool | None],
     number: int,
     *,
     held: bool = False,
 ) -> dict[str, Any]:
     """Row *number*'s values in *columns* of *table* by column name, or nothing when nothing was
     typed in them: a numbered index holds the row's number, a typed one left blank nothing, and
-    an amount of ``transaction_details`` is rounded to the table's decimal places. In a
-    row *held* as a cancellation's is, its cells say which boxes are unticked and one left out
-    holds nothing, but a project's own of ``transaction_details``, typed on it as on any entry;
-    and an amount is as typed: what it gives back may have been charged to more places than the
-    table has now (:func:`haute._workbench_charge.refund_places`)."""
+    an amount of ``transaction_details`` is rounded to the table's decimal places. A box is
+    unticked where it has no cell, and holds nothing where its cell is None
+    (:func:`sheet_values`). In a row *held* as a cancellation's is, its cells say which boxes are
+    unticked and one left out holds nothing, but a project's own of ``transaction_details``, typed
+    on it as on any entry; and an amount is as typed: what it gives back may have been charged to
+    more places than the table has now (:func:`haute._workbench_charge.refund_places`)."""
     own = table.name == TRANSACTION_NAME
     typing = [row.get(column.name) for column in columns if column.index != "numbered"]
     if not any(_filled(raw) or (held and raw is False) for raw in typing):
@@ -1238,7 +1273,8 @@ def _record(
             # A ticked box, even in a column that is no longer True/false.
             record[column.name] = True
         elif column.type == "bool" and (
-            raw is False or not held or (own and column.name not in HAUTE_NAMES)
+            raw is False
+            or (column.name not in row and (not held or (own and column.name not in HAUTE_NAMES)))
         ):
             record[column.name] = False
     return record
@@ -1270,6 +1306,42 @@ def _starting(table: SchemaTable, column: SchemaColumn, raw: str | bool | None) 
     """Whether *raw* is the default a new quote starts *column* with, which is not typing."""
     start = starting_value(table, column)
     return start is not None and raw == start
+
+
+def empty_boxes(table: SchemaTable, row: Mapping[str, Any]) -> frozenset[str]:
+    """The tick boxes of *table* that *row*, its values by column name as a request or the store
+    holds them, holds nothing in, neither ticked nor unticked. None of one with nothing typed in
+    it, which is no row: filled, its boxes are unticked as any other's (:func:`_record`)."""
+    cells = (row.get(column.name) for column in table.own_inputs if column.index != "numbered")
+    if not any(map(_holds, cells)):
+        return frozenset()
+    boxes = (column.name for column in table.own_inputs if column.type == "bool")
+    return frozenset(name for name in boxes if row.get(name) is None)
+
+
+def rows_held(
+    table: SchemaTable, held: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """*rows* of *table*, as a request holds them, without each left blank that its index of values
+    gives for a value none of those *held*, the policy's, is of: one allowed since, which the
+    policy has no row for."""
+    index = _values_index(table)
+    if index is None:
+        return list(rows)
+    since = {key_text(value) for value in index_values(index)}
+    since.difference_update(key_text(row.get(index.name)) for row in held)
+    return [
+        row
+        for row in rows
+        if key_text(row.get(index.name)) not in since
+        or any(_holds(value) for name, value in row.items() if name != index.name)
+    ]
+
+
+def _holds(value: Any) -> bool:
+    """Whether *value*, as a request or the store holds it, is anything typed: a box left unticked
+    is nothing typed."""
+    return not (value is None or value is False or value == "")
 
 
 def _filled(raw: str | bool | None) -> bool:
