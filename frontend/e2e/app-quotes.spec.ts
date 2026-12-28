@@ -429,18 +429,18 @@ test.describe("the underwriter app's quotes", () => {
       await expect(page.getByTestId("term-1")).toContainText("Cancelled from inception")
       // Each step of an option is a row, with what the premium came to and what that differs by, and each change is one row.
       await expect(page.getByTestId(`step-${LABEL}`)).toHaveCount(8)
-      await expect(page.getByTestId(`step-${LABEL}`).nth(4)).toContainText(`Reopened: ${REOPENED_BECAUSE}250.00+150.00250.00+150.00`)
+      await expect(page.getByTestId(`step-${LABEL}`).nth(4)).toContainText(`Reopened: ${REOPENED_BECAUSE}250.00+150.00250.00250.00`)
       await expect(page.getByTestId(`step-${LABEL}`).nth(6)).toContainText(/Final.*Amended.*250\.00250\.00/)
       await expect(page.getByTestId(`entry-${LABEL}`)).toContainText(`Amended: ${AMENDED_BECAUSE}`)
-      await expect(page.getByTestId(`entry-${LABEL}`)).toContainText("260.00+10.00260.00+10.00")
+      await expect(page.getByTestId(`entry-${LABEL}`)).toContainText("260.00+10.00260.00260.00")
       for (const change of [3, 4, 5, 6]) {
         await expect(page.getByTestId(`entry-${REFERENCE}/${change}`)).toContainText("Actioned")
         await expect(page.getByTestId(`step-${REFERENCE}/${change}`)).toHaveCount(0)
       }
-      await expect(page.getByTestId(`entry-${REFERENCE}/3`)).toContainText("350.00+90.00300.00+40.00")
-      await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("400.00+50.00312.60+12.60")
-      await expect(page.getByTestId(`entry-${REFERENCE}/5`)).toContainText("450.00+50.00338.08+25.48")
-      await expect(page.getByTestId(`entry-${REFERENCE}/6`)).toContainText("0.00-338.08")
+      await expect(page.getByTestId(`entry-${REFERENCE}/3`)).toContainText("350.00+90.00+40.00300.00")
+      await expect(page.getByTestId(`entry-${REFERENCE}/4`)).toContainText("400.00+50.00+12.60312.60")
+      await expect(page.getByTestId(`entry-${REFERENCE}/5`)).toContainText("450.00+50.00+25.48338.08")
+      await expect(page.getByTestId(`entry-${REFERENCE}/6`)).toContainText("-338.080.00")
       await page.getByTestId(`entry-${REFERENCE}/6`).scrollIntoViewIfNeeded()
       await page.screenshot({ path: testInfo.outputPath("app-policy.png") })
 

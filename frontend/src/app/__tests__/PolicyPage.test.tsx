@@ -61,7 +61,7 @@ const Shown = ({ reference }: { reference: string }) => (
 )
 const row = (label: string) => screen.getByTestId(`entry-${label}`)
 /** What each cell of the entry labelled `label` says, but for when it was done and its buttons. */
-const cells = (label: string) => said(row(label)).slice(0, 8)
+const cells = (label: string) => said(row(label)).slice(0, 9)
 const said = (shown: HTMLElement) => [...shown.querySelectorAll("td")].map((cell) => cell.textContent)
 /** Each term's table shown, by its name, with how many entries it holds. */
 const tables = () => screen.getAllByRole("table").map((table) => [table.getAttribute("aria-label"), within(table).getAllByTestId(/^entry-/).length])
@@ -138,10 +138,10 @@ describe("PolicyPage", () => {
 
     // Each term's entries in the order they were made, the archived one on a screen of its own.
     expect(tables()).toEqual([["Term 1", 4]])
-    expect(cells("ABC-1/1")).toEqual(["1", "Quote", "Bound", dayText("2026-01-01"), "", "", "", "You"])
-    expect(cells("ABC-1/2")).toEqual(["2", "Quote", "Draft", dayText("2026-01-01"), "", "", "1 Fail", "jo@example.com"])
-    expect(cells("ABC-1/3")).toEqual(["3", "MTA", "Actioned", dayText("2026-08-08"), "", "", "Pass", "You"])
-    expect(cells("ABC-1/4")).toEqual(["4", "MTA", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "", "", "Pass", "You"])
+    expect(cells("ABC-1/1")).toEqual(["1", "Quote", "Bound", dayText("2026-01-01"), "", "", "", "", "You"])
+    expect(cells("ABC-1/2")).toEqual(["2", "Quote", "Draft", dayText("2026-01-01"), "", "", "", "1 Fail", "jo@example.com"])
+    expect(cells("ABC-1/3")).toEqual(["3", "MTA", "Actioned", dayText("2026-08-08"), "", "", "", "Pass", "You"])
+    expect(cells("ABC-1/4")).toEqual(["4", "MTA", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "", "", "", "Pass", "You"])
     // The version the term stands at has a border: the MTA actioned, not the quote it changed, and none in a term with nothing bound.
     expect(screen.getAllByTestId(/^entry-/).filter((each) => each.style.outline !== "").map((each) => each.getAttribute("data-testid"))).toEqual(["entry-ABC-1/3"])
     expect(row("ABC-1/3")).toHaveAttribute("aria-current", "true")
@@ -152,12 +152,12 @@ describe("PolicyPage", () => {
     press("Archive (1)")
     expect(tables()).toEqual([["Term 2", 1]])
     expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dayText("2027-01-01")} to —`)
-    expect(cells("ABC-1/5")).toEqual(["5", "Quote", "DraftArchived", dayText("2027-01-01"), "", "", "", "You"])
+    expect(cells("ABC-1/5")).toEqual(["5", "Quote", "DraftArchived", dayText("2027-01-01"), "", "", "", "", "You"])
     press("Back")
     expect(tables()).toEqual([["Term 1", 4]])
   })
 
-  it("shows each step of an option's life in a row above it and a change in one row, with its premiums and what each differs by", async () => {
+  it("shows each step of an option's life in a row above it and a change in one row, with its premiums, what it charges and the total charged", async () => {
     const jo = { by: "jo@example.com" }
     const premiums = (full: number | null, by: number | null, charged: number | null, own: number | null) => ({ full_term_premium: full, full_term_difference: by, premium_charged: charged, charged_difference: own })
     const policy = policyOf([{ ...BOUND, current_option: 2 }, changeQuote({ option: 2, stage: "actioned", current_option: 2 }), changeQuote({ option: 3, stage: "quote", current_option: 2 }, "cancellation")])
@@ -176,23 +176,23 @@ describe("PolicyPage", () => {
     await show({ ...policy, entries: policy.entries.map((entry, place) => ({ ...entry, steps: steps[place] })) })
 
     const heads = within(screen.getByRole("table")).getAllByRole("columnheader").map((head) => head.textContent)
-    expect(heads.slice(4, 6)).toEqual(["Full-term premium", "Premium charged"])
+    expect(heads.slice(4, 7)).toEqual(["Full-term premium", "Premium charged", "Total charged"])
     // What it was takes no action, and says nothing of what only the entry as it stands does.
     const past = screen.getAllByTestId("step-ABC-1/1")
     expect(past.map((each) => within(each).queryAllByRole("button"))).toEqual([[], [], [], [], []])
-    expect(past.map((each) => said(each).slice(0, 6))).toEqual([
-      ["1", "Quote", "Draft", "", "10,000.00", "10,000.00"],
-      ["1", "Quote", "Final", "", "10,000.00", "10,000.00"],
-      ["1", "Quote", "DraftReopened: A higher limit", "", "", ""],
-      ["1", "Quote", "Final", "", "10,500.00+500.00", "10,500.00+500.00"],
-      ["1", "Quote", "Bound", "", "10,500.00", "10,500.00"],
+    expect(past.map((each) => said(each).slice(0, 7))).toEqual([
+      ["1", "Quote", "Draft", "", "10,000.00", "10,000.00", "10,000.00"],
+      ["1", "Quote", "Final", "", "10,000.00", "10,000.00", "10,000.00"],
+      ["1", "Quote", "DraftReopened: A higher limit", "", "", "", ""],
+      ["1", "Quote", "Final", "", "10,500.00+500.00", "10,500.00", "10,500.00"],
+      ["1", "Quote", "Bound", "", "10,500.00", "10,500.00", "10,500.00"],
     ])
     expect(past[2]).toHaveTextContent(/jo@example.com$/)
     expect(past[3]).toHaveTextContent(/You$/)
-    expect(cells("ABC-1/1").slice(2, 6)).toEqual(["BoundAmended", dayText("2026-01-01"), "10,500.00", "10,500.00"])
-    // A change says what the policy's premium comes to with it, over what it charges itself, in one row: Actioned, and not the Quote it was.
-    expect(cells("ABC-1/2").slice(1, 6)).toEqual(["MTA", "Actioned", dayText("2026-08-08"), "12,000.00+1,500.00", "11,250.00+750.00"])
-    expect(cells("ABC-1/3").slice(4, 6)).toEqual(["", "5,625.50-5,624.50"])
+    expect(cells("ABC-1/1").slice(2, 7)).toEqual(["BoundAmended", dayText("2026-01-01"), "10,500.00", "10,500.00", "10,500.00"])
+    // A change says what it charges itself, then what is charged in all with it, in one row: Actioned, and not the Quote it was.
+    expect(cells("ABC-1/2").slice(1, 7)).toEqual(["MTA", "Actioned", dayText("2026-08-08"), "12,000.00+1,500.00", "+750.00", "11,250.00"])
+    expect(cells("ABC-1/3").slice(4, 7)).toEqual(["", "-5,624.50", "5,625.50"])
     // An entry's steps are read down to it, the oldest first.
     expect(screen.getAllByTestId(/^(step|entry)-/).map((each) => each.getAttribute("data-testid"))).toEqual([...Array<string>(5).fill("step-ABC-1/1"), "entry-ABC-1/1", "entry-ABC-1/2", "entry-ABC-1/3"])
   })

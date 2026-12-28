@@ -48,7 +48,7 @@ Every row shows:
 
 - its option number, and its transaction type: **Quote**, **MTA** or **Cancellation**;
 - its stage. If it was reopened, amended, undone or closed, that and the reason are beside it;
-- its [full-term premium and premium charged](#premiums-at-each-step);
+- its [full-term premium, premium charged and total charged](#premiums-at-each-step);
 - the date and time the step was taken, in your browser's language and time zone, and by whom. While it is still being worked on, that is its last save.
 
 The last row also shows:
@@ -86,15 +86,15 @@ A quote made from another is linked to it.
 
 ### Premiums at each step
 
-The two premium columns show what the policy's premium comes to at each step, without fees. Where it changed, the difference is beneath.
+The three premium columns show the policy's premium at each step, without fees. Where the full-term premium changed, the difference is beneath it.
 
-| | Full-term premium | Premium charged |
-|---|---|---|
-| **Quote** | The quote's. The difference is from the row above it | The same |
-| **MTA** | The policy's with the MTA. The difference is from the quote or MTA it changes | What the policy is charged in all with the MTA. The difference is what the MTA itself charges |
-| **Cancellation** | Empty | What is left of the premium charged. The difference is what the cancellation gives back |
+| | Full-term premium | Premium charged | Total charged |
+|---|---|---|---|
+| **Quote** | The quote's. The difference is from the row above it | The quote's premium | The same |
+| **MTA** | The policy's with the MTA. The difference is from the quote or MTA it changes | What the MTA itself charges, or gives back | What the policy is charged in all with the MTA |
+| **Cancellation** | Empty | What the cancellation gives back | What is left of the premium charged |
 
-For example, a marine policy is bound at 10,000, and an MTA with 40% of the term left takes its full-term premium to 12,000. The MTA's row shows 12,000 with +2,000 beneath, and 10,800 with +800 beneath.
+For example, a marine policy is bound at 10,000, and an MTA with 40% of the term left takes its full-term premium to 12,000. The MTA's row shows a full-term premium of 12,000 with +2,000 beneath, a premium charged of +800 and a total charged of 10,800.
 
 What an MTA charges isn't always a share of its full-term difference. It is worked out from the old details priced again on the rates you chose, which can differ from the premium the policy was sold at. The MTA's own page shows [both](#what-it-charges).
 

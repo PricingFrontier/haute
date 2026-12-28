@@ -195,12 +195,7 @@ function useDerive(quote: WorkbenchAppPolicyQuote) {
 /** A column's title, wrapped in its fixed width: the form names the option, the dates and the amounts, at any length. */
 const HEAD = "h-7 px-2 py-1 font-semibold wrap-anywhere"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [68, 108, null, 92, 112, 112, 86, 90, 160, 285] as const
-/** The premiums a step shows, as `transaction_details` names them, each with what it differs by. */
-const PREMIUMS = [
-  [FULL_TERM_PREMIUM, "full_term_difference"],
-  [PREMIUM_CHARGED, "charged_difference"],
-] as const
+const WIDTHS = [64, 104, null, 90, 98, 98, 98, 86, 76, 130, 278] as const
 const amountColumn = (form: FormSpec | null, name: string) => (form === null ? null : columnOf(form, TRANSACTION_NAME, name))
 
 /** A term of the policy as its `entries` on the screen are of it: its dates, the policies they were renewed from and to, and each, in the order they were made; nothing while there are none. */
@@ -245,11 +240,12 @@ function Term({ term, policy, entries }: { term: number; policy: WorkbenchAppPol
             <th className={HEAD}>{detailLabel(form, ENTRY_DETAILS.transaction_type)}</th>
             <th className={HEAD}>Stage</th>
             <th className={HEAD}>{detailLabel(form, ENTRY_DETAILS.effective_date)}</th>
-            {PREMIUMS.map(([name]) => (
+            {[FULL_TERM_PREMIUM, PREMIUM_CHARGED].map((name) => (
               <th key={name} className={`${HEAD} text-right`}>
                 {amountColumn(form, name)?.label || readableName(name)}
               </th>
             ))}
+            <th className={`${HEAD} text-right`}>Total charged</th>
             <th className={HEAD}>Validation</th>
             <th className={HEAD}>With</th>
             <th className={HEAD}>When</th>
@@ -300,23 +296,27 @@ function StageCell({ entry, step, past, children }: { entry: WorkbenchAppPolicyQ
   )
 }
 
-/** What the policy's premium comes to at `step`, as the form shows its amounts, each with what it differs by beneath, unless that is nothing. */
-function PremiumCells({ step }: { step: WorkbenchAppPolicyStep }) {
+/** The premiums at `step` of `entry`, as the form shows its amounts: the policy's for the full term, with what it differs by beneath unless that is nothing; what `entry` charges itself, a change's with its sign; and what is charged in all with it. */
+function PremiumCells({ entry, step }: { entry: WorkbenchAppPolicyQuote; step: WorkbenchAppPolicyStep }) {
   const form = useAppStore((s) => s.form)
   const text = (amount: number) => valueText(amountColumn(form, FULL_TERM_PREMIUM), amount)
-  return PREMIUMS.map(([name, difference]) => {
-    const [amount, by] = [step[name], step[difference]]
-    return (
-      <td key={name} className="px-2 text-right whitespace-nowrap tabular-nums">
-        {amount !== null && text(amount)}
+  const signed = (amount: number) => (amount > 0 ? `+${text(amount)}` : text(amount))
+  const { full_term_premium: fullTerm, full_term_difference: by, premium_charged: total, charged_difference: own } = step
+  const cell = "px-2 text-right whitespace-nowrap tabular-nums"
+  return (
+    <>
+      <td className={cell}>
+        {fullTerm !== null && text(fullTerm)}
         {by !== null && by !== 0 && (
           <div className="text-[11px]" style={MUTED}>
-            {by > 0 ? `+${text(by)}` : text(by)}
+            {signed(by)}
           </div>
         )}
       </td>
-    )
-  })
+      <td className={cell}>{entry.kind === "quote" ? total !== null && text(total) : own !== null && signed(own)}</td>
+      <td className={cell}>{total !== null && text(total)}</td>
+    </>
+  )
 }
 
 /** The date and time `step` was done, and by whom. */
@@ -324,7 +324,7 @@ function WhenCell({ step }: { step: WorkbenchAppPolicyStep }) {
   const principal = useAppStore((s) => s.release?.principal ?? "")
   return (
     <td className="px-2" style={MUTED} title={`${relativeTime(new Date(step.at))} by ${step.by}`}>
-      {fullTime(step.at)}
+      <div className="text-balance">{fullTime(step.at)}</div>
       <div className="truncate text-[11px]">{step.by === principal ? "You" : step.by}</div>
     </td>
   )
@@ -422,7 +422,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
           <KindCell entry={entry} />
           <StageCell entry={entry} step={was} past />
           <td />
-          <PremiumCells step={was} />
+          <PremiumCells entry={entry} step={was} />
           <td colSpan={2} />
           <WhenCell step={was} />
           <td />
@@ -450,7 +450,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
         <td className="px-2 whitespace-nowrap" style={MUTED}>
           {day(startOf(entry))}
         </td>
-        <PremiumCells step={now} />
+        <PremiumCells entry={entry} step={now} />
         <td className="px-2">
           {/* A quote saved before the store held the column says neither. */}
           {passed === true && <span style={{ color: "var(--success)" }}>Pass</span>}

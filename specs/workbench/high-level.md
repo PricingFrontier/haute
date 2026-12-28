@@ -3002,7 +3002,7 @@ Out of scope:
   holds each one's option, its transaction type (Quote, MTA or Cancellation, under the
   form's label for the column), its stage, Archived when it is, and, for an MTA or a
   cancellation out of date, that it is and what was done since; its effective date (an
-  option's inception), its full-term premium and its premium charged, under Validation **Pass** in green where its `validation_passed` is true and,
+  option's inception), its full-term premium, its premium charged and the total charged, under Validation **Pass** in green where its `validation_passed` is true and,
   where it is false, how many checks it fails in red, "1 Fail" or "2 Fails" (neither for one whose
   row holds none), who it is with, and
   the date and time the step that left it there was made, written as the browser's language writes
@@ -3041,13 +3041,16 @@ Out of scope:
   the stage the step left the entry at and, where that doesn't, what was done, "Reopened",
   "Amended", "Bind undone" or "Action undone", with any reason given; when, and by whom; and what the
   policy's premium comes to with it, without fees, as the form shows its amounts:
-  - its full-term premium, which a cancellation has none of;
-  - its premium charged: an option's own and, for an MTA or a cancellation, what the policy was
-    charged up to the version it changes, with its own charge added.
+  - its full-term premium, which a cancellation has none of, and beneath it what that differs by,
+    unless that is nothing: an option's from its row before, and an MTA's from the version it changes;
+  - its premium charged, what the entry charges itself: an option's premium, and what an MTA or a
+    cancellation adds or gives back, with its sign;
+  - the total charged, Haute's own heading: what the policy is charged in all with the entry, an
+    option's premium and, for a change, what was charged up to the version it changes with its own
+    charge added. Like the premium charged it leaves out fees, so the one column adds up to the other
+    (decided 2026-12-28), and it is not the store's `total_charged`, one entry's premium and fee.
 
-  Beneath each is what it differs by, unless that is nothing: an option's from its row before, and
-  a change's from the version it changes, so that under its premium charged is its own charge. An
-  MTA's full-term premium differs from the one that version holds, as the rows read, and not from
+  An MTA's full-term premium differs from the one that version holds, as the rows read, and not from
   what its details price at on the MTA's rates, which its charge is worked out from. The
   premiums are what the entry's tables hold and, on a row a save or an amendment has written over
   since, what the history kept of what it held, blank where it kept nothing. A row the entry has moved on from
