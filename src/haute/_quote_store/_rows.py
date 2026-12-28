@@ -601,32 +601,6 @@ def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows
     return filled
 
 
-def without_hidden_defaults(form: FormSpec, values: Values, held: Values) -> Values:
-    """*values*, a quote's as it opened, without the defaults that filled in
-    (:func:`with_hidden_defaults`), going by what the store *held* of it: what an MTA of it starts
-    with. The policy holds nothing where one stands, and an MTA can show or hold what the quote
-    left out, so would be charged for it. Where the MTA leaves it out too, the MTA opens with it
-    again."""
-    left_out = visibility(form, held).left_out
-    starts = {
-        (table.name, column.name): starting_value(table, column)
-        for table in form.data_schema.tables
-        for column in table.inputs
-        if (table.name, column.name) in left_out
-    }
-    return {
-        name: [
-            {
-                column: cell
-                for column, cell in row.items()
-                if (start := starts.get((name, column))) is None or cell != start
-            }
-            for row in rows
-        ]
-        for name, rows in values.items()
-    }
-
-
 def _stored(rows: Mapping[str, Rows], table: str, column: str) -> Any:
     """What the store holds in a one-row *table*'s *column*: None while it holds no row."""
     held = rows.get(table, [])

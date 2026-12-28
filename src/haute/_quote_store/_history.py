@@ -44,6 +44,7 @@ from haute._quote_store._schema import (
     Stage,
     StoreSchema,
 )
+from haute._quote_store._store import QuoteStoreError
 from haute._workbench_change import EntryCharge, Worked
 from haute._workbench_charge import summed
 from haute._workbench_transaction import FULL_TERM_PREMIUM, PREMIUM_CHARGED
@@ -316,7 +317,9 @@ def all_held(
     time its ISO text: its rows of the form's tables, *known* as the store reads them, with every
     other column the database holds beside, an output the form has dropped since being one, which
     the next save clears; and its rows of every other table that keeps quotes
-    (:func:`_dropped`), which a release whose form has the table still writes over."""
+    (:func:`_dropped`), which a release whose form has the table still writes over. Refused where
+    one of those may not be read: the write it is kept before would leave what the quote holds
+    there kept nowhere."""
     quote = (reference, option)
     held: dict[str, list[dict[str, Any]]] = {}
     for stored in schema.tables:
@@ -357,8 +360,9 @@ def _dropped(
     connection: Connection, schema: StoreSchema
 ) -> list[tuple[CatalogueTable, tuple[str, str]]]:
     """Each table of the database that keeps quotes and is none of *schema*'s, as one the form has
-    dropped since is, with what it calls a quote's reference and option: one the app's sign-in may
-    not read is left out, as nothing the app does needs it."""
+    dropped since is, with what it calls a quote's reference and option, refused where the app's
+    sign-in may not read one. SQL Server shows a sign-in no table it may do nothing to, so there
+    such a table is not known of."""
     sql_schema = schema.metadata.schema
     ours = {ACTIVITY_TABLE, *(stored.table.name for stored in schema.tables)}
     present = inspect(connection).get_table_names(schema=sql_schema)
@@ -373,7 +377,13 @@ def _dropped(
         if found.name in others and (names := identity.of(found)) is not None
     ]
     unread = lacking(connection, sql_schema, [(found.name, "SELECT") for found, _ in keeping])
-    return [(found, names) for found, names in keeping if (found.name, "SELECT") not in unread]
+    if unread:
+        raise QuoteStoreError(
+            "Not done, as the history could not keep all the quote holds: the app's sign-in may "
+            f"not read {', '.join(name for name, _ in unread)}, which the form no longer has. Ask "
+            "the database's owners to grant it SELECT there."
+        )
+    return keeping
 
 
 class KeptPremium(BaseModel):

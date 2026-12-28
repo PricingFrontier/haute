@@ -162,9 +162,9 @@ describe("QuoteView", () => {
   describe("a field still being typed in", () => {
     const YEAR_KEPT = draftKey("motor", "ana@example.com", "Q-000001/1")
     /** The quote open, and its year typed in a field of its sheet that is not left. */
-    const typingAYear = async () => {
+    const typingAYear = async (held: Parameters<typeof answer>[1] = {}) => {
       fieldsWidget(useAppStore.getState().form!, "w_boxes").fields.push({ table: "policy", column: "year" })
-      vi.mocked(openAppQuote).mockResolvedValue(answer())
+      vi.mocked(openAppQuote).mockResolvedValue(answer({}, held))
       await opened()
       expect(screen.getByTestId("save-quote")).toBeDisabled()
       fireEvent.change(screen.getByRole("textbox", { name: "Year" }), { target: { value: "2028" } })
@@ -185,6 +185,19 @@ describe("QuoteView", () => {
       expect(await left).toBe("moved")
       cleanup()
       expect(window.localStorage.getItem(YEAR_KEPT)).toContain("2028")
+    })
+
+    it("is saved by one press of Save, the first thing typed on the quote", async () => {
+      vi.mocked(saveAppQuote).mockResolvedValue(answer({ version: 2 }))
+      await typingAYear({ values: {} })
+      expect(screen.getByTestId("save-quote")).toBeEnabled()
+
+      // As a browser presses it: the field is left first.
+      fireEvent.blur(screen.getByRole("textbox", { name: "Year" }))
+      fireEvent.click(screen.getByTestId("save-quote"))
+
+      await vi.waitFor(() => expect(saveAppQuote).toHaveBeenCalled())
+      expect(vi.mocked(saveAppQuote).mock.lastCall).toContainEqual(expect.objectContaining({ values: expect.objectContaining({ policy: [{ year: "2028" }] }) }))
     })
 
     it("warns as the tab closes, and is kept as it goes", async () => {

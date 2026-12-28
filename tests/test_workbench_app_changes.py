@@ -645,6 +645,7 @@ def test_a_price_given_the_version_it_changes_goes_by_nothing_priced_before(
     the policy minutes before and the other never."""
     made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
     sheets = _ok(page.client.get(address(made), headers=ANA))["values"]
+    sheets["policy_details"][0]["exposure"] = "1600"
     previous = _ok(page.client.get(f"{address(made)}/previous", headers=ANA))
     asked: list[float] = []
     _answering(monkeypatch, lambda sent: asked.append(sent["policy_details"]["exposure"]))

@@ -2114,12 +2114,13 @@ Out of scope:
   unticked, and `quote_details` is kept whole, so its cells read back as saved. The store
   cannot tell a cell left blank while it showed from one saved blank because it hid, so a
   cell left blank and hidden since, by a change to the details the app sets or by a new
-  release, opens at its default too. An MTA starts with nothing in a cell that its version left
-  out and it does not, not even that default: the policy holds none of it, so the MTA would be
-  charged for it with nothing typed. One the MTA leaves out too opens at its default, as on any
-  quote. A default is not typing: a quote holding nothing else typed, the details the app sets
-  aside, is neither marked nor priced nor saved, as a blank one is not, and a value typed equal
-  to its column's default counts as the default. A many-row table's columns take no default.
+  release, opens at its default too. An MTA starts with what its version holds, not with
+  what that version opens as: a cell the version left out is empty on it, not at that default, as
+  the policy holds none of it and the MTA would be charged for it with nothing typed, and a cell
+  the version holds stays as it is, though it is the default. One the MTA leaves out too opens at
+  its default, as on any quote. A default is not typing: a quote holding nothing else typed, the
+  details the app sets aside, is neither marked nor priced nor saved, as a blank one is not, and
+  a value typed equal to its column's default counts as the default. A many-row table's columns take no default.
 - **A row for each value.** A many-row input table whose index takes its values from a
   params file (`values`, The form, above) has a row for each of them, in their order, such
   as a coverage table with a row for each peril: the table then has those rows, each
@@ -4074,15 +4075,14 @@ Out of scope:
   of the term's. It alone is changed, renewed or undone, and once it is a cancellation the
   term takes no other change.
 
-  One is made at `quote`, unpriced, holding what the underwriter keyed over what its version
-  holds, and its creation names the `content_version` of the version its window was filled
-  from. It is refused when that version is no longer the current one; when its
-  `content_version` is another by then, to be opened again, as the change would otherwise put
-  the old contents back with nothing to say so; when
-  it holds a row the form no longer allows, naming the row, which would read as taken off the
-  policy, and while it does a change of it made already is neither priced nor saved and an MTA
-  of it given no alternative; and when what was keyed of what it is or charges fails a check, naming
-  each. The version is its
+  One is made at `quote`, unpriced, holding what the underwriter keyed of the entry itself and
+  everything else as the store holds it of its version, whatever the page sends, and its creation
+  names the `content_version` of the version its window was filled from. It is refused when that
+  version is no longer the current one; when its `content_version` is another by then, to be
+  opened again, as the underwriter was looking at other contents; when it holds a row the form no
+  longer allows, naming the row, which would read as taken off the policy, and while it does a
+  change of it made already is neither priced nor saved and an MTA of it given no alternative; and
+  when what was keyed of what it is or charges fails a check, naming each. The version is its
   source, with the relation `mta` or `cancellation`, from which its `transaction_type` is
   set, so the two never differ. A version takes any number of them at quote. Create
   alternative of an MTA makes another MTA of the same version, holding what the first holds:
@@ -4128,10 +4128,13 @@ Out of scope:
   activity row keeps in `changes`, as JSON text under `held`, every row the entry held, by table,
   as it stood: every column the database holds and every table of it that keeps quotes, one the
   form has dropped since among them, as a dropped output's value stays only until the next save,
-  and a dropped table's until a release whose form still has it saves the entry. A dropped table
-  the app's sign-in may not read is left out. While it is bound or actioned nothing changes it but an amendment, which keeps
-  each detail it changed and, where it gave the quote a new price, every row it held as an Undo does,
-  so from the two what was agreed on any day can be told, its prices too. The page shows none of
+  and a dropped table's until a release whose form still has it saves the entry. So an Undo, and
+  an amendment that gives the quote a new price, is refused, with nothing written, while the app's
+  sign-in may not read a dropped table, naming it and what to ask for: what the quote holds there
+  would be kept nowhere. SQL Server shows a sign-in no table it may do nothing to, so there such a
+  table is not known of and is left out. While it is bound or actioned nothing changes it but an
+  amendment, which keeps each detail it changed and, where it gave the quote a new price, every
+  row it held as an Undo does, so from the two what was agreed on any day can be told, its prices too. The page shows none of
   it: it is for whoever reads the database. It is refused, naming the entry, while one not archived rests on it: an MTA or a
   cancellation made from it, any entry of the next term, or any entry of a reference that a
   renewal of it took, so an alternative of that renewal counts though the renewal
@@ -4178,11 +4181,11 @@ Out of scope:
   - A cell is changed when its text is not what the stored value reads as, and the value it
     types to is not the one stored. So a number typed again with its separators changes
     nothing, and nor does a stored value the form reads otherwise than it is held.
-  - A cell the sheets hide, for the values as amended, is no change of theirs. An entry given a new
-    price is written whole, which clears one left out as a save would, and the history lists it then;
-    one that keeps its price keeps it too, as that price was made with it. One the amendment shows is
-    written as a save would write it, its default or false for a box left unticked, and is
-    checked as a changed cell is.
+  - A cell the quote leaves out, for the values as amended, is no change of theirs. An entry given a new
+    price is written whole, which clears it as a save would, and the history lists it then;
+    one that keeps its price keeps it too, as that price was made with it. One it left out before and
+    no longer does is written as a save would write it, its default or false for a box left
+    unticked, and is checked as a changed cell is.
   - What the sheets cannot hold is no change either: a row the form no longer allows, and the
     columns of the store the form does not hold, which stay with their row. What the app sets
     of the quote, its name, and on one made with Renew that it is a renewal, are taken as stored,

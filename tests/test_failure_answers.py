@@ -17,6 +17,8 @@ from pathlib import Path
 import polars as pl
 import pyarrow as pa
 import pytest
+from pyarrow import parquet
+from pyarrow.dataset import dataset
 from sqlalchemy.exc import OperationalError
 from structlog.testing import capture_logs
 
@@ -63,13 +65,11 @@ class TestMemory:
             # As Polars raises what the system refuses it while a file is read: with no number
             # but the one in its text, the system's language, and the path.
             OSError("Mémoire insuffisante pour l'opération. (os error 14): C:/data/quotes.parquet"),
-            pl.exceptions.ComputeError("Allocation error : not enough memory"),
+            OSError("Allocation error : not enough memory"),
+            OSError("out of memory"),
             pl.exceptions.ComputeError(
-                "OOM: memory allocation failed because the memory allocator returned an error"
-            ),
-            pl.exceptions.ComputeError(
-                "column 'n' couldn't be read: out of memory\n\nThis error occurred in the "
-                'following expression:\n\tcol("n")'
+                "File out of specification: OOM: memory allocation failed because the memory "
+                "allocator returned an error"
             ),
         ],
         ids=[
@@ -78,8 +78,8 @@ class TestMemory:
             "polars_allocation",
             "polars_file",
             "decompressor",
-            "reserve",
-            "words",
+            "buffer",
+            "parquet",
         ],
     )
     def test_an_allocation_refused_in_any_form_is_a_memory_outcome(
@@ -111,13 +111,28 @@ class TestMemory:
             lambda text: pl.DataFrame({text: ["x"]}).select(pl.col(text).cast(pl.Int64)),
             lambda text: pl.DataFrame({"n": [1]}).select(text),
             lambda text: pl.read_csv(f"n\n{text}\n".encode(), schema={"n": pl.Int64}),
-            lambda text: pa.array([text]).cast(pa.int64()),
+            lambda text: pl.DataFrame({"n": [{"a": 1}]}).select(pl.col("n").struct.field(text)),
             lambda text: pl.scan_parquet(f"no-such-folder/{text}.parquet").collect(),
+            lambda text: pa.array([text]).cast(pa.int64()),
+            lambda text: dataset(pa.table({"n": [1]})).to_table(columns=[text]),
+            lambda text: parquet.read_table(f"no-such-folder/{text}.parquet"),
         ],
-        ids=["value", "date", "column", "missing column", "csv", "arrow", "path"],
+        ids=[
+            "value",
+            "date",
+            "column",
+            "missing column",
+            "csv",
+            "struct field",
+            "path",
+            "arrow value",
+            "arrow column",
+            "arrow path",
+        ],
     )
     @pytest.mark.parametrize(
-        "text", ["out of memory", "it's out of memory", "it said (os error 12)"]
+        "text",
+        ["out of memory", "it's out of memory", "it said (os error 12)", "no room (os error 14)"],
     )
     def test_nor_is_what_a_library_says_of_data_that_mentions_it(
         self, fails: Callable[[str], object], text: str

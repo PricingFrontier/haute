@@ -23,7 +23,7 @@ import {
 } from "./quoteIdentity"
 import { keptWhole } from "./entryTyping"
 import { rowFilled, startingValue, withPresetRows } from "./sheetValues"
-import { columnKey, sheetVisibility } from "./sheetVisibility"
+import { columnKey, sameVisibility, sheetVisibility } from "./sheetVisibility"
 import { isChargeColumn, isHauteColumn, isTransaction } from "./transactionDetails"
 import { withTyped, type SampleRow, type SampleValue } from "./workbenchForm"
 
@@ -142,22 +142,29 @@ export function withoutPolicyChange(form: FormSpec): FormSpec {
   return { ...form, sample, previous: null }
 }
 
+/** `row` of the table `name` without its cells in the columns `leftOut`, but for Haute's own. */
+const withoutCells = (name: string, row: SampleRow, leftOut: ReadonlySet<string>): SampleRow =>
+  Object.fromEntries(Object.entries(row).filter(([column]) => keptWhole({ name }, { name: column }) || !leftOut.has(columnKey(name, column))))
+
 /**
- * `sample`, made of `form`'s as an MTA of it, without what the version it changes left out and an
- * MTA does not, such as the default on a sheet that quote hid: the policy holds none of it, so it
- * would be charged for with nothing typed. What an MTA leaves out too stays for when it shows
- * (`without_hidden_defaults`).
+ * `sample`, made of `form`'s as an MTA of it, holding what the version it changes does: nothing in
+ * a cell that version left out, such as the default on a sheet it hid, as the policy holds none
+ * of it and an MTA showing it would be charged for it with nothing typed. One the MTA leaves out
+ * too holds what it did on the sheets, for when it shows, where that changes nothing that shows:
+ * all of them if together they change nothing, else each in turn that does not
+ * (`with_hidden_defaults`).
  */
 function asStarted(form: FormSpec, sample: FormSpec["sample"]): FormSpec["sample"] {
-  const { leftOut } = sheetVisibility(form, sample)
-  const gone = new Set([...sheetVisibility(form, form.sample).leftOut].filter((key) => !leftOut.has(key)))
-  const started: FormSpec["sample"] = { ...sample }
-  for (const table of gone.size === 0 ? [] : form.schema.tables) {
-    const rows = sample[table.name]
-    if (rows === undefined || isTransaction(table)) continue
-    started[table.name] = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([name]) => keptWhole(table, { name }) || !gone.has(columnKey(table.name, name)))))
+  const { leftOut } = sheetVisibility(form, form.sample)
+  const holding = (kept: readonly string[]): FormSpec["sample"] => {
+    const gone = new Set([...leftOut].filter((key) => !kept.includes(key)))
+    return Object.fromEntries(Object.entries(sample).map(([name, rows]) => [name, name === TRANSACTION_NAME ? rows : rows.map((row) => withoutCells(name, row, gone))]))
   }
-  return started
+  const shown = sheetVisibility(form, holding([]))
+  const changesNothing = (kept: readonly string[]): boolean => sameVisibility(sheetVisibility(form, holding(kept)), shown)
+  const waiting = [...leftOut].filter((key) => shown.leftOut.has(key))
+  if (changesNothing(waiting)) return holding(waiting)
+  return holding(waiting.reduce<string[]>((kept, key) => (changesNothing([...kept, key]) ? [...kept, key] : kept), []))
 }
 
 /**
@@ -179,7 +186,7 @@ function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["samp
     const inputs = table.inputs.filter((column) => (keptWhole(table, column) ? !managed.has(column.name) : !leftOut.has(columnKey(table.name, column.name))))
     const boxes = Object.fromEntries(inputs.filter((column) => column.type === "bool").map((column) => [column.name, false]))
     held[table.name] = rows.map((row) => {
-      const cells = Object.fromEntries(Object.entries(row).filter(([name]) => keptWhole(table, { name }) || !leftOut.has(columnKey(table.name, name))))
+      const cells = withoutCells(table.name, row, leftOut)
       return rowFilled(table, cells) ? { ...boxes, ...cells } : cells
     })
   }

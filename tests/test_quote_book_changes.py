@@ -9,6 +9,8 @@ do."""
 
 from __future__ import annotations
 
+import copy
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -58,6 +60,12 @@ from tests.test_quote_book import (
 
 #: The day the changes below take effect on, inside the policy's year.
 MIDYEAR = "2027-03-01"
+#: What an MTA starts with of a quote whose sheets hide some of it, the browser's in Preview too.
+STARTED: dict[str, Any] = json.loads(
+    (
+        Path(__file__).parents[1] / "frontend/src/utils/__tests__/fixtures/policyStarted.json"
+    ).read_text(encoding="utf-8")
+)
 
 
 def change_values(**details: Any) -> dict[str, Any]:
@@ -385,6 +393,29 @@ def test_an_mta_holds_what_its_sheets_hide_but_what_they_hide_for_what_is_typed(
         save_change(book, mta, values=moved)
 
     assert sql(store, f"{held} WHERE quote_option = 2") == [("north", None, kept[2], None, None)]
+
+
+@pytest.mark.parametrize("case", STARTED["cases"], ids=lambda case: case["name"])
+def test_an_mta_starts_with_what_its_version_holds(store: Target, case: dict[str, Any]) -> None:
+    """Preview's is made in the browser (``frontend/src/utils/policyChange.ts``), so both are held
+    to the same examples."""
+    spec = copy.deepcopy(STARTED["form"])
+    values = spec.pop("sample")
+    for widget in spec["pages"][0]["sections"][0]["widgets"]:
+        [field] = widget["fields"]
+        widget["show_when"]["conditions"] = case["shows"].get(field["column"], [])
+    form = FormSpec.model_validate(spec)
+    store.make(form)
+    with _opened(store, form) as book:
+        quote = save(book, make(book, "A-1", values=values), values=values, document={})
+        bind(book, book.finalise("A-1", 1, version=quote.version, actor=ANA, release=RELEASE))
+        opened = book.read("A-1", 1)
+        source = Source("A-1", 1, "mta", opened.quote.content_version)
+        entry = {"effective_date": MIDYEAR, "rates_basis": "Inception"}
+
+        make(book, None, source=source, values={**opened.values, "transaction_details": [entry]})  # type: ignore[arg-type]
+
+        assert book.read("A-1", 2).values["policy"] == [case["started"]]
 
 
 def test_a_change_is_made_only_of_the_version_the_policy_stands_at(book: QuoteBook) -> None:

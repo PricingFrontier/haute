@@ -599,6 +599,56 @@ def test_an_mta_holds_what_its_version_does_and_not_the_default_of_what_that_lef
     assert [held for (held,) in rows] == [None, None, 2_000_000.0, 2_000_000.0]
 
 
+def test_an_mta_holds_what_the_policy_does_where_that_is_hidden_and_is_its_default(
+    store: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A limit that a release since shows on an MTA alone, and a broker, which a quote holds
+    whatever its sheets hide: each the value its column starts with, and the policy's."""
+    spec = FORM.model_dump(mode="json", by_alias=True)
+    tables = {table["name"]: table["inputs"] for table in spec["schema"]["tables"]}
+    [limit] = [each for each in tables["policy"] if each["name"] == "limit"]
+    [broker] = [each for each in tables["quote_details"] if each["name"] == "broker"]
+    limit["default_value"], broker["default_value"] = "2000000", "House"
+    dearest = {"table": "policy", "column": "limit", "op": "above", "values": ["5000000"]}
+    on_an_mta = {"table": "transaction_details", "column": "transaction_type", "op": "equals"}
+    policy = {**POLICY, "policy": [{"limit": "2000000"}]}
+    policy["quote_details"] = [{**POLICY["quote_details"][0], "broker": "House"}]
+    monkeypatch.setattr(sys.modules[__name__], "POLICY", policy)
+    store.make(FormSpec.model_validate(spec))
+
+    for shown, done in (
+        (None, lambda book: bound(book)),
+        (
+            {**on_an_mta, "values": ["mta"]},
+            lambda book: action(
+                book, at_quote(book, book.get("A-1", 1), Mta("2027-06-01", _nothing))
+            ),
+        ),
+    ):
+        form = on_sheets(
+            FormSpec.model_validate(spec),
+            ("transaction_details", ["transaction_type"], None),
+            ("quote_details", ["broker"], dearest),
+            ("policy", ["limit"], shown),
+            ("equipment", ["item", "port", "worth"], None),
+            ("vessels", ["vessel", "worth"], None),
+        )
+        monkeypatch.setattr(sys.modules[__name__], "FORM", form)
+        with open_book(
+            store.url,
+            form,
+            environment=store.environment,
+            haute_version=HAUTE,
+            clock=Clock(),
+            sign_in=store.sign_in,
+        ) as book:
+            done(book)
+
+    assert charges(store) == [11_000.0, 0.0]
+    assert sql(store, 'SELECT "limit" FROM policy') == [(2_000_000.0,)] * 2
+    assert sql(store, "SELECT broker FROM quote_details") == [("House",)] * 2
+
+
 def test_a_premium_typed_over_one_dated_before_another_is_all_it_charges_from_its_own_day(
     book: QuoteBook, store: Target
 ) -> None:

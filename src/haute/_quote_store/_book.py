@@ -100,7 +100,6 @@ from haute._quote_store._rows import (
     with_charges,
     with_hidden_defaults,
     with_outputs,
-    without_hidden_defaults,
 )
 from haute._quote_store._schema import (
     CLOSED_STAGES,
@@ -690,9 +689,12 @@ def _with_own_charges(values: Values, kind: TransactionType, form: FormSpec) -> 
     return {**values, TRANSACTION_NAME: own}
 
 
-def as_cancelled(values: Values, held: Values, reference: str) -> Values:
-    """What a cancellation holds of *values*: its own ``transaction_details``, the project's columns
-    among them, and everything else as *held*, the version it cancels, holds it."""
+def as_version(values: Values, held: Values, reference: str) -> Values:
+    """What a cancellation holds of *values*, and an MTA starts with: its own
+    ``transaction_details``, the project's columns among them, and everything else as *held*, the
+    version it changes, holds it. An MTA made of what that version opens as would start with each
+    default a sheet it hid shows once it shows (:func:`with_hidden_defaults`), which the policy
+    does not hold, and be charged for it."""
     typed = details_of(values, reference)
     own = {name: typed.get(name) for name in CHANGE_DETAILS}
     return with_details(
@@ -912,7 +914,7 @@ class QuoteBook:
     def written(self, quote: AppQuote, values: Values, *, at: datetime, actor: str) -> Values:
         """*values* as a save of *quote* by *actor* at *at* keeps and prices them: the details the
         app sets over them (:meth:`managed`), and on a cancellation every input but its own of
-        ``transaction_details`` (:func:`as_cancelled`) as it holds it, which is as the
+        ``transaction_details`` (:func:`as_version`) as it holds it, which is as the
         version it cancels does. Refused for a change of a version holding a row the form no
         longer allows, as making one is."""
         if quote.kind != "quote":
@@ -921,7 +923,7 @@ class QuoteBook:
                 self._refuse_unplaced(connection, quote.kind, quote.source)
         if quote.kind == "cancellation":
             held = self.read(quote.reference, quote.option).values
-            values = as_cancelled(values, held, self._reference)
+            values = as_version(values, held, self._reference)
         return as_written(values, self.managed(quote, at=at, actor=actor), self._form)
 
     # ── Reading ───────────────────────────────────────────────────────────
@@ -1745,10 +1747,8 @@ class QuoteBook:
             self._reference: reference,
             QUOTE_OPTION: option,
         }
-        if made.held is not None and made.kind == "cancellation":
-            values = as_cancelled(values, made.held, self._reference)
-        elif made.held is not None:
-            values = without_hidden_defaults(self._form, values, made.held)
+        if made.held is not None:
+            values = as_version(values, made.held, self._reference)
         written = as_written(_starting(values, made, relation, self._form), managed, self._form)
         rows = input_rows(self._form, written, (reference, option), self._schema.kept)
         if made.version is not None:

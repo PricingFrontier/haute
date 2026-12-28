@@ -10,6 +10,7 @@ import { changeDates, withoutPolicyChange, withPolicyChange, type AskedOfChange,
 import type { TransactionType } from "../quoteIdentity"
 import cancelled from "./fixtures/policyCancelled.json"
 import fixture from "./fixtures/policyChange.json"
+import started from "./fixtures/policyStarted.json"
 
 const form = fixture.form as unknown as FormSpec
 const price = fixture.price as unknown as PricedSample
@@ -97,6 +98,19 @@ describe("withPolicyChange", () => {
       expect(excess("quote", "mta", "transaction_details", "transaction_type", "mta")).toBeUndefined()
       expect(excess("quote", "mta", "policy", "state", "CA")).toBe("500")
       expect(excess("mta", "mta", "transaction_details", "transaction_type", "quote")).toBe("500")
+    })
+  })
+
+  describe("starts an MTA holding what its version does, as the app does", () => {
+    it.each(started.cases)("$name", (example) => {
+      const spec = structuredClone(started.form) as unknown as FormSpec
+      const shows = example.shows as unknown as Record<string, FormSpec["pages"][number]["show_when"]["conditions"]>
+      for (const widget of spec.pages[0].sections[0].widgets) {
+        if (widget.type !== "collection") throw new Error("A component is not a Collection")
+        widget.show_when.conditions = shows[widget.fields[0].column] ?? []
+      }
+
+      expect(withPolicyChange(spec, price, "mta", on("2027-06-01")).sample.policy).toEqual([example.started])
     })
   })
 

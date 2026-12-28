@@ -40,6 +40,7 @@ from haute._project_context import current_project
 from haute._quote_store import (
     HOST_VARIABLES,
     QuoteStoreEnvironmentError,
+    QuoteStoreError,
     QuoteStoreUnreachableError,
     SignIn,
     Source,
@@ -1222,14 +1223,19 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
         assert book.get("A-1", 2).stage == "actioned"
 
 
-def test_an_undo_leaves_out_a_dropped_table_the_sign_in_may_not_read(server: Target) -> None:
+@pytest.mark.parametrize("does", ["undo", "amend"])
+def test_what_the_history_could_not_keep_whole_is_refused_until_it_can_be_read(
+    server: Target, does: str
+) -> None:
     """The app asks for nothing on a table its form no longer has, so an owner who grants what it
-    asks may have granted nothing there."""
+    asks may have granted nothing there, where a release that has the table still writes over what
+    was sold."""
     server.make(FORM)
     schema = FORM.data_schema
     left = [table for table in schema.tables if table.name not in ("interests", "covers")]
     smaller = FORM.model_copy(update={"data_schema": schema.model_copy(update={"tables": left})})
-    may = [*_privileges(store_schema(smaller)), ("covers", "SELECT")]
+    # Of a table a sign-in may do nothing to, SQL Server says nothing.
+    may = [*_privileges(store_schema(smaller)), ("covers", "SELECT"), ("interests", "INSERT")]
     with open_book(
         server.url, FORM, environment=TEST, haute_version=HAUTE, sign_in=server.sign_in
     ) as whole:
@@ -1243,11 +1249,25 @@ def test_an_undo_leaves_out_a_dropped_table_the_sign_in_may_not_read(server: Tar
             server.url, smaller, environment=TEST, haute_version=HAUTE, sign_in=sign_in
         ) as book,
     ):
-        undo(book, bound)
 
-    [(kept,)] = server.read("SELECT changes FROM haute_activity WHERE action = 'undone'")
-    kept_tables = json.loads(kept)["held"].keys()
-    assert "covers" in kept_tables and "interests" not in kept_tables
+        def done() -> None:
+            if does == "undo":
+                undo(book, bound)
+                return
+            dearer = _dearer(book, bound)
+            answer = _answer(amend(book, bound, **dearer), "change", "Worth more")
+            amend(book, bound, **dearer, answer=answer)
+
+        kept = "SELECT changes FROM haute_activity WHERE action IN ('undone', 'amended')"
+        with pytest.raises(QuoteStoreError, match="may not read interests, which the form no"):
+            done()
+        assert book.get("A-1", 1) == bound and server.read(kept) == []
+
+        server.run(f"GRANT SELECT ON interests TO {sign_in.username}")
+        done()
+
+    [(text_kept,)] = server.read(kept)
+    assert {"interests", "covers"} <= json.loads(text_kept)["held"].keys()
 
 
 def test_a_table_the_database_does_not_hold_is_named_and_no_privilege_is_asked_of_it(

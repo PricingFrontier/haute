@@ -300,8 +300,10 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
   const amending = useOpenQuoteStore((s) => (readOnlyReason(s) === "amending" ? s.amending : null))
   const editor = release?.can_edit ?? true
   const ready = status === "ready" && form !== null
+  // What is typed in a field is on the sheets once it is left, as pressing Save leaves it.
+  const typingIn = useDraftOpen()
   // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
-  const typed = form !== null && quoteEligible(form, values, appSetColumns(form, transactionType(values)))
+  const typed = form !== null && (typingIn || quoteEligible(form, values, appSetColumns(form, transactionType(values))))
   // A typed index blank, repeated or too long keys no row, so the quote is not saved.
   const unkeyed = typed ? (quoteIndexProblems(form, values)[0]?.message ?? null) : null
   const priced = form !== null && price !== null && price.basis === basisOf(form, values)
