@@ -159,10 +159,9 @@ def test_a_cancellations_test_quote_opens_holding_what_its_version_does() -> Non
     assert not_opened == []
     assert sample.values["policy"] == [{"state": "NY", "alarm": False}]
     opened = now.model_copy(update={"sample": sample.values, "previous": sample.previous})
-    again = test_quotes.effective_request(opened)
-    assert {name: again[name] for name in ("policy", "covers", "extensions")} == {
-        name: request[name] for name in ("policy", "covers", "extensions")
-    }
+    # Its rows at the numbers they had too, an empty one between them among them.
+    assert [row["row_number"] for row in request["items"]] == [1, 3]
+    assert test_quotes.effective_request(opened) == request
 
 
 def test_a_sample_changing_a_version_with_a_row_the_form_no_longer_allows_is_not_priced() -> None:

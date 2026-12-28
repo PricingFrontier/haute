@@ -58,8 +58,11 @@ from haute._workbench_form import (
 from haute._workbench_input import WorkbenchInputError, with_stand_in
 from haute._workbench_output import priced_document
 from haute._workbench_tables import (
+    RowGapsError,
     allowed_values,
     input_tables,
+    numbered_places,
+    numbered_value,
     preset_rows,
     previewed_quote,
     priced_tables,
@@ -535,7 +538,7 @@ def _row_values(
             not_opened.append(f"{where}.{name}")
             continue
         if column.index == "numbered":
-            # The sheets number the rows; a typed index or an index of values is a value.
+            # Where the row is (:func:`_in_places`); a typed index or an index of values is a value.
             continue
         if value is not None and not _fits(column, value):
             not_opened.append(f"{where}.{name}")
@@ -544,6 +547,31 @@ def _row_values(
         if cell is not None:
             cells[column.name] = cell
     return cells
+
+
+def _in_places(
+    table: SchemaTable,
+    index: SchemaColumn,
+    rows: Sequence[Any],
+    cells: list[dict[str, str | bool]],
+    not_opened: list[str],
+) -> list[dict[str, str | bool]]:
+    """*cells*, what the sheets hold of each of *rows*, a numbered *table*'s, at the numbers the
+    request gave them, the rows it left empty among them, as the pipeline may read a row's number.
+    One with a number no sheet gives it is named in *not_opened*, and so is the index where the
+    numbers are too far apart to be a sheet's, which then has the rows in the order held."""
+    held = [row.get(index.name) if isinstance(row, Mapping) else None for row in rows]
+    try:
+        places = numbered_places(index, held)
+    except RowGapsError:
+        not_opened.append(f"{table.name}.{index.name}")
+        return cells
+    not_opened.extend(
+        f"{table.name}[{place + 1}].{index.name}"
+        for number, place in enumerate(places, 1)
+        if place is not None and held[place] not in (None, numbered_value(index, number))
+    )
+    return [{} if place is None else cells[place] for place in places]
 
 
 def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSample, list[str]]:
@@ -579,6 +607,8 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
             read = _row_values(table, row, where, not_opened, cancelled=cancelled)
             if read is not None:
                 cells.append(read)
+        if table.index is not None and table.index.index == "numbered":
+            cells = _in_places(table, table.index, rows, cells, not_opened)
         values[table.name] = [dict(row) for row in preset_rows(table, cells, cancelled)]
     return HeldSample(values=values, previous=previous), not_opened
 

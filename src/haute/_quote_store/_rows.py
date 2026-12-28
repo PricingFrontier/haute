@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 
@@ -39,12 +39,15 @@ from haute._workbench_form import (
     kept_whole,
 )
 from haute._workbench_tables import (
+    MAX_NUMBERED_GAPS,
+    RowGapsError,
     WorkbenchTable,
+    check_row_gaps,
     holds_output,
-    index_number,
     index_order,
     index_values,
     input_tables,
+    numbered_places,
     numbered_value,
     output_tables,
     pipeline_tables,
@@ -83,25 +86,20 @@ ROW_KEY = "$row"
 #: Each input table's kept columns, by table name, each by its name and kind.
 KeptColumns = Mapping[str, Sequence[tuple[str, str]]]
 
-#: Bound empty-row expansion independently of the number of populated schedule rows.
-MAX_NUMBERED_GAPS = 10_000
-
 
 def row_key(value: Any) -> str:
     """A many-row table's stored index *value* as the text that names its row."""
     return value.isoformat() if isinstance(value, date) else str(value)
 
 
-def _check_numbered_gaps(table: SchemaTable, positions: Collection[int]) -> None:
-    """Refuse sparse business IDs before treating them as numbered grid positions."""
-    gaps = max(positions, default=0) - len(positions)
-    if gaps > MAX_NUMBERED_GAPS:
-        assert table.index is not None
-        raise QuoteStoreError(
-            f"{table.name}.{table.index.name} would create {gaps:,} empty rows in its numbered "
-            f"grid (limit {MAX_NUMBERED_GAPS:,}). Remove empty rows, use a Typed index, or "
-            "migrate the stored keys to consecutive row numbers."
-        )
+def _too_sparse(table: SchemaTable, index: SchemaColumn, gaps: int) -> QuoteStoreError:
+    """Why rows of a numbered *table* leaving *gaps* empty between them are neither read nor
+    written."""
+    return QuoteStoreError(
+        f"{table.name}.{index.name} would create {gaps:,} empty rows in its numbered "
+        f"grid (limit {MAX_NUMBERED_GAPS:,}). Remove empty rows, use a Typed index, or "
+        "migrate the stored keys to consecutive row numbers."
+    )
 
 
 def _carries_kept(row: Mapping[str, Any]) -> bool:
@@ -246,7 +244,10 @@ def input_rows(
             records = [part if isinstance(part, dict) else {}]
         sheet = numbers.get(table.name, [])
         if table.index is not None and table.index.index == "numbered":
-            _check_numbered_gaps(table, sheet)
+            try:
+                check_row_gaps(sheet)
+            except RowGapsError as exc:
+                raise _too_sparse(table, table.index, exc.gaps) from None
         written: Rows = []
         for place, record in enumerate(records):
             row: dict[str, Any] = {}
@@ -542,24 +543,19 @@ def cells(
 def sheet_rows(table: SchemaTable, held: Rows) -> tuple[list[dict[str, Any] | None], list[str]]:
     """The rows a many-row *table* of the store *held* in their places on the sheet, None for a
     gap, and each that has none, named: in the index's order (:func:`index_order`), a numbered
-    index's at their numbers and a row whose index is no number after them; and a row of an index
-    of values whose value is no longer allowed left out."""
+    index's at their numbers (:func:`numbered_places`); and a row of an index of values whose value
+    is no longer allowed left out."""
     index = table.index
     if index is None:
         raise ValueError(f"{table.name} has many rows and no index")
-    ordered = [held[place] for place in index_order(index, [row.get(index.name) for row in held])]
+    keys = [row.get(index.name) for row in held]
     if index.index == "numbered":
-        placed: dict[int, dict[str, Any]] = {}
-        after: list[dict[str, Any]] = []
-        for row in ordered:
-            number = _row_number(row.get(index.name))
-            if number is None or number in placed:
-                after.append(row)
-            else:
-                placed[number] = row
-        _check_numbered_gaps(table, placed.keys())
-        numbers = range(1, max(placed, default=0) + 1)
-        return [*(placed.get(number) for number in numbers), *after], []
+        try:
+            places = numbered_places(index, keys)
+        except RowGapsError as exc:
+            raise _too_sparse(table, index, exc.gaps) from None
+        return [None if place is None else held[place] for place in places], []
+    ordered = [held[place] for place in index_order(index, keys)]
     allowed = set(index_values(index)) if index.index == "values" else None
     listed: list[dict[str, Any] | None] = []
     dropped: list[str] = []
@@ -570,15 +566,6 @@ def sheet_rows(table: SchemaTable, held: Rows) -> tuple[list[dict[str, Any] | No
         else:
             listed.append(row)
     return listed, dropped
-
-
-def _row_number(value: Any) -> int | None:
-    """A numbered index's stored *value* as the row's number on the sheet, from 1, written as
-    Haute writes one; None for any other value, as one saved before the index was numbered
-    holds (``"01"`` or ``"Leeds"``), so a row stored as ``"1"`` keeps place 1 whatever else
-    reads as 1."""
-    number = index_number(value)
-    return number if number is not None and number >= 1 else None
 
 
 def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows]) -> Values:

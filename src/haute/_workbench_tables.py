@@ -573,6 +573,45 @@ def index_number(value: Any) -> int | None:
     return None
 
 
+#: How many empty rows a numbered table's rows may leave between them on its sheet: numbers further
+#: apart are a project's own keys, as a Typed index made Numbered holds, and no rows of a sheet.
+MAX_NUMBERED_GAPS = 10_000
+
+
+class RowGapsError(ValueError):
+    """Rows of a numbered table with more than :data:`MAX_NUMBERED_GAPS` empty rows, its *gaps*,
+    between them."""
+
+    def __init__(self, gaps: int) -> None:
+        super().__init__(f"{gaps:,} empty rows between a numbered table's rows")
+        self.gaps = gaps
+
+
+def check_row_gaps(numbers: Collection[int]) -> None:
+    """:class:`RowGapsError` where rows with these *numbers* leave more empty rows between them than
+    a sheet takes, however many they are themselves."""
+    gaps = max(numbers, default=0) - len(numbers)
+    if gaps > MAX_NUMBERED_GAPS:
+        raise RowGapsError(gaps)
+
+
+def numbered_places(column: SchemaColumn, values: Sequence[Any]) -> list[int | None]:
+    """A quote's rows as the sheet of a table numbered by *column* holds them, *values* being what
+    each has there: for each row of the sheet the place in *values* of the one numbered so, None
+    for one left empty; then each that has no number from 1, written as Haute writes one, or has
+    another row's, as one saved before the index was numbered can (``"01"`` or ``"Leeds"``)."""
+    placed: dict[int, int] = {}
+    after: list[int] = []
+    for place in index_order(column, values):
+        number = index_number(values[place])
+        if number is None or number < 1 or number in placed:
+            after.append(place)
+        else:
+            placed[number] = place
+    check_row_gaps(placed.keys())
+    return [*map(placed.get, range(1, max(placed, default=0) + 1)), *after]
+
+
 def key_collisions(table: SchemaTable) -> list[str]:
     """*table*'s index of values' allowed values that read as one value in its type, each
     group said with what to correct: a value giving a row cannot key it while another reads

@@ -1136,6 +1136,57 @@ def test_an_opened_test_quotes_rows_are_placed_by_their_values_compared_as_their
     ]
 
 
+def _numbered(type_: str) -> FormSpec:
+    items = {
+        "name": "items",
+        "rows": "many",
+        "inputs": [
+            {"name": "row_number", "type": type_, "index": "numbered"},
+            {"name": "sum", "type": "int"},
+        ],
+    }
+    return FormSpec.model_validate({**form(), "schema": {"tables": [items]}})
+
+
+@pytest.mark.parametrize("type_", ["int", "str"])
+def test_a_numbered_tables_rows_open_at_the_numbers_they_were_kept_with(type_: str) -> None:
+    """The row left empty between them is there again, so the test quote prices as it was kept,
+    whatever the pipeline makes of a row's number."""
+    items = _numbered(type_)
+    typed = {"items": [{"sum": "10"}, {}, {"sum": "30"}]}
+    kept = test_quotes.effective_request(items.model_copy(update={"sample": typed}))
+    first, third = (1, 3) if type_ == "int" else ("1", "3")
+    assert [row["row_number"] for row in kept["items"]] == [first, third]
+
+    sample, not_opened = test_quotes.opened_values(items, kept)
+
+    assert (sample.values["items"], not_opened) == (typed["items"], [])
+    opened = items.model_copy(update={"sample": sample.values})
+    assert test_quotes.effective_request(opened) == kept
+
+
+@pytest.mark.parametrize(
+    ("numbers", "sums", "not_opened"),
+    [
+        # Kept before the table was numbered: a key of the project's own, or no number at all.
+        (["7", "01"], ["", "", "", "", "", "", "10", "20"], ["items[2].row_number"]),
+        (["1000000000", "2"], ["10", "20"], ["items.row_number"]),
+        # Written by hand, with no number to put it back at.
+        ([None, "1"], ["20", "10"], []),
+    ],
+    ids=["no-number", "too-far-apart", "none-given"],
+)
+def test_a_number_no_sheet_gives_a_row_is_named_as_it_opens(
+    numbers: list[Any], sums: list[str], not_opened: list[str]
+) -> None:
+    rows = [{"row_number": number, "sum": 10 * at} for at, number in enumerate(numbers, 1)]
+
+    sample, named = test_quotes.opened_values(_numbered("str"), {"items": rows})
+
+    assert [row.get("sum", "") for row in sample.values["items"]] == sums
+    assert named == not_opened
+
+
 def test_an_opened_test_quotes_row_whose_value_is_no_longer_allowed_is_left_out_whole() -> None:
     request = {"cover": [{"code": 3, "amount": 300.0}, {"code": 2, "amount": 200.0}]}
 
