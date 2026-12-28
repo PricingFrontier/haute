@@ -23,6 +23,7 @@ The underwriter types the fee of an MTA or a cancellation. Your pipeline can go 
 - **Never cut the premium down for the days an MTA has left.** Haute does that. If the pipeline does it too, the charge is cut twice.
 - **Never put a fee in the premium.** Part of it would be refunded with the premium. A fee for making an MTA would also be missed, as Haute charges only what the MTA changes.
 - **Allow for a new field being empty.** On an MTA of a policy bound before you added a field, the field is null until the underwriter fills it in, and a tick box until it is ticked. A value you have since allowed in an index has no row until something is typed in it.
+- **Go on pricing what you hide.** A field you hide with a new condition is still given to your pipeline on an MTA of a policy that holds it, so an MTA with nothing typed on it charges nothing.
 - **Take a premium agreed with the insured as a percentage** on or off the one you work out, so that cover an MTA adds is charged for. If it is typed as an amount instead, the underwriter has to type the new amount for the full term on each MTA, or the MTA charges nothing.
 
 ## What Haute works out

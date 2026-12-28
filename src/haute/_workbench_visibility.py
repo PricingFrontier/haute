@@ -27,8 +27,9 @@ A quote leaves out what hides for what is typed, as a cover's limit does once th
 unticked. What hides only for what the entry is it holds as it did. An MTA is one by the whole of
 its ``transaction_details``, a project's columns among it, and by each detail the app sets: a
 field shown on a quote and not on an MTA, or at one day's rates and not another's, is still the
-policy's, priced and kept with it, so an MTA that changes nothing charges nothing. A quote is a
-draft or past it, and holds what it did as one.
+policy's, priced and kept with it. So is one that the policy's own sheets hide, as by a condition
+added since it was sold, which what an MTA holds is read by (:mod:`haute._workbench_versions`). A
+quote is a draft or past it, and holds what it did as one.
 
 The view applies the same rules in ``frontend/src/utils/sheetVisibility.ts``; both are
 held to the cases in ``frontend/src/utils/__tests__/fixtures/sheetVisibility.json``.

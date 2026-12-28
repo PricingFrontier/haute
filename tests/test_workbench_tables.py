@@ -39,7 +39,6 @@ from haute._workbench_tables import (
     WorkbenchTablesError,
     _filled,
     _typed,
-    as_typed,
     check_tables,
     holds_output,
     index_order,
@@ -60,6 +59,7 @@ from haute._workbench_tables import (
     request_schema,
     sample_quote,
     sheet_cell,
+    sheet_values,
     stored_quote,
     typed_index_problems,
     workbench_tables,
@@ -1405,9 +1405,9 @@ def test_the_sample_sends_every_row_an_index_of_values_gives_once_anything_else_
     assert quote_request(spec, {"coverage": [{"peril": "WD", "limit": "9"}]}) == {}
 
 
-def test_a_request_typed_again_is_what_its_sheets_would_send_of_it() -> None:
-    """Whatever it holds, to the last digit; but nothing they would hide, and its numbered rows
-    from 1."""
+def test_the_sheets_of_a_request_send_it_again() -> None:
+    """Whatever it holds, to the last digit; but nothing they hide, and its numbered rows from
+    1."""
     ticked = {"conditions": [{"table": "policy", "column": "bi_cover", "op": "ticked"}]}
     spec = form(
         {
@@ -1461,58 +1461,15 @@ def test_a_request_typed_again_is_what_its_sheets_would_send_of_it() -> None:
             {"line": 2, "item": "Crane", "value": 1234567.89},
         ],
     }
-    assert as_typed(spec, request) == request
+    assert quote_request(spec, sheet_values(spec, request)) == request
 
     changed = copy.deepcopy(request)
     changed["policy"]["bi_cover"] = False
     changed["equipment"] = [{**row, "line": row["line"] * 3} for row in changed["equipment"]]
-    assert as_typed(spec, changed) == {
+    assert quote_request(spec, sheet_values(spec, changed)) == {
         "policy": changed["policy"],
         "equipment": request["equipment"],
     }
-
-
-def _perils(*allowed: str) -> FormSpec:
-    """A form with a box on its policy, and a row with one for each peril *allowed*."""
-    peril = column(
-        "peril",
-        options=list(allowed),
-        index="values",
-        options_source={"file": "perils.csv", "column": "peril"},
-    )
-    return with_own_tables(
-        form(
-            {"name": "policy", "inputs": [column("port"), column("towed", "bool")]},
-            {
-                "name": "perils",
-                "rows": "many",
-                "inputs": [peril, column("limit", "float"), column("excluded", "bool")],
-            },
-        )
-    )
-
-
-def test_a_request_typed_again_has_no_row_it_had_none_of_and_unticks_no_box_it_is_told_not_to() -> (
-    None
-):
-    """One policy is held as it was sold: a value allowed since gives it no row."""
-    held = {
-        "policy": {"port": "Leith", "towed": None},
-        "perils": [{"peril": "Fire", "excluded": None}, {"peril": "Storm", "excluded": True}],
-    }
-    since = _perils("Fire", "Flood", "Storm")
-
-    assert as_typed(since, held) == {
-        "policy": {"port": "Leith", "towed": False},
-        "perils": [{"peril": "Fire", "excluded": False}, {"peril": "Storm", "excluded": True}],
-    }
-    empty = {("policy", "towed"), ("perils", "excluded")}
-    assert as_typed(since, held, empty) == {
-        "policy": {"port": "Leith"},
-        "perils": [{"peril": "Fire"}, {"peril": "Storm", "excluded": True}],
-    }
-    # Nor any where it had none at all, as the table is one the form gained since.
-    assert as_typed(since, {"policy": {"port": "Leith"}})["perils"] == []
 
 
 def test_a_value_in_a_column_the_sheets_hide_is_left_out_of_the_sample() -> None:
@@ -2045,6 +2002,26 @@ def test_workbench_tables_gathers_the_three_as_the_route_serves_them() -> None:
     assert gathered.tables == input_tables(spec)
     assert gathered.sample == {"policy_details": {"state": "NY"}}
     assert gathered.response_tables == output_tables(spec)
+
+
+def _perils(*allowed: str) -> FormSpec:
+    """A form with a box on its policy, and a row with one for each peril *allowed*."""
+    peril = column(
+        "peril",
+        options=list(allowed),
+        index="values",
+        options_source={"file": "perils.csv", "column": "peril"},
+    )
+    return with_own_tables(
+        form(
+            {"name": "policy", "inputs": [column("port"), column("towed", "bool")]},
+            {
+                "name": "perils",
+                "rows": "many",
+                "inputs": [peril, column("limit", "float"), column("excluded", "bool")],
+            },
+        )
+    )
 
 
 def test_the_canvas_reads_an_mta_made_in_preview_as_it_is_priced() -> None:

@@ -734,8 +734,9 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: Char
         ]
         for table in spec.data_schema.tables
     }
-    hidden = visibility(spec, spec.sample).hidden
-    return all(check.passed for check in quote_checks(spec, rows, hidden))
+    shown = visibility(spec, spec.sample)
+    checks = quote_checks(spec, rows, shown.hidden, shown.left_out)
+    return all(check.passed for check in checks)
 
 
 def quote_export(

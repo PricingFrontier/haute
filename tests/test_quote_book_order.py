@@ -22,6 +22,7 @@ from haute._quote_store import PricedOutputs, QuoteBook, QuoteNotReadyError, Sou
 from haute._workbench_change import Pricer, entry_of, price_entry
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import quote_request
+from haute._workbench_versions import entry_request
 from tests._store_servers import Target
 from tests._workbench_helpers import on_sheets, tables_form, with_details
 from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, column, make, op, sql, store
@@ -114,7 +115,7 @@ def _row(sheets: Sheets, table: str, **held: str) -> dict[str, Any]:
     return row
 
 
-def _set(table: str, held: dict[str, str], **typed: str) -> Edit:
+def _set(table: str, held: dict[str, str], **typed: str | bool) -> Edit:
     return lambda sheets: _row(sheets, table, **held).update(typed)
 
 
@@ -262,10 +263,11 @@ def waiting(monkeypatch: pytest.MonkeyPatch) -> None:
 def saved(book: QuoteBook, quote: Any, sheets: Sheets) -> Any:
     """*quote* priced and saved holding *sheets*, as the app does it."""
     written = book.written(quote, sheets, at=book.now(), actor=ANA)
-    request = quote_request(FORM, written)
+    previous = None
     if quote.kind != "quote":
-        request["haute_previous"] = book.previous(quote.reference, quote.option, written)
-    priced = price_entry(entry_of(FORM, request), Pricer(rated, str))
+        previous = book.previous(quote.reference, quote.option, written)
+    entry = entry_of(FORM, entry_request(FORM, written, previous))
+    priced = price_entry(entry, Pricer(rated, str))
     return book.save(
         quote.reference,
         quote.option,

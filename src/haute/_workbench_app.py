@@ -69,7 +69,6 @@ from haute._workbench_change import (
 )
 from haute._workbench_config import ENVIRONMENT_ENV, StoreEnvironment, store_environments
 from haute._workbench_form import (
-    PREVIOUS_KEY,
     FormSpec,
     form_revision,
     render_form,
@@ -86,6 +85,7 @@ from haute._workbench_nodes import tables_taken
 from haute._workbench_output import priced_document
 from haute._workbench_tables import priced_tables, quote_request, version_as_held
 from haute._workbench_transaction import RatesBasis
+from haute._workbench_versions import entry_request
 from haute.deploy._request_limits import (
     RequestBodyHeaderError,
     RequestBodyLimitError,
@@ -1123,15 +1123,14 @@ def create_app(
         pricer = Pricer(_in_time(price_one, PRICE_TIMEOUT_SECONDS), said, goes_by)
         request = typed_request(values)
 
-        def entry_from(request: Mapping[str, Any]) -> Entry:
-            changing = {} if previous is None else {PREVIOUS_KEY: previous}
-            return entry_of(form, {**request, **changing})
+        def entry_from(values: Mapping[str, Any]) -> Entry:
+            return entry_of(form, entry_request(form, values, previous))
 
         def at(rates: RatesBasis) -> Entry:
-            return entry_from(quote_request(form, on_rates(values, rates)))
+            return entry_from(on_rates(values, rates))
 
         try:
-            entry = await run_in_threadpool(entry_from, request)
+            entry = await run_in_threadpool(entry_from, values)
         except Exception as exc:
             raise answer_app_pricing_failure(
                 exc, operation="workbench_app_price"

@@ -58,7 +58,7 @@ from haute._workbench_charge import (
     summed,
 )
 from haute._workbench_checks import day_text, in_period, period_text
-from haute._workbench_differences import ChangedInput, changed_inputs, held_empty, untouched
+from haute._workbench_differences import ChangedInput, changed_inputs, without_blank_rows
 from haute._workbench_form import (
     CHANGE_NAMES,
     PREVIOUS_KEY,
@@ -78,7 +78,7 @@ from haute._workbench_form import (
     typed_on,
 )
 from haute._workbench_input import WorkbenchInputError, rating_date_problem, read_values
-from haute._workbench_tables import as_typed, holds_output, input_tables, unplaced_problem
+from haute._workbench_tables import holds_output, input_tables, unplaced_problem
 from haute._workbench_transaction import (
     CHARGE_NAMES,
     EFFECTIVE_RATES,
@@ -114,9 +114,7 @@ class Entry:
     form: FormSpec
     kind: TransactionType
     #: The request as the pipeline reads it: without what is typed of its charges and without
-    #: the version it changes, its ``transaction_details`` holding the day whose rates price it,
-    #: and on an MTA what nobody typed in as that version holds it
-    #: (:func:`haute._workbench_differences.untouched`).
+    #: the version it changes, its ``transaction_details`` holding the day whose rates price it.
     request: Mapping[str, Any]
     #: What is typed on the entry: its fee, the premium over what Haute works out, whether the
     #: term's fees are refunded, and why the premium is typed over.
@@ -191,10 +189,10 @@ class Entry:
 
 def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     """*request*, a quote of *form*'s with what is typed of its charges and, on an MTA or a
-    cancellation, the version it changes, read for its pricing: refused, naming the spot, when a
-    part Haute reads does not fit, when what it says it is and the version do not go together,
-    and when it names another day's rates than it is priced at. What the pipeline reads is left
-    for the Workbench Input to refuse."""
+    cancellation, the version it changes (:func:`haute._workbench_versions.entry_request`), read
+    for its pricing: refused, naming the spot, when a part Haute reads does not fit, when what it
+    says it is and the version do not go together, and when it names another day's rates than it is
+    priced at. What the pipeline reads is left for the Workbench Input to refuse."""
     details: Mapping[str, Any] = entry_details(request)
     # Anything that is none of the three is the Workbench Input's to refuse.
     kind = entry_type(details.get(TRANSACTION_TYPE)) or "quote"
@@ -217,8 +215,6 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
             **{n: v for n, v in sent.get(TRANSACTION_NAME, {}).items() if n not in ENTRY_NAMES},
             **{n: said[n] for n in ENTRY_NAMES if n in said},
         }
-    if version is not None and kind == "mta":
-        sent = untouched(form, version.inputs, sent)
     own = _typed_charge(form, kind, request)
     places = amount_places(form)
     if version is not None and kind == "cancellation":
@@ -277,7 +273,7 @@ def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> ChangedVer
         )
         raise WorkbenchInputError(f"{PREVIOUS_KEY}{spot}: {first['msg']}") from None
     # As they were given: the model holds a number a browser would round as its text.
-    version = version.model_copy(update={"inputs": given["inputs"]})
+    version = version.model_copy(update={"inputs": without_blank_rows(form, given["inputs"])})
     for name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME):
         held = version.inputs.get(name)
         if held is not None and not isinstance(held, Mapping):
@@ -410,9 +406,22 @@ class KnownPremiums:
 
     def _key(self, request: Mapping[str, Any]) -> str:
         read = {
-            name: part for name, part in request.items() if self._read is None or name in self._read
+            name: _filled(part)
+            for name, part in request.items()
+            if self._read is None or name in self._read
         }
+        read = {name: part for name, part in read.items() if part not in ({}, [])}
         return hashlib.sha256(canonical_json(to_json_safe(read)).encode("utf-8")).hexdigest()
+
+
+def _filled(part: Any) -> Any:
+    """*part*, a table of a request, without the columns its rows hold nothing in, which the
+    pipeline is given the same of whether a row names them or not."""
+    if isinstance(part, list):
+        return [_filled(row) for row in part]
+    if isinstance(part, Mapping):
+        return {name: value for name, value in part.items() if value is not None}
+    return part
 
 
 @dataclass(frozen=True, slots=True)
@@ -493,15 +502,6 @@ class _Term:
         self._entry, self._pricer = entry, pricer
         self._made = entry.version.versions
         self._policy = Versions(entry.form, [*(each.inputs for each in self._made), entry.request])
-        #: The boxes a version of the term holds nothing in, as each MTA of it did until one is
-        #: ticked: any other the policy holds nothing in on some day is one brought into view.
-        self._empty = frozenset(
-            (table, box)
-            for made in self._made
-            for table, rows in held_empty(entry.form, made.inputs).items()
-            for boxes in rows
-            for box in boxes
-        )
         #: The place of the last made, and the day each takes effect, by the place of its version.
         self._last = len(self._made)
         self._days = {
@@ -549,8 +549,7 @@ class _Term:
         except UnknownPolicyError as exc:
             unknown = FullTerm(failed=str(exc))
             return Change(unknown, unknown)
-        requests = (as_typed(entry.form, entry.over(side), self._empty) for side in sides)
-        return Change(*(self._pricer.full_term(request) for request in requests))
+        return Change(*(self._pricer.full_term(entry.over(side)) for side in sides))
 
 
 def filled_on(kind: TransactionType, document: Mapping[str, Any]) -> Mapping[str, Any]:

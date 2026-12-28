@@ -181,6 +181,7 @@ from haute._workbench_transaction import (
     TOTAL_CHARGED,
     TRANSACTION_NAME,
 )
+from haute._workbench_versions import entry_request
 from haute._workbench_visibility import visibility
 
 logger = get_logger(component="quote_store")
@@ -1115,13 +1116,12 @@ class QuoteBook:
     ) -> dict[str, Any]:
         """The request of a quote, *kind*, holding *written*: a change's with the version *source*
         names, an entry of *term*, as *connection* reads it."""
-        request = quote_request(self._form, written)
-        if kind != "quote":
-            assert source is not None
-            request[PREVIOUS_KEY] = self._version_held(
-                connection, kind, source, term, entry_details(request)
-            )
-        return request
+        if kind == "quote":
+            return entry_request(self._form, written, None)
+        assert source is not None
+        details = entry_details(quote_request(self._form, written))
+        previous = self._version_held(connection, kind, source, term, details)
+        return entry_request(self._form, written, previous)
 
     def _worked(
         self, kind: TransactionType, request: Mapping[str, Any], priced: Priced | None
@@ -2237,7 +2237,7 @@ class QuoteBook:
                 "it as it stands."
             )
         rows = self._rows(connection, quote.reference, quote.option)
-        held, dropped = cells(self._form, rows, self._schema.kept, whole=kind == "cancellation")
+        held, dropped = cells(self._form, rows, self._schema.kept, whole=True)
         _refuse_dropped(quote.label, kind, dropped)
         policy = version_inputs(self._form, rows) if kind == "mta" else None
         return _Made(kind, source, quote.term, _renews(quote), quote, held, policy)
@@ -3055,8 +3055,8 @@ class QuoteBook:
         """Each check the quote's stored *rows* fail, in the checks' order; the rules of an input
         the sheets hide for the quote's values are not checked."""
         values, _ = cells(self._form, rows, self._schema.kept)
-        hidden = visibility(self._form, values).hidden
-        checks = quote_checks(self._form, rows, hidden)
+        shown = visibility(self._form, values)
+        checks = quote_checks(self._form, rows, shown.hidden, shown.left_out)
         return [check for check in checks if not check.passed]
 
     def read_to_export(self, reference: str, option: int, *, release: str) -> OpenQuote:

@@ -291,7 +291,8 @@ def on_sheets(
     form: FormSpec, *shown: tuple[str, Sequence[str], Mapping[str, Any] | None]
 ) -> FormSpec:
     """*form*, whose sheet is blank, with a component on it for each of *shown*: the table it is
-    of, the columns of that it shows and the condition it shows on, None for always."""
+    of, the columns of that it shows and the condition it shows on, None for always, or its whole
+    ``show_when``."""
     spec = form.model_dump(mode="json", by_alias=True)
     many = {table["name"] for table in spec["schema"]["tables"] if table["rows"] == "many"}
     [section] = spec["pages"][0]["sections"]
@@ -303,7 +304,11 @@ def on_sheets(
             "type": "tableInput" if table in many else "collection",
             **{"x": 0, "y": at * 120, "w": 400, "h": 100},
             "fields": [{"table": table, "column": name} for name in columns],
-            "show_when": {"match": "all", "conditions": [] if condition is None else [condition]},
+            "show_when": (
+                condition
+                if condition is not None and "match" in condition
+                else {"match": "all", "conditions": [] if condition is None else [condition]}
+            ),
         }
         for at, (table, columns, condition) in enumerate(shown)
     ]

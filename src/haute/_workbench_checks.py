@@ -26,10 +26,10 @@ checked, as nobody can put it right there either, and none of a cancellation's o
 pipeline runs on one.
 
 The checks read the quote as the store holds it: each table's rows, its inputs and outputs
-together, typed as their columns. What it does not hold is read as the sheets show it, as on an MTA
-of a policy sold without it (:func:`_on_sheets`). The view makes the same checks on what the sheets
-hold in ``frontend/src/utils/quoteChecks.ts``; both are held to the cases in
-``frontend/src/utils/__tests__/fixtures/quoteChecks.json``.
+together, typed as their columns, but as its sheets show them (:func:`_on_sheets`): an MTA holds
+what its policy was sold with, which a release since may show otherwise or not at all. The view
+makes the same checks on what the sheets hold in ``frontend/src/utils/quoteChecks.ts``; both are
+held to the cases in ``frontend/src/utils/__tests__/fixtures/quoteChecks.json``.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ from haute._workbench_form import (
     from_inception,
     locked_inputs,
 )
-from haute._workbench_tables import allowed_values, empty_boxes, index_values
+from haute._workbench_tables import allowed_values, holds_typed, index_values
 from haute._workbench_transaction import (
     FEE_CHARGED,
     FULL_TERM_PREMIUM,
@@ -172,10 +172,12 @@ def quote_checks(
     form: FormSpec,
     rows: Mapping[str, Sequence[Mapping[str, Any]]],
     hidden: Collection[tuple[str, str]] = frozenset(),
+    left_out: Collection[tuple[str, str]] = frozenset(),
 ) -> list[Check]:
     """Every check of *form* on a quote's *rows* as the store holds them, by table name,
-    passed or not; *hidden* are the input columns the sheets hide for the quote's values
-    (``haute._workbench_visibility.visibility``), each a table's name and a column's."""
+    passed or not; *hidden* are the input columns the sheets hide for the quote's values, and
+    *left_out* those of them it leaves out (``haute._workbench_visibility.visibility``), each a
+    table's name and a column's."""
     details = entry_details(rows)
     entry = entry_type(details.get(TRANSACTION_TYPE)) or "quote"
     locked = locked_inputs(form.data_schema, entry)
@@ -184,7 +186,7 @@ def quote_checks(
     period = (inception, last)
     checks: list[Check] = []
     for table in form.data_schema.tables:
-        held = _on_sheets(table, rows.get(table.name, []))
+        held = _on_sheets(table, rows.get(table.name, []), left_out)
         # A one-row table is one row whether or not the store holds it yet.
         tested = held if table.rows == "many" else [held[0] if held else {}]
         # A many-row table's rows are named by its index; a one-row table has none.
@@ -229,17 +231,40 @@ def quote_checks(
     return checks
 
 
-def _on_sheets(table: SchemaTable, rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """A quote's *rows* of *table* as its sheets show them: with one for each value its index
-    allows, blank where the quote holds none, in the values' order, and each box holding nothing
-    in a row that holds something unticked, which is a value."""
+def _on_sheets(
+    table: SchemaTable,
+    rows: Sequence[Mapping[str, Any]],
+    left_out: Collection[tuple[str, str]],
+) -> list[Mapping[str, Any]]:
+    """A quote's *rows* of *table* as its sheets show them, which leave out *left_out*: with one for
+    each value its index allows, blank where the quote holds none, in the values' order. A box not
+    ticked is unticked, which is a value, in a row with something typed, and holds nothing in any
+    other; and one of a numbered table with nothing typed is no row, but for what it holds in the
+    store's columns outside the form."""
     held, index = list(rows), table.index
-    if index is not None and table.has_inputs:
+    if not table.has_inputs:
+        return held
+    if index is not None:
         by_value = {row.get(index.name): row for row in held}
         values = index_values(index)
         given = [by_value.get(value, {index.name: value}) for value in values]
         held = [*given, *(row for row in held if row.get(index.name) not in values)]
-    return [{**row, **dict.fromkeys(empty_boxes(table, row), False)} for row in held]
+    numbered = index is not None and index.index == "numbered"
+    of_form = {column.name for column in table.columns}
+    typing = [
+        column.name
+        for column in table.own_inputs
+        if column.index != "numbered" and (table.name, column.name) not in left_out
+    ]
+    boxes = [column.name for column in table.own_inputs if column.type == "bool"]
+    shown: list[Mapping[str, Any]] = []
+    for row in held:
+        typed = any(holds_typed(row.get(name)) for name in typing)
+        kept = any(value is not None for name, value in row.items() if name not in of_form)
+        if typed or kept or not numbered:
+            unticked = dict.fromkeys(boxes, False if typed else None)
+            shown.append({**row, **{n: value for n, value in unticked.items() if not row.get(n)}})
+    return shown
 
 
 def in_period(day: str | None, period: tuple[str | None, str | None]) -> bool:

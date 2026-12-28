@@ -1,0 +1,342 @@
+"""An MTA is its policy and what is typed on it (specs/workbench): so one with nothing typed holds
+what its policy was sold with and charges nothing, whatever the release it is made on shows, hides
+or no longer has of that; and one typed on changes that alone."""
+
+# The fixtures the files share are imported, and each test names those it takes.
+# ruff: noqa: F811
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from itertools import permutations
+from typing import Any
+
+import pytest
+
+import tests.test_quote_book_order as made_in
+from haute._workbench_form import FormSpec
+from haute._workbench_input import read_quote
+from haute._workbench_tables import pipeline_tables
+from tests._store_servers import Target
+from tests._workbench_helpers import on_sheets, tables_form
+from tests.test_quote_book import column, sql
+from tests.test_quote_book import store as store
+from tests.test_quote_book_changes import action
+from tests.test_quote_book_order import (
+    INCEPTION,
+    Edit,
+    Mta,
+    Sheets,
+    _nothing,
+    _opened,
+    _set,
+    at_quote,
+    bound,
+    charges,
+)
+
+LIMIT, COVER = column("limit", "float"), column("cover", "bool")
+ITEM, WORTH, HIRED = column("item"), column("worth", "float"), column("hired", "bool")
+CREWED, SPARE = column("crewed", "bool"), column("spare", "bool")
+#: A field shown while the policy's cover is ticked, and one while it and another box are.
+COVERED = {"table": "policy", "column": "cover", "op": "ticked"}
+BOTH = {"match": "all", "conditions": [COVERED, {**COVERED, "column": "crewed"}]}
+
+
+def _form(
+    policy: Sequence[Mapping[str, Any]],
+    gear: Sequence[Mapping[str, Any]] = (),
+    perils: Sequence[Mapping[str, Any]] = (),
+    deck: Sequence[Mapping[str, Any]] = (),
+    **shown: Mapping[str, Any],
+) -> FormSpec:
+    """A form of the columns of its tables, *policy* and *deck* of one row, all on its sheet, each
+    of *shown* while its condition holds."""
+    tables: list[dict[str, Any]] = [{"name": "policy", "rows": "one", "inputs": [*policy]}]
+    if gear:
+        line = column("line", "int", index="numbered")
+        tables.append({"name": "gear", "rows": "many", "inputs": [line, *gear]})
+    if perils:
+        source = {"file": "perils.csv", "column": "peril"}
+        peril = column("peril", options=["Fire", "Storm"], index="values", options_source=source)
+        tables.append({"name": "perils", "rows": "many", "inputs": [peril, *perils]})
+    if deck:
+        tables.append({"name": "deck", "rows": "one", "inputs": [*deck]})
+    fields = [
+        (table["name"], [each["name"]], shown.get(each["name"]))
+        for table in tables
+        for each in table["inputs"]
+        if each.get("index") != "numbered"
+    ]
+    return on_sheets(tables_form(tables), *fields)
+
+
+@pytest.fixture
+def priced_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every row priced for being there, and every value on it, a box that holds nothing, one
+    unticked and one ticked each at its own: all as the pipeline is given them, and dearer by what
+    the policy's limit is."""
+
+    def rated(request: Mapping[str, Any]) -> dict[str, Any]:
+        tables = [t for t in pipeline_tables(made_in.FORM) if t.name != "transaction_details"]
+        given = {name: part for name, part in request.items() if name != "transaction_details"}
+        frames = read_quote(tables, given)
+        premium, limit = 1_000.0, 0.0
+        for table in tables:
+            if table.name == "quote_details":
+                continue
+            for row in frames[table.port].to_dicts():
+                premium += 50.0
+                for name, value in row.items():
+                    if value is None or isinstance(value, bool):
+                        premium += {None: 100.0, False: 200.0, True: 300.0}[value]
+                    elif name == "limit":
+                        limit = value
+                    elif name not in ("quote_reference", "quote_option", "line", "peril"):
+                        premium += value * 3 if isinstance(value, float) else 7.0
+        amounts = {"full_term_premium": round(premium * (1 + limit / 100), 2), "fee": 0.0}
+        return {"transaction_details": amounts}
+
+    monkeypatch.setattr(made_in, "rated", rated)
+
+
+class Sold:
+    """A policy sold on one form, and changed on the one a release since has."""
+
+    def __init__(
+        self, store: Target, monkeypatch: pytest.MonkeyPatch, form: FormSpec, typed: Sheets
+    ) -> None:
+        self._store, self._monkeypatch = store, monkeypatch
+        monkeypatch.setattr(made_in, "FORM", form)
+        details = {"quote_details": made_in.POLICY["quote_details"]}
+        monkeypatch.setattr(made_in, "POLICY", {**details, **typed})
+        store.make(form)
+        with _opened(store) as book:
+            self.stands = bound(book)
+
+    def released(self, form: FormSpec) -> None:
+        self._store.make(form, base=made_in.FORM)
+        self._monkeypatch.setattr(made_in, "FORM", form)
+
+    def changed(self, *mtas: Mta) -> None:
+        """Each of *mtas* made and actioned in that order, each saved again as it opens."""
+        with _opened(self._store) as book:
+            for mta in mtas:
+                quote = at_quote(book, self.stands, mta)
+                again = {k: [dict(row) for row in rows] for k, rows in _values(book, quote).items()}
+                self.stands = action(book, made_in.saved(book, quote, again))
+
+    def held(self, option: int, reference: str = "A-1") -> dict[str, list[tuple[Any, ...]]]:
+        """Every value the store holds of *option*, its kept columns' among them, by table."""
+        tables = [
+            table.name
+            for table in made_in.FORM.data_schema.tables
+            if table.name not in ("quote_details", "transaction_details")
+        ]
+        of = f"WHERE quote_reference = '{reference}' AND quote_option = {option}"
+        return {
+            name: [row[2:] for row in sql(self._store, f"SELECT * FROM {name} {of}")]
+            for name in tables
+        }
+
+    @property
+    def charged(self) -> list[float]:
+        return charges(self._store)
+
+    @property
+    def premiums(self) -> list[tuple[float | None, float | None]]:
+        """The full-term premiums the panel of the last MTA made shows, in the order of their
+        dates: before and after the policy and each MTA of it."""
+        with _opened(self._store) as book:
+            charge = book.read(self.stands.reference, self.stands.option).charge
+        assert charge is not None
+        return [(line.before, line.after) for line in charge.by_date]
+
+
+def _tables(form: FormSpec) -> list[Any]:
+    return form.data_schema.tables
+
+
+def _values(book: Any, quote: Any) -> Sheets:
+    held: Sheets = book.read(quote.reference, quote.option).values
+    return held
+
+
+Seller = Callable[[FormSpec, Sheets], Sold]
+
+
+@pytest.fixture
+def sold(store: Target, monkeypatch: pytest.MonkeyPatch, priced_apart: None) -> Seller:
+    return lambda form, typed: Sold(store, monkeypatch, form, typed)
+
+
+FIVE = [{"limit": "5"}]
+GEAR = [{"item": "Winch"}, {"item": "Pump"}, {"item": "Saw", "hired": True}]
+PERILS = [{"peril": "Fire", "worth": "5"}, {"peril": "Storm", "hired": True}]
+#: What a policy was sold with, and the form of a release since: by what that did to it.
+SINCE: dict[str, tuple[FormSpec, Sheets, FormSpec]] = {
+    "nothing": (_form([LIMIT, COVER]), {"policy": FIVE}, _form([LIMIT, COVER])),
+    "the only field typed beside a box is gone": (
+        _form([LIMIT, COVER]),
+        {"policy": FIVE},
+        _form([COVER]),
+    ),
+    "the only field typed on a line is gone": (
+        _form([LIMIT], [ITEM, HIRED]),
+        {"policy": FIVE, "gear": GEAR},
+        _form([LIMIT], [HIRED]),
+    ),
+    "the only field typed on one line of three is gone": (
+        _form([LIMIT], [ITEM, WORTH]),
+        {"policy": FIVE, "gear": [{"item": "Winch"}, {"worth": "9"}, {"item": "Pump"}]},
+        _form([LIMIT], [ITEM]),
+    ),
+    "the only field typed on a value's row is gone": (
+        _form([LIMIT], perils=[WORTH, HIRED]),
+        {"policy": FIVE, "perils": PERILS},
+        _form([LIMIT], perils=[HIRED]),
+    ),
+    "a field typed is hidden": (
+        _form([LIMIT, COVER, WORTH]),
+        {"policy": [{"limit": "5", "worth": "7"}]},
+        _form([LIMIT, COVER, WORTH], worth=COVERED),
+    ),
+    "a box ticked and one unticked are hidden": (
+        _form([LIMIT, COVER, HIRED, column("laid_up", "bool")]),
+        {"policy": [{"limit": "5", "hired": True}]},
+        _form([LIMIT, COVER, HIRED, column("laid_up", "bool")], hired=COVERED, laid_up=COVERED),
+    ),
+    "the fields of some lines are hidden and gone": (
+        _form([LIMIT, COVER], [ITEM, WORTH, HIRED]),
+        {
+            "policy": FIVE,
+            "gear": [{"item": "Winch"}, {"worth": "9"}, {"item": "Saw", "worth": "2"}],
+        },
+        _form([LIMIT, COVER], [ITEM, HIRED], item=COVERED),
+    ),
+    "fields hidden are shown": (
+        _form([LIMIT, COVER, HIRED], [ITEM, WORTH, SPARE], hired=COVERED, spare=COVERED),
+        {"policy": FIVE, "gear": [{"item": "Winch"}, {"worth": "9"}]},
+        _form([LIMIT, COVER, HIRED], [ITEM, WORTH, SPARE]),
+    ),
+}
+
+
+@pytest.mark.parametrize("since", SINCE)
+def test_an_mta_with_nothing_typed_is_its_policy_whatever_the_form_shows_of_it_since(
+    sold: Seller, since: str
+) -> None:
+    before, typed, after = SINCE[since]
+    policy = sold(before, typed)
+    as_sold = policy.held(1)
+    policy.released(after)
+    kept = policy.held(1)
+    assert [len(rows) for rows in kept.values()] == [len(rows) for rows in as_sold.values()]
+
+    # In the order of their dates, and one dated before them both.
+    policy.changed(*(Mta(day, _nothing) for day in ("2027-06-01", "2027-09-01", "2027-03-01")))
+
+    assert policy.charged[1:] == [0.0, 0.0, 0.0]
+    assert [policy.held(option) for option in (2, 3, 4)] == [kept] * 3
+    # The quote's own is what it was sold at, before the release that shows it otherwise.
+    [_, *changes] = policy.premiums
+    [(before, after)] = set(changes)
+    assert before == after is not None
+
+
+def _off(at: int) -> Edit:
+    return lambda sheets: sheets["gear"].__delitem__(at)
+
+
+def _above(at: int) -> Edit:
+    return lambda sheets: sheets["gear"].insert(at, {"hired": True})
+
+
+def _ticked(at: int, hired: bool) -> Edit:
+    return lambda sheets: sheets["gear"][at].update(hired=hired)
+
+
+@pytest.mark.parametrize(
+    ("edit", "lines", "dearer"),
+    [
+        (_ticked(0, True), [("Winch", True), ("Pump", False), ("Saw", True)], 100),
+        # Nothing shows on it now that did, so it is no row, as on a quote.
+        (_ticked(2, False), [("Winch", False), ("Pump", False), ("Saw", None)], -350),
+        (_off(0), [("Pump", False), ("Saw", True)], -250),
+        (_off(1), [("Winch", False), ("Saw", True)], -250),
+        (_above(0), [(None, True), ("Winch", False), ("Pump", False), ("Saw", True)], 350),
+        (_above(2), [("Winch", False), ("Pump", False), (None, True), ("Saw", True)], 350),
+    ],
+    ids=[
+        "a box ticked",
+        "the only box ticked of a line unticked",
+        "the first line off",
+        "one between two off",
+        "a line above the first",
+        "a line between two",
+    ],
+)
+def test_a_line_that_shows_an_unticked_box_alone_is_changed_and_moves_as_any_other(
+    sold: Seller, edit: Edit, lines: list[tuple[str | None, bool | None]], dearer: int
+) -> None:
+    """The items, which a release since has taken off the form, stay on the lines they are of."""
+    before, typed, after = SINCE["the only field typed on a line is gone"]
+    policy = sold(before, typed)
+    policy.released(after)
+
+    policy.changed(Mta(INCEPTION.isoformat(), edit))
+
+    held = policy.held(2)["gear"]
+    assert [(line, item, None if hired is None else bool(hired)) for line, item, hired in held] == [
+        (at, item, hired) for at, (item, hired) in enumerate(lines, 1)
+    ]
+    # At 50 for a line, 200 for a box unticked and 300 for one ticked, a twentieth dearer.
+    assert policy.charged[1:] == [round(dearer * 1.05, 2)]
+
+
+#: Two MTAs, what each types showing or making more only together: the form, and what each types.
+TOGETHER: dict[str, tuple[FormSpec, Edit, Edit]] = {
+    "a box that shows once both have ticked theirs": (
+        _form([LIMIT, COVER, CREWED, HIRED], hired=BOTH),
+        _set("policy", {}, cover=True),
+        _set("policy", {}, crewed=True),
+    ),
+    "a box of each line that does": (
+        _form([LIMIT, COVER, CREWED], [ITEM, HIRED], hired=BOTH),
+        _set("policy", {}, cover=True),
+        _set("policy", {}, crewed=True),
+    ),
+    "a box that shows once either has": (
+        _form([LIMIT, COVER, CREWED, HIRED], hired={**BOTH, "match": "any"}),
+        _set("policy", {}, cover=True),
+        _set("policy", {}, crewed=True),
+    ),
+    "a table nothing was typed in": (
+        _form([LIMIT], deck=[ITEM, COVER, HIRED]),
+        lambda sheets: sheets.setdefault("deck", [{}])[0].update(item="Timber"),
+        lambda sheets: sheets.setdefault("deck", [{}])[0].update(hired=True),
+    ),
+}
+
+
+@pytest.mark.parametrize("what", TOGETHER)
+def test_two_mtas_leave_one_policy_and_charge_the_same_whichever_is_made_first(
+    sold: Seller, store: Target, what: str
+) -> None:
+    form, first, second = TOGETHER[what]
+    gear = {"gear": [{"item": "Winch"}]} if "gear" in {t.name for t in _tables(form)} else {}
+    policy = sold(form, {"policy": FIVE, **gear})
+    mtas = Mta("2027-03-01", first), Mta("2027-09-01", second)
+
+    came_to = []
+    for at, order in enumerate(permutations(mtas), 1):
+        reference = f"A-{at}"
+        if at > 1:
+            with _opened(store) as book:
+                policy.stands = bound(book, reference)
+        policy.changed(*order)
+        total = round(sum(charges(store, reference)), 2)
+        came_to.append((policy.held(3, reference), policy.premiums, total))
+
+    in_date_order, backdated = came_to
+    assert backdated == in_date_order

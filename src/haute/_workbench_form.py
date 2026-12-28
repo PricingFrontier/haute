@@ -1891,6 +1891,13 @@ def cancels(rows: Mapping[str, Any]) -> bool:
     return entry_type(entry_details(rows).get(TRANSACTION_TYPE)) == "cancellation"
 
 
+def changes_policy(rows: Mapping[str, Any]) -> bool:
+    """Whether a quote's *rows*, by table name, as its sheets, the store or a request holds them,
+    are those of an MTA or a cancellation, whose sheets say which boxes are unticked, as the
+    version of the policy it changes can hold nothing in one."""
+    return (entry_type(entry_details(rows).get(TRANSACTION_TYPE)) or "quote") != "quote"
+
+
 def details_rules(name: str, reference: str) -> frozenset[str]:
     """Which of ``DETAILS_TYPED`` the column *name* of Haute's own two tables takes: none for one
     the app sets, those :data:`CHANGE_DETAILS` names for one saying what a change is, a range,

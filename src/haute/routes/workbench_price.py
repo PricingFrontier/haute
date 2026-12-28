@@ -72,6 +72,7 @@ from haute._workbench_tables import (
     workbench_tables,
 )
 from haute._workbench_transaction import RatesBasis
+from haute._workbench_versions import sample_request
 from haute.errors import (
     ConfigError,
     ContractMismatchError,
@@ -275,17 +276,17 @@ def _in_worker(
 # ── The route ─────────────────────────────────────────────────────────────
 
 
-def _entry(form: FormSpec, sample: Mapping[str, Any]) -> Entry:
-    """*sample*, the request *form*'s sample makes, as the entry it is."""
-    if not sample:
+def _entry(form: FormSpec) -> Entry:
+    """*form*'s sample as the entry it is."""
+    request = sample_request(form)
+    if not request:
         raise UnprocessableError("Type the quote first")
-    return entry_of(form, with_stand_in(input_tables(form), sample))
+    return entry_of(form, with_stand_in(input_tables(form), request))
 
 
 def _entry_on(form: FormSpec, rates: RatesBasis) -> Entry:
-    """*form*'s sample, an MTA, as the entry its sheets send with *rates* chosen on them."""
-    chosen = form.model_copy(update={"sample": on_rates(form.sample, rates)})
-    return _entry(chosen, previewed_quote(chosen))
+    """*form*'s sample, an MTA, as the entry it is with *rates* chosen on its sheets."""
+    return _entry(form.model_copy(update={"sample": on_rates(form.sample, rates)}))
 
 
 def _output_id(graph: PipelineGraph) -> str | None:
@@ -376,7 +377,7 @@ async def price_sample(
     charged with no pipeline run, whatever state the one open is in."""
     form = with_own_tables(body.form)
     sample = await run_in_threadpool(previewed_quote, form)
-    entry = await run_in_threadpool(_entry, form, sample)
+    entry = await run_in_threadpool(_entry, form)
 
     async def answered(priced: Priced, other: OtherRates | None) -> WorkbenchPriceResponse:
         worked = await run_in_threadpool(work_out, entry, priced, other)

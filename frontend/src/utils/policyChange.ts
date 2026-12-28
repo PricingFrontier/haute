@@ -22,7 +22,7 @@ import {
   type TransactionType,
 } from "./quoteIdentity"
 import { keptWhole } from "./entryTyping"
-import { rowFilled, startingValue, withPresetRows } from "./sheetValues"
+import { rowFilled, startingValue, withPresetRows, type RowsByTable } from "./sheetValues"
 import { columnKey, sameVisibility, sheetVisibility } from "./sheetVisibility"
 import { isChargeColumn, isHauteColumn, isTransaction } from "./transactionDetails"
 import { withTyped, type SampleRow, type SampleValue } from "./workbenchForm"
@@ -146,19 +146,42 @@ export function withoutPolicyChange(form: FormSpec): FormSpec {
 const withoutCells = (name: string, row: SampleRow, leftOut: ReadonlySet<string>): SampleRow =>
   Object.fromEntries(Object.entries(row).filter(([column]) => keptWhole({ name }, { name: column }) || !leftOut.has(columnKey(name, column))))
 
+/** `sample` with the rows of each input table that holds the policy as `made` of them, in its place. */
+const withRows = (form: FormSpec, sample: RowsByTable, made: (table: SchemaTable, rows: readonly SampleRow[]) => SampleRow[]): FormSpec["sample"] =>
+  Object.fromEntries(
+    Object.entries(sample).map(([name, rows]) => {
+      const table = form.schema.tables.find((each) => each.name === name)
+      return [name, table === undefined || isTransaction(table) || !hasInputs(table) ? [...rows] : made(table, rows)]
+    }),
+  )
+
+/**
+ * `rows` of `table`, each as `cells` has it, on the sheets of a change of `form`'s sample, which leaves out
+ * `leftOut`: with each of its unticked boxes a cell of its own (`cells` in
+ * `src/haute/_quote_store/_rows.py`), as one with none is a box the version it changes holds nothing in.
+ */
+function withBoxes(form: FormSpec, table: SchemaTable, rows: readonly SampleRow[], leftOut: ReadonlySet<string>, cells: (row: SampleRow) => SampleRow): SampleRow[] {
+  // The app sets these itself, and Preview's sample holds none of them.
+  const managed = managedDetails(referenceName(form))
+  const boxes = Object.fromEntries(
+    table.inputs.filter((column) => column.type === "bool" && (keptWhole(table, column) ? !managed.has(column.name) : !leftOut.has(columnKey(table.name, column.name)))).map((column) => [column.name, false]),
+  )
+  return rows.map(cells).map((row) => (rowFilled(table, row) ? { ...boxes, ...row } : row))
+}
+
 /**
  * `sample`, made of `form`'s as an MTA of it, holding what the version it changes does: nothing in
  * a cell that version left out, such as the default on a sheet it hid, as the policy holds none
  * of it and an MTA showing it would be charged for it with nothing typed. One the MTA leaves out
  * too holds what it did on the sheets, for when it shows, where that changes nothing that shows:
  * all of them if together they change nothing, else each in turn that does not
- * (`with_hidden_defaults`).
+ * (`with_hidden_defaults`). Each box the version holds unticked is a cell of its own (`withBoxes`).
  */
 function asStarted(form: FormSpec, sample: FormSpec["sample"]): FormSpec["sample"] {
   const { leftOut } = sheetVisibility(form, form.sample)
   const holding = (kept: readonly string[]): FormSpec["sample"] => {
     const gone = new Set([...leftOut].filter((key) => !kept.includes(key)))
-    return Object.fromEntries(Object.entries(sample).map(([name, rows]) => [name, name === TRANSACTION_NAME ? rows : rows.map((row) => withoutCells(name, row, gone))]))
+    return withRows(form, sample, (table, rows) => withBoxes(form, table, rows, leftOut, (row) => withoutCells(table.name, row, gone)))
   }
   const shown = sheetVisibility(form, holding([]))
   const changesNothing = (kept: readonly string[]): boolean => sameVisibility(sheetVisibility(form, holding(kept)), shown)
@@ -171,24 +194,9 @@ function asStarted(form: FormSpec, sample: FormSpec["sample"]): FormSpec["sample
  * `sample`, made of `form`'s as a cancellation of it, each input but its own of
  * `transaction_details` as the version it cancels holds it (`cells` with `whole`): every row
  * priced of it, those an index of values gives among them, without what that version
- * leaves out, and with each of its unticked boxes a cell of its own, as a
- * cancellation's one left out holds nothing.
+ * leaves out, and with each of its unticked boxes a cell of its own (`withBoxes`).
  */
 function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["sample"] {
   const { leftOut } = sheetVisibility(form, form.sample)
-  // The app sets these itself, and Preview's sample holds none of them.
-  const managed = managedDetails(referenceName(form))
-  const priced = withPresetRows(form.schema, sample, false)
-  const held: FormSpec["sample"] = { ...sample }
-  for (const table of form.schema.tables) {
-    const rows = priced[table.name]
-    if (rows === undefined || !hasInputs(table) || isTransaction(table)) continue
-    const inputs = table.inputs.filter((column) => (keptWhole(table, column) ? !managed.has(column.name) : !leftOut.has(columnKey(table.name, column.name))))
-    const boxes = Object.fromEntries(inputs.filter((column) => column.type === "bool").map((column) => [column.name, false]))
-    held[table.name] = rows.map((row) => {
-      const cells = withoutCells(table.name, row, leftOut)
-      return rowFilled(table, cells) ? { ...boxes, ...cells } : cells
-    })
-  }
-  return held
+  return withRows(form, withPresetRows(form.schema, sample, false), (table, rows) => withBoxes(form, table, rows, leftOut, (row) => withoutCells(table.name, row, leftOut)))
 }

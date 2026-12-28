@@ -72,8 +72,12 @@ describe("withPolicyChange", () => {
     const over = { ...version, sample: { ...version.sample, transaction_details: [{ premium_override: "10", refund_fees: true }] } }
     expect(withPolicyChange(over, priced, "mta", on("2026-09-01")).sample.transaction_details).toEqual([{ transaction_type: "mta", effective_date: "2026-09-01", rates_basis: "Inception" }])
     expect(withPolicyChange(over, priced, "cancellation", on("2026-09-01")).sample.transaction_details).toEqual([{ transaction_type: "cancellation", effective_date: "2026-09-01" }])
-    // An MTA is typed, so its cells stay as they are, the hidden among them.
-    expect(withPolicyChange(version, priced, "mta", on("2026-09-01")).sample).toMatchObject({ policy: version.sample.policy, items: version.sample.items })
+    // An MTA is typed, so its cells stay as they are, the hidden among them, and each box its version holds unticked is said to be.
+    expect(withPolicyChange(version, priced, "mta", on("2026-09-01")).sample).toMatchObject({
+      policy: [{ state: "NY", excess: "500", alarm: false }],
+      extensions: [{ extension: "Keys", chosen: true }],
+      items: [{ value: "10", alarmed: false }, {}, { value: "30", alarmed: true }],
+    })
   })
 
   describe("of a version whose sheets hide its excess", () => {

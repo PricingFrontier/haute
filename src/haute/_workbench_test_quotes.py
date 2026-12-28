@@ -53,6 +53,7 @@ from haute._workbench_form import (
     SchemaColumn,
     SchemaTable,
     cancels,
+    changes_policy,
     identity_names,
 )
 from haute._workbench_input import WorkbenchInputError, with_stand_in
@@ -64,11 +65,11 @@ from haute._workbench_tables import (
     numbered_places,
     numbered_value,
     preset_rows,
-    previewed_quote,
     priced_tables,
     sheet_cell,
 )
 from haute._workbench_transaction import TRANSACTION_NAME, WORKED_OUT
+from haute._workbench_versions import sample_request
 
 if TYPE_CHECKING:
     from haute._workbench_app import ResolvedRelease
@@ -314,10 +315,10 @@ def too_large(request: Mapping[str, Any]) -> str | None:
 
 
 def effective_request(form: FormSpec) -> dict[str, Any]:
-    """The request Preview prices for the form's sample: the request its values build, with
-    the version it changes when it is an MTA or a cancellation, under the stand-in identity;
-    empty when nothing is typed."""
-    request = previewed_quote(form)
+    """The request Preview prices for the form's sample
+    (:func:`haute._workbench_versions.sample_request`), under the stand-in identity; empty when
+    nothing is typed."""
+    request = sample_request(form)
     return with_stand_in(input_tables(form), request) if request else {}
 
 
@@ -515,12 +516,12 @@ def _fits(column: SchemaColumn, value: Any) -> bool:
 
 
 def _row_values(
-    table: SchemaTable, row: Any, where: str, not_opened: list[str], *, cancelled: bool
+    table: SchemaTable, row: Any, where: str, not_opened: list[str], *, whole: bool
 ) -> dict[str, str | bool] | None:
     """*row* as the sheets hold its values, each it cannot place named in *not_opened*, none
     when it is no row; None, the row named whole, when its index of values' value is no
-    longer allowed, since its other values would land on another value's row. A quote
-    *cancelled* says which of its boxes are unticked."""
+    longer allowed, since its other values would land on another value's row. With *whole*, as a
+    change's do, its cells say which boxes are unticked."""
     columns = {column.name: column for column in table.inputs}
     cells: dict[str, str | bool] = {}
     if not isinstance(row, Mapping):
@@ -543,7 +544,7 @@ def _row_values(
         if value is not None and not _fits(column, value):
             not_opened.append(f"{where}.{name}")
             continue
-        cell = False if cancelled and value is False else sheet_cell(column, value)
+        cell = sheet_cell(column, value, whole=whole)
         if cell is not None:
             cells[column.name] = cell
     return cells
@@ -582,7 +583,7 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
     values: dict[str, list[dict[str, str | bool]]] = {}
     not_opened: list[str] = []
     previous: PreviousVersion | None = None
-    cancelled = cancels(request)
+    cancelled, whole = cancels(request), changes_policy(request)
     for name, held in request.items():
         if name == PREVIOUS_KEY:
             try:
@@ -604,7 +605,7 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
         cells = []
         for place, row in enumerate(rows, 1):
             where = name if table.rows == "one" else f"{name}[{place}]"
-            read = _row_values(table, row, where, not_opened, cancelled=cancelled)
+            read = _row_values(table, row, where, not_opened, whole=whole)
             if read is not None:
                 cells.append(read)
         if table.index is not None and table.index.index == "numbered":

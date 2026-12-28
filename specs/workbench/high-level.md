@@ -2242,7 +2242,7 @@ Out of scope:
   value its table's index no longer allows, naming the row, which the change would read as
   taken off, wherever the pipeline runs on the sample and as a test quote is saved from it; a
   value allowed since gives a cancellation no row, as its version has none, and is a row of an
-  MTA once something is typed in it (*What nobody typed on an MTA*, below). An
+  MTA once something is typed in it (*An MTA is its policy and what is typed on it*, below). An
   Export in Preview is of the
   sample as it was priced, the version it changes included: one of another is refused as
   another sample is. A browser cannot hold a whole number past 2^53, so
@@ -3409,7 +3409,8 @@ Out of scope:
     whole of its `transaction_details`, the project's own columns among them, and by the
     details the app sets, its stage and its option among them. So what an MTA hides by a
     condition on any of those, or against one, the policy has still, and an MTA with nothing
-    typed on it is priced on all its version was, at either of its rates. A quote is a draft
+    typed on it is priced on all its version was, at either of its rates. The same goes for what
+    the policy's own sheets hide, as by a condition added since it was sold. A quote is a draft
     or past it: what it hides only for a stage past draft it holds as it did as one. A
     project's own column of `transaction_details` is left out however it hides, being the one
     entry's. A cancellation leaves out nothing else, holding every other input as the version
@@ -3772,7 +3773,7 @@ Out of scope:
     item_number; item_number 3 is given twice; item_number 7 is on no row priced." Values
     compare as the index's type holds them, the answer's cast to it as every column is. A
     request can hold no row for a value its table's index allows, as an MTA's holds none for one
-    allowed since its policy was bound (*What nobody typed on an MTA*, below), so a pipeline
+    allowed since its policy was bound (*An MTA is its policy and what is typed on it*, below), so a pipeline
     answers the rows it is given, not every value allowed. A row of the request the answer gives no row has
     its outputs empty, as a row typed after the price is, and an answer row holding no
     output value (each null, or a number that is not finite, which the store keeps empty)
@@ -3994,10 +3995,11 @@ Out of scope:
   when, in a one-row table, the table's one row passes it, and in a many-row table, every
   row does, a table without rows passing, a failing check naming its rows by their index;
   text of spaces alone is empty, zero and false are values and null is not (an
-  unticked box in a filled row is false; a True/false output left unfilled is null). What an
-  MTA holds as nobody having typed in it (*What nobody typed on an MTA*, below) is checked as its
-  sheets show it: a box as unticked, and a value allowed since the policy was bound as a row left
-  blank, so a field Required in it fails. An
+  unticked box in a filled row is false; a True/false output left unfilled is null). An MTA
+  holds what its policy does of what nobody typed on it (*An MTA is its policy and what is typed on
+  it*, below), which is checked as its sheets show it: a box the policy holds nothing in as unticked;
+  a value allowed since it was bound as a row left blank, so a field Required in it fails; and a row
+  of a Numbered table on which nothing typed shows any more as no row, so it is asked for nothing. An
   empty value passes a range and allowed values, which are Required's to ask for. A
   range is a number column's rule, and the schema view takes one away when a column
   stops being a number, but a form written by hand can give one to a Text or a Date
@@ -4105,32 +4107,42 @@ Out of scope:
   as a condition on `transaction_type` can, is stored as the version holds it. One
   the version holds nothing in holds nothing: no default is filled in, a value its table's
   index allows since gives it no row, and a tick box is
-  unticked only where the version's is, which a cancellation's cells say with `false`, where
-  any other entry's leave an unticked box out. An MTA is typed, so it leaves out what its
-  sheets hide for what is typed of the policy, such as the limit of a cover unticked on it, as
+  unticked only where the version's is, which the cells of a change say with `false`, an MTA's
+  too, where a quote's leave an unticked box out. An MTA is typed, so it leaves out what its
+  sheets hide for what is typed on it, such as the limit of a cover unticked on it, as
   any quote does. What they hide only for what the MTA is it holds (Shown when, above): left out,
   that would be charged for as if it had been taken off the policy. A field typed in while it
   showed, at one of the MTA's rates say, and hidden at the other stays priced and is listed among
   what the MTA changed, as nothing typed of the policy says it no longer applies.
 
-  *What nobody typed on an MTA.* The sheets send two things with nothing typed in them: a tick box
-  left unticked, which is `false` in any row holding something, and the blank row of each value a
-  table's index allows. The policy can hold neither: a box its sheets hid, or one the form has
-  gained since it was bound, is null on it, and a value allowed since has no row. An MTA then
-  holds each as the version it changes does, wherever it is priced, compared, kept or read by a
-  node in Preview:
+  *An MTA is its policy and what is typed on it.* The sheets of an MTA don't show all its policy
+  holds. A box the policy holds nothing in, as its sheets hid it or the form has gained it since,
+  looks like an unticked one. A value a table's index allows since has a blank row. A field, a box
+  or a row can be on the policy and not on the sheets at all, hidden by a condition added since or
+  left showing nothing by a column taken off the form. So what an MTA holds is never read off its
+  sheets alone. Wherever it is priced, compared, kept or read by a node in Preview, it is what the
+  version it changes holds, but for what is typed on it:
 
-  - A box left unticked that the version holds nothing in, and that an MTA of it would show,
-    holds nothing still. Ticked, it is a change, charged from what the policy was sold at; ticked
-    and unticked again, it is as one never touched.
-  - A box the MTA itself brings into view, as by ticking the cover that shows it, and one in a
-    row it adds or in a one-row table the version holds nothing in, is unticked, as on any quote.
-  - A row left blank for a value the version has no row of is no row of the MTA. Once anything is
+  - A cell is typed once it says something else than the policy's own sheets would, and the MTA
+    holds what it says. An empty box ticked is charged from what the policy was sold at; ticked and
+    unticked again, it is as one never touched.
+  - What is typed acts on the rest as on any quote. What it hides, as the limit of a cover
+    unticked, is left out. A box it brings into view, as by ticking the cover that shows it, is
+    unticked, and so is each box of a row the MTA adds, or of a one-row table the policy holds
+    nothing in, once something is typed there.
+  - Everything else is as the policy holds it, whatever the form shows, hides or has lost since.
+  - A row left blank for a value the policy has no row of is no row of the MTA. Once anything is
     typed in it, a box ticked among them, it is a row the MTA adds.
+  - A line of the sheets is the row of the policy its index names. In a Numbered table, where
+    deleting a row moves those below it, lines and rows are matched by what they hold, as What
+    changed matches rows, the cells the sheets hide among them: a line that shares nothing with any
+    row is one the MTA puts on, and a row no line is matched with one it takes off. There too, a row
+    on which nothing typed shows any more, where something did, is no row, as on a quote.
 
   So an MTA with nothing typed on it charges nothing, and the same MTAs come to one total in
-  whatever order they are made. Its sheets show the box unticked and the row blank, as they do on
-  any quote, and the request they send holds both.
+  whatever order they are made, but where one types on what another types on or hides. The request
+  the sheets themselves send, which holds the box as unticked and the blank row, is what a price
+  answers with, whose rows are the sheets' own.
 
   *Out of date.* An entry at quote is out of date once the version it was made from is no
   longer the current one, or that version's `content_version` is no longer its
@@ -5020,7 +5032,10 @@ without the crane, which no entry holds, so it is rebuilt and priced for this (F
 on the policy as it stands, the limit would have charged 879.45: 10% of the crane from June, for a crane that
 comes in September.
 
-*Following a row.* The policy on a date is rebuilt from the versions the term holds. A row is the one its index
+*Following a row.* The policy on a date is rebuilt from the versions the term holds: it is the bound quote with
+what was typed on each MTA made by then laid on it, in the order they were made. What was typed on one is how its
+version differs from the one before as its sheets would leave that with nothing typed, so what a condition hid is
+not taken for typing. A row is the one its index
 names. In a Numbered table it is followed from each version to the next as What changed matches rows,
 and of rows holding exactly the same, the one an MTA changed is one the policy held. One both moved and
 changed may look taken off with another put on, or like another row. So two rows taken for one are not sure
@@ -5028,7 +5043,7 @@ where one of them and a row elsewhere in the table share as many cells with each
 it was taken for, and more than one of them does. Two that are closer still to each other stay sure: an MTA
 that takes one row off and changes another is charged as any other, unless what the second became is as close
 to the first. A change to a row that is not
-on the policy yet is left out until it is. Each policy rebuilt is priced as its sheets would send it.
+on the policy yet is left out until it is. Each policy rebuilt is priced as it is, its Numbered rows counted afresh.
 Haute never guesses a premium: where one of these matters to the policy on a date it is needed for, none is worked
 out, saying why, and the underwriter types it.
 
@@ -5447,27 +5462,26 @@ form's file is refused, naming it.
   unticked cover's are, any MTA would take them off the policy and charge for that with nothing
   typed, and the next entry would hold the policy without them. So an MTA's values are asked
   what they would show if every condition on which entry it is held, whichever would: hidden
-  even so, what is typed of the policy switched it off, and it is left out; shown, the policy
-  has it still, and the MTA holds, prices and stores it (decided 28 December 2026). Three were set
+  even so, its values switched it off; shown, the policy has it still, and the MTA holds, prices
+  and stores it (decided 28 December 2026). Two were set
   aside. Leaving out a component by which columns its conditions test, since one Show when can
-  test both what the entry is and what is typed. Asking what a draft of a new quote would show,
-  which has no tick of the project's, nor an MTA's rates. And holding a hidden cell as the version
-  holds it whatever was typed before it hid, which would ask which row of the version each of a
-  table's rows is. What an entry leaves out so depends on its own values alone, and its total at
-  the other rates is what choosing them charges.
-- **What nobody typed is no change of a policy.** A pipeline can price an empty box and an unticked
-  one differently, and gives a row for whatever row it is sent. A policy bound while the box was
-  hidden, or before the form had it, was sold with it empty. An MTA that sent it as `false` would
-  charge for a box nobody touched, and the same MTAs would come to another total in another order,
-  as the next one made would hold the box as the first had left it. The blank row of a value
-  allowed since is the same. So an MTA holds of what nobody typed what its version does (decided 28
-  December 2026). Three were set aside. Reading the policy's empty box as unticked, and giving it
-  the rows it has none of, as an MTA is compared: ticking the box would then be charged from a
-  price the policy was never sold at. Holding an empty box apart from an unticked one on the
-  sheets, in the app's API, in Preview and in the files: a cell would mean another thing
-  everywhere, and a box ticked and unticked again would be charged for. And sending every hidden
-  box as `false`: a quote would no longer be what its sheets show, and a hidden box opened again
-  would have lost its default.
+  test both what the entry is and what is typed. And asking what a draft of a new quote would show,
+  which has no tick of the project's, nor an MTA's rates. Its total at the other rates is so what
+  choosing them charges.
+- **An MTA is its policy and what is typed on it.** The sheets are a view of a policy, and a form
+  can change between its being sold and its being changed. A pipeline can price an empty box and an
+  unticked one differently, gives a row for whatever row it is sent, and is asked for whatever the
+  policy holds that the sheets no longer show. An MTA read off its sheets would so charge for what
+  nobody touched, and the same MTAs would come to another total in another order, as the next one
+  made would hold the policy as the first had left it. So an MTA is worked out as the version it
+  changes with what was typed on it, once, for every use of it (decided 28 December 2026). Four were
+  set aside. Correcting what the sheets send one difference at a time, an empty box, then a
+  blank row, then a row that shows nothing: each way a form can change is another. Reading the
+  policy as its sheets would send it too, so that both sides hold the same: ticking an empty box
+  would then be charged from a price the policy was never sold at. Showing an empty box apart from
+  an unticked one on the sheets: one ticked and unticked again would be charged for. And sending
+  every hidden box as `false`: a quote would no longer be what its sheets show, and a hidden box
+  opened again would have lost its default.
 - **The price decides what shows, never what is priced.** A section of referral reasons
   matters only once the price gives some, but the price is made of what the sheets show:
   letting it hide what takes values would make what is priced depend on its own price. So

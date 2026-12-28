@@ -25,7 +25,6 @@ from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
 from haute._workbench_charge import Charges
-from haute._workbench_differences import untouched
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
@@ -35,6 +34,7 @@ from haute._workbench_form import (
     SchemaColumn,
     SchemaTable,
     cancels,
+    changes_policy,
     entry_type,
     identity_names,
     kept_whole,
@@ -67,6 +67,7 @@ from haute._workbench_transaction import (
     TRANSACTION_NAME,
     unread_on,
 )
+from haute._workbench_versions import mta_rows
 from haute._workbench_visibility import visibility
 
 #: The values typed into the sheets: by table name, rows keyed by column name, as typed.
@@ -199,9 +200,9 @@ def input_rows(
 ) -> dict[str, Rows]:
     """Each input table's rows for *values*, by table name, as the store writes them: a one-row
     table its one row, nulls where nothing is typed; a many-row table its typed rows, each
-    under its index's value, a numbered one's its number on the sheet; and an MTA's what nobody
-    typed in as its *policy* holds it, the inputs of the version it changes
-    (:func:`version_inputs`, :func:`haute._workbench_differences.untouched`). Refused
+    under its index's value, a numbered one's its number on the sheet; and an MTA's those of its
+    *policy*, the inputs of the version it changes (:func:`version_inputs`), with what is typed on
+    them (:func:`haute._workbench_versions.mta_rows`). Refused
     (:class:`QuoteValuesError`), naming each cell, when a typed index is blank on a row holding
     anything, repeated or too long (:func:`typed_index_problems`), or any value is not of its
     column's type. With *kept*, the store's columns outside the form, each row also writes back
@@ -227,16 +228,11 @@ def input_rows(
                 for row in problem.rows
             ],
         )
-    request, numbers = quote_request_rows(
-        form, values, carried=None if kept is None else _carries_kept
-    )
-    if policy is not None:
-        sent, request = request, untouched(form, policy, request)
-        for table in form.data_schema.tables:
-            if table.index is not None and table.index.index == "values" and table.name in numbers:
-                there = {row[table.index.name] for row in request[table.name]}
-                rows_sent = zip(numbers[table.name], sent[table.name], strict=True)
-                numbers[table.name] = [n for n, row in rows_sent if row[table.index.name] in there]
+    carried = None if kept is None else _carries_kept
+    if policy is None:
+        request, numbers = quote_request_rows(form, values, carried=carried)
+    else:
+        request, numbers = mta_rows(form, values, policy, carried=carried)
     by_name = {table.name: table for table in input_tables(form)}
     reference, option = identity
     misfits: list[MisfitCell] = []
@@ -485,8 +481,8 @@ def _row_cells(
     *,
     whole: bool = False,
 ) -> dict[str, Cell]:
-    """*row*'s cells, its *kept* values in its kept field; with *whole*, as a cancellation's
-    say, an unticked box is a cell of its own, told from one holding nothing. An amount the
+    """*row*'s cells, its *kept* values in its kept field; with *whole*, as a change's say, an
+    unticked box is a cell of its own, told from one holding nothing. An amount the
     pipeline filled is no cell, though an input holds it: it is read among its outputs."""
     details = table.name == QUOTE_DETAILS_NAME
     # The identity a table of the form's leads with is no cell of its sheet.
@@ -500,7 +496,7 @@ def _row_cells(
         if column.name in priced:
             continue
         value = row.get(column.name)
-        cell = False if whole and value is False else sheet_cell(column, value)
+        cell = sheet_cell(column, value, whole=whole)
         if cell is not None:
             cells[column.name] = cell
     carried = _kept_json(row, kept)
@@ -521,10 +517,10 @@ def cells(
     places (:func:`sheet_rows`), and each row that no longer fits them, named as ``table row N
     (value)``. With *kept*, each row carries its values in the store's columns outside the form
     in its kept field (:data:`KEPT_KEY`), and with *keyed*, a many-row table's says which stored
-    row it is (:data:`ROW_KEY`). A cancellation's say which boxes are unticked, and with *whole*
-    so do any other's, to make one of."""
+    row it is (:data:`ROW_KEY`). A change's say which boxes are unticked, and with *whole* so do
+    any other's, to make one of."""
     kept = kept or {}
-    whole = whole or cancels(rows)
+    whole = whole or changes_policy(rows)
     values: Values = {}
     dropped: list[str] = []
     for table in form.data_schema.tables:

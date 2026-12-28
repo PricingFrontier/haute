@@ -166,7 +166,7 @@
   },
   "changed": {
     "sample": {
-      "quote_details": [{"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31"}],
+      "quote_details": [{"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false}],
       "transaction_details": [{"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception"}],
       "policy": [{"state": "NY", "limit": "1,000"}],
       "items": [{"value": "10"}, {}, {"value": "30"}]
@@ -182,7 +182,7 @@
     }
   },
   "typed": {
-    "quote_details": [{"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31"}],
+    "quote_details": [{"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false}],
     "transaction_details": [{"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "laid_up_days": "45", "fee": "10"}],
     "policy": [{"state": "NY", "limit": "2,000"}],
     "items": [{"value": "10"}, {}, {"value": "30"}]

@@ -5,10 +5,6 @@ Both are read as a request holds them, each table under its name. A many-row tab
 by their index (:func:`matched`). A numbered index is a row's place, which deleting a row above it
 moves, so there two rows holding the same match first, in their order, and those left between
 them by the most cells they share; two that share none are one row taken off and another added.
-
-What nobody typed is no change (:func:`untouched`): the boxes left unticked and the rows left
-blank that an MTA's sheets send are read as the version it changes holds them before the two are
-compared, priced or stored.
 """
 
 from __future__ import annotations
@@ -18,27 +14,13 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
 from pydantic import BaseModel, ConfigDict
 
-from haute._workbench_form import (
-    QUOTE_DETAILS_NAME,
-    TRANSACTION_TYPE,
-    FormSpec,
-    kept_whole,
-    managed_details,
-)
-from haute._workbench_tables import (
-    empty_boxes,
-    input_tables,
-    key_text,
-    request_columns,
-    rows_held,
-    sheet_values,
-)
+from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
+from haute._workbench_tables import input_tables, key_text, request_columns
 from haute._workbench_transaction import TRANSACTION_NAME
-from haute._workbench_visibility import visibility
 
 if TYPE_CHECKING:
     import numpy as np
@@ -107,12 +89,16 @@ class Compared:
 
     def rows_in(self, inputs: Mapping[str, Any]) -> list[Row]:
         """Its rows in *inputs*, a version's: always one of a one-row table. A part of another
-        shape has none, and is the Workbench Input's to refuse."""
+        shape has none, and is the Workbench Input's to refuse. A numbered row that holds nothing
+        in any column is none, as nothing is typed in it: the store keeps one whose columns the
+        form has lost for what they hold."""
         part = inputs.get(self.name)
         if self.key is None:
             return [part if isinstance(part, Mapping) else {}]
-        rows = part if isinstance(part, list) else []
-        return rows if all(isinstance(row, Mapping) for row in rows) else []
+        rows: list[Row] = part if _all_rows(part) else []
+        if not self.numbered:
+            return rows
+        return [row for row in rows if any(row.get(name) is not None for name in self.columns)]
 
     def named(self, row: Row) -> str | None:
         """*row* as an answer names it, by its index's value; None in a one-row table."""
@@ -120,6 +106,11 @@ class Compared:
             return None
         index = row.get(self.key)
         return index if isinstance(index, str) else key_text(index)
+
+
+def _all_rows(part: Any) -> TypeGuard[list[Row]]:
+    """Whether *part* is a many-row table's rows."""
+    return isinstance(part, list) and all(isinstance(row, Mapping) for row in part)
 
 
 def compared_tables(form: FormSpec, *, leaving: Collection[str] = frozenset()) -> list[Compared]:
@@ -148,72 +139,14 @@ def compared_tables(form: FormSpec, *, leaving: Collection[str] = frozenset()) -
     ]
 
 
-def held_empty(form: FormSpec, policy: Mapping[str, Any]) -> dict[str, list[frozenset[str]]]:
-    """The tick boxes *policy*, a version's inputs as a request holds them, holds nothing in
-    (:func:`haute._workbench_tables.empty_boxes`) that an MTA of it sends with nothing typed on
-    it, as its sheets show them for that policy, or hide them for nothing but which entry it is
-    (:func:`haute._workbench_visibility.visibility`): by table, those of each of its rows, and
-    only the tables that have any."""
-    tables = compared_tables(form, leaving=managed_details(form.reference))
-    named = {table.name: table for table in form.data_schema.tables}
-    rows = {table.name: table.rows_in(policy) for table in tables}
-    empty = {
-        table.name: [
-            empty_boxes(named[table.name], row).intersection(table.columns)
-            for row in rows[table.name]
-        ]
-        for table in tables
-    }
-    if not any(map(any, empty.values())):
-        return {}
-    mta = {**rows, TRANSACTION_NAME: {TRANSACTION_TYPE: "mta"}}
-    left_out = visibility(form, sheet_values(form, mta)).left_out
-    sent = {
-        table: [
-            frozenset(box for box in row if kept_whole(table, box) or (table, box) not in left_out)
-            for row in boxes
-        ]
-        for table, boxes in empty.items()
-    }
-    return {table: boxes for table, boxes in sent.items() if any(boxes)}
-
-
-def untouched(form: FormSpec, policy: Mapping[str, Any], sent: Mapping[str, Any]) -> dict[str, Any]:
-    """*sent*, an MTA's inputs as a request holds them, with what nobody typed in as *policy*, the
-    version it changes, holds it: a box left unticked that the policy holds nothing in holds
-    nothing still, and a row left blank that the policy has none of is no row.
-
-    The sheets send both with nothing typed: the box wherever its row holds anything, which the
-    policy holds nothing in where a quote's sheets hide it or the form has gained it since; and
-    the row of each value its table's index allows, one allowed since among them. Read as typed
-    they would be charged for wherever a pipeline prices them. A box the MTA itself brings into
-    view is unticked, as on a quote that shows it (:func:`held_empty`), and so is each in a row
-    the policy does not have."""
-    held = held_empty(form, policy)
-    named = {table.name: table for table in form.data_schema.tables}
-    left = dict(sent)
+def without_blank_rows(form: FormSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
+    """*inputs*, a version's, without the rows of a numbered table that are none
+    (:meth:`Compared.rows_in`), so that what is priced of it is what an MTA of it changes."""
+    held = dict(inputs)
     for table in compared_tables(form):
-        was, now = table.rows_in(policy), table.rows_in(sent)
-        rows = rows_held(named[table.name], was, now)
-        empty = held.get(table.name)
-        if empty is not None:
-            # Matched as the sheets send them, which show a box holding nothing as one unticked.
-            shown = [
-                {**row, **dict.fromkeys(boxes, False)}
-                for row, boxes in zip(was, empty, strict=True)
-            ]
-            alone = {
-                new: {name for name in empty[old] if rows[new].get(name) is False}
-                for old, new in matched(table, shown, rows).pairs
-                if old is not None and new is not None
-            }
-            rows = [
-                {name: value for name, value in row.items() if name not in alone.get(at, ())}
-                for at, row in enumerate(rows)
-            ]
-        if rows != now:
-            left[table.name] = rows[0] if table.key is None else rows
-    return left
+        if table.numbered and _all_rows(inputs.get(table.name)):
+            held[table.name] = table.rows_in(inputs)
+    return held
 
 
 @dataclass(frozen=True, slots=True)

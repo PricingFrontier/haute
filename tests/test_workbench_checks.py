@@ -94,9 +94,9 @@ def test_a_stored_quotes_checks_are_what_the_shared_cases_say(
     on: FormSpec, case: dict[str, Any]
 ) -> None:
     rows = stored(case["values"], case["tables"], on, case.get("charged"))
-    hidden = visibility(on, case["values"]).hidden
+    shown = visibility(on, case["values"])
 
-    checks = quote_checks(on, rows, hidden)
+    checks = quote_checks(on, rows, shown.hidden, shown.left_out)
 
     assert [said(check) for check in checks] == case["expected"]
 
@@ -216,6 +216,35 @@ def test_an_mta_is_checked_as_its_sheets_show_it_whatever_its_policy_holds() -> 
     sheets["transaction_details"] = [{"transaction_type": "cancellation"}]
     cancelled = quote_checks(form, input_rows(form, sheets, IDENTITY))
     assert {check.table for check in cancelled} == {"transaction_details"}
+
+
+def test_a_numbered_row_nothing_shows_on_is_asked_for_nothing_but_for_what_the_store_keeps() -> (
+    None
+):
+    """As the sheets have none there, though an MTA's policy may: its item is off the form since,
+    or hidden. One the store holds more of is still asked for what the form does."""
+    asked = [{"name": "item", "type": "str"}, {"name": "hired", "type": "bool"}]
+    line = {"name": "line", "type": "int", "index": "numbered"}
+    inputs = [line, *({**each, "required": True} for each in asked), {"name": "port"}]
+    inputs[-1]["type"] = "str"
+    form = tables_form([{"name": "gear", "rows": "many", "inputs": inputs}])
+    winch = {"line": 1, "item": "Winch", "hired": False, "port": None}
+    left = {"line": 2, "item": None, "hired": False, "port": None}
+
+    def failing(
+        row: dict[str, Any], *left_out: tuple[str, str]
+    ) -> list[tuple[str, tuple[str, ...]]]:
+        checks = quote_checks(form, {"gear": [winch, row]}, left_out, left_out)
+        return [
+            (each.column, each.rows) for each in checks if each.table == "gear" and not each.passed
+        ]
+
+    assert failing(left) == []
+    shown = {**left, "port": "Leith"}
+    assert failing(shown) == [("item", ("2",))]
+    assert failing(shown, ("gear", "port")) == []
+    # A box there holds nothing, ticked or not.
+    assert failing({**left, "size": "1 m"}) == [("item", ("2",)), ("hired", ("2",))]
 
 
 def test_a_changes_own_checks_are_made_whatever_the_sheets_hide() -> None:

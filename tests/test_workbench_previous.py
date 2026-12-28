@@ -39,6 +39,7 @@ from haute._workbench_tables import (
     version_as_held,
     workbench_tables,
 )
+from haute._workbench_versions import sample_request
 from haute.deploy._config import DeployConfig, resolve_config
 from haute.deploy._utils import shipped_graph
 from haute.routes._error_handlers import install_failure_answers
@@ -72,19 +73,20 @@ PREVIOUS["inputs"]["voyages"][0]["days"] = 2**60 + 1
 def _charged(form: FormSpec, tables: Mapping[str, Any]) -> tuple[dict[str, Any], Any]:
     """*form*'s sample as the server types it, and what it charges, priced as *tables* say: at
     1.2 of the policy's limit and a fee."""
-    sample = previewed_quote(form)
+    request = sample_request(form)
 
     def price(request: Mapping[str, Any]) -> dict[str, Any]:
         amounts = {"full_term_premium": request["policy"]["limit"] * 1.2, "fee": 25.0}
         return {"transaction_details": amounts}
 
-    entry = entry_of(form, with_stand_in(input_tables(form), sample))
+    entry = entry_of(form, with_stand_in(input_tables(form), request))
     priced = price_entry(entry, Pricer(price, str))
     if tables:
         [amounts] = tables["transaction_details"]
         own = priced.document["transaction_details"]
         assert {name: amounts[name] for name in own} == own
-    return to_json_safe(sample), work_out(entry, priced).answer.model_dump(mode="json")
+    answer = work_out(entry, priced).answer.model_dump(mode="json")
+    return to_json_safe(previewed_quote(form)), answer
 
 
 def test_the_changes_the_browser_makes_of_a_priced_sample_are_charged_from_what_was_priced() -> (
