@@ -1221,6 +1221,34 @@ def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(serve
         assert book.get("A-1", 2).stage == "actioned"
 
 
+def test_an_undo_leaves_out_a_dropped_table_the_sign_in_may_not_read(server: Target) -> None:
+    """The app asks for nothing on a table its form no longer has, so an owner who grants what it
+    asks may have granted nothing there."""
+    server.make(FORM)
+    schema = FORM.data_schema
+    left = [table for table in schema.tables if table.name not in ("interests", "covers")]
+    smaller = FORM.model_copy(update={"data_schema": schema.model_copy(update={"tables": left})})
+    may = [*_privileges(store_schema(smaller)), ("covers", "SELECT")]
+    with open_book(
+        server.url, FORM, environment=TEST, haute_version=HAUTE, sign_in=server.sign_in
+    ) as whole:
+        bound = bind(whole, final(whole))
+        held = {name for name, rows in whole.read("A-1", 1).values.items() if rows}
+        assert {"interests", "covers"} <= held
+
+    with (
+        signed_in_with(server, may) as sign_in,
+        open_book(
+            server.url, smaller, environment=TEST, haute_version=HAUTE, sign_in=sign_in
+        ) as book,
+    ):
+        undo(book, bound)
+
+    [(kept,)] = server.read("SELECT changes FROM haute_activity WHERE action = 'undone'")
+    kept_tables = json.loads(kept)["held"].keys()
+    assert "covers" in kept_tables and "interests" not in kept_tables
+
+
 def test_a_table_the_database_does_not_hold_is_named_and_no_privilege_is_asked_of_it(
     server: Target,
 ) -> None:

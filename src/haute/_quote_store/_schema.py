@@ -45,6 +45,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects import mssql
 from sqlalchemy.types import TypeDecorator, TypeEngine
 
+from haute._quote_store._catalogue import CatalogueColumn
 from haute._workbench_form import (
     INDEX_TEXT_LENGTH,
     INDEX_TEXT_UTF16_LENGTH,
@@ -66,7 +67,8 @@ Outcome = Literal["declined", "not_taken_up"]
 #: A quote's stage: draft, final, bound or closed, at its outcome; or, an MTA's or a
 #: cancellation's, quote or actioned.
 Stage = Literal["draft", "final", "bound", "quote", "actioned", "declined", "not_taken_up"]
-#: The stages of the versions of a policy, no price of a quote changing at either.
+#: The stages of the versions of a policy: neither takes a save, and a bound one an amendment
+#: alone.
 LOCKED_STAGES: tuple[Stage, ...] = ("bound", "actioned")
 #: The stages of a quote that will not be bound, which holds what it held.
 CLOSED_STAGES: tuple[Outcome, ...] = get_args(Outcome)
@@ -253,9 +255,9 @@ class StoreSchema:
     #: Each input table's columns the store holds that the form does not, by table name, each
     #: by its name and kind: what a quote's rows carry back to the save (READ-05).
     kept: Mapping[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
-    #: The columns the database held in each table whose rows carry kept values, by table
-    #: name, as the store opened: what a quote's read and save check its tables still hold.
-    held: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    #: The columns each of the store's tables held as it opened, by table name, for every one
+    #: the database had: what a quote's read and save check its tables still hold.
+    held: Mapping[str, tuple[CatalogueColumn, ...]] = field(default_factory=dict)
 
     @property
     def details(self) -> StoredTable:
@@ -334,11 +336,11 @@ _KEPT_TYPES: dict[str, Callable[[], TypeEngine[Any]]] = {
 
 
 def with_kept_columns(
-    schema: StoreSchema, extras: Mapping[str, list[tuple[str, str]]]
+    schema: StoreSchema, held: Mapping[str, tuple[CatalogueColumn, ...]]
 ) -> StoreSchema:
-    """*schema* with each input table's store-only columns, *extras* by table name every column
-    the database's catalogue holds (name and kind), read and written with its rows (READ-05),
-    and the names it held, which each read and save of a quote checks it still holds.
+    """*schema* on a database whose tables hold the columns *held*, by table name, which each read
+    and save of a quote checks they still do: with each input table's store-only columns among
+    them read and written with its rows (READ-05).
 
     A column leaves the form but the SQL Haute writes keeps it, so a saved quote's values stay
     in it. A save deletes a quote's rows and writes them again, so its rows carry those values
@@ -347,15 +349,13 @@ def with_kept_columns(
     any; nor does a column of a kind Haute never writes.
     """
     kept: dict[str, tuple[tuple[str, str], ...]] = {}
-    held: dict[str, frozenset[str]] = {}
     for stored in schema.tables:
         if not carries_kept(stored):
             continue
-        held[stored.form.name] = frozenset(name for name, _ in extras.get(stored.table.name, []))
         carried = tuple(
-            (name, kind)
-            for name, kind in extras.get(stored.table.name, [])
-            if kind in _KEPT_TYPES and name not in stored.table.columns
+            (column.name, column.kind)
+            for column in held.get(stored.table.name, ())
+            if column.kind in _KEPT_TYPES and column.name not in stored.table.columns
         )
         for name, kind in carried:
             stored.table.append_column(Column(name, _KEPT_TYPES[kind](), nullable=True))

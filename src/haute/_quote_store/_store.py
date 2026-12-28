@@ -35,9 +35,11 @@ from haute._logging import get_logger
 from haute._quote_store._catalogue import (
     CATALOGUE_MOVED,
     Catalogue,
+    CatalogueColumn,
     CatalogueMovedError,
     column_problems,
     read_catalogue,
+    read_columns,
     table_problems,
 )
 from haute._quote_store._providers import SignIn, make_server_engine, missing_privileges
@@ -179,9 +181,9 @@ class QuoteStoreUnreachableError(QuoteStoreEnvironmentError):
 
 class QuoteStoreChangedError(QuoteStoreError):
     """The database's tables are no longer as the store found them when it opened: a column of
-    an input table added, renamed or dropped since, which the store must know of before it
-    reads a quote's rows or writes them again. Raised before anything is written, for the
-    store to be opened again and the work done once more."""
+    one added, renamed, dropped or given another type since, which the store must know of before
+    it reads a quote's rows or writes them again. Raised with nothing written, for the store to
+    be opened again and the work done once more."""
 
     error_code = "quote_store_changed"
 
@@ -511,7 +513,11 @@ def open_engine(
     schema = store_schema(form, sql_schema=sql_schema)
     names = [*(stored.table.name for stored in schema.tables), schema.activity.name]
 
-    def checked(connection: Connection) -> tuple[Catalogue, list[StoreMisfit]]:
+    def checked(
+        connection: Connection,
+    ) -> tuple[dict[str, tuple[CatalogueColumn, ...]], list[StoreMisfit]]:
+        # Read first, so a change made while the rest is read is one the first use finds.
+        held = read_columns(connection, sql_schema, names)
         catalogue = read_catalogue(connection, sql_schema, names)
         misfits = _catalogue_misfits(catalogue, schema, connection.dialect)
         misfits.extend(
@@ -526,22 +532,15 @@ def open_engine(
                 connection, schema, tables={found.name for found in catalogue.tables}
             )
         )
-        return catalogue, misfits
+        return held, misfits
 
     engine = make_engine(url, sign_in=sign_in)
     try:
         with reaching(url, environment, named_by):
-            catalogue, misfits = read_store(engine, checked)
+            held, misfits = read_store(engine, checked)
         if engine.dialect.name == "sqlite":
             _refuse_unwritable(engine)
     except Exception:
         engine.dispose()
         raise
-    kept = with_kept_columns(
-        schema,
-        {
-            found.name: [(column.name, column.kind) for column in found.columns]
-            for found in catalogue.tables
-        },
-    )
-    return engine, kept, tuple(misfits)
+    return engine, with_kept_columns(schema, held), tuple(misfits)

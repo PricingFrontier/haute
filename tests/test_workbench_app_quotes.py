@@ -1934,22 +1934,37 @@ def test_an_app_whose_quote_tables_lag_its_form_lists_its_quotes_and_refuses_a_q
         assert app.get("/api/app/release", headers=ANA).json()["quotes"]["open"] is True
 
 
-def test_a_column_dropped_under_a_running_app_refuses_its_quotes_and_not_the_list(
-    page: Page, path: Path
+@pytest.mark.parametrize(
+    ("changed", "problem"),
+    [
+        ("ALTER TABLE policy_details DROP COLUMN exposure", "is missing"),
+        # As SQLite is given a type change; the script of a server's alters it in place.
+        (
+            "ALTER TABLE policy_details RENAME COLUMN exposure TO was; "
+            "ALTER TABLE policy_details ADD COLUMN exposure TEXT; "
+            "UPDATE policy_details SET exposure = was; "
+            "ALTER TABLE policy_details DROP COLUMN was",
+            "holds string, not float",
+        ),
+    ],
+    ids=["dropped", "another type"],
+)
+def test_a_column_changed_under_a_running_app_refuses_its_quotes_and_not_the_list(
+    page: Page, path: Path, changed: str, problem: str
 ) -> None:
     saved = page.priced()
     with sqlite3.connect(path) as raw:
         raw.execute("PRAGMA foreign_keys=OFF")
-        raw.execute("ALTER TABLE policy_details DROP COLUMN exposure")
+        raw.executescript(changed)
 
     refused = page.save(saved)
 
     assert refused.status_code == 503, refused.text
     detail = refused.json()["detail"]
     assert detail["error_code"] == "quote_store_mismatch"
-    assert "policy_details.exposure is missing" in detail["differences"]
-    assert {"table": "policy_details", "column": "exposure", "problem": "is missing"} in detail[
-        "misfits"
+    assert detail["differences"] == [f"policy_details.exposure {problem}"]
+    assert detail["misfits"] == [
+        {"table": "policy_details", "column": "exposure", "problem": problem}
     ]
     assert detail["environment"] == TEST
     # Refused until a check finds the tables fit: the quote, and its pricing, as nothing is

@@ -1,4 +1,5 @@
-"""Saving a quote keeps its values in store columns the form no longer holds (READ-05).
+"""Saving a quote keeps its values in store columns the form no longer holds (READ-05), and no
+quote is read or written on tables changed since the store opened.
 
 Spec: specs/workbench/high-level.md, the quote store. A column leaves the form, the SQL
 Haute writes keeps it, and each quote's rows carry their values in it (the ``$kept`` field)
@@ -20,11 +21,14 @@ from haute._quote_store import (
     QuoteBook,
     QuoteStoreChangedError,
     QuoteValuesError,
+    Source,
     open_book,
 )
+from haute._quote_store._catalogue import read_columns
 from haute._quote_store._rows import KEPT_KEY
+from haute._quote_store._schema import column_type
 from haute._workbench_change import Priced
-from haute._workbench_form import FormSpec, OptionsSource
+from haute._workbench_form import ColumnType, FormSpec, OptionsSource
 from tests._store_servers import Target, backends, database
 from tests.test_quote_book import (
     ANA,
@@ -35,6 +39,7 @@ from tests.test_quote_book import (
     bind,
     document,
     final_quote,
+    make,
     op,
     policy_values,
     save,
@@ -330,6 +335,42 @@ def test_an_undo_keeps_the_outputs_the_form_dropped_since_the_quote_was_bound(
     ]
 
 
+def test_an_undo_keeps_what_the_tables_the_form_dropped_since_the_quote_was_bound_held(
+    store: Target,
+) -> None:
+    """A release that has the tables still, run again, writes over what was sold in them. A table
+    of the owners' own, or of another quote's rows, is none of what the quote held."""
+    store.make(FORM)
+    with _open(store, FORM) as book:
+        bind(book, final_quote(book))
+        final_quote(book, "B-1")
+    schema = FORM.data_schema
+    left = [table for table in schema.tables if table.name not in ("vehicles", "premium")]
+    smaller = FORM.model_copy(update={"data_schema": schema.model_copy(update={"tables": left})})
+    store.make(smaller, base=FORM)
+    store.run("CREATE TABLE brokers (broker_id INTEGER NOT NULL PRIMARY KEY)")
+    store.run("INSERT INTO brokers (broker_id) VALUES (7)")
+
+    with _open(store, smaller) as book:
+        undo(book, book.get("A-1", 1))
+    with _open(store, FORM) as book:
+        back = book.get("A-1", 1)
+        draft = book.reopen("A-1", 1, version=back.version, actor=ANA, reason="Another limit")
+        save(book, draft, values={**policy_values(), "vehicles": []}, document=document(99.0))
+
+    assert store.read("SELECT total_premium FROM premium WHERE quote_reference = 'A-1'") == [
+        (99.0,)
+    ]
+    [(kept,)] = store.read("SELECT changes FROM haute_activity WHERE action = 'undone'")
+    held = json.loads(kept)["held"]
+    assert held.keys() == {table.name for table in schema.tables}
+    assert [row["total_premium"] for row in held["premium"]] == [512.4]
+    assert [(row["row_number"], row["reg"]) for row in held["vehicles"]] == [
+        (1, "AB12 CDE"),
+        (3, "XY34 ZZZ"),
+    ]
+
+
 def test_a_column_added_under_an_open_store_is_kept_by_its_next_read_and_save(
     store: Target,
 ) -> None:
@@ -367,3 +408,93 @@ def test_a_column_added_under_an_open_store_is_kept_by_its_next_read_and_save(
         rows["vehicles"][0]["value"] = "900"
         _save(reopened, identity, rows, priced=False)
     assert _mileages(store) == [("REG1", 100), ("REG2", 200)]
+
+
+def _retyped(store: Target, table: str, column: str, kind: ColumnType) -> None:
+    """*column* of *table* given the type *kind* in the database, each value as it stands: by the
+    SQL Haute writes for it, or on SQLite, which changes no column's type, by moving its values
+    into a column of the type under its name."""
+    if store.backend == "sqlite":
+        store.script(
+            f"ALTER TABLE {table} RENAME COLUMN {column} TO was; "
+            f"ALTER TABLE {table} ADD COLUMN {column} {column_type(kind)}; "
+            f"UPDATE {table} SET {column} = was; "
+            f"ALTER TABLE {table} DROP COLUMN was"
+        )
+        return
+    form = FORM.model_dump(by_alias=True)
+    [held] = [each for each in form["schema"]["tables"] if each["name"] == table]
+    [retyped] = [each for each in held["inputs"] + held["outputs"] if each["name"] == column]
+    retyped["type"] = kind
+    store.make(FormSpec.model_validate(form), base=FORM)
+
+
+def _everything(store: Target) -> dict[str, list[tuple[Any, ...]]]:
+    names = [table.name for table in FORM.data_schema.tables] + ["haute_activity"]
+    return {name: sorted(store.read(f"SELECT * FROM {name}"), key=repr) for name in names}
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "kind"),
+    [("policy", "telematics", "str"), ("vehicles", "value", "int"), ("premium", "referred", "str")],
+)
+def test_no_quote_is_read_or_written_as_a_column_was_before_its_type_was_changed(
+    store: Target, table: str, column: str, kind: ColumnType
+) -> None:
+    """Text a True/false column's False was converted to is True to a store that still takes the
+    column for one, and the next save would keep it so."""
+    store.make(FORM)
+    typed = policy_values()
+    typed["policy"][0]["telematics"] = False
+    with _open(store, FORM) as stale:
+        made = final_quote(stale)
+        kept = stale.reopen("A-1", 1, version=made.version, actor=ANA, reason="Another limit")
+        ready = save(stale, kept, values=typed)
+        final = stale.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE)
+        bound = bind(stale, final)
+        draft = make(stale, "B-1", values=typed)
+        _retyped(store, table, column, kind)
+        held = _everything(store)
+
+        at = stale.now()
+        for work in (
+            lambda: stale.read("A-1", 1),
+            lambda: stale.policy("B-1"),
+            lambda: stale.amendment(
+                "A-1", 1, version=bound.version, values=typed, actor=ANA, at=at
+            ),
+            lambda: undo(stale, bound),
+            lambda: save(stale, draft, values=typed),
+            lambda: make(stale, "C-1", values=typed),
+        ):
+            with pytest.raises(QuoteStoreChangedError, match=f"table {table} changed since"):
+                work()
+        assert _everything(store) == held
+
+    # Opened again, as the app's gate opens it, it says what no longer fits.
+    with _open(store, FORM) as opened:
+        assert [(misfit.table, misfit.column) for misfit in opened.misfits] == [(table, column)]
+
+
+def test_a_transaction_asks_once_whether_its_tables_are_as_they_were(
+    store: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every read of a quote's rows asks it, and a policy's page reads each entry's: each time
+    asked is a round trip to a server."""
+    store.make(FORM)
+    asked: list[Any] = []
+
+    def counted(connection: Any, *args: Any) -> Any:
+        asked.append(connection)
+        return read_columns(connection, *args)
+
+    with _open(store, FORM) as book:
+        final_quote(book)
+        make(book, None, source=Source("A-1", 1, "alternative"), values=policy_values())
+        monkeypatch.setattr("haute._quote_store._book.read_columns", counted)
+        assert len(book.policy("A-1").entries) == 2
+        assert len(asked) == 1
+        draft = make(book, "B-1", values=policy_values())
+        asked.clear()
+        save(book, draft, values=policy_values())
+        assert len(asked) == 1

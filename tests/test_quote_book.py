@@ -968,7 +968,7 @@ def test_a_policy_covering_no_day_is_not_bound(store: Target, book: QuoteBook) -
         assert bind(other, final_quote(other, "B-1", expiry_date=next_day)).stage == "bound"
 
 
-def test_a_bound_quote_takes_no_save_amendment_or_archiving(book: QuoteBook) -> None:
+def test_a_bound_quote_takes_no_save_or_archiving_and_is_not_reopened(book: QuoteBook) -> None:
     bound = bind(book, final_quote(book))
     held = book.read("A-1", 1)
 
@@ -1557,7 +1557,9 @@ def test_every_write_of_a_quote_holds_its_reference_before_anything_else(
         ran.clear()
         freed = make(book, "C-1", source=source)
         [statements] = ran
-        locks = [at for at, each in enumerate(statements) if not each.startswith("SELECT")]
+        # A read is a SELECT, or a PRAGMA where SQLite is asked for its tables' columns.
+        reads = ("SELECT", "PRAGMA")
+        locks = [at for at, each in enumerate(statements) if not each.startswith(reads)]
         locks = locks[: len(order)]
         for at, reference in zip(locks, order, strict=True):
             assert holds(statements[at], reference), statements[at]

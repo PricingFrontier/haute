@@ -46,13 +46,11 @@ from sqlalchemy import (
     Connection,
     Engine,
     Row,
-    Select,
     and_,
     delete,
     false,
     func,
     insert,
-    literal_column,
     or_,
     select,
     union,
@@ -60,7 +58,6 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 
-from haute._json_safe import to_json_safe
 from haute._logging import get_logger
 from haute._quote_store._amend import Amended, Change, amended, write
 from haute._quote_store._amend_check import (
@@ -69,9 +66,11 @@ from haute._quote_store._amend_check import (
     PricedRows,
     checked,
 )
+from haute._quote_store._catalogue import read_columns
 from haute._quote_store._history import (
     EntryStep,
     KeptPremium,
+    all_held,
     kept_charge,
     policy_steps,
     read_by_date,
@@ -112,7 +111,6 @@ from haute._quote_store._schema import (
     Outcome,
     Stage,
     StoreSchema,
-    carries_kept,
 )
 from haute._quote_store._store import (
     QuoteLockedError,
@@ -191,7 +189,7 @@ logger = get_logger(component="quote_store")
 STAGES: tuple[Stage, ...] = get_args(Stage)
 #: The stages that take saves.
 EDITED_STAGES: tuple[Stage, ...] = ("draft", "quote")
-#: The stages that take an amendment, which changes details and no price.
+#: The stages that take an amendment, which leaves a quote at the stage it is at.
 AMENDED_STAGES: tuple[Stage, ...] = ("final", "bound")
 #: How a quote was made from another.
 Relation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
@@ -231,6 +229,8 @@ READS = 3
 _DATES = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "date")
 _WHOLE = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "int")
 _OPERATION = re.compile(rf"[A-Za-z0-9_-]{{8,{OPERATION_LENGTH}}}")
+#: The option of a transaction's connection saying it found the store's tables as they were.
+_TABLES_CHECKED = "haute_tables_checked"
 #: What each action that moves a quote on says a person did, in the refusal of a change made on
 #: the version before.
 _DONE: dict[str, str] = {
@@ -1132,13 +1132,9 @@ class QuoteBook:
         reference: str,
         option: int,
         *,
-        checked: bool = False,
         keyed: bool = False,
     ) -> OpenQuote:
-        """The quote with what it holds, as *connection* reads it, its tables checked first
-        (:meth:`_check_tables`) unless the transaction has *checked* them already."""
-        if not checked:
-            self._check_tables(connection)
+        """The quote with what it holds, as *connection* reads it."""
         quote = self._get(connection, reference, option)
         rows = self._rows(connection, reference, option)
         held, dropped = cells(self._form, rows, self._schema.kept, keyed=keyed)
@@ -1177,22 +1173,22 @@ class QuoteBook:
         ).scalar_one_or_none()
 
     def _check_tables(self, connection: Connection) -> None:
-        """Refuse (:class:`QuoteStoreChangedError`) when a table whose rows carry kept values
-        no longer holds the columns it held as the store opened: a quote's rows would be read
-        without a column added since and written again without its values. Run before a quote's
-        rows are read or replaced, in the same transaction."""
-        for stored in self._schema.tables:
-            if not carries_kept(stored):
-                continue
-            probe: Select[Any] = (
-                select(literal_column("*")).select_from(stored.table).where(false())
+        """Refuse (:class:`QuoteStoreChangedError`) when a table no longer holds the columns it
+        held as the store opened, each of the type it was: a quote's rows would be read as what
+        they no longer hold, and written again so, or without the values of a column added
+        since. Every read of a quote's rows (:meth:`_rows`) asks it first, and every write that
+        makes them from none it read; a transaction asks the database once."""
+        if connection.get_execution_options().get(_TABLES_CHECKED):
+            return
+        held = self._schema.held
+        found = read_columns(connection, self._schema.metadata.schema, held)
+        changed = next((name for name in held if found.get(name) != held[name]), None)
+        if changed is not None:
+            raise QuoteStoreChangedError(
+                f"The quote store's table {changed} changed since the app opened it: open the "
+                "quote again."
             )
-            found = frozenset(connection.execute(probe).keys())
-            if found != self._schema.held[stored.form.name]:
-                raise QuoteStoreChangedError(
-                    f"The quote store's table {stored.table.name} changed since the app opened "
-                    "it: open the quote again."
-                )
+        connection.execution_options(**{_TABLES_CHECKED: True})
 
     def _is(self, reference: str, option: int) -> list[ColumnElement[bool]]:
         return [
@@ -1359,12 +1355,15 @@ class QuoteBook:
             out_of_date=None if changed is None else _out_of_date(changed, held),
         )
 
-    def _rows(
-        self, connection: Connection, reference: str, option: int, *, whole: bool = False
-    ) -> dict[str, Rows]:
-        """Every form table's rows of the quote, by table name: the columns this store reads and
-        writes and, *whole*, every other the database holds beside them, an output the form has
-        dropped since among them, which the quote's next save clears."""
+    def _whole(self, connection: Connection, reference: str, option: int) -> dict[str, Any]:
+        """All the quote holds, as the history keeps it (:func:`._history.all_held`)."""
+        rows = self._rows(connection, reference, option)
+        return all_held(connection, self._schema, reference, option, rows)
+
+    def _rows(self, connection: Connection, reference: str, option: int) -> dict[str, Rows]:
+        """Every form table's rows of the quote, by table name, in the columns this store reads
+        and writes."""
+        self._check_tables(connection)
         rows: dict[str, Rows] = {}
         for stored in self._schema.tables:
             table = stored.table
@@ -1373,16 +1372,7 @@ class QuoteBook:
             )
             if stored.index is not None:
                 query = query.order_by(table.c[stored.index])
-            held = [dict(row._mapping) for row in connection.execute(query)]
-            if whole:
-                every: Select[Any] = query.with_only_columns(
-                    literal_column("*"), maintain_column_froms=True
-                )
-                held = [
-                    {**row._mapping, **known}
-                    for row, known in zip(connection.execute(every), held, strict=True)
-                ]
-            rows[stored.form.name] = held
+            rows[stored.form.name] = [dict(row._mapping) for row in connection.execute(query)]
         return rows
 
     def page(
@@ -1793,7 +1783,7 @@ class QuoteBook:
             "created",
             charge=kept_charge(worked, self.haute_version),
         )
-        return self._open(connection, reference, option, checked=True)
+        return self._open(connection, reference, option)
 
     def save(
         self,
@@ -1855,7 +1845,7 @@ class QuoteBook:
                     priced_release=None if priced is None else priced.release,
                     charge=kept_charge(worked, self.haute_version),
                 )
-                return self._open(connection, reference, option, checked=True)
+                return self._open(connection, reference, option)
         except IntegrityError:
             # The key's first write came first, as one save sent twice at once does.
             done = self.replayed(operation, actor, "saved", reference, option)
@@ -2703,7 +2693,7 @@ class QuoteBook:
                     assert isinstance(new, PricedRows) and isinstance(amended, PricedOutputs)
                     done_to += [*asked.work.cleared, *check.charges]
                     # A write of it whole leaves none of the prices it had.
-                    was = _as_held(self._rows(connection, reference, option, whole=True))
+                    was = self._whole(connection, reference, option)
                     carried = {
                         "priced_release": amended.release,
                         "charge": kept_charge(worked, self.haute_version),
@@ -2732,7 +2722,7 @@ class QuoteBook:
                     ),
                     **carried,
                 )
-                return self._open(connection, reference, option, checked=True)
+                return self._open(connection, reference, option)
         except _NotMovedError:
             self._refuse_amendment(reference, option, version)
 
@@ -2804,7 +2794,6 @@ class QuoteBook:
         refused when it has moved past *version*, when it takes none, as
         :func:`haute._quote_store._amend.amended` refuses one, and when a bound one is left with
         policy dates it cannot have (:meth:`_refuse_redated`)."""
-        self._check_tables(connection)
         quote = self._get(connection, reference, option)
         if quote.version != version:
             raise _NotMovedError
@@ -3171,8 +3160,7 @@ class QuoteBook:
                 ):
                     refuse(connection, quote)
             if keeping:
-                rows = self._rows(connection, reference, option, whole=True)
-                kept = json.dumps(_as_held(rows), ensure_ascii=False)
+                kept = json.dumps(self._whole(connection, reference, option), ensure_ascii=False)
                 carried = {**(carried or {}), "changes": kept}
             if self._swap(
                 connection,
@@ -3351,15 +3339,9 @@ def _refuse_dropped(version: str, kind: TransactionType, dropped: Sequence[str])
         )
 
 
-def _as_held(rows: Mapping[str, Rows]) -> dict[str, Any]:
-    """A quote's *rows*, by table, as the history's JSON keeps all that one undone, or one given
-    another price by an amendment, held before it: each day and time its ISO text."""
-    return {"held": to_json_safe(dict(rows))}
-
-
 def _changes_kept(kept: str | None) -> dict[str, Any]:
     """What an amendment changed, kept and failed, as the history *kept* them; nothing of all
-    the quote held (:func:`_as_held`), which is for whoever reads the database."""
+    the quote held (:func:`._history.all_held`), which is for whoever reads the database."""
     held = {} if kept is None else json.loads(kept)
     return {name: held[name] for name in ("changes", "kept", "fails", "problem") if name in held}
 

@@ -4111,8 +4111,10 @@ Out of scope:
   or from actioned to quote, holding what it held, giving a reason, and can then be reopened or
   saved. A save writes over what was sold, and nothing else of it would be left, so the Undo's
   activity row keeps in `changes`, as JSON text under `held`, every row the entry held, by table,
-  as it stood: every column the database holds, one the form has dropped since among them, as a
-  dropped output's value stays only until the next save. While it is bound or actioned nothing changes it but an amendment, which keeps
+  as it stood: every column the database holds and every table of it that keeps quotes, one the
+  form has dropped since among them, as a dropped output's value stays only until the next save,
+  and a dropped table's until a release whose form still has it saves the entry. A dropped table
+  the app's sign-in may not read is left out. While it is bound or actioned nothing changes it but an amendment, which keeps
   each detail it changed and, where it gave the quote a new price, every row it held as an Undo does,
   so from the two what was agreed on any day can be told, its prices too. The page shows none of
   it: it is for whoever reads the database. It is refused, naming the entry, while one not archived rests on it: an MTA or a
@@ -4449,11 +4451,14 @@ Out of scope:
   not hold, as JSON text no sheet shows and no pricing reads; the row keeps it through
   inserts, deletes, edits made while a save is pending and the answer to a save replayed, and
   a save writes it back, refusing it, by name, for a column the form holds, one the store
-  does not hold, or a value its column's kind does not hold. Such a column added, renamed or
-  dropped while an app runs is seen before the app next reads a quote's rows or writes them:
-  the store opens again on the tables as they are, as after a statement the database refused,
-  and the read or save is made once more, nothing written before, so an app opened before a
-  column was added keeps the values another release wrote there. A new row has none; a deleted row
+  does not hold, or a value its column's kind does not hold. A column of any of the store's
+  tables added, renamed, dropped or given another type while an app runs is seen before the app
+  next reads a quote's rows or writes them: the store opens again on the tables as they are, as
+  after a statement the database refused, and the read or save is made once more, nothing
+  written before. So an app opened before a column was added keeps the values another release
+  wrote there, and one whose form gives a column the type it had refuses its quotes, as at its
+  start, where reading the values as what they no longer are would write them back so: text of
+  a False is True to a column taken for True/false. A new row has none; a deleted row
   takes its values with it, and only deleting it does: a row whose cells are all emptied
   keeps its `$kept` values and is saved as a row with empty cells. An index of values moves
   each row, with its `$kept` field, to its value's place.

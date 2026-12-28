@@ -384,12 +384,23 @@ def missing_privileges(
     connection: Connection, schema: StoreSchema, tables: Collection[str] | None = None
 ) -> list[tuple[str, str]]:
     """Each privilege the sign-in on *connection* lacks that a started app needs on *schema*'s
-    tables, as the table and the privilege, ``("policy", "SELECT")``; none on SQLite, a file
-    whose reader may do anything. With *tables*, the tables the database holds, only theirs are
-    asked: PostgreSQL refuses the question of a table it does not hold, and SQL Server answers
-    it as not held, when the table is what is missing. The
-    privileges are asked together, a statement for as many as one may bind
-    (``_ASKED_AT_ONCE``), each statement a round trip to the server."""
+    tables (:func:`lacking`). With *tables*, the tables the database holds, only theirs are
+    asked."""
+    needed = [
+        (table, kind) for table, kind in _privileges(schema) if tables is None or table in tables
+    ]
+    return lacking(connection, schema.metadata.schema, needed)
+
+
+def lacking(
+    connection: Connection, sql_schema: str | None, needed: Iterable[tuple[str, str]]
+) -> list[tuple[str, str]]:
+    """Which of *needed*, each a table of the SQL schema *sql_schema* and a privilege on it,
+    ``("policy", "SELECT")``, the sign-in on *connection* lacks; none on SQLite, a file whose
+    reader may do anything. The database is to hold each table: PostgreSQL refuses the question
+    of one it does not, and SQL Server answers it as a privilege not held. They are asked
+    together, a statement for as many as one may bind (``_ASKED_AT_ONCE``), each statement a
+    round trip to the server."""
     dialect = connection.dialect.name
     if dialect not in ("mssql", "postgresql"):
         return []
@@ -399,16 +410,13 @@ def missing_privileges(
         if dialect == "mssql"
         else "has_table_privilege(:n{at}, :k{at})"
     )
-    owner = schema.metadata.schema
     asked: list[tuple[str, str, str]] = []
-    for table, kind in _privileges(schema):
-        if tables is not None and table not in tables:
-            continue
+    for table, kind in needed:
         name = _quoted(table, open_, close)
-        if owner:
-            name = _quoted(owner, open_, close) + "." + name
+        if sql_schema:
+            name = _quoted(sql_schema, open_, close) + "." + name
         asked.append((table, kind, name))
-    lacking: list[tuple[str, str]] = []
+    missing: list[tuple[str, str]] = []
     for start in range(0, len(asked), _ASKED_AT_ONCE):
         batch = asked[start : start + _ASKED_AT_ONCE]
         statement = text("SELECT " + ", ".join(probe.format(at=at) for at in range(len(batch))))
@@ -418,7 +426,7 @@ def missing_privileges(
             for key, value in ((f"n{at}", name), (f"k{at}", kind))
         }
         held = connection.execute(statement, params).one()
-        lacking.extend(
+        missing.extend(
             (table, kind) for (table, kind, _), has in zip(batch, held, strict=True) if not has
         )
-    return lacking
+    return missing
