@@ -49,13 +49,12 @@ designed, and is separate from them.
 `WB-84` comes from the owner's question of 25 December 2026, whether what each entry charges
 suits credit and political risk, where the premium is on a loan.
 
-`WB-85` and `WB-86` are what was left when work on binding, amending, changing, cancelling and
-renewing policies stopped on 28 December 2026: what has to be done before it is merged, and what
-the owner hasn't decided.
+`WB-86` is what came up while binding, amending, changing, cancelling and renewing policies were
+built, up to 28 December 2026, and the owner hasn't decided.
 
 ## Priorities
 
-**Start with:** `WB-85`
+**Start with:** `WB-50`
 
 | Package | State | Priority | Outcome |
 |---|---|---:|---|
@@ -79,7 +78,6 @@ the owner hasn't decided.
 | WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
 | WB-82 | Planned | P3 | The SQL exported for a renamed field carries its saved values into the new column. |
 | WB-84 | Planned | P3 | A premium that isn't even over the policy, such as one on a loan being repaid, is charged and refunded right by an MTA and a cancellation. |
-| WB-85 | Planned | P1 | Binding, amending, changing, cancelling and renewing policies is reviewed, tested on every database and in a browser, and merged. |
 | WB-86 | Decision | P3 | Each thing left open on policies is built or turned down. |
 
 ## Planned improvements
@@ -635,38 +633,6 @@ sums, but for its rounding and its overrides, were tried on 20,000 random polici
 MTAs and a cancellation, and each cost exactly what the days it ran came to, worked out a day at a
 time.
 
-### WB-85 — Finish the policies branch
-**Why:** Binding, amending, changing by MTA, cancelling and renewing policies, and what each
-charges, are built on the branch `workbench-policies` (pull request #530). Work stopped on
-28 December 2026 before the last checks. GitHub has the branch as it was on 23 December, about
-180 commits back, so the rest is on one computer only. Codex has reviewed the whole branch in eight
-parts and approves six of them, the charges and the quote store among them. The other two, Preview
-with Validation and the solution as a whole, have not been read since what they found was fixed, nor
-has any part the commits of 28 December made for the Quotes page, an Export's dates and Preview's
-reference. The workbench and quote tests pass on the last commits with SQLite, and nothing has run
-on them with the other databases or in a browser.
-
-**Plan:** In this order:
-1. *Codex again*, on those fixes and those commits.
-2. *The push.* CI then runs what hasn't run on the last commits: the quote store's tests on SQL
-   Server and PostgreSQL, the browser specs (not run since the review's fixes began), the page's
-   tests, the meta tests and the coverage of changed lines. The one job that fails on GitHub now,
-   `backend-compat (3.14, 3)`, is a timing test of the job store that a slow machine fails: run it
-   again.
-3. *The pull request's title and description.* They are from 23 December. The new ones say what the
-   branch does, how a charge is worked out, and what a deployed workbench's database needs before
-   it is upgraded.
-
-**Acceptance:** Codex has no Critical or Major open on the branch's last commit, CI passes on it,
-and #530 is merged with a description of what it holds.
-
-**Dependencies:** None.
-
-**Evidence:** `src/haute/_workbench_versions.py::entry_request`; `tests/test_quote_book_typed.py`;
-`tests/test_quote_book_order.py`; `tests/test_workbench_policy_properties.py`;
-`specs/workbench/high-level.md` (*An MTA is its policy and what is typed on it*, *What an entry holds
-is not what its sheets send*).
-
 ### WB-86 — What is left open on policies
 **Why:** Each of these came up while policies were built and was put to the owner or left for
 later. None is decided, and none is built.
@@ -695,7 +661,7 @@ are cheaper before the first policy is bound.
 
 **Acceptance:** Each line is a package of its own, or is listed in the specification's Out of scope.
 
-**Dependencies:** `WB-85` first.
+**Dependencies:** None.
 
 **Evidence:** `src/haute/_quote_store/_book.py`; `src/haute/_quote_store/_schema.py`;
 `docs/building-the-workbench/underwriter-app.md` (*Putting a mistake right*).
