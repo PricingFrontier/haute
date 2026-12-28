@@ -24,7 +24,7 @@ import { readableName } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
 import { archiveBlock, bindBlock, CHANGE_LABEL, amendBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, restoreBlock, savedBlock, stageBlock, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
-import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, writeSuperseded } from "./quoteValues"
+import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, STAGE_LABEL, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
 import { ArchiveRowButton, BUTTON, FILL_STYLE, FROM_INCEPTION, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, ROW_ICON_BUTTON, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
@@ -262,9 +262,10 @@ function Term({ term, policy, entries }: { term: number; policy: WorkbenchAppPol
   )
 }
 
-/** What was done to `entry` at `step`, where the stage that left it at does not say, and the reason given. */
-function doneText({ kind }: WorkbenchAppPolicyQuote, { action, reason }: WorkbenchAppPolicyStep): string {
-  const done = action === "undone" ? `${kind === "quote" ? "Bind" : "Action"} undone` : action === "reopened" ? "Reopened" : action === "amended" ? "Amended" : ""
+/** What was done to `entry` at `step`, where the stage that left it at does not say, and the reason given: the stage is named where Archived stands in its place, so the reason does not read as why it was archived. */
+function doneText({ kind }: WorkbenchAppPolicyQuote, { stage, action, reason }: WorkbenchAppPolicyStep, archived: boolean): string {
+  const left = archived && reason ? STAGE_LABEL[stage] : ""
+  const done = action === "undone" ? `${kind === "quote" ? "Bind" : "Action"} undone` : action === "reopened" ? "Reopened" : action === "amended" ? "Amended" : left
   return [done, reason].filter(Boolean).join(": ")
 }
 
@@ -276,14 +277,15 @@ const KindCell = ({ entry, children }: { entry: WorkbenchAppPolicyQuote; childre
   </td>
 )
 
-/** The stage `entry` was at from `step`, faint once it is `past`, with `children` beside it and what was done beneath. */
+/** The stage `entry` was at from `step`, faint once it is `past`, or Archived where it now is, with `children` beside it and what was done beneath. */
 function StageCell({ entry, step, past, children }: { entry: WorkbenchAppPolicyQuote; step: WorkbenchAppPolicyStep; past?: boolean; children?: ReactNode }) {
-  const done = doneText(entry, step)
+  const archived = entry.archived && !past
+  const done = doneText(entry, step, archived)
   return (
     <td className="px-2 py-1">
       <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <span className={past ? "opacity-60" : undefined}>
-          <StageChip stage={step.stage} />
+          <StageChip stage={archived ? "archived" : step.stage} />
         </span>
         {children}
         {done !== "" && (
@@ -433,7 +435,6 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
           )}
         </KindCell>
         <StageCell entry={entry} step={now}>
-          {entry.archived && <StageChip stage="archived" />}
           {stale !== null && (
             <span className="text-[11px]" style={{ color: "var(--warning)" }}>
               {stale}

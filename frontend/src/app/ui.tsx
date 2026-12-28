@@ -82,15 +82,18 @@ export const StageChip = ({ stage }: { stage: WorkbenchAppQuote["stage"] | "arch
 /** That a term was cancelled from inception, as its policy's status and the term itself say it. */
 export const FROM_INCEPTION = "Cancelled from inception"
 
-/** Where a policy stands: its status, that it was cancelled from inception, the day any other cancellation takes effect on until it has, and the day its next term, bound, begins. */
+/** Where a policy stands: Archived where all of it is, else its status, that it was cancelled from inception, the day any other cancellation takes effect on until it has, and the day its next term, bound, begins. */
 export function PolicyStatusChip({ policy }: { policy: Pick<WorkbenchAppPolicyRow, "status" | "cancelled_from" | "cancelled_from_inception" | "renews_on" | "archived"> }) {
   const { status, cancelled_from: cancels, renews_on: renews } = policy
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Chip look={cancels === null ? status : "cancelled"} testId={`status-${status}`}>
-        {policy.cancelled_from_inception ? FROM_INCEPTION : status !== "cancelled" && cancels !== null ? `Cancelled from ${dayText(cancels)}` : STATUS_LABEL[status]}
-      </Chip>
-      {policy.archived && <StageChip stage="archived" />}
+      {policy.archived ? (
+        <StageChip stage="archived" />
+      ) : (
+        <Chip look={cancels === null ? status : "cancelled"} testId={`status-${status}`}>
+          {policy.cancelled_from_inception ? FROM_INCEPTION : status !== "cancelled" && cancels !== null ? `Cancelled from ${dayText(cancels)}` : STATUS_LABEL[status]}
+        </Chip>
+      )}
       {renews !== null && (
         <span className="text-[11px] whitespace-nowrap" style={{ color: "var(--text-secondary)" }}>
           Renewed from {dayText(renews)}

@@ -110,7 +110,7 @@ describe("QuotesPage", () => {
     expect(await said("to-come")).toBe(`Cancelled from ${dayText("2026-11-01")}`)
     expect(await said("cancelled")).toBe(`CancelledRenewed from ${dayText("2027-01-01")}`)
     expect(await said("never-on")).toBe("Cancelled from inception")
-    expect(await said("put-by")).toBe("DraftArchived")
+    expect(await said("put-by")).toBe("Archived")
   })
 
   it("says the whole of a name its column cuts short when it is pointed at", async () => {

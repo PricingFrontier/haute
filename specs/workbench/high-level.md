@@ -2921,7 +2921,8 @@ Out of scope:
   filtered (decided 2026-12-24, in place of the lists All policies, My work and Archived): on the
   left are Draft, Final, Bound, Cancelled, Declined, Not taken up and Archived, each on or off
   with its count of references, those on highlighted in the accent blue, the first three as the page opens. A reference is at one of
-  them: Archived once every entry under it is archived, whatever its status, else its status. The
+  them: Archived once every entry under it is archived, whatever its status, else its status, and its
+  row, and its page's head, say that one alone (decided 2026-12-28). The
   counts are of what the search and assignee find, those off among them, so a search says where
   else it matches. Below them is My work, on or off, which narrows the list to the references with
   an entry in progress that the signed-in underwriter has, as picking them as the assignee does. Above the list
@@ -3000,7 +3001,8 @@ Out of scope:
   head names the leading entry's insured on both, an archived one for another says whose it was beneath
   its type, by its insured or, holding none, its quote name. The table
   holds each one's option, its transaction type (Quote, MTA or Cancellation, under the
-  form's label for the column), its stage, Archived when it is, and, for an MTA or a
+  form's label for the column), its stage or, once it is archived, Archived in its place, with what the
+  stage's own reason was for named beside it ("Declined: Too many losses"), and, for an MTA or a
   cancellation out of date, that it is and what was done since; its effective date (an
   option's inception), its full-term premium, its premium charged and the total charged, under Validation **Pass** in green where its `validation_passed` is true and,
   where it is false, how many checks it fails in red, "1 Fail" or "2 Fails" (neither for one whose
@@ -3083,8 +3085,8 @@ Out of scope:
   the quote has no price yet. The quote is on the sheets,
   under its bar: back to its policy, its reference and option, its name (its
   `quote_details.quote_name`, given in the New quote window as the quote is made and
-  never changed after), that it is an MTA or a Cancellation when it is one, its stage, and,
-  when archived, Archived
+  never changed after), that it is an MTA or a Cancellation when it is one, its stage or,
+  when archived, Archived in its place
   (restored from the policy's page alone, as its notice says), who it is with (reassigned
   from the people quotes are with, or a name typed), Save with History under it, beside them
   Validation with, under it, Mark final or, for a final, declined or not taken up quote, Reopen,

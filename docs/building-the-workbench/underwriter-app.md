@@ -20,7 +20,7 @@ Each row shows:
 - the reference;
 - its quote name (or its insured when it has no name, or its reference and option when it has neither);
 - its insured, broker and inception date, under the labels the sheets give them;
-- its status. A cancellation to come shows as **Cancelled from 1 Nov 2026**, one of a policy that never began as **Cancelled from inception**, and a [renewal](#renewing-a-policy) bound for the next term as **Renewed from 1 Jan 2027**;
+- its status. A cancellation to come shows as **Cancelled from 1 Nov 2026**, one of a policy that never began as **Cancelled from inception**, and a [renewal](#renewing-a-policy) bound for the next term as **Renewed from 1 Jan 2027**. One with everything in it archived shows as **Archived** instead;
 - under **In progress**, each quote, MTA and cancellation still to be finished, and who it is with (**Option 2 · You**, or **MTA, option 3 · You**). One in another term than the row's says which (**Term 2, Option 4 · You**).
 
 A bound policy's row reads from the policy as it now stands. Before anything is bound, it reads from the option saved last, passing over any [declined or not taken up](#a-quote-that-wont-be-bound) while another is still open.
@@ -47,7 +47,7 @@ An MTA or a cancellation has one row, which goes from **Quote** to **Actioned**.
 Every row shows:
 
 - its option number, and its transaction type: **Quote**, **MTA** or **Cancellation**;
-- its stage. If it was reopened, amended, undone or closed, that and the reason are beside it;
+- its stage, or **Archived** in its place once it is archived. If it was reopened, amended, undone or closed, that and the reason are beside it;
 - its [full-term premium, premium charged and total charged](#premiums-at-each-step);
 - the date and time the step was taken, in your browser's language and time zone, and by whom. While it is still being worked on, that is its last save.
 

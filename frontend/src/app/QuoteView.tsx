@@ -408,8 +408,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
             {quote?.label ?? `${reference}/${option}`}
           </span>
           {quote !== null && <ChangeLabel quote={quote} />}
-          {quote !== null && <StageChip stage={quote.stage} />}
-          {quote?.archived && <StageChip stage="archived" />}
+          {quote !== null && <StageChip stage={quote.archived ? "archived" : quote.stage} />}
           {(reason === "read" || reason === "editing") && (
             <span className="text-[10px]" style={{ color: "var(--text-muted)" }} data-testid="quote-read-only">
               Read only

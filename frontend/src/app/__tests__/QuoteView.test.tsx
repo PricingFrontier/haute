@@ -674,6 +674,8 @@ describe("QuoteView", () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer({ archived: true, archived_at: "2026-10-12T10:00:00+00:00", archived_by: "jo@example.com" }))
     await opened()
 
+    expect(screen.getByTestId("stage-archived")).toHaveTextContent("Archived")
+    expect(screen.queryByTestId("stage-draft")).toBeNull()
     expect(screen.getByTestId("notice-archived")).toHaveTextContent("Archived by jo@example.com")
     expect(screen.getByTestId("notice-archived")).toHaveTextContent("Restore it from its policy's page to change it.")
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull()

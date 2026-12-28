@@ -152,9 +152,28 @@ describe("PolicyPage", () => {
     press("Archive (1)")
     expect(tables()).toEqual([["Term 2", 1]])
     expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dayText("2027-01-01")} to —`)
-    expect(cells("ABC-1/5")).toEqual(["5", "Quote", "DraftArchived", dayText("2027-01-01"), "", "", "", "", "You"])
+    expect(cells("ABC-1/5")).toEqual(["5", "Quote", "Archived", dayText("2027-01-01"), "", "", "", "", "You"])
     press("Back")
     expect(tables()).toEqual([["Term 1", 4]])
+  })
+
+  it("says an archived entry is Archived in its stage's place, and names the stage its reason was for", async () => {
+    const policy = policyOf([option({ stage: "declined", archived: true }), option({ option: 2, archived: true })], { status: "declined", archived: true })
+    const reason = "Too many losses"
+    const steps = [
+      [step("draft"), step("declined", { action: "declined", reason })],
+      [step("final", { action: "finalised" }), step("draft", { action: "reopened", reason })],
+    ]
+    await show({ ...policy, entries: policy.entries.map((entry, place) => ({ ...entry, steps: steps[place] })) })
+
+    expect(cells("ABC-1/1")[2]).toBe("ArchivedDeclined: Too many losses")
+    expect(cells("ABC-1/2")[2]).toBe("ArchivedReopened: Too many losses")
+    // What it was before is as it was.
+    expect(said(screen.getByTestId("step-ABC-1/1"))[2]).toBe("Draft")
+    // Its policy, all of it archived, says so alone too.
+    const head = screen.getByTestId("policy-head")
+    expect(within(head).getByTestId("stage-archived")).toHaveTextContent("Archived")
+    expect(within(head).queryByTestId("status-declined")).toBeNull()
   })
 
   it("shows each step of an option's life in a row above it and a change in one row, with its premiums, what it charges and the total charged", async () => {
