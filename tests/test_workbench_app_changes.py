@@ -546,6 +546,54 @@ def test_the_other_rates_failing_or_hanging_leave_what_the_mta_charges(
     assert "incident" in failed["charge"]["other"]["why"].lower()
 
 
+def test_an_mta_priced_itself_is_saved_though_time_runs_out_on_what_it_changes(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What it changes can be begun in time and end past it, and is then as what no time was left
+    to begin: its premium is to be typed."""
+    made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
+    let_go = threading.Event()
+
+    def hanging(request: dict[str, Any]) -> None:
+        if request["policy_details"]["exposure"] == 1000.0:
+            let_go.wait(60)
+
+    monkeypatch.setattr(workbench_app, "PRICE_TIMEOUT_SECONDS", 3.0)
+    _answering(monkeypatch, hanging)
+    typed = changed(premium_override="10", override_reason="Agreed")
+    try:
+        priced = _ok(_price(page, changed(), entry=_entry(made)))
+        saved = _ok(page.save(made, values=typed, shown=priced["tables"]))
+    finally:
+        let_go.set()
+
+    assert priced["tables"]["pricing_output"][0]["premium"] == 800.0
+    assert _charged(priced) == {**charging(), "premium": None, "total": None}
+    charge = priced["charge"]
+    assert (charge["premium"]["why"], charge["other"]["why"]) == ("it took too long",) * 2
+    done = _ok(page.change(saved["quote"], "action", operation=page.key()))["quote"]
+    assert (saved["charge"]["total"], done["stage"]) == (10.0, "actioned")
+
+
+def test_a_price_given_the_version_it_changes_goes_by_nothing_priced_before(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The impact report gives two apps one to compare what they charge, where one may have priced
+    the policy minutes before and the other never."""
+    made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
+    sheets = _ok(page.client.get(address(made), headers=ANA))["values"]
+    previous = _ok(page.client.get(f"{address(made)}/previous", headers=ANA))
+    asked: list[float] = []
+    _answering(monkeypatch, lambda sent: asked.append(sent["policy_details"]["exposure"]))
+
+    shown_first = _ok(_price(page, sheets, entry=_entry(made)))
+    asked.clear()
+    given = _ok(_price(page, sheets, previous=previous))
+
+    assert asked == [1600.0, 1000.0]
+    assert _charged(given) == _charged(shown_first)
+
+
 def test_a_price_names_a_change_alone_and_never_two_versions(page: Page) -> None:
     bound = _bound(page)
     made = _ok(_change(page, bound, changed(), "mta"))["quote"]

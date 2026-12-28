@@ -737,7 +737,8 @@ Out of scope:
   keyed reference say it in place of "reference"; a quote's address, the routes and their
   `reference` field are unchanged. `haute app impact` prices production's values on both
   releases, each app building its request by its own form: where the two forms name the
-  reference differently, the values sent to staging hold it under staging's name, its value
+  reference differently, the values sent to staging hold it under staging's name, and so does
+  every version of the policy sent beside them, its value
   and the option unchanged, and the comparison, like a test quote's, leaves each form's
   identity out by that form's own name, so a release that only renames the reference
   prices every sampled quote on both and reports none moved.
@@ -4864,11 +4865,14 @@ notice of `transaction_type` does not charge a new quote's again, nor in place o
 
 *Both rates.* A pricing in the app or in Preview prices the two on the rates chosen, then again on the
 other, so the underwriter sees each total before choosing: four pricings, or two when the effective date
-is the inception date. They run one after the other within the one time limit a pricing has. The first
-two are the answer. The other two are only for comparing, so whatever happens to them, running out of
-time among them, that choice shows why and the answer stands. None is begun that would likely end past
-the limit, going by the longest so far and a quarter more: it counts as one that failed, saying "it took
-too long". A pricing left running past the limit keeps its place until it ends.
+is the inception date. They run one after the other within the one time limit a pricing has, the MTA
+itself first, as without it there is no answer. The other rates are only for comparing, so whatever
+happens to theirs, that choice shows why and the answer stands. None is begun that would likely end past
+the limit, going by the longest so far and a quarter more. In the app one there is no time for, whether it
+was not begun or was still running when the limit came, counts as one that failed, saying "it took too
+long", so an MTA that has priced itself can always be saved, its premium typed. A pricing left running past
+the limit keeps its place until it ends. Preview, which saves nothing, says that the pricing timed out when
+its own limit comes before old is priced.
 
 A save compares nothing. The page keeps the other choice's total from its last pricing, unless the save
 says the price moved: that total is then cleared until the next one.
@@ -4881,7 +4885,9 @@ A save goes by none of that, nor by what another pricing works out while it runs
 and everything its charge is worked out from, on the rates chosen, as a pipeline may read more than its
 request: what day it is, or a file its own code opens. A premium priced before such a rate moved, taken from
 one priced after, would charge the insured for the rate moving. What is shown until then can be ten minutes
-behind, and the save says so where it moved.
+behind, and the save says so where it moved. Nor does a pricing that is given the version it changes go by
+any of it: `haute app impact` gives two apps one, and the one may have priced that policy minutes before and
+the other never.
 
 - The MTA itself is always priced, whatever is kept, as its answer is what the quote keeps. Of any other
   request only the premium is kept, never an answer.

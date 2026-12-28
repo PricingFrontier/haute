@@ -630,6 +630,27 @@ def test_a_pricing_answered_without_its_tables_stops_the_run(
 
 
 @pytest.mark.parametrize(
+    "version",
+    [{"charges": []}, {"inputs": []}, {"inputs": {}, "versions": [{"option": 1}]}],
+    ids=["none", "a-list", "one-of-its-term"],
+)
+def test_a_version_a_change_is_of_answered_without_its_inputs_stops_the_run(
+    version: dict[str, Any],
+) -> None:
+    apps = _apps(count=1)
+    [(reference, option)] = apps.prod.quotes
+    apps.prod.values[reference, option]["transaction_details"] = [{"transaction_type": "mta"}]
+    apps.prod.queued[f"/api/app/quotes/{reference}/{option}/previous"] = [_ok(version)]
+
+    report = _run(apps)
+
+    assert (report.verdict, report.passed) == ("stopped", False)
+    said = "prod's app answered the version of a policy a quote changes without its inputs."
+    assert report.why == said
+    assert apps.staging.priced() == []
+
+
+@pytest.mark.parametrize(
     "staged", [_refused(422, "values refused"), _refused(500, "boom")], ids=["refused", "failed"]
 )
 def test_a_malformed_production_pricing_stops_the_run_before_staging_is_asked(
@@ -1119,6 +1140,48 @@ def test_the_cli_takes_a_sample_from_one_to_a_thousand(
 
 
 # ── Two real apps ─────────────────────────────────────────────────────────
+
+
+def test_a_change_moves_nothing_on_a_release_that_only_names_its_reference_otherwise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Though a rate moves under both, production having priced the policy before it did: each
+    prices the policy and the change of it now, on the version of it production holds."""
+    from tests._workbench_impact_apps import PROD_CODE, PROD_FORM, Release, TwoApps
+
+    rates = tmp_path / "rates.csv"
+    rates.write_text("by\n1.0\n", encoding="utf-8")
+    amounts = (
+        f"by = pl.read_csv({rates.as_posix()!r})['by'][0]\n"
+        "df = policy_details_input.select("
+        "full_term_premium=pl.col('exposure') / 2 * by, fee=pl.lit(0.0))"
+    )
+    renamed = json.loads(json.dumps(PROD_FORM).replace('"quote_reference"', '"control_number"'))
+    releases = {
+        "production": Release(PROD_FORM, PROD_CODE, amounts),
+        "staging": Release(renamed, PROD_CODE, amounts),
+    }
+    with TwoApps(tmp_path, monkeypatch, **releases) as apps:
+        apps.final_quote("Q-000001", vehicles="3", note="private", bound=True)
+        apps.actioned_change("Q-000001")
+        # One dated before it, so what is priced goes by every version of the term.
+        apps.actioned_change("Q-000001", 2, "2027-02-01", exposure="2000")
+        apps.cancelled("Q-000001", 3)
+        apps.shown("Q-000001", 3)
+        rates.write_text("by\n1.1\n", encoding="utf-8")
+
+        report = impact(
+            apps.prod_host,
+            apps.staging_host,
+            sample=10,
+            say=lambda _: None,
+            get=apps.get,
+            send=apps.send,
+        )
+
+    assert report.verdict == "compared", report.why
+    found = {quote.label: (quote.outcome, quote.reason, quote.moves) for quote in report.quotes}
+    assert found == {f"Q-000001/{option}": ("unchanged", None, ()) for option in (1, 2, 3, 4)}
 
 
 def test_saved_quotes_priced_on_two_real_apps_of_different_forms(

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import urllib.parse
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import Any
@@ -200,12 +201,34 @@ class Host:
         return f"token-for-{client_id}"
 
 
-class TwoApps:
-    """Production's app and staging's, entered as a context; ``final_quote`` saves a final
-    quote on production through its routes, and ``actioned_change`` an MTA of a bound one."""
+@dataclass(frozen=True)
+class Release:
+    """What an app serves: a form, the pipeline's code for its price and for what it charges."""
 
-    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    form: dict[str, Any]
+    code: str
+    amounts: str | None = None
+
+
+class TwoApps:
+    """Production's app and staging's, each of its *Release*, entered as a context;
+    ``final_quote`` saves a final quote on production through its routes, and
+    ``actioned_change`` an MTA of a bound one."""
+
+    def __init__(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        production: Release | None = None,
+        staging: Release | None = None,
+    ) -> None:
         self._tmp = tmp_path
+        self._releases = {
+            "prod": production or Release(PROD_FORM, PROD_CODE),
+            "staging": staging
+            or Release(STAGING_FORM, STAGING_CODE, amounts_code("pl.col('exposure') / 4")),
+        }
         self._monkeypatch = monkeypatch
         self._root = current_project().root
         self.prod_host = Host(PROD)
@@ -213,12 +236,9 @@ class TwoApps:
 
     def __enter__(self) -> TwoApps:
         use_project(self._tmp)
-        prod = written_release(self._tmp / "prod", PROD_FORM, PROD_CODE)
-        staging = written_release(
-            self._tmp / "staging",
-            STAGING_FORM,
-            STAGING_CODE,
-            amounts_code("pl.col('exposure') / 4"),
+        prod, staging = (
+            written_release(self._tmp / name, served.form, served.code, served.amounts)
+            for name, served in self._releases.items()
         )
         self.prod = client_of(prod, self._tmp / "prod.sqlite").__enter__()
         self.staging = client_of(staging, self._tmp / "staging.sqlite").__enter__()
@@ -270,7 +290,9 @@ class TwoApps:
     ) -> dict[str, Any]:
         """A quote made of *values* as *named* says and saved with the *premium* shown, none on a
         cancellation, which nothing prices."""
-        what = named["source"]["relation"] if "source" in named else "make"
+        what = "make"
+        if "source" in named:
+            what = "{relation}-of-{option}".format(**named["source"])
         made = self._sent(
             "/api/app/quotes",
             {"operation": f"{what}-{reference}", "values": values, **named, **self._drawn()},
@@ -285,11 +307,24 @@ class TwoApps:
         saved: dict[str, Any] = self._sent(f"{address}/save", {**body, **self._drawn()})["quote"]
         return saved
 
-    def actioned_change(self, reference: str) -> None:
-        """An MTA of the bound quote *reference*/1 raising its exposure, saved priced on
-        production and actioned."""
-        entry = {"effective_date": "2027-03-01", "rates_basis": "Inception"}
-        self._actioned(reference, 1, "mta", entry, 800.0, exposure="1600")
+    def actioned_change(
+        self,
+        reference: str,
+        option: int = 1,
+        effective: str = "2027-03-01",
+        exposure: str = "1600",
+    ) -> None:
+        """An MTA of the version *reference*/*option* of a policy that makes its exposure
+        *exposure* from the day it is *effective*, saved priced on production and actioned."""
+        entry = {"effective_date": effective, "rates_basis": "Inception"}
+        self._actioned(reference, option, "mta", entry, float(exposure) / 2, exposure=exposure)
+
+    def shown(self, reference: str, option: int) -> None:
+        """The quote *reference*/*option* priced on production as a page that opens it shows it."""
+        address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}/{option}"
+        values = self.prod.get(address, headers=SIGNED_IN).json()["values"]
+        entry = {"reference": reference, "option": option}
+        self._sent("/api/app/price", {"values": values, "entry": entry, **self._drawn()})
 
     def cancelled(self, reference: str, option: int) -> None:
         """A cancellation of the version *reference*/*option* of a policy, with a fee, saved on

@@ -42,6 +42,7 @@ from haute._polars_utils import streaming_collect
 from haute._project_context import graph_pipeline_dir
 from haute._types import NodeType, PipelineGraph
 from haute._workbench_change import (
+    TOO_LONG,
     Entry,
     OtherRates,
     Price,
@@ -347,7 +348,7 @@ async def _compared(
         return None
     run = _InteractiveRun(_OPERATION, token, one_quote=True)
     try:
-        with _interactive_failures(run, timed_out="it took too long"):
+        with _interactive_failures(run, timed_out=TOO_LONG):
             left = until - asyncio.get_running_loop().time()
             if left <= 0:
                 raise TimeoutError

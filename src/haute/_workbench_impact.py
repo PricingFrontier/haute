@@ -466,8 +466,8 @@ def _reference_name(form: Mapping[str, Any]) -> str:
 
 
 def _named_for(values: Mapping[str, Any], baseline: Side, candidate: Side) -> Mapping[str, Any]:
-    """*values*, as production's app opened them, as staging's form names the quote's
-    reference: that one key of ``quote_details`` renamed where the two forms name it
+    """*values*, a quote's by table as production's app holds them, as staging's form names the
+    quote's reference: that one key of ``quote_details`` renamed where the two forms name it
     differently, its value and every other value as they were. Each app builds its request
     by its own form, so a release that renames the reference would refuse every quote."""
     was, now = _reference_name(baseline.form), _reference_name(candidate.form)
@@ -482,6 +482,28 @@ def _named_for(values: Mapping[str, Any], baseline: Side, candidate: Side) -> Ma
 
     rows = [renamed(row) for row in part] if isinstance(part, list) else renamed(part)
     return {**values, QUOTE_DETAILS_NAME: rows}
+
+
+def _version_named_for(
+    previous: Mapping[str, Any], baseline: Side, candidate: Side
+) -> Mapping[str, Any]:
+    """*previous*, the version a change is of as production's app gave it, as staging's form names
+    the quote's reference (:func:`_named_for`): its own inputs and, for an MTA dated before others,
+    those of every version of its term, each of which staging prices."""
+
+    def named(version: Any) -> Mapping[str, Any]:
+        inputs = version.get("inputs") if isinstance(version, Mapping) else None
+        if not isinstance(inputs, Mapping):
+            raise _StoppedError(
+                "prod's app answered the version of a policy a quote changes without its inputs."
+            )
+        return {**version, "inputs": _named_for(inputs, baseline, candidate)}
+
+    whole = named(previous)
+    versions = whole.get("versions")
+    if not isinstance(versions, list):
+        return whole
+    return {**whole, "versions": [named(each) for each in versions]}
 
 
 def _changes(values: Mapping[str, Any]) -> bool:
@@ -515,12 +537,12 @@ def _quote(
     if _changes(values):
         # Staging's store holds none of production's quotes: both are given what it changes.
         url = baseline.url(f"{path}/previous")
-        version = _checked(baseline, budget.ask(lambda: get(url, baseline.signed())))
-        if version.status != 200:
+        given = _checked(baseline, budget.ask(lambda: get(url, baseline.signed())))
+        if given.status != 200:
             return QuoteImpact(
-                reference, option, "baseline_failed", reason=_quote_reason(version, baseline)
+                reference, option, "baseline_failed", reason=_quote_reason(given, baseline)
             )
-        previous = _body(version)
+        previous = _body(given)
     before = _priced(baseline, values, previous, send, budget)
     if before.status != 200:
         return QuoteImpact(
@@ -530,7 +552,8 @@ def _quote(
     # answers, a malformed baseline stops the run.
     baseline_tables = _tables(baseline, before)
     named = _named_for(values, baseline, candidate)
-    after = _priced(candidate, named, previous, send, budget)
+    version = None if previous is None else _version_named_for(previous, baseline, candidate)
+    after = _priced(candidate, named, version, send, budget)
     if after.status == 422:
         return QuoteImpact(reference, option, "refused", reason=_quote_reason(after, candidate))
     if after.status != 200:

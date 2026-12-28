@@ -364,6 +364,9 @@ def _details_alone(request: Mapping[str, Any]) -> dict[str, Any]:
 
 # ── Pricing ───────────────────────────────────────────────────────────────
 
+#: Why a pricing that did not end in the time there was, or that none was left for, gives nothing.
+TOO_LONG = "it took too long"
+
 #: How many premiums are kept, more than every underwriter at work on an MTA needs at once, and for
 #: how many seconds one is shown again.
 _KNOWN, _KNOWN_SECONDS = 4096, 600.0
@@ -459,20 +462,33 @@ class Priced:
 
 def price_entry(entry: Entry, pricer: Pricer) -> Priced:
     """*entry* priced on the rates it is at: a cancellation not at all, and an MTA with what it
-    changes, one dated before others on its own day and on theirs. It is always priced itself, as
-    its answer is what it keeps, and fails as that does; what it changes that cannot be priced
-    leaves the premium to be typed, saying why (:meth:`Pricer.full_term`)."""
+    changes, one dated before others on its own day and on theirs (:func:`pricings`)."""
     if entry.kind == "cancellation":
         return Priced({})
+    *_, whole = pricings(entry, pricer)
+    return whole
+
+
+def pricings(entry: Entry, pricer: Pricer) -> Iterator[Priced]:
+    """*entry*, a quote or an MTA, priced on the rates it is at: what is known of it each time more
+    is, and the whole last, for whoever can wait no longer than some time to go by what there is.
+    It is priced itself first, as its answer is what it keeps, and fails as that does. What it
+    changes is known all at once, having taken :data:`TOO_LONG` until then; and what of that cannot
+    be priced leaves the premium to be typed, saying why (:meth:`Pricer.full_term`)."""
     document = filled_on(entry.kind, pricer.price(entry.request))
     if entry.kind == "quote" or isinstance(entry.dates, str):
-        return Priced(document)
+        yield Priced(document)
+        return
     pricer.known.keep(entry.request, document)
+    unknown = FullTerm(failed=TOO_LONG)
     if not entry.dated_after:
-        return Priced(document, pricer.full_term(entry.request_of_old()))
+        yield Priced(document, unknown)
+        yield Priced(document, pricer.full_term(entry.request_of_old()))
+        return
+    yield Priced(document, own=Change(unknown, unknown), later=None)
     term = _Term(entry, pricer)
     own = term.own()
-    return Priced(document, own=own, later=tuple(term.later()) if own.known else None)
+    yield Priced(document, own=own, later=tuple(term.later()) if own.known else None)
 
 
 class _Term:

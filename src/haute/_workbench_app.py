@@ -52,6 +52,8 @@ from haute._project_settings import settings_path
 from haute._types import PipelineGraph
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate, no_environment
 from haute._workbench_change import (
+    TOO_LONG,
+    Entry,
     EntryCharge,
     KnownPremiums,
     OtherRates,
@@ -61,6 +63,7 @@ from haute._workbench_change import (
     compare_rates,
     entry_of,
     price_entry,
+    pricings,
     work_out,
 )
 from haute._workbench_config import ENVIRONMENT_ENV, StoreEnvironment, store_environments
@@ -129,8 +132,6 @@ APP_PAGE = "app.html"
 _IMPORT_BODY_HEADROOM = 2 * 1024 * 1024
 #: How long one pricing may take before the app answers that it timed out.
 PRICE_TIMEOUT_SECONDS = 60.0
-#: Why a charge is not worked out where that time ran out.
-_TOO_LONG = "it took too long"
 #: How many quotes the app prices at once, unless :data:`PRICING_WORKERS_ENV` names another
 #: number: a pricing asked for past them is refused as busy rather than queued behind them.
 PRICING_WORKERS = 4
@@ -760,6 +761,15 @@ def hosted_store(release_dir: Path) -> StoreLocation | None:
     return resolve_store(release.store_environments(), name, os.environ)
 
 
+@dataclass(slots=True)
+class _SoFar:
+    """What the pricings of one quote have given by now: the job running them says it as it goes,
+    and the request that waited for them answers with it once its time is up."""
+
+    priced: Priced | None
+    other: OtherRates | None
+
+
 async def _by(running: Future[T], until: float) -> T:
     """What *running* gives by *until*, a time of the event loop's clock; ``TimeoutError`` when
     it has given nothing by then, which leaves it running."""
@@ -778,7 +788,7 @@ def _in_time(price: Price, seconds: float) -> Price:
         nonlocal longest
         began = time.monotonic()
         if began + 1.25 * longest > until:
-            raise RequestRefusedError(_TOO_LONG, status_code=504)
+            raise RequestRefusedError(TOO_LONG, status_code=504)
         try:
             return price(request)
         finally:
@@ -1032,14 +1042,12 @@ def create_app(
         running.add_done_callback(lambda _: places.release())
         return running
 
-    async def answered(running: Future[T], until: float) -> T:
-        """What *running* gives by *until*, or an HTTP error saying why it gave nothing."""
+    async def ended(running: Future[None], until: float) -> None:
+        """*running* waited for, to its end or to *until*: an HTTP error saying why it failed."""
         try:
-            return await _by(running, until)
+            await _by(running, until)
         except TimeoutError:
-            raise RequestRefusedError(
-                "Pricing the quote took too long; try again.", status_code=504
-            ) from None
+            return
         except ExecutionAdmissionError as exc:
             # Busy, not out of memory for good: the same pricing can be sent again shortly.
             busy = answer_failure(exc, operation="workbench_app_price").message
@@ -1061,6 +1069,39 @@ def create_app(
             raise UnprocessableError("Type the quote first")
         return request
 
+    async def in_time(
+        entry: Entry, pricer: Pricer, until: float, *, compare: bool
+    ) -> tuple[Priced, OtherRates | None]:
+        """*entry* priced and, with *compare*, an MTA's charge on the other rates, priced after it:
+        as much of the two as is known by *until*, the rest having taken too long. Without its own
+        price, which is what it is saved with, there is nothing to answer, and an HTTP error says
+        why; whatever stops the other rates is said beside it."""
+        if entry.kind == "cancellation":
+            # Nothing prices it, so it takes no place and fails with no pipeline.
+            return price_entry(entry, pricer), None
+        rates = entry.compared if compare else None
+        late = None if rates is None else OtherRates(rates_basis=rates, total=None, why=TOO_LONG)
+        so_far = _SoFar(None, late)
+
+        def job() -> None:
+            for priced in pricings(entry, pricer):
+                so_far.priced = priced
+            if rates is None:
+                return
+            try:
+                so_far.other = compare_rates(entry, pricer, later=priced.later)
+            except Exception as exc:
+                stopped = answer_app_pricing_failure(exc, operation="workbench_app_price")
+                so_far.other = OtherRates(rates_basis=rates, total=None, why=stopped.message)
+
+        await ended(in_a_place(job), until)
+        other, priced = so_far.other, so_far.priced
+        if priced is None:
+            raise RequestRefusedError(
+                "Pricing the quote took too long; try again.", status_code=504
+            )
+        return priced, other
+
     async def price_values(
         values: WorkbenchValues,
         previous: Mapping[str, Any] | None,
@@ -1071,10 +1112,9 @@ def create_app(
         """What a quote holding *values* prices at and charges, through the release's pipeline,
         a change's worked out from the *previous* version of the policy as a request holds it,
         None for a new quote's; or an HTTP error saying why not. All of it is priced by this
-        pricing, for what keeps it: only what is *shown*, while a quote is typed, takes what
-        another priced a few minutes ago. With *compare*, an MTA says too what it would charge
-        on the other rates, priced after it in the time that is left; what stops that is said
-        beside the price."""
+        pricing, for what keeps it or compares it with another app's: only what is *shown*, while a
+        quote is typed, takes what another priced a few minutes ago. With *compare*, an MTA says
+        too what it would charge on the other rates."""
         until = asyncio.get_running_loop().time() + PRICE_TIMEOUT_SECONDS
         goes_by = known if shown else known.afresh()
         pricer = Pricer(_in_time(price_one, PRICE_TIMEOUT_SECONDS), said, goes_by)
@@ -1086,37 +1126,7 @@ def create_app(
             raise answer_app_pricing_failure(
                 exc, operation="workbench_app_price"
             ).refusal() from exc
-        other: OtherRates | None = None
-        if entry.kind == "cancellation":
-            # Nothing prices it, so it takes no place and fails with no pipeline.
-            priced = price_entry(entry, pricer)
-        else:
-            chosen: Future[Priced] = Future()
-            # Never cancelled by a request that stopped waiting: the job answers it.
-            chosen.set_running_or_notify_cancel()
-
-            def both() -> OtherRates | None:
-                try:
-                    done = price_entry(entry, pricer)
-                    chosen.set_result(done)
-                except BaseException as exc:
-                    chosen.set_exception(exc)
-                    return None
-                if not compare:
-                    return None
-                return compare_rates(entry, pricer, later=done.later)
-
-            running = in_a_place(both)
-            priced = await answered(chosen, until)
-            rates = entry.compared
-            if compare and rates is not None:
-                try:
-                    other = await _by(running, until)
-                except TimeoutError:
-                    other = OtherRates(rates_basis=rates, total=None, why=_TOO_LONG)
-                except Exception as exc:
-                    stopped = answer_app_pricing_failure(exc, operation="workbench_app_price")
-                    other = OtherRates(rates_basis=rates, total=None, why=stopped.message)
+        priced, other = await in_time(entry, pricer, until, compare=compare)
         worked = await run_in_threadpool(work_out, entry, priced, other)
         return Pricing(
             tables=priced_tables(priced.document),
@@ -1171,7 +1181,10 @@ def create_app(
             values, previous = await change_priced(
                 quote_app, named.reference, named.option, values, http.state.principal
             )
-        pricing = await price_values(values, previous, shown=True, compare=body.entry is not None)
+        # One given the version it changes is asked of two apps, to compare them, and shown to none.
+        pricing = await price_values(
+            values, previous, shown=body.previous is None, compare=body.entry is not None
+        )
         return WorkbenchAppPriceResponse(
             tables=pricing.tables, request=pricing.request, charge=pricing.charge
         )
