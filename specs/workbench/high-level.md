@@ -2966,8 +2966,8 @@ Out of scope:
   as its other dates are.
 
   *Its status* is the leading entry's: Draft, Final, Bound, Declined or Not taken up, a policy
-  an MTA has changed being Bound; and, once a cancellation is actioned, "Cancelled from 1 Nov
-  2026" until that day, counted as Bound, and Cancelled from it. "Renewed from 1 Jan 2027"
+  an MTA has changed being Bound; and, once a cancellation is actioned, Cancelled,
+  with no day (decided 2026-12-28), though counted as Bound until the day it takes effect. "Renewed from 1 Jan 2027"
   stands beside it where the next term is bound.
 
   *In progress* is each entry someone may still act on: an option at draft or final of a

@@ -157,7 +157,7 @@ The Quotes page lists each reference once, under one status:
 |---|---|
 | **Draft**, **Final**, **Declined**, **Not taken up** | Nothing is bound. It is the stage of the option saved last, passing over any declined or not taken up while another is open |
 | **Bound** | A quote is bound, whatever MTAs it has had. It stays **Bound** after its expiry date |
-| **Cancelled** | A cancellation is actioned and its day has come, or it is from inception. Until that day the policy is listed under **Bound**, as **Cancelled from 1 Nov 2026** |
+| **Cancelled** | A cancellation is actioned and its day has come, or it is from inception. Until that day the policy shows as **Cancelled** but is listed under **Bound** |
 | **Archived** | Everything under the reference is archived |
 
 Once a renewal is bound under the same reference, the status is that of the newest bound term that has begun.

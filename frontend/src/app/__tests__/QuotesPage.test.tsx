@@ -109,7 +109,7 @@ describe("QuotesPage", () => {
     expect(await saved("Q-000002")).toBe(`${fullTime(theirs)}jo@example.com`)
   })
 
-  it("says from when a policy is cancelled until it is, and from when it is renewed", async () => {
+  it("says a policy is cancelled, with no day, once a cancellation is actioned, and from when it is renewed", async () => {
     vi.mocked(fetchAppPolicies).mockResolvedValue(
       page([
         policyRow({ reference: "to-come", status: "bound", cancelled_from: "2026-11-01", in_progress: [] }),
@@ -121,7 +121,7 @@ describe("QuotesPage", () => {
     show()
 
     const said = async (reference: string) => (await screen.findByTestId(`policy-row-${reference}`)).querySelector("td:nth-child(6)")?.textContent
-    expect(await said("to-come")).toBe(`Cancelled from ${dayText("2026-11-01")}`)
+    expect(await said("to-come")).toBe("Cancelled")
     expect(await said("cancelled")).toBe(`CancelledRenewed from ${dayText("2027-01-01")}`)
     expect(await said("never-on")).toBe("Cancelled from inception")
     expect(await said("put-by")).toBe("Archived")
