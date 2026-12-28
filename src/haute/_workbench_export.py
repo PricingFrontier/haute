@@ -39,14 +39,9 @@ from haute._workbench_form import (
     with_own_tables,
 )
 from haute._workbench_input import with_stand_in
-from haute._workbench_tables import (
-    COLUMN_DTYPES,
-    input_tables,
-    previewed_quote,
-    quote_request_rows,
-    stored_quote,
-)
+from haute._workbench_tables import COLUMN_DTYPES, input_tables, quote_request_rows
 from haute._workbench_transaction import TRANSACTION_NAME
+from haute._workbench_versions import sample_request
 from haute._workbench_visibility import visibility
 
 #: The custom property of a workbook the app exports naming the release that priced it.
@@ -686,13 +681,13 @@ def _typed_value(
 def preview_export(
     form: FormSpec,
     component: str,
-    sample: Mapping[str, Any],
+    priced: Mapping[str, Any],
     tables: Mapping[str, list[Any]],
     charge: ChargedAmounts,
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run on what
-    Preview's last pricing gave: *sample*, the server's typing of the sample it priced and
-    of the version it changes (``previewed_quote``), *tables*, the priced rows by table, and
+    Preview's last pricing gave: *priced*, the request it priced
+    (:func:`haute._workbench_versions.sample_request`), *tables*, the priced rows by table, and
     *charge*, what the sample charges, its amounts in the columns the store keeps them in.
 
     The sample is no saved quote, so of the details only the app sets its ``quote_details``
@@ -701,24 +696,24 @@ def preview_export(
 
     Refuses (:class:`ExportRefusedError`) a component that is not an Export to an Excel
     workbook of cells, one with problems, each named, and a value not of its column's type;
-    refuses (:class:`StaleExportError`) a *sample* the form does not give now, so a
+    refuses (:class:`StaleExportError`) one *priced* that the form's sample is not now, so a
     workbook never holds one sample's outputs beside another's inputs.
     """
     spec = with_own_tables(form)
-    typed = previewed_quote(spec)
-    if to_json_safe(typed) != to_json_safe(dict(sample)):
+    request = sample_request(spec)
+    if to_json_safe(request) != to_json_safe(dict(priced)):
         raise StaleExportError(
             "The sample changed after it was priced: export once it is priced again."
         )
     target = _target(spec, component)
-    # The server's own typing of the sample priced, a whole number past what JSON holds
+    # The server's own reading of the sample priced, a whole number past what JSON holds
     # exactly kept whole, rather than the text the wire carries it as.
-    quote = with_stand_in(input_tables(spec), typed)
+    quote = with_stand_in(input_tables(spec), request)
     details = quote.get(QUOTE_DETAILS_NAME)
     quote = _charging(quote, charge)
     quote[QUOTE_DETAILS_NAME] = {
         **(details if isinstance(details, dict) else {}),
-        QUOTE_DETAILS_CHECKED: _sample_passes(spec, tables, charge),
+        QUOTE_DETAILS_CHECKED: _sample_passes(spec, request, tables, charge),
     }
     return _written(spec, target, quote, tables, None)
 
@@ -731,23 +726,27 @@ def _charging(quote: Mapping[str, Any], charge: ChargedAmounts) -> dict[str, Any
     return {**quote, TRANSACTION_NAME: {**typed, **charge.model_dump()}}
 
 
-def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: ChargedAmounts) -> bool:
-    """Whether *spec*'s sample and *tables*, the rows its price gave, pass every check
-    marking a quote final makes (:func:`haute._workbench_checks.quote_checks`): what
-    Preview's sheets show in ``validation_passed``.
+def _sample_passes(
+    spec: FormSpec,
+    request: Mapping[str, Any],
+    tables: Mapping[str, list[Any]],
+    charge: ChargedAmounts,
+) -> bool:
+    """Whether *spec*'s sample, priced as *request*, and *tables*, the rows its price gave, pass
+    every check marking a quote final makes (:func:`haute._workbench_checks.quote_checks`):
+    what Preview's sheets show in ``validation_passed``.
 
-    The checks read the rows a save of the sample would write: each table's inputs as a
-    request holds them whatever is typed, a new quote's defaults among them, as the sheets
-    hold them and a save stores them, beside its outputs as priced, lined up and typed as the
+    The checks read the rows a save of the sample would write: each table's inputs as they were
+    priced, or, of a sample nothing is typed in, whose request is empty, the defaults its sheets
+    hold, which a save stores; beside its outputs as priced, lined up and typed as the
     workbook's are (:func:`_table_rows`, :func:`_typed_value`, which refuses a value not of
     its column's type); the rules of an input the sheets hide for the sample are not
     checked."""
-    request, _ = quote_request_rows(spec, spec.sample)
-    request = _charging(request, charge)
+    held = _charging(request or quote_request_rows(spec, spec.sample)[0], charge)
     rows = {
         table.name: [
             {column.name: _typed_value(table, column, inputs, outputs) for column in table.columns}
-            for inputs, outputs in _table_rows(table, request, tables)
+            for inputs, outputs in _table_rows(table, held, tables)
         ]
         for table in spec.data_schema.tables
     }
@@ -759,21 +758,20 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]], charge: Char
 def quote_export(
     form: FormSpec,
     component: str,
-    values: Mapping[str, Any],
+    inputs: Mapping[str, Any],
     tables: Mapping[str, list[Any]],
     release: str | None,
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run in the
-    underwriter app on a saved quote: *values*, the quote's values as the sheets hold them,
-    typed as its pricing typed them, its identity among them and the details the quote
-    store keeps alone with them, which no request holds
-    (:func:`haute._workbench_tables.stored_quote`), *tables* its priced rows as the store
+    underwriter app on a saved quote: *inputs*, all it holds in its tables' inputs, whatever its
+    sheets show of that, its identity and the details no request holds among them
+    (:func:`haute._quote_store.stored_inputs`), *tables* its priced rows as the store
     keeps them, and *release* the release that priced them, which the workbook names; None for a
     cancellation, which no release prices.
     Refused as :func:`preview_export` refuses an Export."""
     spec = with_own_tables(form)
     target = _target(spec, component)
-    return _written(spec, target, stored_quote(spec, values), tables, release)
+    return _written(spec, target, inputs, tables, release)
 
 
 def _target(spec: FormSpec, component: str) -> ExcelCellsExport:

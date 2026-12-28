@@ -35,7 +35,7 @@ from haute._workbench_input import WorkbenchInputError, with_stand_in, workbench
 from haute._workbench_nodes import given_config
 from haute._workbench_tables import (
     input_tables,
-    previewed_quote,
+    sample_quote,
     version_as_held,
     workbench_tables,
 )
@@ -51,10 +51,11 @@ from tests.test_workbench_output import _write
 from tests.test_workbench_price import BOUND, NEW, TABLES, pipeline
 
 FIXTURES = Path(__file__).resolve().parents[1] / "frontend/src/utils/__tests__/fixtures"
-#: Preview's sample as priced, made an MTA by the browser, and that a cancellation; and another
-#: made a cancellation whose sheets hide some of it.
+#: Preview's sample as priced, made an MTA by the browser, and that a cancellation; another made
+#: a cancellation whose sheets hide some of it; and one whose own hide some of its policy.
 PREVIEWED = FIXTURES / "policyChange.json"
 CANCELLED = FIXTURES / "policyCancelled.json"
+HIDDEN = FIXTURES / "policyHidden.json"
 CHANGE = {
     "transaction_type": "mta",
     "effective_date": "2026-08-08",
@@ -70,9 +71,9 @@ PREVIOUS["inputs"]["voyages"][0]["days"] = 2**60 + 1
 # ── What the browser makes ────────────────────────────────────────────────
 
 
-def _charged(form: FormSpec, tables: Mapping[str, Any]) -> tuple[dict[str, Any], Any]:
-    """*form*'s sample as the server types it, and what it charges, priced as *tables* say: at
-    1.2 of the policy's limit and a fee."""
+def _priced(form: FormSpec, tables: Mapping[str, Any]) -> dict[str, Any]:
+    """What a price of *form*'s sample answers with, priced as *tables* say: at 1.2 of the
+    policy's limit and a fee."""
     request = sample_request(form)
 
     def price(request: Mapping[str, Any]) -> dict[str, Any]:
@@ -85,8 +86,12 @@ def _charged(form: FormSpec, tables: Mapping[str, Any]) -> tuple[dict[str, Any],
         [amounts] = tables["transaction_details"]
         own = priced.document["transaction_details"]
         assert {name: amounts[name] for name in own} == own
-    answer = work_out(entry, priced).answer.model_dump(mode="json")
-    return to_json_safe(previewed_quote(form)), answer
+    return {
+        "sample": to_json_safe(sample_quote(form)),
+        "priced": to_json_safe(request),
+        "tables": tables,
+        "charge": work_out(entry, priced).answer.model_dump(mode="json"),
+    }
 
 
 def test_the_changes_the_browser_makes_of_a_priced_sample_are_charged_from_what_was_priced() -> (
@@ -100,19 +105,13 @@ def test_the_changes_the_browser_makes_of_a_priced_sample_are_charged_from_what_
     def form(**parts: Any) -> FormSpec:
         return FormSpec.model_validate({**fixture["form"], **parts})
 
-    sample, charge = _charged(form(), fixture["price"]["tables"])
-    assert (sample, charge) == (fixture["price"]["sample"], fixture["price"]["charge"])
+    assert _priced(form(), fixture["price"]["tables"]) == fixture["price"]
     # Made an MTA it changes nothing, and typed on it is charged for what it changes.
-    _, unchanged = _charged(form(**fixture["changed"]), {})
-    assert unchanged["total"] == 0.0
+    assert _priced(form(**fixture["changed"]), {})["charge"]["total"] == 0.0
     mta = form(sample=fixture["typed"], previous=fixture["changed"]["previous"])
-    sample, charge = _charged(mta, fixture["typed_price"]["tables"])
-    assert (sample, charge) == (
-        fixture["typed_price"]["sample"],
-        fixture["typed_price"]["charge"],
-    )
+    assert _priced(mta, fixture["typed_price"]["tables"]) == fixture["typed_price"]
     # Cancelled, both entries are refunded for the 92 days left, and once each.
-    _, refund = _charged(form(**fixture["cancelled"]), {})
+    refund = _priced(form(**fixture["cancelled"]), {})["charge"]
     assert [entry["option"] for entry in refund["term"]] == [1, 2]
     assert refund["total"] == round(-1200 * 92 / 365 - 480 * 92 / 146, 2) == -604.93
 
@@ -120,10 +119,10 @@ def test_the_changes_the_browser_makes_of_a_priced_sample_are_charged_from_what_
 def test_the_cancellation_the_browser_makes_prices_every_input_as_its_version_does() -> None:
     """Whether its sheets hid it, left its box unticked or gave its row by an index of values."""
     fixture = json.loads(CANCELLED.read_text(encoding="utf-8"))
-    given = previewed_quote(FormSpec.model_validate(fixture["form"]))
-    assert to_json_safe(given) == fixture["price"]["sample"]
+    given = sample_request(FormSpec.model_validate(fixture["form"]))
+    assert to_json_safe(given) == fixture["price"]["priced"]
 
-    priced = previewed_quote(FormSpec.model_validate({**fixture["form"], **fixture["changed"]}))
+    priced = sample_request(FormSpec.model_validate({**fixture["form"], **fixture["changed"]}))
 
     version = priced.pop("haute_previous")["inputs"]
     own = {"transaction_type": "cancellation", "effective_date": "2026-09-01"}
@@ -131,6 +130,32 @@ def test_the_cancellation_the_browser_makes_prices_every_input_as_its_version_do
         **version,
         "transaction_details": {**version["transaction_details"], **own},
     }
+
+
+def test_the_cancellation_of_an_mta_whose_sheets_hide_some_of_its_policy_holds_all_of_it() -> None:
+    """The MTA was priced holding what a condition hides and a row that shows nothing typed, and
+    its cancellation holds them wherever that is read: priced, by a node of the editor, in a test
+    quote kept of it and in that opened again."""
+    fixture = json.loads(HIDDEN.read_text(encoding="utf-8"))
+    mta = FormSpec.model_validate(fixture["form"])
+    assert _priced(mta, fixture["price"]["tables"]) == fixture["price"]
+
+    cancelled = FormSpec.model_validate({**fixture["form"], **fixture["changed"]})
+    version = fixture["changed"]["previous"]
+    own = {"transaction_type": "cancellation", "effective_date": "2026-10-01"}
+    holds = {
+        **version["inputs"],
+        "transaction_details": {**own, "rating_date": "2026-01-01"},
+    }
+    assert sample_request(cancelled) == {**holds, "haute_previous": version}
+    assert workbench_tables(cancelled).sample == holds
+
+    kept = test_quotes.effective_request(cancelled)
+    assert kept == with_stand_in(input_tables(cancelled), sample_request(cancelled))
+    sample, not_opened = test_quotes.opened_values(cancelled, kept)
+    assert not_opened == []
+    again = cancelled.model_copy(update={"sample": sample.values, "previous": sample.previous})
+    assert test_quotes.effective_request(again) == kept
 
 
 def _cancelled(*perils: str) -> FormSpec:
@@ -145,7 +170,7 @@ def _cancelled(*perils: str) -> FormSpec:
 
 
 def test_a_cancellation_in_preview_has_no_row_for_a_value_allowed_since() -> None:
-    priced = previewed_quote(_cancelled("Fire", "Flood", "Storm", "Theft"))
+    priced = sample_request(_cancelled("Fire", "Flood", "Storm", "Theft"))
 
     assert priced["covers"] == priced["haute_previous"]["inputs"]["covers"]
     assert [row["peril"] for row in priced["covers"]] == ["Fire", "Flood", "Theft"]
@@ -195,7 +220,7 @@ def test_what_is_no_row_of_a_version_is_carried_as_it_is(table: str, held: Any) 
     previous["inputs"][table] = held
     spec = tables_form(TABLES, SAMPLE, previous=previous)
 
-    for carried in (previewed_quote(spec)["haute_previous"], version_as_held(spec, previous)):
+    for carried in (sample_request(spec)["haute_previous"], version_as_held(spec, previous)):
         assert carried["inputs"][table] == held
 
 
@@ -238,7 +263,7 @@ def test_the_version_is_one_file_of_the_folder_while_the_sample_changes_one(
     config = _config(tmp_path)
     read, _grown = form_from_files(config, files)
     assert read.previous == spec.previous
-    assert previewed_quote(read)["haute_previous"] == PREVIOUS
+    assert sample_request(read)["haute_previous"] == PREVIOUS
 
 
 def _config(tmp_path: Path) -> Any:
@@ -283,7 +308,7 @@ def test_a_release_ships_neither_the_sample_nor_the_version_it_changes() -> None
 
 
 def test_a_blank_sample_changes_nothing_whatever_version_the_form_holds() -> None:
-    assert previewed_quote(tables_form(TABLES, {}, previous=PREVIOUS)) == {}
+    assert sample_request(tables_form(TABLES, {}, previous=PREVIOUS)) == {}
 
 
 # ── The editor ────────────────────────────────────────────────────────────

@@ -67,8 +67,8 @@ from haute._workbench_output import (
 from haute._workbench_tables import (
     WorkbenchTables,
     input_tables,
-    previewed_quote,
     priced_tables,
+    sample_quote,
     workbench_tables,
 )
 from haute._workbench_transaction import RatesBasis
@@ -276,17 +276,23 @@ def _in_worker(
 # ── The route ─────────────────────────────────────────────────────────────
 
 
-def _entry(form: FormSpec) -> Entry:
-    """*form*'s sample as the entry it is."""
+def _request(form: FormSpec) -> dict[str, Any]:
+    """What prices *form*'s sample, refused while nothing is typed in it."""
     request = sample_request(form)
     if not request:
         raise UnprocessableError("Type the quote first")
+    return request
+
+
+def _entry(form: FormSpec, request: Mapping[str, Any]) -> Entry:
+    """*form*'s sample, priced as *request*, as the entry it is."""
     return entry_of(form, with_stand_in(input_tables(form), request))
 
 
 def _entry_on(form: FormSpec, rates: RatesBasis) -> Entry:
     """*form*'s sample, an MTA, as the entry it is with *rates* chosen on its sheets."""
-    return _entry(form.model_copy(update={"sample": on_rates(form.sample, rates)}))
+    chosen = form.model_copy(update={"sample": on_rates(form.sample, rates)})
+    return _entry(chosen, _request(chosen))
 
 
 def _output_id(graph: PipelineGraph) -> str | None:
@@ -376,13 +382,14 @@ async def price_sample(
     """The form's sample priced and charged on the pipeline open in the editor: a cancellation
     charged with no pipeline run, whatever state the one open is in."""
     form = with_own_tables(body.form)
-    sample = await run_in_threadpool(previewed_quote, form)
-    entry = await run_in_threadpool(_entry, form)
+    request = await run_in_threadpool(_request, form)
+    entry = await run_in_threadpool(_entry, form, request)
 
     async def answered(priced: Priced, other: OtherRates | None) -> WorkbenchPriceResponse:
         worked = await run_in_threadpool(work_out, entry, priced, other)
         return WorkbenchPriceResponse(
-            sample=to_json_safe(sample),
+            sample=to_json_safe(await run_in_threadpool(sample_quote, form)),
+            priced=to_json_safe(request),
             tables=priced_tables(priced.document),
             charge=worked.answer,
         )

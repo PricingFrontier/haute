@@ -14,8 +14,9 @@ import PolicyChangeButtons from "../PolicyChangeButtons"
 const form = fixture.form as unknown as FormSpec
 const initial = { form: useWorkbenchFormStore.getState(), pricing: useWorkbenchPricingStore.getState() }
 
-const priced = (spec: FormSpec, sample: Record<string, unknown> = fixture.price.sample) =>
-  useWorkbenchPricingStore.setState({ price: { ...fixture.price, basis: previewBasis(spec), sample } as unknown as SamplePrice })
+/** `spec` with its sample priced, as the server read it: `held`, all it holds. */
+const priced = (spec: FormSpec, held: Record<string, unknown> = fixture.price.priced) =>
+  useWorkbenchPricingStore.setState({ price: { ...fixture.price, basis: previewBasis(spec), priced: held } as unknown as SamplePrice })
 const mta = () => screen.getByRole("button", { name: "MTA" })
 const cancel = () => screen.getByRole("button", { name: "Cancel policy" })
 const close = (what: string) => screen.getByRole("button", { name: `Close ${what}` })
@@ -85,14 +86,14 @@ describe("PolicyChangeButtons", () => {
 
   it("cancels an MTA priced as it stands, and changes no cancellation", () => {
     useWorkbenchFormStore.setState({ form: changed })
-    priced(changed, { ...fixture.price.sample, transaction_details: { transaction_type: "mta", effective_date: "2026-08-08" } })
+    priced(changed, { ...fixture.price.priced, transaction_details: { transaction_type: "mta", effective_date: "2026-08-08" } })
     const view = render(<PolicyChangeButtons disabled={false} />)
     fireEvent.click(cancel())
     expect([date().min, date().max]).toEqual(["2026-01-01", "2026-12-31"])
     view.unmount()
 
     useWorkbenchFormStore.setState({ form: cancelled })
-    priced(cancelled, { ...fixture.price.sample, transaction_details: { transaction_type: "cancellation", effective_date: "2026-08-08" } })
+    priced(cancelled, { ...fixture.price.priced, transaction_details: { transaction_type: "cancellation", effective_date: "2026-08-08" } })
     render(<PolicyChangeButtons disabled={false} />)
     expect(mta()).toBeDisabled()
   })
@@ -136,7 +137,7 @@ describe("PolicyChangeButtons", () => {
     ["while building", () => {}, true],
     ["with no price", () => useWorkbenchPricingStore.setState({ price: null }), false],
     ["while the price is another sample's", () => useWorkbenchFormStore.setState({ form: { ...form, sample: { ...form.sample, policy: [{ state: "TX" }] } } }), false],
-    ["without an expiry date", () => priced(form, { ...fixture.price.sample, quote_details: { inception_date: "2026-01-01" } }), false],
+    ["without an expiry date", () => priced(form, { ...fixture.price.priced, quote_details: { inception_date: "2026-01-01" } }), false],
   ])("is off %s", (_when, given, disabled) => {
     given()
     render(<PolicyChangeButtons disabled={disabled} />)

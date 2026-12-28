@@ -77,6 +77,7 @@ import {
   tableColumns,
   tableIndex,
   tableReference,
+  transactionType,
   typedInputs,
   withIdentityPlaced,
 } from "./quoteIdentity"
@@ -86,6 +87,7 @@ import { indexTextLimit } from "./indexText"
 import { isDay } from "./isoDate"
 import {
   cellProblem,
+  cellSaid,
   filled,
   isAllowed,
   isTyping,
@@ -2658,19 +2660,20 @@ export const padRows = (rows: readonly SampleRow[], length: number): SampleRow[]
   ...Array.from({ length: Math.max(0, length - rows.length) }, (): SampleRow => ({})),
 ]
 
-/** How many of `rows` there are up to the last with a value typed in any column. */
-const typedRows = (rows: readonly SampleRow[]): number => rows.reduce((last, row, index) => (Object.values(row).some(filled) ? index + 1 : last), 0)
+/** How many of `rows` there are up to the last with a cell of any column that says something (`cellSaid`). */
+const saidRows = (rows: readonly SampleRow[]): number => rows.reduce((last, row, index) => (Object.values(row).some(cellSaid) ? index + 1 : last), 0)
 
 /**
  * Set the rows a Table's grid starts with, and start its grid in the sample again at them,
  * so the change shows while building: the input tables it shows keep their rows up to the
- * last with a value typed in any of them, empty rows making up the rest of its rows; with
- * nothing typed they hold no rows, so the grid shows its start. No value typed is dropped.
+ * last holding anything in any of them, a box said to be unticked included, empty rows making up
+ * the rest of its rows; with nothing in them they hold no rows, so the grid shows its start. No
+ * value typed is dropped, nor any row of the policy an MTA changes.
  */
 export const setTableRows = (spec: FormSpec, widgetId: string, rows: number): FormSpec => {
   const next = updateWidget(spec, widgetId, { rows })
   const tables = gridInputTables(shownFields(next.schema, widgetOf(next, widgetId))).map((table) => table.name)
-  const kept = Math.max(0, ...tables.map((id) => typedRows(next.sample[id] ?? [])))
+  const kept = Math.max(0, ...tables.map((id) => saidRows(next.sample[id] ?? [])))
   return edit(next, (draft) => {
     for (const id of tables) {
       if (kept === 0) delete draft.sample[id]
@@ -2684,13 +2687,14 @@ const bases = new WeakMap<FormSpec, string>()
 /**
  * What pricing the sample depends on, as one string to compare (`basisOf`): the schema,
  * the columns the sheets hide as the sample sets them, the sample, when cover ends, and the version
- * the sample changes. A sheet laid out differently prices the same, while a condition that hides or
- * shows a column does not.
+ * the sample changes, with the sheets it is changed on, as what they hide of the version too says
+ * what the sample holds of it. A new quote's sheets laid out differently price the same, while a
+ * condition that hides or shows a column does not.
  */
 export function pricingBasis(spec: FormSpec): string {
   let basis = bases.get(spec)
   if (basis === undefined) {
-    basis = `${basisOf(spec, spec.sample)}|${spec.cover_ends}|${canonicalJson(spec.previous)}`
+    basis = `${basisOf(spec, spec.sample)}|${spec.cover_ends}|${canonicalJson(spec.previous === null ? null : [spec.previous, spec.pages])}`
     bases.set(spec, basis)
   }
   return basis
@@ -2709,7 +2713,8 @@ interface Priced {
  * first of `inputs` (the many-row input tables shown, in order) whose index lines up with
  * its own (`tableGrain`) and which has a record on that display row, the two indexes perhaps named apart. On each grid row, the answer
  * row `pricedRows` finds for it, the input table read as the quote reads it (`quoted`), so
- * its filled rows are the typed rows the pricing answers with. A table no input table lines
+ * its filled rows are the typed rows the pricing answers with, and `held` saying whether it
+ * changes a policy. A table no input table lines
  * up with is left out, and every one while there is no price.
  */
 export function linedUpOutputs(
@@ -2723,6 +2728,7 @@ export function linedUpOutputs(
 ): Map<string, (Record<string, unknown> | undefined)[]> {
   const lined = new Map<string, (Record<string, unknown> | undefined)[]>()
   if (price === null) return lined
+  const changes = transactionType(held) !== "quote"
   for (const output of outputs) {
     if (lined.has(output.name)) continue
     const own = inputs.find((table) => table.name === output.name)
@@ -2736,7 +2742,7 @@ export function linedUpOutputs(
       const grid = Array.from({ length: Math.max(count, held[input.name]?.length ?? 0) }, (_, row) => held[input.name]?.[row])
       const [typedIndex, answerIndex] = [tableIndex(read), tableIndex(output)]
       const keys = typedIndex === null || answerIndex === null ? null : { typed: typedIndex.name, answer: answerIndex.name }
-      const matched = pricedRows(read, keys, grid, Array.isArray(typed) ? (typed as PricedRows) : [], price.tables[output.name] ?? [])
+      const matched = pricedRows(read, keys, grid, Array.isArray(typed) ? (typed as PricedRows) : [], price.tables[output.name] ?? [], changes)
       const order = rowOrder?.get(input.name)
       for (let row = 0; row < count; row++) {
         const source = order === undefined ? row : order[row]

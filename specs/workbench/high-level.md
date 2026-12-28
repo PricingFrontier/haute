@@ -2165,8 +2165,9 @@ Out of scope:
   rows it shows every row they hold, so a row can be deleted below its rows, deleting the
   last starting it again, and a grid of fixed rows never shows fewer than its rows.
   Changing a Table's rows starts its grid in the sample again at them, so Preview shows
-  the change: each of its input tables keeps its rows up to the last with a value typed,
-  empty rows making up the rest, in the same undo step; nothing typed is dropped. Each
+  the change: each of its input tables keeps its rows up to the last holding anything,
+  a box said to be unticked among it, as that can be all a row of the policy an MTA changes
+  shows, empty rows making up the rest, in the same undo step; nothing typed is dropped. Each
   cell is the control its column calls for: a tick box
   for True/false, a dropdown of the allowed values, a date picker, else a text field, a
   number's right-aligned. A text field and a date commit on blur or Enter, so a year typed
@@ -2263,7 +2264,9 @@ Out of scope:
   the pipeline may have changed meanwhile; a price made on anything since changed is
   dimmed until the next answer, and an answer to a pricing that started before such a
   change is shown dimmed too. Laying the sheet out differently prices
-  nothing, and nothing is priced while building. A pipeline without a Workbench Input, which
+  nothing, but while the sample is an MTA or a cancellation any change of the sheets prices it
+  again, as what they hide of the policy it changes says what it holds of that too; and
+  nothing is priced while building. A pipeline without a Workbench Input, which
   alone is given the sheets' values, is not priced: Preview says to replace the Quote Input
   the sheets never fill, or to add a Workbench Input. There is no Price and no Clear; Reset (above) starts
   the sample again as a new quote. The
@@ -2379,7 +2382,8 @@ Out of scope:
   checked and written while its reference is held, and the History says when a later save
   changed what was sent; the file is not kept. In the app a press sends the Export and the
   quote's version: the server writes the workbook from the quote's values and prices as
-  the store keeps them, as Preview's from its sample, the quote's own reference and option
+  the store keeps them, whatever its sheets have shown of them since, as Preview's from its
+  sample, the quote's own reference and option
   among them, and the details the quote store keeps alone too, which no request holds (its
   stage, who it is with, whether it is archived, when it was last changed and by whom, the
   Haute version and whether it passed its checks), each as the store holds it for the
@@ -2393,13 +2397,14 @@ Out of scope:
   (409, `quote_not_ready`, "Mark Q-000001/1 final before exporting it.") and a quote
   changed since it was opened refused as a stale change is, nothing recorded. Preview's
   run: a press sends the form as the view holds it,
-  the Export and what that pricing gave (the sample as the server typed it and the priced
-  tables), and the browser downloads the workbook the server writes, named by its file
+  the Export and what that pricing gave (what it priced, the priced tables and what it
+  charges), and the browser downloads the workbook the server writes, named by its file
   name with `.xlsx`; a refusal shows as an error naming why, as when the sample changed
   meanwhile. The workbook holds a sheet for each sheet name its cells and then its blocks
   give, in the order first given, Excel holding two names that differ only in case as one (a problem,
   below), and each cell its column's value as that pricing's quote holds it: an input as
-  the server typed the sample, without those a quote leaves out (Shown when, below),
+  it was priced, so without those a new quote leaves out (Shown when, below), and of an MTA
+  or a cancellation all it holds of its policy, whatever its sheets show of that,
   `quote_details` held whole; an output as priced; and nothing for one holding no value
   or, in Preview, one only the app sets, which Preview's sample holds none of, but for
   three: the quote's reference and option, Preview's stand-in, `12345` and 1, and
@@ -2431,9 +2436,10 @@ Out of scope:
   16 December 2026), else its label as the sheets label it (its label, else its name made
   readable, `sum_insured` as `Sum insured`), or its name, as text, and under it a row for
   each of its table's rows in the quote, its columns in turn rightward, each value as a
-  cell holds it: a one-row table's one row; an input table's rows as the server typed the
-  sample, the rows the sheets hold anything typed in, in their order, or, for a table with
-  a row for each value, every value's row in the values' order, each output that of the
+  cell holds it: a one-row table's one row; an input table's rows as the quote holds them,
+  those anything is typed in, in their order, or, for a table with a row for each value, every
+  value's row in the values' order, and of an MTA or a cancellation those of its policy among
+  them, each output that of the
   priced row of the same index; a table of outputs alone its priced rows in their order. A many-row table with no rows writes its header alone. A block whose rows would
   run past row 1,048,576 is refused, naming it. While its Values are Raw, a number is
   written as it is in Excel's General format, with no currency sign, grouping or fixed
@@ -2546,7 +2552,8 @@ Out of scope:
   the cell it lands on, while a key an API's object does not hold leaves its cell as it is. Nothing is priced on the server for the Import: its rows
   land on the sheets as typing does, priced as typing is, each cell marked where it breaks
   its column's rules. A one-row table takes the first row's values, its other values
-  kept; a many-row table's rows are replaced, added after those typed, or updated by its
+  kept; a many-row table's rows are replaced, added after the last holding anything, a box
+  said to be unticked among it, or updated by its
   index (each source row's index value naming the row it updates, a row none names added
   after them, but in a table with a row for each allowed value, whose rows are fixed,
   where it is left out), each row in its place on the sheet, a numbered index's number its
@@ -4114,8 +4121,11 @@ Out of scope:
   are its version's, and so is every input of a cancellation but its own of `transaction_details`,
   a row's kept values among them. The server writes them over whatever a page sends, as
   it does the details it sets, as the entry is made and at every save. What a cancellation
-  holds does not depend on what its sheets show: an input they hide on the cancellation alone,
-  as a condition on `transaction_type` can, is stored as the version holds it. One
+  holds does not depend on what its sheets show: wherever it is priced, charged, kept, written
+  by an Export or read by a node in Preview, it is its version, with its own of
+  `transaction_details`. An input they hide on the cancellation alone,
+  as a condition on `transaction_type` can, or a row left showing nothing by a column taken off
+  the form, is as the version holds it. One
   the version holds nothing in holds nothing: no default is filled in, a value its table's
   index allows since gives it no row, and a tick box is
   unticked only where the version's is, which the cells of a change say with `false`, an MTA's
@@ -4131,8 +4141,8 @@ Out of scope:
   looks like an unticked one. A value a table's index allows since has a blank row. A field, a box
   or a row can be on the policy and not on the sheets at all, hidden by a condition added since or
   left showing nothing by a column taken off the form. So what an MTA holds is never read off its
-  sheets alone. Wherever it is priced, compared, kept or read by a node in Preview, it is what the
-  version it changes holds, but for what is typed on it:
+  sheets alone. Wherever it is priced, compared, kept, changed again, written by an Export or read
+  by a node in Preview, it is what the version it changes holds, but for what is typed on it:
 
   - A cell is typed once it says something else than the policy's own sheets would, and the MTA
     holds what it says. An empty box ticked is charged from what the policy was sold at; ticked and
@@ -4156,7 +4166,9 @@ Out of scope:
   same MTAs come to one total in whatever order they are made, but where one types on what another
   types on, hides what another types on or shows, or leaves nothing of a row another types on. The
   request the sheets themselves send, which holds the box as unticked and the blank row, is what a
-  price answers with, whose rows are the sheets' own.
+  price answers with, whose rows are the sheets' own, so each output lines up with its row.
+  Preview's answers with what it priced beside it, which its Export writes and which a further
+  change of the sample is made from.
 
   *Out of date.* An entry at quote is out of date once the version it was made from is no
   longer the current one, or that version's `content_version` is no longer its
@@ -5447,7 +5459,10 @@ form's file is refused, naming it.
   empty rows out and numbers the index as the grid does, so the filled grid rows are its
   typed rows in order, each keyed by its index's value, and an index value of a table of
   outputs alone that an input table lined up with it types as "$1,000" matches an output
-  row holding 1000.
+  row holding 1000. An MTA or a cancellation is priced on its policy's rows, and its sheets can
+  send nothing of one, such as a row showing an unticked box alone. In a Numbered table, whose
+  rows are numbered as they stand, such a row takes the outputs of its number, unless a row the
+  sheets sent has it, and a Chart counts it.
 - **A Chart is a picture of the sheets.** A Chart plots the values the components are
   given, the sample in Preview or the app's quote, with their price, rather than
   values of its own, so it shows what was typed and what it priced at together, its rows
@@ -5499,6 +5514,17 @@ form's file is refused, naming it.
   an unticked one on the sheets: one ticked and unticked again would be charged for. And sending
   every hidden box as `false`: a quote would no longer be what its sheets show, and a hidden box
   opened again would have lost its default.
+- **What an entry holds is not what its sheets send.** The two are one on a new quote, and part
+  once a condition, or a release since, hides some of a policy. An Export read off the sheets lost a
+  row they send nothing of, a cancellation made of an MTA in Preview lost what the MTA's hide, and a
+  Table's Rows, set again, took a row off the policy that showed an unticked box alone. So
+  whatever writes, changes, prices or trims an entry goes by what it holds, which the server alone
+  works out: the store's rows in the app, and in Preview what it priced, answered beside
+  what the sheets sent, which only lines the outputs up with their rows (decided 28 December 2026).
+  Two were set aside. Answering with what was priced alone, and lining a sheet's rows up with it: a
+  blank row for a value allowed since is on the sheets and not in it, so every Table and Chart
+  would have to tell which rows are missing. And working out in the browser what a change holds: the
+  rule would be kept twice.
 - **The price decides what shows, never what is priced.** A section of referral reasons
   matters only once the price gives some, but the price is made of what the sheets show:
   letting it hide what takes values would make what is priced depend on its own price. So

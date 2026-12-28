@@ -6493,14 +6493,19 @@ export interface WorkbenchParamFileResponse {
   values: string[];
 }
 /**
- * What pricing a form's sample gave: the sample as the server typed it, with the version it
- * changes (``sample``), each output table's rows by its name (``tables``), none for a
+ * What pricing a form's sample gave: the sample as the server typed what its sheets send,
+ * whose rows are theirs (``sample``), what was priced (``priced``), which is all the sample
+ * holds, on an MTA or a cancellation what its sheets do not show of the policy and the version
+ * it changes among it, each output table's rows by its name (``tables``), none for a
  * cancellation, which no pipeline prices, and what it charges (``charge``). Where the pipeline
  * could not price it they are empty and ``error`` says why.
  */
 export interface WorkbenchPriceResponse {
   charge: EntryCharge | null;
   error: string | null;
+  priced: {
+    [k: string]: unknown;
+  };
   sample: {
     [k: string]: unknown;
   };
@@ -6864,7 +6869,7 @@ export interface WorkbenchAppFormResponse {
 }
 /**
  * The quote priced: each output table's rows by name, none for a cancellation, which nothing
- * prices, the request that was priced and what the quote charges.
+ * prices, the request its sheets send, whose rows are theirs, and what the quote charges.
  */
 export interface WorkbenchAppPriceResponse {
   charge: EntryCharge;

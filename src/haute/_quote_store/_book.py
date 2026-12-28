@@ -463,11 +463,13 @@ class _Policies:
 
 @dataclass(frozen=True, slots=True)
 class OpenQuote:
-    """A quote with what it holds, read together: its values as on the sheets, its output
-    tables as the pricing rendered them (None while unpriced), each row that no longer fits the
-    sheets, and what its last save worked out that it charges, None when that was nothing."""
+    """A quote with what it holds, read together: its *rows* as the store holds them, by table
+    name, its values as on the sheets, its output tables as the pricing rendered them (None while
+    unpriced), each row that no longer fits the sheets, and what its last save worked out that it
+    charges, None when that was nothing."""
 
     quote: AppQuote
+    rows: Mapping[str, Rows]
     values: Values
     outputs: PricedTables | None
     dropped: list[str]
@@ -1147,7 +1149,7 @@ class QuoteBook:
         values = with_hidden_defaults(self._form, held, rows)
         outputs = rendered_outputs(self._form, rows) if quote.priced else None
         charge = self._last_charge(connection, reference, option)
-        return OpenQuote(quote, values, outputs, dropped, charge)
+        return OpenQuote(quote, rows, values, outputs, dropped, charge)
 
     def _last_charge(
         self, connection: Connection, reference: str, option: int

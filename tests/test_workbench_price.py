@@ -203,6 +203,8 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
 def test_an_mta_is_charged_for_what_it_changes_and_compared_on_the_other_rates() -> None:
     answer = _priced(_changed(fee="10"))
 
+    # What its sheets send, whose rows are theirs, and what it was priced holding, with the version.
+    assert answer["priced"] == {**answer["sample"], "haute_previous": BOUND}
     # 146 of 365 days left: 2,400 less 1,200 on both days' rates, and a tenth more on its own.
     premium = _line(answer, "premium")
     assert (premium["before"], premium["after"], premium["charged"]) == (1200.0, 2400.0, 480.0)
@@ -321,7 +323,8 @@ def test_a_pipeline_that_cannot_price_the_sample_says_why_and_answers_nothing_el
     )
 
     for answer in (failed, misfit, cut):
-        assert (answer["sample"], answer["tables"], answer["charge"]) == ({}, {}, None)
+        assert (answer["sample"], answer["priced"]) == ({}, {})
+        assert (answer["tables"], answer["charge"]) == ({}, None)
     assert "gone" in failed["error"]
     assert "voyages" in misfit["error"]
     assert "voyages_output answers more than the 10,000 rows Preview shows" in cut["error"]

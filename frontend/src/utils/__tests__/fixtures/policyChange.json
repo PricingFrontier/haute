@@ -134,6 +134,12 @@
       "policy": {"state": "NY", "limit": 1000.0},
       "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
     },
+    "priced": {
+      "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+      "transaction_details": {"rating_date": "2026-01-01", "laid_up_days": 30},
+      "policy": {"state": "NY", "limit": 1000.0},
+      "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
+    },
     "tables": {
       "transaction_details": [{"quote_reference": "12345", "quote_option": 1, "full_term_premium": 1200.0, "fee": 25.0}],
       "policy": [
@@ -189,6 +195,18 @@
   },
   "typed_price": {
     "sample": {
+      "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+      "transaction_details": {
+        "transaction_type": "mta",
+        "effective_date": "2026-08-08",
+        "rates_basis": "Inception",
+        "rating_date": "2026-01-01",
+        "laid_up_days": 45, "fee": 10.0
+      },
+      "policy": {"state": "NY", "limit": 2000.0},
+      "items": [{"row_number": 1, "value": 10.0}, {"row_number": 3, "value": 30.0}]
+    },
+    "priced": {
       "quote_details": {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
       "transaction_details": {
         "transaction_type": "mta",

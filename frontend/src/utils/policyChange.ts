@@ -58,22 +58,22 @@ export interface AskedOfChange {
  * covers. Null for a sample without both of its policy's dates, and for a cancellation, which
  * nothing changes.
  */
-export function changeDates(form: Pick<FormSpec, "cover_ends">, price: Pick<PricedSample, "sample">): ChangeDates | null {
-  if (transactionType(price.sample) === "cancellation") return null
-  const details = entryDetails(price.sample)
+export function changeDates(form: Pick<FormSpec, "cover_ends">, { priced }: Pick<PricedSample, "priced">): ChangeDates | null {
+  if (transactionType(priced) === "cancellation") return null
+  const details = entryDetails(priced)
   const inception = details[QUOTE_DETAILS.inception_date]
   const expiry = details[QUOTE_DETAILS.expiry_date]
   return typeof inception === "string" && typeof expiry === "string" ? { min: inception, max: lastDay(form, expiry) } : null
 }
 
 /**
- * The priced sample as the version of the policy a change is made from: what it held, and what
- * each entry of its term charged, its own last, as the quote store reads them
- * (`QuoteBook._version_held`).
+ * The priced sample as the version of the policy a change is made from: what it was priced
+ * holding, what an MTA's sheets hide of its policy among it, and what each entry of its term
+ * charged, its own last, as the quote store reads them (`QuoteBook._version_held`).
  */
-function pricedVersion({ sample, charge }: PricedSample): PreviousVersion {
-  const details = entryDetails(sample)
-  const { [PREVIOUS_KEY]: _changed, [TRANSACTION_NAME]: transaction, ...inputs } = sample
+function pricedVersion({ priced, charge }: PricedSample): PreviousVersion {
+  const details = entryDetails(priced)
+  const { [PREVIOUS_KEY]: _changed, [TRANSACTION_NAME]: transaction, ...inputs } = priced
   const [entry = {}] = requestRows(transaction)
   return {
     inputs: { ...inputs, [TRANSACTION_NAME]: Object.fromEntries(Object.entries(entry).filter(([name]) => !isChargeColumn({ name: TRANSACTION_NAME }, name))) },

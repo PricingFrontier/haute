@@ -5,8 +5,10 @@ A policy holds more than the sheets of an MTA of it show: a box it holds nothing
 it holds unticked, a row of it can show nothing, and what a condition hides is not there to be seen.
 So what an MTA holds is never read off its sheets alone. It is what the version of the policy it
 changes holds, but for what is typed on them (:func:`mta_rows`): with nothing typed it is its
-policy, whatever has been shown, hidden or taken from the form since that was sold. Everything
-that prices, compares or keeps an MTA reads it so (:func:`entry_request`).
+policy, whatever has been shown, hidden or taken from the form since that was sold. A cancellation,
+on whose sheets nothing of the policy is typed, holds the version it changes and no other
+(:func:`_cancelled`). Everything that prices, compares, keeps or writes a change reads it so
+(:func:`entry_request`).
 
 A term keeps the whole policy as its bound quote and each MTA left it, every one made from the one
 before. What was typed on an MTA is then how its version differs from that one as the MTA's sheets
@@ -84,11 +86,14 @@ def entry_request(
     """The request that prices an entry whose sheets hold *values*, a change's with the version it
     changes, *previous* as a request holds it, under :data:`PREVIOUS_KEY`: what they send
     (:func:`haute._workbench_tables.quote_request`), but an MTA's its policy with what is typed on
-    them (:func:`mta_rows`)."""
+    them (:func:`mta_rows`), and a cancellation's its policy (:func:`_cancelled`)."""
     if previous is None:
         return quote_request(form, values)
-    if entry_type(entry_details(values).get(TRANSACTION_TYPE)) == "mta":
+    kind = entry_type(entry_details(values).get(TRANSACTION_TYPE))
+    if kind == "mta":
         request, _ = mta_rows(form, values, previous["inputs"])
+    elif kind == "cancellation":
+        request = _cancelled(form, values, previous["inputs"])
     else:
         request = quote_request(form, values)
     return {**request, PREVIOUS_KEY: previous}
@@ -130,8 +135,7 @@ def mta_rows(
         lines = list(enumerate(preset_rows(table.schema, values.get(name) or []), 1))
         sent = request.pop(name, None)
         if table.compared.key is None:
-            own = {each: value for each, value in (sent or {}).items() if not table.holds(each)}
-            row = {**own, **(typing.changed_row(0, lines[0][1] if lines else {}) or {})}
+            row = {**table.own(sent), **(typing.changed_row(0, lines[0][1] if lines else {}) or {})}
             if row:
                 request[name] = row
             continue
@@ -140,6 +144,25 @@ def mta_rows(
         if rows:
             request[name], numbers[name] = list(rows.values()), list(rows)
     return request, numbers
+
+
+def _cancelled(
+    form: FormSpec, values: Mapping[str, Any], policy: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The request of a cancellation whose sheets hold *values*, of the version of a policy whose
+    inputs are *policy* as a request holds them: all of that, whatever they show, as nothing on
+    them but the cancellation itself is typed. What the app sets of an entry, and all of
+    ``transaction_details``, is the cancellation's own."""
+    request = quote_request(form, values)
+    for table in _policy_tables(form):
+        sent = request.pop(table.name, None)
+        rows = [table.as_held(row) for row in table.compared.rows_in(policy)]
+        if table.compared.key is not None:
+            if rows:
+                request[table.name] = rows
+        elif row := {**table.own(sent), **rows[0]}:
+            request[table.name] = row
+    return request
 
 
 def _untyped(
@@ -179,6 +202,16 @@ class _PolicyTable:
     def holds(self, column: str) -> bool:
         """Whether *column* is one an MTA can change."""
         return column in self.compared.columns
+
+    def own(self, sent: Row | None) -> dict[str, Any]:
+        """What a change holds of its own in a one-row table, of what its sheets *sent*: what the
+        app sets of an entry, which no version of the policy gives it."""
+        return {name: value for name, value in (sent or {}).items() if not self.holds(name)}
+
+    def as_held(self, row: Row) -> dict[str, Any]:
+        """All that *row*, one of the policy's, holds, as a request of the policy holds it."""
+        key, values = self.compared.key, self.values(row, {}, (), ())
+        return values if key is None else {key: row.get(key), **values}
 
     def shows(self, row: Row, left_out: _Names = ()) -> bool:
         """Whether anything typed shows on *row* on sheets that leave out *left_out*: what makes

@@ -31,7 +31,7 @@ from haute._workbench_export import (
     sheet_name_problem,
 )
 from haute._workbench_form import FormSpec, SchemaColumn, column_label, with_own_tables
-from haute._workbench_tables import previewed_quote, sample_quote
+from haute._workbench_versions import sample_request
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
 from tests._project import use_project
@@ -211,9 +211,9 @@ def spec_of(form: dict[str, Any]) -> FormSpec:
 
 
 def priced_sample(form: dict[str, Any]) -> dict[str, Any]:
-    """The sample as the tables route types it for a pricing of *form*."""
-    typed: dict[str, Any] = to_json_safe(sample_quote(with_own_tables(spec_of(form))))
-    return typed
+    """What a pricing of *form* answers that it priced."""
+    priced: dict[str, Any] = to_json_safe(sample_request(with_own_tables(spec_of(form))))
+    return priced
 
 
 def export(
@@ -265,6 +265,13 @@ def with_blocks(*blocks: dict[str, Any], cells: tuple[dict[str, str], ...] = ())
 def written(data: bytes) -> dict[str, list[tuple[Any, ...]]]:
     """Every value of the workbook *data*, by sheet and row."""
     return {sheet.title: list(sheet.values) for sheet in load_workbook(io.BytesIO(data))}
+
+
+def collection(table: str, *columns: str) -> dict[str, Any]:
+    """A Collection of *columns*, beside FORM's own, as a condition's column must be on a sheet."""
+    fields = [{"table": table, "column": name} for name in columns]
+    at = {"x": 420, "y": 0, "w": 400, "h": 120}
+    return {"id": "w_beside", "name": "beside", "type": "collection", **at, "fields": fields}
 
 
 def values_of(sheet: Any, cells: str) -> list[list[Any]]:
@@ -1020,16 +1027,54 @@ def test_a_priced_mta_is_exported_with_what_it_charges_and_refused_once_its_vers
     )
     changes = {"transaction_type": "mta", "effective_date": "2026-08-08"}
     form["sample"]["transaction_details"] = [{**changes, "premium_override": "-12.5"}]
-    form["previous"] = {"inputs": {"policy": {"state": "TX"}}, "charges": []}
-    priced = to_json_safe(previewed_quote(with_own_tables(spec_of(form))))
+    form["previous"] = {"inputs": {"policy": {"limit": 5.0}}, "charges": []}
+    priced = priced_sample(form)
     charged = charged_amounts(charge_of(-12.5, None))
 
     _, data = preview_export(spec_of(form), EXPORT_ID, priced, PRICED, charged)
 
     slip = load_workbook(io.BytesIO(data))["Slip"]
     assert [slip[at].value for at in ("B2", "B3", "B4", "B5")] == [1_000_000, -12.5, None, -12.5]
+    form["previous"]["inputs"]["policy"]["limit"] = 6.0
     with pytest.raises(StaleExportError):
-        preview_export(spec_of(form), EXPORT_ID, priced_sample(form), PRICED, charged)
+        preview_export(spec_of(form), EXPORT_ID, priced, PRICED, charged)
+
+
+def _mta(form: dict[str, Any], held: dict[str, Any], **typed: list[dict[str, Any]]) -> None:
+    """Makes *form*'s sample an MTA of a policy holding *held*, with *typed* on its sheets."""
+    entry = {"transaction_type": "mta", "effective_date": "2026-08-08"}
+    form["sample"].update(typed, transaction_details=[entry])
+    form["previous"] = {"inputs": held, "charges": []}
+
+
+def test_an_mta_is_exported_with_each_row_of_its_policy_whatever_its_sheets_show_of_it() -> None:
+    """All one shows is an unticked box, which makes no row of a quote, once the field typed on it
+    has been taken off the form."""
+    form = with_blocks(block("items", ["item", "hired", "item_premium"], "Slip", "A1", "none"))
+    form["schema"]["tables"][3]["inputs"][1:] = [column("hired", "bool")]
+    held = [{"item": 1, "value": 9.0, "hired": False}, {"item": 2, "value": 9.0, "hired": True}]
+    _mta(form, {"items": held}, items=[{"hired": False}, {"hired": True}])
+
+    _, data = export(form, ITEMS_PRICED)
+
+    assert written(data)["Slip"] == [(1, False, 10.0), (2, True, 25.05)]
+
+
+def test_an_mta_is_stale_once_a_condition_hides_more_or_less_of_its_policy() -> None:
+    """Its sheets hide the secret either way, and send the same."""
+    form = copy.deepcopy(FORM)
+    form["pages"][0]["sections"][0]["widgets"].append(collection("policy", "limit", "sprinklered"))
+    policy = {"limit": 5.0, "sprinklered": False, "secret": "hush"}
+    _mta(form, {"policy": policy}, policy=[{**policy, "limit": "5", "sprinklered": True}])
+    priced = priced_sample(form)
+    # Hidden by the tick, which so takes it off the policy.
+    assert "secret" not in priced["policy"]
+
+    high = {"table": "policy", "column": "limit", "op": "at_least", "values": ["10"]}
+    form["pages"][0]["sections"][0]["widgets"][0]["show_when"]["conditions"] = [high]
+    assert priced_sample(form)["policy"]["secret"] == "hush"
+    with pytest.raises(StaleExportError):
+        preview_export(spec_of(form), EXPORT_ID, priced, PRICED, CHARGED)
 
 
 def test_a_sample_other_than_the_one_priced_is_refused_as_stale() -> None:
@@ -1547,7 +1592,7 @@ def body(form: dict[str, Any] = FORM, **changed: Any) -> dict[str, Any]:
     return {
         "form": form,
         "component": EXPORT_ID,
-        "sample": priced_sample(form),
+        "priced": priced_sample(form),
         "tables": PRICED,
         "charge": CHARGED.model_dump(mode="json"),
         **changed,
@@ -1574,7 +1619,7 @@ def test_the_route_answers_a_refusal_422_and_a_stale_sample_409() -> None:
     refused = client().post("/api/workbench/export", json=body(component="w_csv"))
     stale = client().post(
         "/api/workbench/export",
-        json=body(sample={**priced_sample(FORM), "policy": {"note": "changed"}}),
+        json=body(priced={**priced_sample(FORM), "policy": {"note": "changed"}}),
     )
 
     assert refused.status_code == 422
@@ -1607,18 +1652,7 @@ def checked_form() -> dict[str, Any]:
         ),
     )
     target_of(form)["file_name"] = "{quote_reference} {validation_passed}"
-    form["pages"][0]["sections"][0]["widgets"].append(
-        {
-            "id": "w_cover",
-            "name": "cover",
-            "type": "collection",
-            "x": 420,
-            "y": 0,
-            "w": 400,
-            "h": 120,
-            "fields": [{"table": "policy", "column": "sprinklered"}],
-        }
-    )
+    form["pages"][0]["sections"][0]["widgets"].append(collection("policy", "sprinklered"))
     tables = form["schema"]["tables"]
     policy = {held["name"]: held for held in tables[1]["inputs"]}
     policy["vehicles"]["required"] = True

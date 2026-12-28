@@ -251,6 +251,17 @@ describe("a Chart of many-row tables", () => {
     expect(data.series).toEqual([{ key: "equipment:value", name: "Value", values: [5000, null, 200], labels: ["£5,000.00", null, "£200.00"] }])
   })
 
+  it("counts a priced row nothing is typed in, as one of the policy an MTA changes can show an unticked box alone", () => {
+    const { spec, widget } = charted([field("equipment", "value"), field("equipment", "premium")])
+    const price = priced({ equipment: [{ row_number: 1, premium: 10 }, { row_number: 2, premium: 20 }] }, { equipment: [{ row_number: 1, value: 100 }] })
+    const data = sheetChartData(spec.schema, widget, valuesOf(spec, { transaction_details: [{ transaction_type: "mta" }], equipment: [{ value: "100" }, { new: false }, {}] }, price))
+    expect(data.categories).toEqual(["1", "2"])
+    expect(valuesOfSeries(data)).toEqual([
+      { key: "equipment:value", values: [100, null] },
+      { key: "equipment:premium", values: [10, 20] },
+    ])
+  })
+
   it("counts a row typed into any of its input tables keyed alike, the others' values gaps on it", () => {
     const form = setIndexKind(motorForm(), "equipment", "typed")
     form.schema.tables.push(table("cover", { rows: "many", inputs: [column("row_number", { type: "int", index: "typed" }), column("item"), column("excess", pounds)] }))

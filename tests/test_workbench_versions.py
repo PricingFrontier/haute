@@ -496,15 +496,42 @@ def test_a_part_of_a_version_that_is_no_tables_rows_is_none_of_the_policys(part:
     assert numbers["gear"] == [1, 4]
 
 
-def test_only_an_mtas_request_is_read_by_its_policy() -> None:
+CANCELLATION = {"transaction_type": "cancellation", "effective_date": "2026-08-08"}
+
+
+@pytest.mark.parametrize("policy", [SOLD, BERTHED, {}], ids=["sold", "hidden", "nothing"])
+def test_a_cancellation_holds_all_its_version_does_whatever_is_on_its_sheets(
+    policy: dict[str, Any],
+) -> None:
+    form = BERTHS if policy is BERTHED else FLEET
+    others = {"policy": [{"limit": "9", "crewed": True}], "gear": [{"item": "Saw"}]}
+
+    for sheets in (opened(form, policy), {}, others):
+        values = {**sheets, "transaction_details": [CANCELLATION]}
+        request = entry_request(form, values, {"inputs": policy, "charges": []})
+
+        own = request.pop("transaction_details")
+        assert {name: own[name] for name in CANCELLATION} == CANCELLATION
+        assert request == {**filled(policy), "haute_previous": {"inputs": policy, "charges": []}}
+
+
+def test_what_the_app_sets_of_a_cancellation_is_its_own() -> None:
+    policy = {**SOLD, "quote_details": {"insured": "Acme", "is_renewal": True}}
+    details = {"quote_reference": "A-1", "quote_option": "2", "insured": "Beta"}
+    values = {"quote_details": [details], "transaction_details": [CANCELLATION]}
+
+    request = entry_request(FLEET, values, {"inputs": policy, "charges": []})
+
+    own = {"quote_reference": "A-1", "quote_option": 2}
+    assert request["quote_details"] == {**own, "insured": "Acme", "is_renewal": True}
+
+
+def test_a_changes_request_is_read_by_its_version_and_a_quotes_is_what_its_sheets_send() -> None:
     previous = {"inputs": SOLD, "charges": []}
     sheets = opened(FLEET, SOLD)
 
     request = entry_request(FLEET, sheets, previous)
     assert (request["gear"][0], request["haute_previous"]) == (WINCH, previous)
-    # A cancellation's sheets say what its version holds, and a quote has none.
-    sheets["transaction_details"] = [{"transaction_type": "cancellation"}]
-    assert entry_request(FLEET, sheets, previous)["gear"] == HELD["gear"]
     del sheets["transaction_details"]
     quote = entry_request(FLEET, sheets, None)
     shown = ("line", "item", "worth", "hired")

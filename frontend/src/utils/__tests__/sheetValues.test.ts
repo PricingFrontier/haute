@@ -63,6 +63,8 @@ const equipment: SchemaTable = {
     column("value", { type: "float", min: 0, max: 1_000_000 }),
   ],
 }
+/** Equipment with a box, and what each is priced at. */
+const gear: SchemaTable = { ...equipment, name: "gear", inputs: [...equipment.inputs, column("hired", { type: "bool" })], outputs: [column("premium", { type: "float" })] }
 const policy: SchemaTable = {
   name: "policy",
   rows: "one",
@@ -455,6 +457,24 @@ describe("a table of both blocks lined up by its key", () => {
     expect(partial.get("equipment")).toEqual([undefined, undefined, { row_number: 3, premium: 30 }])
   })
 
+  it("lines a row of the policy an MTA changes that shows an unticked box alone up by its number, though the sheets send nothing of it", () => {
+    const grid: SampleRow[] = [{ item: "Crane" }, { hired: false }, { item: "Paver" }, { hired: false }, {}]
+    const price = {
+      sample: { gear: [{ row_number: 1, item: "Crane", hired: false }, { row_number: 3, item: "Paver", hired: false }] },
+      tables: { gear: [4, 3, 2, 1].map((number) => ({ row_number: number, premium: number * 10 })) },
+    }
+    const lined = (rows: SampleRow[], entry: SampleRow = { transaction_type: "mta" }) =>
+      linedUpOutputs([gear], [gear], { transaction_details: [entry], gear: rows }, rows.length, price, { tables: [gear] })
+        .get("gear")
+        ?.map((row) => row?.premium)
+    expect(lined(grid)).toEqual([10, 20, 30, 40, undefined])
+    expect(lined(grid, { transaction_type: "cancellation" })).toEqual([10, 20, 30, 40, undefined])
+    // Rows moved down since it was priced keep their own, and one with nothing typed takes none of theirs.
+    expect(lined([{}, { item: "Crane" }, { hired: false }, { item: "Paver" }])).toEqual([undefined, 10, undefined, 30])
+    // A new quote is priced on what its sheets send alone, so its blank row is none of the answer's.
+    expect(lined(grid, {})).toEqual([10, undefined, 30, undefined, undefined])
+  })
+
   it("lines a table keyed by its index of values up by that value, a row holding its value alone and one typed lining up as the server's rows do", () => {
     const perils: SchemaTable = {
       name: "perils",
@@ -623,6 +643,13 @@ describe("an Import's rows landing", () => {
     const held: SampleRow[] = [{ item: "Crane" }, kept]
     expect(landedRows(equipment, held, { mode: "append", rows: [{ item: "Van" }] })).toEqual([{ item: "Crane" }, kept, { item: "Van" }])
     expect(replacesTyped(equipment, [kept], { mode: "replace", rows: [] })).toBe(true)
+  })
+
+  it("counts a box said to be unticked as a row, as one of the policy an MTA changes can show nothing else", () => {
+    const held: SampleRow[] = [{ item: "Crane" }, { hired: false }, {}]
+    expect(landedRows(gear, held, { mode: "append", rows: [{ item: "Van" }] })).toEqual([{ item: "Crane" }, { hired: false }, { item: "Van" }])
+    expect(landedRows(gear, held, { mode: "update", rows: [{ row_number: "9", item: "Van" }] })).toEqual([{ item: "Crane" }, { hired: false }, { item: "Van" }])
+    expect(replacesTyped(gear, [{ hired: false }], { mode: "replace", rows: [] })).toBe(true)
   })
 
   it("clears a cell with an empty one, in a one-row table and an update", () => {

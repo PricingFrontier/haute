@@ -42,7 +42,7 @@ from haute._quote_store._policy_list import (
     PolicyStatus,
 )
 from haute._quote_store._providers import SignIn
-from haute._quote_store._rows import input_rows
+from haute._quote_store._rows import input_rows, stored_inputs
 from haute._quote_store._store import (
     HOST_VARIABLES,
     MisfitCell,
@@ -154,6 +154,7 @@ __all__ = [
     "render_sql",
     "resolve_store",
     "store_url",
+    "stored_inputs",
     "with_details",
     "without_app_details",
 ]

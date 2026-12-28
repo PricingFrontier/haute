@@ -125,22 +125,24 @@ export async function fetchStoreCompare(
   )
 }
 
-/** What pricing a quote gave: the values priced, as the server typed them, its output tables' rows by the table's name, and what it charges. */
+/** What pricing a quote gave: the values its sheets sent, as the server typed them, its output tables' rows by the table's name, and what it charges. */
 export interface PricedQuote {
-  /** A many-row input table's filled rows in order, which lines its output rows up with its input rows by key. */
+  /** A many-row input table's filled rows in order, which lines its output rows up with its input rows by key. An MTA or a cancellation is priced on its policy with these over it. */
   sample: Readonly<Record<string, unknown>>
   tables: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>
   /** Null for a saved quote whose history another Haute kept, which this one does not read. */
   charge: EntryCharge | null
 }
 
-/** The sample as Preview priced it, which always says what it charges. */
+/** The sample as Preview priced it, which always says what it charges and what it was priced on. */
 export interface PricedSample extends PricedQuote {
+  /** The request priced, as the server read the sample: of an MTA or a cancellation, all it holds of its policy, what its sheets hide of it too. */
+  priced: Readonly<Record<string, unknown>>
   charge: EntryCharge
 }
 
-/** Whether `price` says what the quote charges. */
-export const isCharged = <P extends PricedQuote>(price: P): price is P & PricedSample => price.charge !== null
+/** Whether `price` is Preview's of the sample. */
+export const isPricedSample = <P extends PricedQuote>(price: P): price is P & PricedSample => "priced" in price && price.charge !== null
 
 /**
  * The sample of `form`, as the view holds it, saved or not, priced and charged on `graph`, the
@@ -156,7 +158,7 @@ export async function priceWorkbenchSample(graph: PreparedGraph, form: FormSpec,
     data,
   )
   if (error !== null) throw new Error(error)
-  if (!isCharged(priced)) throw new Error("The price came back without what it charges")
+  if (!isPricedSample(priced)) throw new Error("The price came back without what it charges")
   return priced
 }
 
@@ -190,8 +192,8 @@ export function attachmentName(disposition: string | null): string | null {
  * `price`, Preview's last pricing (POST /api/workbench/export), in one attempt: a refusal
  * throws with the server's reason.
  */
-export async function exportWorkbenchFile(form: FormSpec, componentId: string, { sample, tables, charge }: PricedSample): Promise<ExportedFile> {
-  return exportedFile(await postRawStream("/api/workbench/export", { form, component: componentId, sample, tables, charge: chargedAmounts(charge) }))
+export async function exportWorkbenchFile(form: FormSpec, componentId: string, { priced, tables, charge }: PricedSample): Promise<ExportedFile> {
+  return exportedFile(await postRawStream("/api/workbench/export", { form, component: componentId, priced, tables, charge: chargedAmounts(charge) }))
 }
 
 export async function fetchWorkbenchForm(): Promise<WorkbenchFormResponse> {

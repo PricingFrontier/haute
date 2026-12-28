@@ -25,6 +25,7 @@ from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
 from haute._workbench_charge import Charges
+from haute._workbench_differences import without_blank_rows
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
@@ -467,6 +468,25 @@ def version_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
         held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
         inputs[table.name] = (held[0] if held else {}) if table.one_row else held
     return inputs
+
+
+def stored_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
+    """All that a quote whose rows are *rows*, by table name, holds in its tables' inputs, typed as
+    a request holds a quote, whatever its sheets show: the details the store keeps alone and what
+    it charges among them, and a many-row table's rows in its index's order. An Export of the
+    quote writes it, and no pricing reads it."""
+    inputs: dict[str, Any] = {}
+    for table in form.data_schema.tables:
+        if not table.has_inputs:
+            continue
+        names = [column.name for column in table.own_inputs]
+        held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
+        if table.index is None:
+            inputs[table.name] = held[0] if held else {}
+            continue
+        order = index_order(table.index, [row[table.index.name] for row in held])
+        inputs[table.name] = [held[place] for place in order]
+    return without_blank_rows(form, inputs)
 
 
 def _sent(value: Any) -> Any:

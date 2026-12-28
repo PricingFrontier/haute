@@ -385,7 +385,7 @@ async def export_workbench_file(body: WorkbenchExportRequest) -> Response:
     await _enabled_config()
     try:
         file_name, data = await run_in_threadpool(
-            preview_export, body.form, body.component, body.sample, body.tables, body.charge
+            preview_export, body.form, body.component, body.priced, body.tables, body.charge
         )
     except ExportRefusedError as exc:
         raise UnprocessableError(exc.message) from None

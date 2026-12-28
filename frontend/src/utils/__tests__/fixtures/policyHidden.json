@@ -1,0 +1,398 @@
+{
+  "note": "An MTA in Preview whose sheets hide some of what its policy holds, as priced, and made a cancellation from 2026-10-01: the browser makes `changed` (policyChange.test.ts), and the server reads both (tests/test_workbench_previous.py).",
+  "form": {
+    "version": 1,
+    "name": "x",
+    "theme": {"sheet_color": null, "background_color": null, "border_color": null, "font_color": null, "input_cell_color": null, "output_cell_color": null},
+    "cover_ends": "end_of_day",
+    "amend_days": 30,
+    "schema": {
+      "tables": [
+        {
+          "name": "quote_details",
+          "rows": "one",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_name", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "insured", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "broker", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "inception_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "expiry_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "is_renewal", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "stage", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "assignee", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "archived", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "created_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "created_by", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "modified_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "modified_by", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "haute_version", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "validation_passed", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true}
+          ],
+          "outputs": []
+        },
+        {
+          "name": "transaction_details",
+          "rows": "one",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "transaction_type", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "effective_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "rates_basis", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": ["Inception", "Effective date"], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "rating_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "cancelled_from_inception", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "cancellation_reason", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "fee", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": 2, "use_grouping": true},
+            {"name": "premium_override", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": 2, "use_grouping": true},
+            {"name": "override_reason", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "refund_fees", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "premium_charged", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": 2, "use_grouping": true},
+            {"name": "fee_charged", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": 2, "use_grouping": true},
+            {"name": "total_charged", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": 2, "use_grouping": true}
+          ],
+          "outputs": [
+            {"name": "full_term_premium", "type": "float", "label": "Full-term premium", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": 2, "use_grouping": true}
+          ]
+        },
+        {
+          "name": "policy",
+          "rows": "one",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "limit", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "cover", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "worth", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true}
+          ],
+          "outputs": []
+        },
+        {
+          "name": "gear",
+          "rows": "many",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "line", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": "numbered", "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "item", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "hired", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "cancellation_default": "", "number_format": "general", "decimal_places": null, "use_grouping": true}
+          ],
+          "outputs": []
+        }
+      ]
+    },
+    "pages": [
+      {
+        "id": "p",
+        "title": "Sheet 1",
+        "width": 1280,
+        "show_when": {"match": "all", "conditions": []},
+        "sections": [
+          {
+            "id": "s",
+            "title": "s",
+            "height": 480,
+            "show_when": {"match": "all", "conditions": []},
+            "collapse": "never",
+            "description": "",
+            "widgets": [
+              {
+                "id": "w_0",
+                "name": "w_0",
+                "x": 0,
+                "y": 0,
+                "w": 400,
+                "h": 100,
+                "type": "collection",
+                "title": "",
+                "fields": [
+                  {"table": "policy", "column": "limit"},
+                  {"table": "policy", "column": "cover"}
+                ],
+                "show_when": {"match": "all", "conditions": []},
+                "collapse": "never",
+                "columns": 3,
+                "labels": "above",
+                "density": "comfortable",
+                "frame": true,
+                "font_size": 12,
+                "header": "plain",
+                "header_font_size": null,
+                "header_bold": false,
+                "header_wrap": false,
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "label_width": null,
+                "box_style": "solid",
+                "box_weight": "thin",
+                "box_color": null,
+                "box_align": "auto",
+                "box_width": null,
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": [],
+                "spacers": []
+              },
+              {
+                "id": "w_1",
+                "name": "w_1",
+                "x": 0,
+                "y": 120,
+                "w": 400,
+                "h": 100,
+                "type": "collection",
+                "title": "",
+                "fields": [
+                  {"table": "policy", "column": "worth"}
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": [
+                    {"table": "policy", "column": "cover", "op": "ticked", "values": [], "field": null, "days": 0}
+                  ]
+                },
+                "collapse": "never",
+                "columns": 3,
+                "labels": "above",
+                "density": "comfortable",
+                "frame": true,
+                "font_size": 12,
+                "header": "plain",
+                "header_font_size": null,
+                "header_bold": false,
+                "header_wrap": false,
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "label_width": null,
+                "box_style": "solid",
+                "box_weight": "thin",
+                "box_color": null,
+                "box_align": "auto",
+                "box_width": null,
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": [],
+                "spacers": []
+              },
+              {
+                "id": "w_2",
+                "name": "w_2",
+                "x": 0,
+                "y": 240,
+                "w": 400,
+                "h": 100,
+                "type": "tableInput",
+                "title": "",
+                "fields": [
+                  {"table": "gear", "column": "hired"}
+                ],
+                "show_when": {"match": "all", "conditions": []},
+                "collapse": "never",
+                "rows": 3,
+                "row_numbers": true,
+                "density": "compact",
+                "gridlines": "rows",
+                "striped": true,
+                "fixed_rows": false,
+                "header": "plain",
+                "frame": true,
+                "transposed": false,
+                "groups": false,
+                "font_size": 12,
+                "header_font_size": null,
+                "header_bold": true,
+                "header_wrap": false,
+                "header_orientation": "horizontal",
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "grid_color": null,
+                "grid_weight": "thin",
+                "grid_style": "solid",
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": []
+              },
+              {
+                "id": "w_3",
+                "name": "w_3",
+                "x": 0,
+                "y": 360,
+                "w": 400,
+                "h": 100,
+                "type": "tableInput",
+                "title": "",
+                "fields": [
+                  {"table": "gear", "column": "item"}
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": [
+                    {"table": "policy", "column": "cover", "op": "ticked", "values": [], "field": null, "days": 0}
+                  ]
+                },
+                "collapse": "never",
+                "rows": 3,
+                "row_numbers": true,
+                "density": "compact",
+                "gridlines": "rows",
+                "striped": true,
+                "fixed_rows": false,
+                "header": "plain",
+                "frame": true,
+                "transposed": false,
+                "groups": false,
+                "font_size": 12,
+                "header_font_size": null,
+                "header_bold": true,
+                "header_wrap": false,
+                "header_orientation": "horizontal",
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "grid_color": null,
+                "grid_weight": "thin",
+                "grid_style": "solid",
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": []
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sample": {
+      "quote_details": [
+        {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false}
+      ],
+      "policy": [
+        {"limit": "2,000", "cover": false, "worth": "100"}
+      ],
+      "gear": [
+        {"item": "Winch", "hired": false},
+        {"item": "Pump"},
+        {"item": "Saw", "hired": true}
+      ],
+      "transaction_details": [
+        {"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception"}
+      ]
+    },
+    "previous": {
+      "inputs": {
+        "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+        "transaction_details": {"rating_date": "2026-01-01"},
+        "policy": {"limit": 1000.0, "cover": false, "worth": 100.0},
+        "gear": [
+          {"line": 1, "item": "Winch", "hired": false},
+          {"line": 2, "item": "Pump"},
+          {"line": 3, "item": "Saw", "hired": true}
+        ]
+      },
+      "charges": [
+        {"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 1200.0, "premium_charged": 1200.0, "fee_charged": 25.0}
+      ]
+    }
+  },
+  "price": {
+    "sample": {
+      "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+      "transaction_details": {"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"},
+      "policy": {"limit": 2000.0, "cover": false},
+      "gear": [
+        {"line": 3, "hired": true}
+      ]
+    },
+    "priced": {
+      "transaction_details": {"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"},
+      "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+      "policy": {"limit": 2000.0, "cover": false, "worth": 100.0},
+      "gear": [
+        {"line": 1, "item": "Winch", "hired": false},
+        {"line": 2, "item": "Pump"},
+        {"line": 3, "item": "Saw", "hired": true}
+      ],
+      "haute_previous": {
+        "inputs": {
+          "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+          "transaction_details": {"rating_date": "2026-01-01"},
+          "policy": {"limit": 1000.0, "cover": false, "worth": 100.0},
+          "gear": [
+            {"line": 1, "item": "Winch", "hired": false},
+            {"line": 2, "item": "Pump"},
+            {"line": 3, "item": "Saw", "hired": true}
+          ]
+        },
+        "charges": [
+          {"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 1200.0, "premium_charged": 1200.0, "fee_charged": 25.0}
+        ]
+      }
+    },
+    "tables": {
+      "transaction_details": [
+        {"quote_reference": "12345", "quote_option": 1, "full_term_premium": 2400.0}
+      ]
+    },
+    "charge": {
+      "kind": "mta",
+      "rates_basis": "Inception",
+      "rating_date": "2026-01-01",
+      "days": 365,
+      "days_left": 146,
+      "premium": {"before": 1200.0, "after": 2400.0, "worked_out": 480.0, "why": null, "charged": 480.0},
+      "by_date": [
+        {"option": 1, "from": "2026-01-01", "before": null, "after": 1200.0, "charged": 0.0, "total": 1200.0},
+        {"option": null, "from": "2026-08-08", "before": 1200.0, "after": 2400.0, "charged": 480.0, "total": 480.0}
+      ],
+      "premium_override": null,
+      "reason": null,
+      "fee": {"before": null, "after": null, "worked_out": 0.0, "why": null, "charged": 0.0},
+      "total": 480.0,
+      "term": [
+        {"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 1200.0, "premium_charged": 1200.0, "fee_charged": 25.0}
+      ],
+      "other": null,
+      "changed": [
+        {"table": "policy", "row": null, "change": "changed", "column": "limit", "before": 1000.0, "after": 2000.0}
+      ],
+      "notices": []
+    }
+  },
+  "changed": {
+    "sample": {
+      "quote_details": [
+        {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false}
+      ],
+      "policy": [
+        {"limit": "2,000", "cover": false}
+      ],
+      "gear": [
+        {"hired": false},
+        {},
+        {"hired": true}
+      ],
+      "transaction_details": [
+        {"transaction_type": "cancellation", "effective_date": "2026-10-01"}
+      ]
+    },
+    "previous": {
+      "inputs": {
+        "transaction_details": {"transaction_type": "mta", "effective_date": "2026-08-08", "rates_basis": "Inception", "rating_date": "2026-01-01"},
+        "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+        "policy": {"limit": 2000.0, "cover": false, "worth": 100.0},
+        "gear": [
+          {"line": 1, "item": "Winch", "hired": false},
+          {"line": 2, "item": "Pump"},
+          {"line": 3, "item": "Saw", "hired": true}
+        ]
+      },
+      "charges": [
+        {"option": 1, "from": "2026-01-01", "full_term_before": null, "full_term_after": 1200.0, "premium_charged": 1200.0, "fee_charged": 25.0},
+        {"option": 2, "from": "2026-08-08", "full_term_before": 1200.0, "full_term_after": 2400.0, "premium_charged": 480.0, "fee_charged": 0.0}
+      ]
+    }
+  }
+}

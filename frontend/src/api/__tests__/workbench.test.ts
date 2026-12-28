@@ -33,7 +33,7 @@ describe("priceWorkbenchSample", () => {
   })
 
   it("fails with why the pipeline could not price the sample, and with what the server refused it for", async () => {
-    answered({ sample: {}, tables: {}, charge: null, error: "price: column 'limit' not found" })
+    answered({ sample: {}, priced: {}, tables: {}, charge: null, error: "price: column 'limit' not found" })
     await expect(priceWorkbenchSample(graph, FORM, "live")).rejects.toThrow("price: column 'limit' not found")
 
     answered({ ...PRICE, charge: null, error: null })
@@ -56,18 +56,19 @@ describe("exportWorkbenchFile", () => {
     expect(attachmentName(null)).toBeNull()
   })
 
-  it("posts the form, the Export, the price and the amounts it charges, and answers the file by its name", async () => {
+  it("posts the form, the Export, what was priced, its answer and the amounts it charges, and answers the file by its name", async () => {
     const fetch = vi.fn(async () => new Response("PK", { status: 200, headers: { "Content-Disposition": 'attachment; filename="Slip.xlsx"' } }))
     vi.stubGlobal("fetch", fetch)
 
-    const file = await exportWorkbenchFile(FORM, "w_out", PRICE)
+    const { sample: _sent, ...price } = { ...PRICE, priced: { policy: { limit: 5 } } }
+    const file = await exportWorkbenchFile(FORM, "w_out", { ...PRICE, ...price })
 
     expect(file.fileName).toBe("Slip.xlsx")
     expect(await file.blob.text()).toBe("PK")
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe("/api/workbench/export")
     expect(init.method).toBe("POST")
-    expect(JSON.parse(init.body as string)).toEqual({ form: FORM, component: "w_out", ...PRICE, charge: { premium_charged: 1200, fee_charged: 25, total_charged: 1225 } })
+    expect(JSON.parse(init.body as string)).toEqual({ form: FORM, component: "w_out", ...price, charge: { premium_charged: 1200, fee_charged: 25, total_charged: 1225 } })
   })
 
   it("refuses an answer that names no file", async () => {

@@ -63,6 +63,7 @@ from haute._quote_store import (
     WriteSupersededError,
     identity_label,
     input_rows,
+    stored_inputs,
 )
 from haute._quote_store._book import MAX_PAGE_SIZE, PAGE_SIZE, Action
 from haute._quote_store._store import run_again
@@ -1010,10 +1011,13 @@ def quote_router(app: QuoteApp) -> APIRouter:
         )
         # A cancellation, which nothing prices, names none.
         release = opened.quote.priced_release
+
+        def workbook() -> tuple[str, bytes]:
+            inputs = stored_inputs(app.form, opened.rows)
+            return quote_export(app.form, body.component, inputs, opened.outputs or {}, release)
+
         try:
-            file_name, data = await run_in_threadpool(
-                quote_export, app.form, body.component, opened.values, opened.outputs or {}, release
-            )
+            file_name, data = await run_in_threadpool(workbook)
         except ExportRefusedError as exc:
             raise UnprocessableError(exc.message) from None
         await _call(

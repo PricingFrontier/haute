@@ -10,6 +10,7 @@ import { changeDates, withoutPolicyChange, withPolicyChange, type AskedOfChange,
 import type { TransactionType } from "../quoteIdentity"
 import cancelled from "./fixtures/policyCancelled.json"
 import fixture from "./fixtures/policyChange.json"
+import hidden from "./fixtures/policyHidden.json"
 import started from "./fixtures/policyStarted.json"
 
 const form = fixture.form as unknown as FormSpec
@@ -17,7 +18,7 @@ const price = fixture.price as unknown as PricedSample
 /** A change from the ISO date `effective`, at inception's rates. */
 const on = (effective: string): AskedOfChange => ({ effective, fromInception: false, rates: "Inception" })
 /** The price of a quote whose details are `details` and whose entry is `entry`. */
-const dated = (details: Record<string, unknown>, entry: Record<string, unknown> = {}): PricedSample => ({ ...price, sample: { ...price.sample, quote_details: details, transaction_details: entry } })
+const dated = (details: Record<string, unknown>, entry: Record<string, unknown> = {}): PricedSample => ({ ...price, priced: { ...price.priced, quote_details: details, transaction_details: entry } })
 /** `form` with what its fee starts at on an MTA and on a cancellation, and its own column at on any entry. */
 const withDefaults = ({ mta = "", cancellation = "", own = "" }): FormSpec => {
   const spec = structuredClone(form)
@@ -80,6 +81,13 @@ describe("withPolicyChange", () => {
     })
   })
 
+  it("makes a cancellation of what an MTA was priced holding, what its sheets hide of the policy among it", () => {
+    const mta = hidden.form as unknown as FormSpec
+    const priced = hidden.price as unknown as PricedSample
+
+    expect(withPolicyChange(mta, priced, "cancellation", on("2026-10-01"))).toEqual({ ...mta, ...hidden.changed })
+  })
+
   describe("of a version whose sheets hide its excess", () => {
     /** The excess of 500 a `change` of a `version` starts with, where it shows while `column` of `table` is `value`. */
     const excess = (version: TransactionType, change: PolicyChange, table: string, column: string, value: string) => {
@@ -136,7 +144,7 @@ describe("withPolicyChange", () => {
     const details = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
     const entry = { transaction_type: "mta", effective_date: "2026-08-08" }
     const mta = dated(details, { ...entry, fee: 25 })
-    const second = withPolicyChange(first, { ...mta, sample: { ...mta.sample, haute_previous: first.previous } }, "mta", on("2026-10-01"))
+    const second = withPolicyChange(first, { ...mta, priced: { ...mta.priced, haute_previous: first.previous } }, "mta", on("2026-10-01"))
 
     expect(second.previous?.inputs.quote_details).toEqual(details)
     // What it was, and nothing typed of what it charged.

@@ -194,6 +194,7 @@ import {
 import { columnKey, sheetVisibility, testableColumns } from "../sheetVisibility"
 import { transactionTable } from "../../workbench/__tests__/fixtures"
 import policyChange from "./fixtures/policyChange.json"
+import policyHidden from "./fixtures/policyHidden.json"
 
 
 /** A section `height` tall holding `widgets`, always shown unless `showWhen` says otherwise. */
@@ -1609,6 +1610,10 @@ describe("what the sheets show", () => {
     // A value in a column the grid does not show is typed too.
     expect(setTableRows(withSampleRows(spec, { equipment: [{}, { gone: "x" }, {}] }), "w_grid", 1).sample.equipment).toEqual([{}, { gone: "x" }])
 
+    // A box said to be unticked is a row of the policy an MTA changes, whatever else it shows.
+    const unticked = withSampleRows(spec, { equipment: [{ item: "A" }, { hired: false }, {}] })
+    expect(setTableRows(unticked, "w_grid", 4).sample.equipment).toEqual([{ item: "A" }, { hired: false }, {}, {}])
+
     // With nothing typed it holds no rows, so the grid shows those it starts with; the policy's row stays.
     spec = withSampleRows(spec, { equipment: [{}, { value: "" }] })
     expect(setTableRows(spec, "w_grid", 4).sample).toEqual({ policy: [{ state: "NY" }] })
@@ -1625,6 +1630,36 @@ describe("what the sheets show", () => {
     expect(pricingBasis(typed)).not.toBe(pricingBasis(spec))
     expect(pricingBasis(retyped)).not.toBe(pricingBasis(spec))
     expect(pricingBasis(spec)).toBe(pricingBasis(spec))
+  })
+
+  describe("of an MTA, prices on what the sheets hide of the policy too", () => {
+    const high = { table: "policy", column: "limit", op: "at_least", values: ["10"], field: null, days: 0 }
+    const uncovered = { table: "policy", column: "cover", op: "not_ticked", values: [], field: null, days: 0 }
+    /** The MTA in Preview whose sheets hide what the policy is worth, its limit now 5 and its cover ticked, with that shown while each condition of `worth` holds, and an empty Collection while each of `beside` does; swapped, the two change fields. */
+    const mta = (worth: unknown[], beside: unknown[] = [], swapped = false): FormSpec => {
+      const spec = structuredClone(policyHidden.form) as unknown as FormSpec
+      spec.sample.policy = [{ limit: "5", cover: true, worth: "100" }]
+      const { widgets } = spec.pages[0].sections[0]
+      const holding = widgets[1] as CollectionWidget
+      const showing = (conditions: unknown[]) => ({ match: "all", conditions }) as CollectionWidget["show_when"]
+      const other: CollectionWidget = { ...holding, id: "w_other", name: "w_other", show_when: showing(beside), fields: swapped ? holding.fields : [] }
+      widgets[1] = { ...holding, show_when: showing(worth), fields: swapped ? [] : holding.fields }
+      widgets.push(other)
+      return spec
+    }
+
+    // Either condition hides it on the MTA, and only the first on the policy, whose cover is not ticked: under the second the MTA takes it off.
+    it.each([
+      ["a condition", mta([high]), mta([uncovered])],
+      ["the component a field is on", mta([high], [uncovered]), mta([high], [uncovered], true)],
+    ])("%s", (_what, before, after) => {
+      expect(pricingBasis(after)).not.toBe(pricingBasis(before))
+    })
+
+    it("and on none of them for a new quote, which holds what it shows alone", () => {
+      const quote = (spec: FormSpec): FormSpec => ({ ...spec, sample: { policy: [{ limit: "5", cover: true }] }, previous: null })
+      expect(pricingBasis(quote(mta([uncovered])))).toBe(pricingBasis(quote(mta([high]))))
+    })
   })
 
   it("names a component by its kind and title, and says what stops it showing what it should", () => {

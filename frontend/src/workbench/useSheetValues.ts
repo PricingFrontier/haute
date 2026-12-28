@@ -17,7 +17,7 @@
  */
 import { createContext, useContext, useMemo, useState } from "react"
 import type { FormSchema, FormSpec, Page } from "../api/types"
-import { exportWorkbenchFile, isCharged, type CellsExporter } from "../api/workbench"
+import { exportWorkbenchFile, isPricedSample, type CellsExporter } from "../api/workbench"
 import { importWorkbenchRows, type RowsImporter } from "../api/workbenchImport"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore, { NOTHING_LOCKED } from "../stores/useWorkbenchPreviewStore"
@@ -243,7 +243,7 @@ export function useSampleValues(active = true): SheetValues {
   const basis = useMemo(() => (form === null ? "" : previewBasis(form, context)), [form, context])
   // The workbook holds the sample as last priced, so it runs while that price is current.
   const exportCells = useMemo<CellsExporter | null>(
-    () => (form === null || price === null || !isCharged(price) || price.basis !== basis ? null : (componentId) => exportWorkbenchFile(form, componentId, price)),
+    () => (form === null || price === null || !isPricedSample(price) || price.basis !== basis ? null : (componentId) => exportWorkbenchFile(form, componentId, price)),
     [form, price, basis],
   )
   const importRows = useMemo<RowsImporter | null>(

@@ -37,7 +37,6 @@ from haute._workbench_tables import (
     port_tables,
     quote_request,
     starting_value,
-    stored_quote,
 )
 from haute._workbench_transaction import (
     CHARGE_NAMES,
@@ -355,9 +354,6 @@ def test_a_request_holds_what_is_typed_and_none_of_what_haute_works_out() -> Non
         **{"fee": 25, "premium_override": 160, "override_reason": "Agreed"},
     }
     assert quote_request(EXAMPLE, values)[TRANSACTION_NAME] == asked
-    # An Export writes them all, as the quote's own.
-    held = stored_quote(EXAMPLE, values)[TRANSACTION_NAME]
-    assert held == {**asked, "premium_charged": 9999, "total_charged": 9999}
 
 
 @pytest.mark.parametrize("case", EXAMPLES["rounded"], ids=lambda case: str(case["value"]))

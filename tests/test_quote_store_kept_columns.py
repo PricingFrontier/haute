@@ -25,11 +25,13 @@ from haute._quote_store import (
     open_book,
 )
 from haute._quote_store._catalogue import read_columns
-from haute._quote_store._rows import KEPT_KEY
+from haute._quote_store._rows import KEPT_KEY, stored_inputs
 from haute._quote_store._schema import column_type
 from haute._workbench_change import Priced
 from haute._workbench_form import ColumnType, FormSpec, OptionsSource
+from haute._workbench_transaction import TRANSACTION_NAME
 from tests._store_servers import Target, backends, database
+from tests._workbench_helpers import AMOUNTS
 from tests.test_quote_book import (
     ANA,
     FORM,
@@ -202,6 +204,39 @@ def test_a_row_left_holding_only_kept_values_stays_a_row(
     assert _mileages(store) == [("REG1", 100), (None, 200), ("REG3", 300)]
 
 
+def test_an_export_reads_all_a_quote_holds_in_the_forms_inputs(
+    store: Target, before: tuple[str, int]
+) -> None:
+    """As a request holds a quote, with the details the store keeps alone and what it charges. A
+    row left holding kept values alone is none of the form's."""
+    with _open(store, NEW) as book:
+        rows = book.read(*before).values
+        rows["vehicles"][1] = {KEPT_KEY: rows["vehicles"][1][KEPT_KEY]}
+        rows["policy"][0]["start"] = "2026-11-01"
+        quote = book.get(*before)
+        book.save(
+            *before,
+            operation=op(),
+            version=quote.version,
+            actor=ANA,
+            values=rows,
+            priced=PricedOutputs(RELEASE, Priced({TRANSACTION_NAME: AMOUNTS, **document()})),
+            at=book.now(),
+        )
+        inputs = stored_inputs(NEW, book.read(*before).rows)
+
+    assert inputs["policy"] == {"region": "north", "drivers": 2, "start": "2026-11-01"}
+    assert inputs["vehicles"] == [
+        {"row_number": number, "reg": f"REG{number}", "value": 1000.0, "garaged": False}
+        for number in (1, 3)
+    ]
+    details = inputs["quote_details"]
+    assert (details["quote_reference"], details["quote_option"]) == before
+    assert (details["stage"], details["archived"]) == ("draft", False)
+    assert (details["modified_date"], details["broker"]) == ("2026-10-30", None)
+    assert inputs["transaction_details"]["total_charged"] == sum(AMOUNTS.values())
+
+
 def _by_reg(form: FormSpec, options: list[str]) -> FormSpec:
     """*form* with vehicles keyed by an index of values, reg, a row for each of *options*,
     in place of its numbered index."""
@@ -247,8 +282,12 @@ def test_a_row_moved_to_its_values_place_takes_its_kept_value_with_it(store: Tar
     reordered = _by_reg(kept, ["REG2", "REG1", "REG3"])
     identity = (quote.reference, quote.option)
     with _open(store, reordered) as book:
-        opened = book.read(*identity).values
+        held = book.read(*identity)
+        opened = held.values
         assert [row["reg"] for row in opened["vehicles"]] == ["REG2", "REG1", "REG3"]
+        # As an Export writes them, one whose value is no longer allowed after the rest.
+        fewer = stored_inputs(_by_reg(kept, ["REG3", "REG1"]), held.rows)["vehicles"]
+        assert [row["reg"] for row in fewer] == ["REG3", "REG1", "REG2"]
         saved = _save(book, identity, opened, priced=False)
         _save(book, identity, saved.values, priced=False)
 

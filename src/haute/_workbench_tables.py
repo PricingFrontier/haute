@@ -47,7 +47,6 @@ from haute._workbench_form import (
     entry_type,
     identity_columns,
     index_text_limit,
-    is_hautes,
     kept_whole,
     led_by,
     rating_date,
@@ -792,17 +791,6 @@ def sample_quote(
     return sample if typed else {}
 
 
-def previewed_quote(spec: FormSpec) -> dict[str, Any]:
-    """What the sheets send of the sample, :func:`sample_quote`, and, under :data:`PREVIOUS_KEY`,
-    the version of the policy it changes while it is an MTA or a cancellation
-    (:func:`version_in_request`): what Preview answers it priced, whose rows are lined up with the
-    sheets'. What prices it is :func:`haute._workbench_versions.sample_request`."""
-    quote = sample_quote(spec)
-    if not quote or spec.previous is None:
-        return quote
-    return {**quote, PREVIOUS_KEY: version_in_request(spec, spec.previous)}
-
-
 def version_in_request(spec: FormSpec, previous: PreviousVersion) -> dict[str, Any]:
     """*previous* as a request holds it. A whole number past 2^53, which the browser that wrote
     it holds as text, is read back as that number (:func:`haute._json_safe.carried_whole`), as
@@ -994,28 +982,6 @@ def sheet_values(spec: FormSpec, request: Mapping[str, Any]) -> dict[str, list[d
             for row in rows
         ]
     return values
-
-
-def stored_quote(spec: FormSpec, values: Mapping[str, Any]) -> dict[str, Any]:
-    """A saved quote's *values* as the quote store holds them: the request
-    :func:`quote_request` builds from them and, in each of Haute's own tables, the columns no
-    request holds (:func:`haute._workbench_form.request_inputs`) too, typed as every other is.
-    What an Export of the quote writes, and no request: no pricing reads it."""
-    quote = quote_request(spec, values)
-    for table in spec.data_schema.tables:
-        rows = values.get(table.name) or []
-        if not is_hautes(table.name) or not rows:
-            continue
-        sent = {column.name for column in request_inputs(table)}
-        kept = _record(
-            table,
-            [column for column in table.inputs if column.name not in sent],
-            rows[0],
-            1,
-        )
-        if kept:
-            quote = {**quote, table.name: {**quote.get(table.name, {}), **kept}}
-    return quote
 
 
 def _finite(value: Any) -> Any:

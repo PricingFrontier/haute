@@ -20,7 +20,7 @@ import useQuestionStore from "../../stores/useQuestionStore"
 import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
-import useWorkbenchPricingStore, { previewBasis } from "../../stores/useWorkbenchPricingStore"
+import useWorkbenchPricingStore, { previewBasis, type SamplePrice } from "../../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
 import { valuesBasis } from "../../utils/sheetValues"
 import { addExportCell, addSchemaTable, BLANK_THEME, createWidget, setColumnLook, setExcelLayout, setExportFormat, setIndexKind, setTextBoxField, toggleField, updateSchemaColumn, updateWidget, withSampleCell, type WidgetPatch } from "../../utils/workbenchForm"
@@ -1957,8 +1957,13 @@ describe("WidgetBody", () => {
           return withSampleCell(addExportCell(cells, "w_out", { table: "policy", column: "state" }), "policy", 0, "state", "NY")
         }),
       )
-      useWorkbenchPricingStore.setState({ price: { charge: charging(120), basis: previewBasis(currentForm()), sample: { policy: { state: "NY" } }, tables: { premiums: [] } } })
+      pricedOn({ policy: { state: "NY", limit: 5 } }, { premiums: [] })
       act(() => useWorkbenchViewStore.setState({ mode: "preview" }))
+    }
+    /** The sample priced as it stands on `priced`, all it holds, which its sheets send less of. */
+    function pricedOn(priced: Record<string, unknown>, tables: SamplePrice["tables"] = {}) {
+      const price = { charge: charging(120), basis: previewBasis(currentForm()), sample: { policy: { state: "NY" } }, priced, tables }
+      useWorkbenchPricingStore.setState({ price })
     }
     const slip = () => screen.getByRole("button", { name: "Slip" })
     /** The links a download clicks, by the file name each names. */
@@ -1995,7 +2000,7 @@ describe("WidgetBody", () => {
       await vi.waitFor(() => expect(clicked).toEqual(["Slip é.xlsx"]))
       const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
       expect(url).toBe("/api/workbench/export")
-      expect(JSON.parse(init.body as string)).toEqual({ form: currentForm(), component: "w_out", sample: { policy: { state: "NY" } }, tables: { premiums: [] }, charge: { premium_charged: 120, fee_charged: 0, total_charged: 120 } })
+      expect(JSON.parse(init.body as string)).toEqual({ form: currentForm(), component: "w_out", priced: { policy: { state: "NY", limit: 5 } }, tables: { premiums: [] }, charge: { premium_charged: 120, fee_charged: 0, total_charged: 120 } })
       expect(slip()).toBeEnabled()
     })
 
@@ -2051,7 +2056,7 @@ describe("WidgetBody", () => {
       rerender(body("w_out"))
       expect(slip()).toBeDisabled()
 
-      useWorkbenchPricingStore.setState({ price: { charge: charging(120), basis: previewBasis(currentForm()), sample: { policy: { state: "CA" } }, tables: {} } })
+      pricedOn({ policy: { state: "CA" } })
       rerender(body("w_out"))
       expect(slip()).toBeEnabled()
       rerender(

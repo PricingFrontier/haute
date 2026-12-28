@@ -21,8 +21,9 @@ from haute._workbench_change import charged_amounts
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
-from haute._workbench_tables import previewed_quote, quote_request
+from haute._workbench_tables import quote_request
 from haute._workbench_transaction import TRANSACTION_NAME
+from haute._workbench_versions import sample_request
 from haute._workbench_visibility import visibility
 from tests._workbench_helpers import AMOUNTS, charge_of, tables_form
 
@@ -137,7 +138,7 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
     document["pages"][0]["sections"][0]["widgets"].append(SLIP)
     document["sample"] = case["values"]
     form = FormSpec.model_validate(document)
-    priced = to_json_safe(previewed_quote(with_own_tables(form)))
+    priced = to_json_safe(sample_request(with_own_tables(form)))
     # A form without Haute's transaction_details is given it, and so its pipeline's answer.
     own = {TRANSACTION_NAME: [AMOUNTS]} if on is FORM else {}
 

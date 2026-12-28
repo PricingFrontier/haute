@@ -292,10 +292,72 @@ def test_a_cancellation_refunds_what_is_unused_with_no_pipeline_and_no_price(
     assert back["quote"]["stage"] == "quote"
 
 
+def _exporting(form: dict[str, Any], **target: Any) -> dict[str, Any]:
+    """*form* whose one component is an Export of *target*'s cells and blocks."""
+    slip = {
+        **{"id": "w_slip", "name": "slip", "type": "export", "label": "Slip", "tables": []},
+        **{"x": 0, "y": 0, "w": 160, "h": 40},
+        "target": {
+            **{"format": "excel_cells", "file_name": "Slip", "cells": [], "blocks": []},
+            **target,
+        },
+    }
+    form = copy.deepcopy(form)
+    form["pages"][0]["sections"][0]["widgets"] = [slip]
+    return form
+
+
+def _exported(page: Page, quote: dict[str, Any]) -> Any:
+    """The workbook of *quote*'s Export."""
+    asked = {"component": _slip_id(page.client), "version": quote["version"]}
+    answer = page.client.post(f"{address(quote)}/export", json=asked, headers=ANA)
+    assert answer.status_code == 200, answer.text
+    return load_workbook(BytesIO(answer.content))
+
+
+def test_a_change_is_exported_with_each_row_of_its_policy_whatever_a_release_since_shows_of_it(
+    tmp_path: Path,
+) -> None:
+    """All that is left on the sheets of one is an unticked box, which makes no row of a quote."""
+    line, hired = {**column("line", "int"), "index": "numbered"}, column("hired", "bool")
+    covers = _covering("fire", "theft")["schema"]["tables"][-1]
+
+    def sold(*gear: dict[str, Any]) -> dict[str, Any]:
+        many = {"name": "gear", "rows": "many", "inputs": [line, *gear]}
+        return form_of(POLICY_COLUMNS, PREMIUM, many, covers)
+
+    typed = {
+        "gear": [{"item": "Winch"}, {"item": "Saw", "hired": True}],
+        "covers": [{"cover": "fire"}, {"cover": "theft", "sum_insured": "5"}],
+    }
+    store = tmp_path / "store.sqlite"
+    before = written_release(tmp_path / "before", sold(column("item"), hired), CODE, RATED)
+    with client_of(before, store) as client:
+        page = Page(client)
+        bound = _bound(page, {**VALUES, **typed})
+
+    at = {"sheet": "Slip", "header": "none"}
+    blocks = [
+        {**at, "table": "gear", "columns": ["line", "hired"], "cell": "A1"},
+        {**at, "table": "covers", "columns": ["cover", "sum_insured"], "cell": "D1"},
+    ]
+    after = written_release(tmp_path / "after", _exporting(sold(hired), blocks=blocks), CODE, RATED)
+    with client_of(after, store) as client:
+        page, page.operations = Page(client), page.operations
+        written = []
+        for relation, own in (("mta", {}), ("cancellation", {"cancellation_reason": "Sold"})):
+            made = _ok(_change(page, bound, changed(**own), relation))["quote"]
+            opened = _ok(client.get(address(made), headers=ANA))["values"]
+            quote = _ok(page.save(made, values=opened, shown=shown(500.0)))["quote"]
+            written.append([*_exported(page, quote)["Slip"].values])
+
+    held = [(1, False, None, "fire", None), (2, True, None, "theft", 5)]
+    assert written == [held, held]
+
+
 def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    form = copy.deepcopy(FORM)
     written = [
         ("transaction_details", "cancellation_reason"),
         ("transaction_details", "full_term_premium"),
@@ -309,13 +371,7 @@ def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
         }
         for row, (table, name) in enumerate(written, 1)
     ]
-    slip = {
-        **{"id": "w_slip", "name": "slip", "type": "export", "label": "Slip", "tables": []},
-        **{"x": 0, "y": 0, "w": 160, "h": 40},
-        "target": {"format": "excel_cells", "file_name": "Slip", "cells": cells, "blocks": []},
-    }
-    form["pages"][0]["sections"][0]["widgets"] = [slip]
-    release = written_release(tmp_path / "slip", form, CODE, RATED)
+    release = written_release(tmp_path / "slip", _exporting(FORM, cells=cells), CODE, RATED)
     with client_of(release, tmp_path / "slip.sqlite") as client:
         page = Page(client)
         bound = _bound(page)
@@ -327,11 +383,8 @@ def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(
         typed = changed(cancellation_reason="Sold")
         made = _ok(_change(page, bound, typed, "cancellation"))["quote"]
         done = _ok(page.change(made, "action", operation=page.key()))["quote"]
-        asked = {"component": _slip_id(client), "version": done["version"]}
-        exported = client.post(f"{address(done)}/export", json=asked, headers=ANA)
+        workbook = _exported(page, done)
 
-    assert exported.status_code == 200, exported.text
-    workbook = load_workbook(BytesIO(exported.content))
     refund = -round(500 * LEFT, 2)
     assert [workbook["Slip"][f"B{row}"].value for row in range(1, 5)] == [
         "Sold",

@@ -28,6 +28,9 @@ export const cellKey = (tableId: string, row: number, columnId: string): string 
 export const filled = (value: SampleValue | undefined): boolean =>
   value === true || (typeof value === "string" && trimTyped(value) !== "")
 
+/** Whether a cell says something, as the server reads a change of a policy (`cell_said`): a value typed (`filled`), or a box said to be unticked. */
+export const cellSaid = (value: SampleValue | undefined): boolean => value === false || filled(value)
+
 /**
  * Whether a row holds a value in any input but a numbered index, as the server sends a row
  * (`_record`): it leaves the others out, so a grid's filled rows are the rows priced, in
@@ -363,7 +366,9 @@ const keyed = (row: Record<string, unknown>, name: string): boolean => row[name]
  * a grid row holding nothing the server sends, or none keyed like it, and for every row
  * without `keys`. `typedRows` are the input table's rows as the server typed them, the
  * filled rows in order, and `outputRows` the answer: the input table's own, or that of a
- * table of outputs alone whose index lines up with it.
+ * table of outputs alone whose index lines up with it. An entry that `changes` a policy is
+ * priced on its rows whatever the sheets send of them, so in a table numbered as its rows
+ * stand, a row they send nothing of takes the answer's of its number, unless one they send has it.
  */
 export function pricedRows(
   input: SchemaTable,
@@ -371,14 +376,16 @@ export function pricedRows(
   gridRows: readonly (SampleRow | undefined)[],
   typedRows: PricedRows,
   outputRows: PricedRows,
+  changes = false,
 ): (Record<string, unknown> | undefined)[] {
+  if (keys === null) return gridRows.map(() => undefined)
   let next = 0
-  return gridRows.map((row) => {
-    if (!rowFilled(input, row)) return undefined
-    const typed = typedRows[next]
-    next += 1
-    if (typed === undefined || keys === null || !keyed(typed, keys.typed)) return undefined
-    return outputRows.find((candidate) => keyed(candidate, keys.answer) && String(candidate[keys.answer]) === String(typed[keys.typed]))
+  const sent = gridRows.map((row) => (rowFilled(input, row) ? typedRows[next++]?.[keys.typed] : undefined))
+  const numbers = new Set(sent.map(String))
+  const held = changes && tableIndex(input)?.index === "numbered"
+  return sent.map((value, at) => {
+    const own = held && !rowFilled(input, gridRows[at]) && !numbers.has(String(at + 1)) ? at + 1 : value
+    return own === undefined || own === null ? undefined : outputRows.find((candidate) => keyed(candidate, keys.answer) && String(candidate[keys.answer]) === String(own))
   })
 }
 
@@ -395,5 +402,10 @@ export const ROW_KEY = "$row"
 /** Whether `row` is one the quote being amended is stored with, not one added, nor a gap in a numbered table's numbers. */
 export const isStoredRow = (row: SampleRow | undefined): boolean => typeof row?.[ROW_KEY] === "string"
 
-/** Whether a row holds anything a save keeps: a value typed (`rowFilled`), or values in its kept field. */
-export const rowHolds = (table: SchemaTable, row: SampleRow | undefined): boolean => rowFilled(table, row) || (row !== undefined && KEPT_KEY in row)
+/**
+ * Whether a row holds anything a save keeps: a cell that says something (`cellSaid`) in any
+ * input but a numbered index, as an unticked box can be all a row of the policy an MTA changes
+ * shows, or values in its kept field.
+ */
+export const rowHolds = (table: SchemaTable, row: SampleRow | undefined): boolean =>
+  row !== undefined && (KEPT_KEY in row || table.inputs.some((column) => column.index !== "numbered" && cellSaid(row[column.name])))

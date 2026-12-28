@@ -18,7 +18,6 @@ import pytest
 
 from haute._json_shred._shred import _POLARS_TYPE_MAP
 from haute._workbench_form import (
-    QUOTE_DETAILS_STORE_ONLY,
     FormSpec,
     PreviousVersion,
     SchemaColumn,
@@ -60,7 +59,6 @@ from haute._workbench_tables import (
     sample_quote,
     sheet_cell,
     sheet_values,
-    stored_quote,
     typed_index_problems,
     workbench_tables,
 )
@@ -1667,49 +1665,6 @@ def test_quote_details_is_priced_whatever_the_sheets_hide_but_never_its_store_co
         },
         "policy": {"bi_cover": False, "assured": "Acme"},
     }
-
-
-def test_a_stored_quote_holds_its_request_and_the_details_the_store_keeps_alone() -> None:
-    spec = with_own_tables(form({"name": "policy", "rows": "one", "inputs": [column("assured")]}))
-    policy = {"policy": [{"assured": "Acme"}]}
-    identity = {"quote_reference": "Q-000007", "quote_option": "2"}
-    values = {
-        "quote_details": [
-            {
-                **identity,
-                "stage": "final",
-                "assignee": "ana@example.com",
-                "modified_date": "2026-10-12",
-                "validation_passed": True,
-            }
-        ],
-        **policy,
-    }
-
-    request = quote_request(spec, values)
-    assert not QUOTE_DETAILS_STORE_ONLY & request["quote_details"].keys()
-    # Each typed as a request types a detail: a day as its text, a tick true, a box not
-    # ticked false and a detail the quote has none of left out.
-    assert stored_quote(spec, values) == {
-        **request,
-        "quote_details": {
-            **request["quote_details"],
-            "stage": "final",
-            "assignee": "ana@example.com",
-            "archived": False,
-            "modified_date": "2026-10-12",
-            "validation_passed": True,
-        },
-    }
-    # Values holding none of them, as a sample's, are their request and no more.
-    sample = {"quote_details": [identity], **policy}
-    assert stored_quote(spec, sample) == quote_request(spec, sample)
-    # So are values with no quote_details row, and any values in a form with no such table.
-    assert stored_quote(spec, policy) == quote_request(spec, policy)
-    bare = form({"name": "policy", "rows": "one", "inputs": [column("assured")]})
-    assert (
-        stored_quote(bare, values) == quote_request(bare, values) == {"policy": {"assured": "Acme"}}
-    )
 
 
 def _identity_tables() -> list[dict[str, Any]]:
