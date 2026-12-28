@@ -2930,7 +2930,8 @@ Out of scope:
   quote reference, A to Z; or insured, the leading entry's; ties in the references' order)
   and New quote (`N`), which opens the new quote's window over the list; neither key acts
   from a control it is typed or picked in, so `N` in a select picks its option. The list is
-  a table at Haute's density, 50 references at a time with Load more, read from the entries'
+  a table at Haute's density, 50 references at a time with Load more, each listed once, though it
+  moved from one page to another as they were read, read from the entries'
   `quote_details`: each reference with what its leading entry holds, its title (its quote
   name, else its insured, else its reference and option), insured, broker and inception
   date, under their columns' names as the schema names quote_details' columns (its label,
@@ -3220,7 +3221,12 @@ Out of scope:
   to the server, or, where a save of them had no answer, as one that may have been made, until
   they are saved or discarded; only a quote that may change offers
   them, and they are put back on its sheets' columns alone, the details the app sets as the
-  quote has them. Leaving a quote with unsaved values asks first, Back and Forward too, the
+  quote has them. What is being typed in a field is among them before the field is left: it shows
+  as unsaved and can be saved, and leaving the quote, closing its tab and someone else taking the
+  quote each put it on the sheets first. A change of a quote's stage is made of it as saved, so its
+  question is withdrawn once anything else is on the sheets, as the rows of an Import run before
+  it are when they land, and the sheets take nothing from when it is sent until it is answered.
+  Leaving a quote with unsaved values asks first, Back and Forward too, the
   history's entries kept as they were, and closing the tab warns. Archiving says so with
   Undo, which restores the quote archived whichever is open by then. History, on the right,
   holds the handover note, edited there, the quotes it came from or that were made from it,
@@ -3254,7 +3260,9 @@ Out of scope:
   fee, a question shows each as it is and as it would be, with what would then fail, and offers
   Change the premium and Keep the premium, or the one of them the quote can take. Where they move
   neither and something then fails, it lists that and offers Apply. Both ask for a reason, and
-  Cancel goes back to the sheets as they were typed. Where the server refuses, as it does a final quote
+  Cancel goes back to the sheets as they were typed. It is asked of what the sheets held as they
+  were sent, so once they hold anything else, as when an Import's rows land, it is withdrawn, and
+  the page says the amendment was not applied. Where the server refuses, as it does a final quote
   details it could not be marked final with, the page says why whole and keeps what was typed. Applied, the
   quote is read as it now stands. Cancel on the bar puts the quote's own price back, and asks first
   when anything was typed.

@@ -200,6 +200,23 @@ describe("amending the open quote", () => {
     expect(readOnlyReason(store())).toBe("bound")
   })
 
+  it("sends no answer for sheets that are no longer what was asked about, saying so, and asks again of what they hold", async () => {
+    await typed()
+    vi.mocked(amendAppQuote).mockResolvedValueOnce({ opened: null, check: CHECK })
+    const asked = (await store().applyAmendment()) as Extract<AmendmentOutcome, { check: unknown }>
+    preview().setCell("policy", 0, "state", "TX")
+
+    expect(await store().applyAmendment({ sent: asked.sent, answer: { asked: "asked", way: "keep", reason: "Broker asked" } })).toBeNull()
+
+    expect(amendAppQuote).toHaveBeenCalledTimes(1)
+    expect(store().error).toBe("What is on the sheets has changed since, so the amendment was not applied.")
+    expect(preview()).toMatchObject({ readOnly: false, quote: { policy: [{ state: "TX" }] } })
+    vi.mocked(amendAppQuote).mockResolvedValueOnce({ opened: null, check: CHECK })
+    await store().applyAmendment()
+    expect(sent(1)).toMatchObject({ values: { policy: [{ state: "TX" }] } })
+    expect(sent(1).answer).toBeUndefined()
+  })
+
   it("holds the sheets while its answer is lost, and sends it again exactly", async () => {
     await typed()
     vi.mocked(amendAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))

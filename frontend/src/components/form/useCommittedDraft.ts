@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react"
+import { useLayoutEffect, useState, useSyncExternalStore } from "react"
 import type { Part } from "../../utils/answers"
 
 // ─── The shared draft ─────────────────────────────────────────────
@@ -61,6 +61,9 @@ export function commitOpenDrafts(): void {
 export function isDraftOpen(): boolean {
   return openEdits.size > 0
 }
+
+/** `isDraftOpen`, read again as a field is typed in and as it is left. */
+export const useDraftOpen = (): boolean => useSyncExternalStore(subscribeOpenDrafts, isDraftOpen)
 
 /**
  * No field being typed in, as an answer's part (`utils/answers.ts`): an answer that would

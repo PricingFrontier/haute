@@ -4,9 +4,11 @@
  * deletes or discards, a second way on beside it (Skip these, beside Replace), and a
  * reason when one is needed. A question asked while another is open answers that one no,
  * and so does the pipeline's document adopted anew (a branch switched, a change on disk):
- * what the question was asked of may be gone, or another thing under the same id.
+ * what the question was asked of may be gone, or another thing under the same id. So does
+ * what a question says it is asked of moving under it.
  */
 import { create } from "zustand"
+import type { Part } from "../utils/answers"
 import useDocumentStatusStore from "./useDocumentStatusStore"
 
 export interface QuestionAsked {
@@ -39,8 +41,8 @@ export interface Question extends QuestionAsked {
 
 interface QuestionState {
   question: Question | null
-  /** Ask `question`: its answer, or null for no. */
-  ask: (question: QuestionAsked) => Promise<Answer | null>
+  /** Ask `question`, of what `of` holds while it says so: its answer, or null for no, as it is answered once `of` moves. */
+  ask: (question: QuestionAsked, of?: Part) => Promise<Answer | null>
   /** Answer the question open; null for no. */
   answer: (answer: Answer | null) => void
 }
@@ -49,11 +51,18 @@ let asked = 0
 
 const useQuestionStore = create<QuestionState>()((set, get) => ({
   question: null,
-  ask: (question) =>
+  ask: (question, of) =>
     new Promise((resolve) => {
       get().question?.answer(null)
       asked += 1
-      set({ question: { ...question, id: asked, answer: resolve } })
+      const unsubscribe = of?.subscribe(() => {
+        if (!of.holds()) get().answer(null)
+      })
+      const answered = (answer: Answer | null): void => {
+        unsubscribe?.()
+        resolve(answer)
+      }
+      set({ question: { ...question, id: asked, answer: answered } })
     }),
   answer: (answer) => {
     const { question } = get()

@@ -9,6 +9,7 @@ import type { WorkbenchAppQuote, WorkbenchAppQuoteChangeResponse } from "../api/
 import useQuestionStore, { type QuestionAsked } from "../stores/useQuestionStore"
 import { dayText } from "../utils/isoDate"
 import { ENTRY_DETAILS } from "../utils/quoteIdentity"
+import type { Part } from "../utils/answers"
 import { isClosed, quoteKind, type QuoteOutcome } from "./quoteActions"
 import { operationKey } from "./quoteValues"
 
@@ -94,9 +95,9 @@ export function changeAsked(change: AskedChange, quote: WorkbenchAppQuote): Aske
   }
 }
 
-/** Ask `question`: what the change it is of sends, its reason where it asks for one, or null for no. */
-export async function askChange(question: QuestionAsked): Promise<QuoteChangeFields<AskedChange> | null> {
-  const given = await useQuestionStore.getState().ask(question)
+/** Ask `question`, of what `of` holds where it says so: what the change it is of sends, its reason where it asks for one, or null for no. */
+export async function askChange(question: QuestionAsked, of?: Part): Promise<QuoteChangeFields<AskedChange> | null> {
+  const given = await useQuestionStore.getState().ask(question, of)
   if (given === null) return null
   return question.reason === undefined ? {} : { reason: given.reason }
 }

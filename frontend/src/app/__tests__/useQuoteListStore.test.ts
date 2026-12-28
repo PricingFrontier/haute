@@ -77,6 +77,16 @@ describe("useQuoteListStore", () => {
     expect(store()).toMatchObject({ error: "down", loadingMore: false, next: "c2" })
   })
 
+  it("shows a reference once, where and as it was read last, when it moved between two pages", async () => {
+    const moved = { ...page(["b", "c"], null), policies: [policyRow({ reference: "b", version: 10 }), policyRow({ reference: "c" })] }
+    vi.mocked(fetchAppPolicies).mockResolvedValueOnce(page(["b", "a"], "c1")).mockResolvedValueOnce(moved)
+    await store().load(BOUND)
+
+    await store().more()
+
+    expect(store().policies.map(({ reference, version }) => [reference, version])).toEqual([["a", 9], ["b", 10], ["c", 9]])
+  })
+
   it("lets another list load its own further page while the first's is awaited, and keeps it when that answer comes", async () => {
     let firstMore: (value: WorkbenchAppPoliciesResponse) => void = () => {}
     vi.mocked(fetchAppPolicies)

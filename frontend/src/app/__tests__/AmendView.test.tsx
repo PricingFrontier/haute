@@ -34,7 +34,7 @@ import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
-import { detailsTable, sheetForm, stubLayout, transactionTable } from "../../workbench/__tests__/fixtures"
+import { detailsTable, fieldsWidget, sheetForm, stubLayout, transactionTable } from "../../workbench/__tests__/fixtures"
 import { amendmentKey } from "../amending"
 import QuoteView from "../QuoteView"
 import { navigate, setLeaveGuard, type AppRoute } from "../route"
@@ -231,6 +231,38 @@ describe("amending on the quote's page", () => {
     confirmQuestion("Discard")
     await waitFor(() => expect(screen.queryByTestId("quote-amending")).toBeNull())
     expect(useWorkbenchPreviewStore.getState().quote).toEqual(VALUES)
+  })
+
+  it("withdraws the question when the sheets change under it, as an Import's rows land, applying nothing", async () => {
+    await amending()
+    type("CA")
+    vi.mocked(amendAppQuote).mockResolvedValue({ opened: null, check: CHECK })
+    fireEvent.click(screen.getByTestId("apply-amendment"))
+    await screen.findByTestId("question")
+
+    act(() => useWorkbenchPreviewStore.getState().setRows({ equipment: [{ item: "Crane" }] }))
+
+    expect(await screen.findByText("What is on the sheets changed, so the amendment was not applied")).toBeInTheDocument()
+    expect(screen.queryByTestId("question")).toBeNull()
+    expect(amendAppQuote).toHaveBeenCalledTimes(1)
+    expect(useWorkbenchPreviewStore.getState()).toMatchObject({ readOnly: false, quote: { policy: [{ state: "CA" }], equipment: [{ item: "Crane" }] } })
+    expect(screen.getByTestId("quote-amending")).toBeInTheDocument()
+  })
+
+  it("keeps what is being typed in a field, never left, as the page goes, and offers it back", async () => {
+    const { form } = useAppStore.getState()
+    fieldsWidget(form!, "w_boxes").fields.push({ table: "policy", column: "year" })
+    await amending()
+    expect(screen.getByTestId("apply-amendment")).toBeDisabled()
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Year" }), { target: { value: "2028" } })
+    expect(screen.getByTestId("apply-amendment")).toBeEnabled()
+    act(() => void window.dispatchEvent(new Event("pagehide")))
+
+    expect(window.localStorage.getItem(amendmentKey("motor", "ana@example.com", "Q-000001/1"))).toContain("2028")
+    cleanup()
+    await opened()
+    expect(screen.getByTestId("notice-offered")).toHaveTextContent("that was not applied.")
   })
 
   it("names the changes at quote it leaves out of date", async () => {

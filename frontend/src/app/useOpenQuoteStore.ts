@@ -26,6 +26,7 @@ import {
 } from "../api/app"
 import { contentWithout, keyedWriteSettled, sendHeld, type KeyedHold, type KeyedTicket } from "../api/keyedWrites"
 import type { CellsExporter } from "../api/workbench"
+import { commitOpenDrafts } from "../components/form/useCommittedDraft"
 import { apiErrorMessage, apiErrorRawDetail, isStaleRevision } from "../api/errors"
 import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, WorkbenchAppQuoteResponse } from "../api/types"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
@@ -361,13 +362,28 @@ const activityAsked = requestKind()
  */
 export const openQuotePart = (): Part => under(loads)
 
+/** The values on the sheets as they are now, as an answer's or a question's part: it holds until any other is typed, imported or put there. */
+export const sheetsPart = (): Part => watch(useWorkbenchPreviewStore, (state) => state.quote, (asked, now) => asked === now || valuesKey(asked) === valuesKey(now))
+
+/**
+ * Whether leaving the open quote now would leave something typed behind: values not saved, or an
+ * amendment not applied. Only a quote open, and as it may change, has any. What is being typed in
+ * a field is put on the sheets first, as leaving the field puts it.
+ */
+export function leavesUnsaved(): boolean {
+  commitOpenDrafts()
+  const state = useOpenQuoteStore.getState()
+  const reason = readOnlyReason(state)
+  return state.status === "ready" && (reason === null || reason === "amending") && valuesKey(useWorkbenchPreviewStore.getState().quote) !== state.baseline
+}
+
 const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
   /**
    * The quote open to edit held by `editor` now: what was typed kept in this browser first,
    * then the quote read only, saying who is editing it.
    */
   const heldBy = (editor: string): void => {
-    const typed = get().status === "ready" && get().editedBy === null && valuesKey(useWorkbenchPreviewStore.getState().quote) !== get().baseline
+    const typed = leavesUnsaved()
     const kept = keepDraft()
     set({ editedBy: editor, heldTyping: typed ? (kept ? "kept" : "lost") : null })
     useWorkbenchPreviewStore.getState().setReadOnly(true)
@@ -603,13 +619,16 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     })
   }
 
+  /** Whether the sheets hold what the amendment `sent` was made of. */
+  const holdsStill = (sent: AmendmentWrite): boolean => valuesKey(useWorkbenchPreviewStore.getState().quote) === valuesKey(sent.body.values)
+
   /** The amendment on the sheets as it is sent, or null while it cannot be (`applyBlock`). */
   const nextAmendment = (): AmendmentWrite | null => {
     const { form, revision, release } = useAppStore.getState()
     const { quote, base, amending, baseline } = get()
     if (form === null || release === null || quote === null || base === null || amending === null) return null
     const values = useWorkbenchPreviewStore.getState().quote
-    if (applyBlock(form, values, baseline) !== null) return null
+    if (applyBlock(form, values, valuesKey(values) !== baseline) !== null) return null
     const body = { operation: operationKey(), form_revision: revision, release: release.id, version: base, values }
     return { reference: quote.reference, option: quote.option, body }
   }
@@ -941,6 +960,9 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       }
       const inQuote = ask([under(loads)])
       set({ changing: true, error: null, refusal: null })
+      // Its stage is changed as it is saved: until that is answered its sheets take nothing more.
+      const holds = reason === null && change !== "note" && change !== "assignee"
+      if (holds) useWorkbenchPreviewStore.getState().setReadOnly(true)
       let made: WorkbenchAppQuote | null = null
       const { reference, option } = quote
       const version = base ?? quote.version
@@ -975,7 +997,10 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
           },
         })
       } finally {
-        inQuote.apply(() => set({ changing: false }))
+        inQuote.apply(() => {
+          set({ changing: false })
+          if (holds) useWorkbenchPreviewStore.getState().setReadOnly(readOnlyReason(get()) !== null)
+        })
         inQuote.release()
       }
       return made
@@ -1032,6 +1057,10 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       if (quote === null || key === null || status !== "ready" || busy(get())) return null
       const reason = readOnlyReason(get())
       if (reason !== "amending" && (reason !== quote.stage || heldAmendment() === null)) return null
+      if (answered !== undefined && !holdsStill(answered.sent)) {
+        set({ error: "What is on the sheets has changed since, so the amendment was not applied." })
+        return null
+      }
       const write =
         answered === undefined
           ? (heldAmendment() ?? nextAmendment())

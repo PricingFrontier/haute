@@ -16,7 +16,7 @@ import { indexKey, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, rowFilled, valuesIn
 import { columnKey, enteredValue, lockedColumns, quoteIndexProblems } from "../utils/sheetVisibility"
 import { FULL_TERM_PREMIUM } from "../utils/transactionDetails"
 import type { SampleRow } from "../utils/workbenchForm"
-import { cellPlaces, readKept, valuesKey, type Values } from "./quoteValues"
+import { cellPlaces, readKept, type Values } from "./quoteValues"
 
 /** The amendment being typed: the changes at quote it leaves out of date, and the price the quote has until it is applied. */
 export interface Amending {
@@ -77,9 +77,9 @@ export function amendmentPricer(price: QuotePricer, opened: Values, agreed: Samp
 export const withoutRowKeys = (values: Values): Values =>
   Object.fromEntries(Object.entries(values).map(([table, rows]) => [table, rows.map((row) => Object.fromEntries(Object.entries(row).filter(([id]) => id !== ROW_KEY)))]))
 
-/** Why the amendment `values` make of the quote opened as `baseline` identifies (`valuesKey`) cannot be applied as it is typed; null when it can be sent. */
-export function applyBlock(form: FormSpec, values: Values, baseline: string): string | null {
-  if (valuesKey(values) === baseline) return "Nothing is changed yet"
+/** Why the amendment `values` make, `changed` from the quote as it opened or not, cannot be applied as it is typed; null when it can be sent. */
+export function applyBlock(form: FormSpec, values: Values, changed: boolean): string | null {
+  if (!changed) return "Nothing is changed yet"
   // A typed index blank, repeated or too long keys no row.
   const [unkeyed] = quoteIndexProblems(form, values)
   return unkeyed === undefined ? null : unkeyed.message

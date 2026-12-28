@@ -10,6 +10,7 @@
  */
 import { ArrowLeft, BadgeCheck, CheckCheck, History, Lock, LockOpen, PenLine, Undo2, X } from "lucide-react"
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
+import { commitOpenDrafts, useDraftOpen } from "../components/form/useCommittedDraft"
 import { ToolbarButton, ToolbarColumn, ZoomInOut } from "../haute-ui"
 import { hasModifier, inModalDialog, saveCommittingField } from "../hooks/keyboardTargets"
 import useQuestionStore, { confirmed } from "../stores/useQuestionStore"
@@ -38,7 +39,7 @@ import { editPath, followLink, listPath, navigate, policyPath, quotePath, setLea
 import { BUTTON, ChangeLabel, Notice, ReleaseNotice, StageChip } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
-import useOpenQuoteStore, { busy, canEdit, openQuotePart, readOnlyReason, takesChanges } from "./useOpenQuoteStore"
+import useOpenQuoteStore, { busy, canEdit, leavesUnsaved, openQuotePart, readOnlyReason, sheetsPart, takesChanges } from "./useOpenQuoteStore"
 import usePolicyStore from "./usePolicyStore"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
@@ -74,8 +75,14 @@ async function applyOpen(answered?: AnsweredAmendment): Promise<void> {
       const { quote } = useOpenQuoteStore.getState()
       if (form === null || quote === null) return
       const { sent, check } = made
-      const given = await useQuestionStore.getState().ask(amendmentQuestion(form, quote.label, check))
-      if (given === null) return
+      // Asked of the sheets as they were sent: what lands on them meanwhile, as the rows of an
+      // Import run before do, is no part of the answer, so it withdraws the question.
+      const asked = sheetsPart()
+      const given = await useQuestionStore.getState().ask(amendmentQuestion(form, quote.label, check), asked)
+      if (given === null) {
+        if (!asked.holds()) useToastStore.getState().addToast("info", "What is on the sheets changed, so the amendment was not applied")
+        return
+      }
       const way = check.ways[given.choice === "confirm" ? 0 : 1]
       await applyOpen({ sent, answer: { asked: check.confirm, way, reason: given.reason } })
     },
@@ -96,7 +103,12 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
   const reason = useOpenQuoteStore(readOnlyReason)
   // Only a quote open, and as it may change, has values of its own not yet saved.
   const amending = reason === "amending"
-  const dirty = status === "ready" && (reason === null || amending) && valuesKey(values) !== baseline
+  const edited = useMemo(() => valuesKey(values) !== baseline, [values, baseline])
+  // What is being typed in a field of the sheets is on them only once it is left. While the
+  // New quote window is open over them, the field being typed in is the window's.
+  const typingIn = useDraftOpen()
+  const windowOpen = useNewQuoteStore((s) => s.shown !== null)
+  const dirty = status === "ready" && (reason === null || amending) && (edited || (typingIn && !windowOpen))
   const [unkept, setUnkept] = useState(false)
 
   const routeKey = JSON.stringify(route)
@@ -156,16 +168,20 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
   // Leaving with values not saved asks first; closing the tab warns.
   useEffect(() => {
     if (!dirty) return
-    setLeaveGuard(() =>
-      confirmed({
-        title: "Leave without saving?",
-        text: amending
-          ? "Your amendment of this quote is not applied. This browser keeps it, offered back when you open the quote again, until you apply or discard it."
-          : "Your changes to this quote are not saved. This browser keeps them, offered back when you open the quote again, until you save or discard them.",
-        confirm: "Leave",
-      }),
+    setLeaveGuard(
+      async () =>
+        !leavesUnsaved() ||
+        (await confirmed({
+          title: "Leave without saving?",
+          text: amending
+            ? "Your amendment of this quote is not applied. This browser keeps it, offered back when you open the quote again, until you apply or discard it."
+            : "Your changes to this quote are not saved. This browser keeps them, offered back when you open the quote again, until you save or discard them.",
+          confirm: "Leave",
+        })),
     )
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    const warn = (event: BeforeUnloadEvent) => {
+      if (leavesUnsaved()) event.preventDefault()
+    }
     window.addEventListener("beforeunload", warn)
     return () => {
       setLeaveGuard(null)
@@ -193,6 +209,7 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
     const flush = () => {
       if (!typing.current && !wasDirty.current) return
       typing.current = false
+      commitOpenDrafts()
       useOpenQuoteStore.getState().keepDraft()
     }
     window.addEventListener("pagehide", flush)
@@ -271,7 +288,6 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
   const historyOpen = useOpenQuoteStore((s) => s.historyOpen)
   const change = useOpenQuoteStore((s) => s.change)
   const setHistoryOpen = useOpenQuoteStore((s) => s.setHistoryOpen)
-  const baseline = useOpenQuoteStore((s) => s.baseline)
   const offered = useOpenQuoteStore((s) => s.offered)
   const unanswered = useOpenQuoteStore((s) => s.unanswered)
   const values = useWorkbenchPreviewStore((s) => s.quote)
@@ -334,7 +350,8 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
   const make = async (kind: AskedChange) => {
     if (quote === null) return
     const asked = changeAsked(kind, quote)
-    const fields = await askChange(asked.question)
+    // It is made of the quote as saved, so what lands on its sheets meanwhile withdraws the question.
+    const fields = await askChange(asked.question, sheetsPart())
     if (fields === null) return
     await answer([openQuotePart()], change(kind, fields, quote), {
       ok: (changed) => {
@@ -364,7 +381,7 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [starting])
 
-  const applyTitle = amending === null || form === null || quote === null || unanswered !== null ? null : applyBlock(form, values, baseline)
+  const applyTitle = amending === null || form === null || quote === null || unanswered !== null ? null : applyBlock(form, values, dirty)
 
   const stopAmending = async () => {
     if (dirty && !(await confirmed({ title: "Discard this amendment?", text: "What you typed is lost.", confirm: "Discard", danger: true }))) return

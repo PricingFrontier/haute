@@ -136,7 +136,7 @@ describe("the price an amendment's sheets show", () => {
 describe("applyBlock", () => {
   const form = amendedForm()
   const changed: Values = { ...OPENED, policy: [{ state: "CA", year: "2020" }] }
-  const block = (values: Values) => applyBlock(form, values, valuesKey(OPENED))
+  const block = (values: Values) => applyBlock(form, values, valuesKey(values) !== valuesKey(OPENED))
 
   it("asks for a change, and then nothing", () => {
     expect(block(OPENED)).toBe("Nothing is changed yet")

@@ -30,7 +30,7 @@ import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore from "../../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
-import { transactionTable, detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
+import { transactionTable, detailsTable, fieldsWidget, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
 import NewQuoteWindow from "../NewQuoteWindow"
 import { draftKey, EDIT_RENEW_MS, writeDraft } from "../quoteValues"
 import QuoteView from "../QuoteView"
@@ -39,6 +39,7 @@ import { navigate, setLeaveGuard, type AppRoute } from "../route"
 import QuestionDialog from "../../components/QuestionDialog"
 import useQuestionStore from "../../stores/useQuestionStore"
 import useAppStore from "../useAppStore"
+import useNewQuoteStore from "../useNewQuoteStore"
 import useOpenQuoteStore from "../useOpenQuoteStore"
 import usePolicyStore from "../usePolicyStore"
 import { answer, appQuote, changed, changeQuote, charging, policyOf, release, TABLES, VALUES } from "./fixtures"
@@ -100,6 +101,7 @@ describe("QuoteView", () => {
     const form = { ...sheets, schema: { tables: [detailsTable(), transactionTable(), ...sheets.schema.tables] } }
     useAppStore.setState({ release, form, revision: "rev-9", people: [], releaseChanged: false })
     useQuestionStore.setState({ question: null })
+    useNewQuoteStore.setState({ shown: null })
     useWorkbenchFormStore.setState({ form, status: "ready" })
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: true, pageId: null, zoom: 1, fitted: false, viewport: null, sheet: null })
     useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, exporter: null })
@@ -155,6 +157,81 @@ describe("QuoteView", () => {
     confirmQuestion("Cancel")
     expect(await left).toBe("kept")
     expect(window.location.pathname).toBe("/quotes/Q-000001/1/edit")
+  })
+
+  describe("a field still being typed in", () => {
+    const YEAR_KEPT = draftKey("motor", "ana@example.com", "Q-000001/1")
+    /** The quote open, and its year typed in a field of its sheet that is not left. */
+    const typingAYear = async () => {
+      fieldsWidget(useAppStore.getState().form!, "w_boxes").fields.push({ table: "policy", column: "year" })
+      vi.mocked(openAppQuote).mockResolvedValue(answer())
+      await opened()
+      expect(screen.getByTestId("save-quote")).toBeDisabled()
+      fireEvent.change(screen.getByRole("textbox", { name: "Year" }), { target: { value: "2028" } })
+    }
+
+    it("counts as unsaved, and is asked about and put on the sheets before the quote is left", async () => {
+      await typingAYear()
+      expect(screen.getByTestId("quote-unsaved")).toBeInTheDocument()
+      expect(screen.getByTestId("save-quote")).toBeEnabled()
+
+      let left: ReturnType<typeof navigate> = Promise.resolve("moved")
+      act(() => {
+        left = navigate("/")
+      })
+      expect(await screen.findByTestId("question")).toHaveTextContent("Leave without saving?")
+      confirmQuestion("Leave")
+
+      expect(await left).toBe("moved")
+      cleanup()
+      expect(window.localStorage.getItem(YEAR_KEPT)).toContain("2028")
+    })
+
+    it("warns as the tab closes, and is kept as it goes", async () => {
+      await typingAYear()
+      const closing = new Event("beforeunload", { cancelable: true })
+      act(() => void window.dispatchEvent(closing))
+      expect(closing.defaultPrevented).toBe(true)
+
+      act(() => void window.dispatchEvent(new Event("pagehide")))
+      expect(window.localStorage.getItem(YEAR_KEPT)).toContain("2028")
+    })
+
+    it("is kept as someone else takes the quote", async () => {
+      await typingAYear()
+      const detail = { message: "jo@example.com is editing Q-000001/1.", error_code: "quote_being_edited", editor: "jo@example.com" }
+      vi.mocked(editAppQuote).mockRejectedValueOnce(new ApiError("HTTP 409", 409, detail.message, { detail }, detail))
+      await act(async () => useOpenQuoteStore.getState().keepEditing())
+
+      expect(screen.getByTestId("notice-editing")).toHaveTextContent("What you typed is kept in this browser.")
+      expect(window.localStorage.getItem(YEAR_KEPT)).toContain("2028")
+    })
+
+    it("is none of the quote's in the New quote window over it", async () => {
+      vi.mocked(openAppQuote).mockResolvedValue(answer())
+      await opened()
+      act(() => useNewQuoteStore.getState().openNew())
+      const field = within(await screen.findByTestId("new-quote-window")).getByRole("textbox", { name: /reference/i })
+      fireEvent.change(field, { target: { value: "Q-000009" } })
+
+      expect(screen.queryByTestId("quote-unsaved")).toBeNull()
+      const closing = new Event("beforeunload", { cancelable: true })
+      act(() => void window.dispatchEvent(closing))
+      expect(closing.defaultPrevented).toBe(false)
+    })
+  })
+
+  it("withdraws a question about the quote when its sheets change under it, as an Import's rows land", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer())
+    await opened()
+    fireEvent.click(screen.getByRole("button", { name: "Mark final" }))
+    await screen.findByTestId("question")
+
+    act(() => useWorkbenchPreviewStore.getState().setRows({ equipment: [{ item: "Crane" }] }))
+
+    await vi.waitFor(() => expect(screen.queryByTestId("question")).toBeNull())
+    expect(changeAppQuote).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Mark final" })).toBeDisabled()
   })
 
   it("keeps unsaved values in the browser as they are typed", async () => {

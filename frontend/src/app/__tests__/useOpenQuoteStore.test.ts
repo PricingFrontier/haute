@@ -488,7 +488,7 @@ describe("useOpenQuoteStore", () => {
     await changing
   })
 
-  it("keeps what is typed before and during a change that holds the quote read only", async () => {
+  it("keeps what is typed before a change that holds the quote read only, its sheets taking nothing until it is answered", async () => {
     let archiving: (value: WorkbenchAppQuoteChangeResponse) => void = () => {}
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     vi.mocked(changeAppQuote).mockReturnValue(new Promise((resolve) => (archiving = resolve)))
@@ -500,8 +500,28 @@ describe("useOpenQuoteStore", () => {
     archiving(changed({ version: 2, archived: true, archived_at: "2026-10-12T11:00:00+00:00" }))
     await change
 
+    expect(preview()).toMatchObject({ readOnly: true, quote: typed("CA") })
+    expect(readDraft(KEY)?.values).toEqual(typed("CA"))
+  })
+
+  it("takes typing again once a change of its stage is refused, and all along while its note is saved", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer())
+    let answers: { note: () => void; final: () => void } = { note: () => {}, final: () => {} }
+    vi.mocked(changeAppQuote)
+      .mockReturnValueOnce(new Promise((resolve) => (answers = { ...answers, note: () => resolve(changed({ note: "Call the broker" })) })))
+      .mockReturnValueOnce(new Promise((_, reject) => (answers = { ...answers, final: () => reject(new ApiError("HTTP 500", 500, "down")) })))
+    await store().openQuote("Q-000001", 1, "edit")
+
+    const noting = store().change("note", { note: "Call the broker" })
+    expect(preview().readOnly).toBe(false)
+    answers.note()
+    await noting
+    const finalling = store().change("final", {})
     expect(preview().readOnly).toBe(true)
-    expect(readDraft(KEY)?.values).toEqual({ policy: [{ state: "CA", year: "2028" }] })
+    answers.final()
+    await finalling
+
+    expect(preview().readOnly).toBe(false)
   })
 
   it("offers back what was kept of a quote archived with typing once it is restored, and keeps it", async () => {

@@ -38,6 +38,15 @@ interface QuoteListState {
 
 const listAsked = requestKind()
 
+/**
+ * `rows` without each reference `newer` holds. A list is read a page at a time, so a reference that
+ * a colleague changed since the page it was on is on a later one too, as it is now.
+ */
+function withoutAny(rows: readonly WorkbenchAppPolicyRow[], newer: readonly WorkbenchAppPolicyRow[]): WorkbenchAppPolicyRow[] {
+  const read = new Set(newer.map((row) => row.reference))
+  return rows.filter((row) => !read.has(row.reference))
+}
+
 const useQuoteListStore = create<QuoteListState>()((set, get) => ({
   query: null,
   policies: [],
@@ -73,7 +82,7 @@ const useQuoteListStore = create<QuoteListState>()((set, get) => ({
     const { query, next, loadingMore } = get()
     if (query === null || next === null || loadingMore) return
     await answer([under(listAsked)], fetchAppPolicies(query, next), {
-      ok: (page) => set((s) => ({ policies: [...s.policies, ...page.policies], counts: page.counts, next: page.next_cursor ?? null })),
+      ok: (page) => set((s) => ({ policies: [...withoutAny(s.policies, page.policies), ...page.policies], counts: page.counts, next: page.next_cursor ?? null })),
       failed: (error) => set({ error: appErrorMessage(error, { oneLine: true }) }),
     }, { pending: (waiting) => set({ loadingMore: waiting }) })
   },
