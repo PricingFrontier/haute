@@ -159,19 +159,19 @@ describe("PolicyPage", () => {
 
   it("shows each step of an option's life in a row above it and a change in one row, with its premiums, what it charges and the total charged", async () => {
     const jo = { by: "jo@example.com" }
-    const premiums = (full: number | null, by: number | null, charged: number | null, own: number | null) => ({ full_term_premium: full, full_term_difference: by, premium_charged: charged, charged_difference: own })
+    const premiums = (full: number | null, charged: number | null, own: number | null) => ({ full_term_premium: full, premium_charged: charged, charged_difference: own })
     const policy = policyOf([{ ...BOUND, current_option: 2 }, changeQuote({ option: 2, stage: "actioned", current_option: 2 }), changeQuote({ option: 3, stage: "quote", current_option: 2 }, "cancellation")])
     const steps = [
       [
-        step("draft", premiums(10_000, null, 10_000, null)),
-        step("final", { action: "finalised", ...premiums(10_000, 0, 10_000, 0) }),
-        step("draft", { action: "reopened", reason: "A higher limit", ...jo, ...premiums(null, null, null, null) }),
-        step("final", { action: "finalised", ...premiums(10_500, 500, 10_500, 500) }),
-        step("bound", { action: "bound", ...premiums(10_500, 0, 10_500, 0) }),
-        step("bound", { action: "amended", ...premiums(10_500, 0, 10_500, 0) }),
+        step("draft", premiums(10_000, 10_000, null)),
+        step("final", { action: "finalised", ...premiums(10_000, 10_000, 0) }),
+        step("draft", { action: "reopened", reason: "A higher limit", ...jo, ...premiums(null, null, null) }),
+        step("final", { action: "finalised", ...premiums(10_500, 10_500, 500) }),
+        step("bound", { action: "bound", ...premiums(10_500, 10_500, 0) }),
+        step("bound", { action: "amended", ...premiums(10_500, 10_500, 0) }),
       ],
-      [step("quote", { action: "undone", reason: "Wrong day", ...premiums(12_000, 1_500, 11_250, 750) }), step("actioned", { action: "actioned", ...premiums(12_000, 1_500, 11_250, 750) })],
-      [step("quote", premiums(null, null, 5_625.5, -5_624.5))],
+      [step("quote", { action: "undone", reason: "Wrong day", ...premiums(12_000, 11_250, 750) }), step("actioned", { action: "actioned", ...premiums(12_000, 11_250, 750) })],
+      [step("quote", premiums(null, 5_625.5, -5_624.5))],
     ]
     await show({ ...policy, entries: policy.entries.map((entry, place) => ({ ...entry, steps: steps[place] })) })
 
@@ -184,14 +184,14 @@ describe("PolicyPage", () => {
       ["1", "Quote", "Draft", "", "10,000.00", "10,000.00", "10,000.00"],
       ["1", "Quote", "Final", "", "10,000.00", "10,000.00", "10,000.00"],
       ["1", "Quote", "DraftReopened: A higher limit", "", "", "", ""],
-      ["1", "Quote", "Final", "", "10,500.00+500.00", "10,500.00", "10,500.00"],
+      ["1", "Quote", "Final", "", "10,500.00", "10,500.00", "10,500.00"],
       ["1", "Quote", "Bound", "", "10,500.00", "10,500.00", "10,500.00"],
     ])
     expect(past[2]).toHaveTextContent(/jo@example.com$/)
     expect(past[3]).toHaveTextContent(/You$/)
     expect(cells("ABC-1/1").slice(2, 7)).toEqual(["BoundAmended", dayText("2026-01-01"), "10,500.00", "10,500.00", "10,500.00"])
     // A change says what it charges itself, then what is charged in all with it, in one row: Actioned, and not the Quote it was.
-    expect(cells("ABC-1/2").slice(1, 7)).toEqual(["MTA", "Actioned", dayText("2026-08-08"), "12,000.00+1,500.00", "750.00", "11,250.00"])
+    expect(cells("ABC-1/2").slice(1, 7)).toEqual(["MTA", "Actioned", dayText("2026-08-08"), "12,000.00", "750.00", "11,250.00"])
     expect(cells("ABC-1/3").slice(4, 7)).toEqual(["", "-5,624.50", "5,625.50"])
     // An entry's steps are read down to it, the oldest first.
     expect(screen.getAllByTestId(/^(step|entry)-/).map((each) => each.getAttribute("data-testid"))).toEqual([...Array<string>(5).fill("step-ABC-1/1"), "entry-ABC-1/1", "entry-ABC-1/2", "entry-ABC-1/3"])

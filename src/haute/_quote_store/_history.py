@@ -108,10 +108,10 @@ class EntryStep:
     reason: str | None
     #: What its policy's premium is with it, charged that of the whole term so far.
     premium: Premium
-    #: What that differs by: an MTA's and a cancellation's from the version it changes, as it
-    #: was when the change was made, so what is charged is what it charges itself, and an option's
-    #: from the step before.
-    differs: Premium
+    #: What is charged differs by: an MTA's and a cancellation's from the version it changes, as it
+    #: was when the change was made, so what it charges itself, and an option's from the step
+    #: before. None where it is not known.
+    differs: float | None
 
 
 @dataclass(slots=True)
@@ -254,16 +254,15 @@ def _steps(
             )
         )
     steps: list[EntryStep] = []
-    before = changes or Premium()
+    before: float | None = None
     for each in begun:
         own = holds if each.saved is saved else _worked_out(each.saved, entry.label)
-        full_term = _less(own.full_term, before.full_term)
         if changes is None:
-            premium, differs = own, Premium(full_term, _less(own.charged, before.charged))
-            before = own
+            premium, differs = own, _less(own.charged, before)
+            before = own.charged
         else:
             premium = Premium(own.full_term, _more(changes.charged, own.charged))
-            differs = Premium(full_term, own.charged)
+            differs = own.charged
         steps.append(
             EntryStep(
                 stage=each.stage,

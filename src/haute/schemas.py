@@ -1013,9 +1013,8 @@ class WorkbenchAppPolicyStep(BaseModel):
     #: none of, and what is charged of the whole term so far. Null where it is not known.
     full_term_premium: float | None = None
     premium_charged: float | None = None
-    #: What each differs by: an MTA's and a cancellation's from the version it changes, so what
-    #: is charged is its own charge, and an option's from the step before.
-    full_term_difference: float | None = None
+    #: What the premium charged differs by: an MTA's and a cancellation's from the version it
+    #: changes, so its own charge, and an option's from the step before.
     charged_difference: float | None = None
 
 

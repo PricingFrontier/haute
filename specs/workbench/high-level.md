@@ -3041,8 +3041,8 @@ Out of scope:
   the stage the step left the entry at and, where that doesn't, what was done, "Reopened",
   "Amended", "Bind undone" or "Action undone", with any reason given; when, and by whom; and what the
   policy's premium comes to with it, without fees, as the form shows its amounts:
-  - its full-term premium, which a cancellation has none of, and beneath it what that differs by,
-    unless that is nothing: an option's from its row before, and an MTA's from the version it changes;
+  - its full-term premium, which a cancellation has none of, alone, with nothing of what it moved by
+    (decided 2026-12-28);
   - its premium charged, what the entry charges itself: an option's premium, and what an MTA or a
     cancellation adds or, below 0, gives back, with no plus sign;
   - the total charged, Haute's own heading: what the policy is charged in all with the entry, an
@@ -3050,9 +3050,7 @@ Out of scope:
     charge added. Like the premium charged it leaves out fees, so the one column adds up to the other
     (decided 2026-12-28), and it is not the store's `total_charged`, one entry's premium and fee.
 
-  An MTA's full-term premium differs from the one that version holds, as the rows read, and not from
-  what its details price at on the MTA's rates, which its charge is worked out from. The
-  premiums are what the entry's tables hold and, on a row a save or an amendment has written over
+  The premiums are what the entry's tables hold and, on a row a save or an amendment has written over
   since, what the history kept of what it held, blank where it kept nothing. A row the entry has moved on from
   says no more, as the history holds no more of it, and opens nothing. One whose stage was changed
   with SQL, or whose history says nothing of it, still has its row as it stands.

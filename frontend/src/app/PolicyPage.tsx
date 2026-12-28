@@ -296,23 +296,16 @@ function StageCell({ entry, step, past, children }: { entry: WorkbenchAppPolicyQ
   )
 }
 
-/** The premiums at `step` of `entry`, as the form shows its amounts: the policy's for the full term, with what it differs by beneath unless that is nothing; what `entry` charges itself; and what is charged in all with it. */
+/** The premiums at `step` of `entry`, as the form shows its amounts: the policy's for the full term; what `entry` charges itself; and what is charged in all with it. */
 function PremiumCells({ entry, step }: { entry: WorkbenchAppPolicyQuote; step: WorkbenchAppPolicyStep }) {
   const form = useAppStore((s) => s.form)
   const text = (amount: number) => valueText(amountColumn(form, FULL_TERM_PREMIUM), amount)
-  const { full_term_premium: fullTerm, full_term_difference: by, premium_charged: total, charged_difference } = step
+  const { full_term_premium: fullTerm, premium_charged: total, charged_difference } = step
   const own = entry.kind === "quote" ? total : charged_difference
   const cell = "px-2 text-right whitespace-nowrap tabular-nums"
   return (
     <>
-      <td className={cell}>
-        {fullTerm !== null && text(fullTerm)}
-        {by !== null && by !== 0 && (
-          <div className="text-[11px]" style={MUTED}>
-            {by > 0 ? `+${text(by)}` : text(by)}
-          </div>
-        )}
-      </td>
+      <td className={cell}>{fullTerm !== null && text(fullTerm)}</td>
       <td className={cell}>{own !== null && text(own)}</td>
       <td className={cell}>{total !== null && text(total)}</td>
     </>

@@ -7006,7 +7006,6 @@ export interface WorkbenchAppPolicyStep {
   at: string;
   by: string;
   charged_difference: number | null;
-  full_term_difference: number | null;
   full_term_premium: number | null;
   premium_charged: number | null;
   reason: string | null;

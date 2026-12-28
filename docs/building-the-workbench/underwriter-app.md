@@ -86,17 +86,17 @@ A quote made from another is linked to it.
 
 ### Premiums at each step
 
-The three premium columns show the policy's premium at each step, without fees. Where the full-term premium changed, the difference is beneath it.
+The three premium columns show the policy's premium at each step, without fees.
 
 | | Full-term premium | Premium charged | Total charged |
 |---|---|---|---|
-| **Quote** | The quote's. The difference is from the row above it | The quote's premium | The same |
-| **MTA** | The policy's with the MTA. The difference is from the quote or MTA it changes | What the MTA itself charges, or gives back, below 0 | What the policy is charged in all with the MTA |
+| **Quote** | The quote's | The quote's premium | The same |
+| **MTA** | The policy's with the MTA | What the MTA itself charges, or gives back, below 0 | What the policy is charged in all with the MTA |
 | **Cancellation** | Empty | What the cancellation gives back, below 0 | What is left of the premium charged |
 
-For example, a marine policy is bound at 10,000, and an MTA with 40% of the term left takes its full-term premium to 12,000. The MTA's row shows a full-term premium of 12,000 with +2,000 beneath, a premium charged of 800 and a total charged of 10,800.
+For example, a marine policy is bound at 10,000, and an MTA with 40% of the term left takes its full-term premium to 12,000. The MTA's row shows a full-term premium of 12,000, a premium charged of 800 and a total charged of 10,800.
 
-What an MTA charges isn't always a share of its full-term difference. It is worked out from the old details priced again on the rates you chose, which can differ from the premium the policy was sold at. The MTA's own page shows [both](#what-it-charges).
+What an MTA charges isn't always a share of the change in the full-term premium. It is worked out from the old details priced again on the rates you chose, which can differ from the premium the policy was sold at. The MTA's own page shows [both](#what-it-charges).
 
 ### New quote
 

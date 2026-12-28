@@ -179,7 +179,6 @@ export const step = (stage: WorkbenchAppPolicyStep["stage"], overrides: Partial<
   reason: null,
   full_term_premium: null,
   premium_charged: null,
-  full_term_difference: null,
   charged_difference: null,
   ...overrides,
 })

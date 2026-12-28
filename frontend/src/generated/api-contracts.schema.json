@@ -30816,18 +30816,6 @@
           "default": null,
           "title": "Charged Difference"
         },
-        "full_term_difference": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Full Term Difference"
-        },
         "full_term_premium": {
           "anyOf": [
             {
@@ -30886,7 +30874,6 @@
         "reason",
         "full_term_premium",
         "premium_charged",
-        "full_term_difference",
         "charged_difference"
       ],
       "title": "WorkbenchAppPolicyStep",

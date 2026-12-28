@@ -243,8 +243,7 @@ def _step_model(step: EntryStep) -> WorkbenchAppPolicyStep:
         reason=step.reason,
         full_term_premium=step.premium.full_term,
         premium_charged=step.premium.charged,
-        full_term_difference=step.differs.full_term,
-        charged_difference=step.differs.charged,
+        charged_difference=step.differs,
     )
 
 

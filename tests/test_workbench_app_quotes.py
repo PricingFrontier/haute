@@ -1021,7 +1021,7 @@ def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> 
             **{"stage": "draft", "action": "created", "reason": None},
             **{"at": saved["saved_at"], "by": "ana@example.com"},
             **{"full_term_premium": premium, "premium_charged": premium},
-            **{"full_term_difference": None, "charged_difference": None},
+            "charged_difference": None,
         }
         assert [step["charged_difference"] for step in steps[1:]] == [0, 0]
         assert (beside["stage"], beside["premium_charged"]) == ("draft", None)
