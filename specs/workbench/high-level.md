@@ -4160,7 +4160,8 @@ Out of scope:
     MTA is saved and opened again, when it no longer holds what those hide. A line that shares
     nothing with any row is one the MTA puts on, and a row no line is matched with one it takes
     off. There too, a row on which nothing typed shows any more, where something did, is no row, as
-    on a quote.
+    on a quote: a line put on in its place is a new one, and so is that line once something else is
+    typed on it, unless it still holds something hidden.
 
   So an MTA with nothing typed on it charges nothing, one saved as it opens is as it was, and the
   same MTAs come to one total in whatever order they are made, but where one types on what another

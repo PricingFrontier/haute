@@ -647,17 +647,13 @@ reference. The workbench and quote tests pass on the last commits with SQLite, a
 on them with the other databases or in a browser.
 
 **Plan:** In this order:
-1. *A random test.* The check that found the last three faults in the charges isn't in the
-   repository. It makes random forms, releases and MTAs, and asks that an MTA with nothing typed on
-   it charges nothing, that one saved again as it opens is as it was, and that MTAs total the same in
-   whatever order they are made. Add it as a property test.
-2. *Codex again*, on those fixes and those commits.
-3. *The push.* CI then runs what hasn't run on the last commits: the quote store's tests on SQL
+1. *Codex again*, on those fixes and those commits.
+2. *The push.* CI then runs what hasn't run on the last commits: the quote store's tests on SQL
    Server and PostgreSQL, the browser specs (not run since the review's fixes began), the page's
    tests, the meta tests and the coverage of changed lines. The one job that fails on GitHub now,
    `backend-compat (3.14, 3)`, is a timing test of the job store that a slow machine fails: run it
    again.
-4. *The pull request's title and description.* They are from 23 December. The new ones say what the
+3. *The pull request's title and description.* They are from 23 December. The new ones say what the
    branch does, how a charge is worked out, and what a deployed workbench's database needs before
    it is upgraded.
 
@@ -667,8 +663,9 @@ and #530 is merged with a description of what it holds.
 **Dependencies:** None.
 
 **Evidence:** `src/haute/_workbench_versions.py::entry_request`; `tests/test_quote_book_typed.py`;
-`tests/test_quote_book_order.py`; `specs/workbench/high-level.md` (*An MTA is its policy and what is
-typed on it*, *What an entry holds is not what its sheets send*).
+`tests/test_quote_book_order.py`; `tests/test_workbench_policy_properties.py`;
+`specs/workbench/high-level.md` (*An MTA is its policy and what is typed on it*, *What an entry holds
+is not what its sheets send*).
 
 ### WB-86 — What is left open on policies
 **Why:** Each of these came up while policies were built and was put to the owner or left for

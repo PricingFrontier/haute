@@ -408,14 +408,29 @@ def test_a_line_that_goes_is_none_of_those_left_however_alike_they_are() -> None
     assert retyped["gear"] == [{"line": 1, "item": "Saw", "port": "Leith"}, *left]
 
 
-def test_a_line_all_that_showed_on_is_hidden_is_told_by_its_place_once_typed_on() -> None:
-    """A box it holds nothing in is none of what was typed, so it holds nothing still."""
-    pump = {"line": 2, "item": "Pump"}
-    policy = {**BERTHED, "gear": [{"line": 1, "spare": True}, pump]}
+@pytest.mark.parametrize(
+    ("edit", "lines"),
+    [
+        (typed("gear", item="Saw"), (1, 2)),
+        (on("gear", 1, item="Saw"), (2, 3)),
+        (on("gear", 0, item="Saw"), (1, 3)),
+    ],
+    ids=["typed on it", "put on below it", "put on above it"],
+)
+def test_a_line_is_a_new_one_where_nothing_is_left_of_the_one_it_took_the_place_of(
+    edit: Edit, lines: tuple[int, int]
+) -> None:
+    """All that showed on that one is hidden, so it is gone once the MTA is saved: and the other is
+    the same then, its box unticked as on any line put on, though that one held nothing in it."""
+    policy = {**BERTHED, "gear": [{"line": 1, "spare": True}, {"line": 2, "item": "Pump"}]}
 
-    after = mta(FLEET, policy, UNCOVERED, typed("gear", item="Saw"))
+    after = mta(FLEET, policy, UNCOVERED, edit)
 
-    assert after["gear"] == [{"line": 1, "item": "Saw"}, pump]
+    saw, pump = lines
+    assert after["gear"] == [
+        {"line": saw, "item": "Saw", "hired": False},
+        {"line": pump, "item": "Pump"},
+    ]
 
 
 def test_a_line_that_shows_nothing_on_either_is_the_policys_still() -> None:

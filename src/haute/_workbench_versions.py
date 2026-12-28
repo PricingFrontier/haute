@@ -72,7 +72,7 @@ _Names = Collection[str]
 #: Which row of its table one is, in every version of a term.
 _Name = Hashable
 _Rows = Mapping[_Name, Row]
-#: Beside a row's columns while rows are matched: ``False`` where it is no row, else nothing. No
+#: Beside a row's columns while rows are matched: ``True`` where it is no row, else nothing. No
 #: column has this name.
 _GONE = "$gone"
 
@@ -285,12 +285,13 @@ class _PolicyTable:
 
         So a line is told the same before the MTA is saved, while it still holds what its sheets
         hide, as once it is opened again, when it doesn't. A row that they leave none is not on
-        them then, so one that is there is taken for it only where no other is as like it."""
+        them then, so a line that is there is that row only where both hold something hidden."""
 
         def left(row: Row) -> Row:
             values = self.values(row, {}, then, now)
-            # Two that say otherwise here are not alike, and an unticked box is nothing to share.
-            return {**values, _GONE: False} if self._gone(row, values, then, now) else values
+            # It fills that, so the next come in its place is not taken for it, as it is for a row
+            # that fills nothing (:func:`haute._workbench_differences.matched`).
+            return {**values, _GONE: True} if self._gone(row, values, then, now) else values
 
         columns = (*self.compared.columns, _GONE)
         return matched(

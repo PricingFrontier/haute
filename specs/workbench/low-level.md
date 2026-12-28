@@ -5213,6 +5213,10 @@ no longer has; and `InputSource` in
   charging what its policy was sold on whatever a release has taken off the form or hidden since, a
   line that shows an unticked box alone, and two MTAs made in either order coming to one policy and
   one total,
+  `tests/test_workbench_policy_properties.py` the same of random policies on random forms and
+  releases, without a store: an MTA with nothing typed on it charging nothing, one saved again as it
+  opens as it was, and three that touch different things coming to one policy and one total in any
+  order,
   `tests/test_workbench_endpoint.py` a deployed endpoint refusing a change, and the commands that
   price test quotes on one leaving a change out where the pipeline asks a Workbench Input alone,
   `tests/test_quote_book_charges.py` what the store keeps of it, fields changed since a policy was

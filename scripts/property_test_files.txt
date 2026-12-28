@@ -23,4 +23,5 @@ tests/test_spelled_settings_properties.py
 tests/test_submodel_endpoint_properties.py
 tests/test_v2_codec_and_shred.py
 tests/test_workbench_charge.py
+tests/test_workbench_policy_properties.py
 tests/test_workbench_versions.py
