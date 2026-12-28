@@ -638,38 +638,55 @@ time.
 ### WB-85 — Finish the policies branch
 **Why:** Binding, amending, changing by MTA, cancelling and renewing policies, and what each
 charges, are built on the branch `workbench-policies` (pull request #530). Work stopped on
-28 December 2026 before the last checks. GitHub has the branch as it was on 23 December, 161
-commits back, so the rest is on one computer only. The last commits to the code decide which row of
-the policy each line of an MTA is, and so what the MTA charges. The workbench and quote tests pass
-on them with SQLite. The checks in the first two steps below haven't been made on them.
+28 December 2026 before the last checks. GitHub has the branch as it was on 23 December, more than
+160 commits back, so the rest is on one computer only. Codex has reviewed the whole branch in eight
+parts and approves six of them, the charges and the quote store among them. The other two, Preview
+with Validation and the solution as a whole, wait for the first step below. The workbench and quote
+tests pass on the last commits with SQLite, and nothing has run on them with the other databases or
+in a browser.
 
 **Plan:** In this order:
-1. *Codex's last check.* Its review of the whole branch has approved the app's server, the engine,
-   the pages and the docs. The quote store, the charging sums, Preview and the solution as a whole
-   were sent the last fixes on 28 December. A Critical or a Major is put right before the push. If
-   it is another way for an MTA to charge for what nobody typed on it, the owner chooses what to
-   do, since the rule has already been rebuilt once for that.
-2. *The push.* CI then runs what hasn't run on the last commits: the quote store's tests on SQL
+1. *Four places that take what the sheets send for what is held.* The two differ once a release
+   hides or drops a field that quotes already hold. What the app charges and saves is right in all
+   four. Each needs a test that fails first.
+   - An Excel export of a saved quote, or of an MTA in Preview, leaves out a row of a many-row table
+     when an unticked box is all it still shows. In the app the export should take the rows as saved.
+     In Preview it should take the sample as priced (`sample_request`), after the check that nothing
+     has changed since.
+   - **Cancel policy** on an MTA priced in Preview drops a value that the MTA holds and its sheets
+     hide, from the cancellation and from the version it cancels. The refund is right. The price's
+     answer should give what the MTA holds beside what its sheets send, and the cancellation should
+     start from that (`pricedVersion` and `asCancelled`).
+   - Changing a grid's **Rows** setting while the sample is an MTA drops a row of the policy that
+     holds an unticked box alone, and Preview then prices the MTA as taking that row off. Such a row
+     should count as one (`setTableRows`).
+   - An open Preview can keep an MTA's old price after a condition changes in the form's files, when
+     the MTA itself shows the same fields as before and the policy doesn't. What tells Preview to
+     price again should include the conditions while the sample is an MTA (`pricingBasis`).
+2. *Codex's two parts again*, on those fixes.
+3. *The push.* CI then runs what hasn't run on the last commits: the quote store's tests on SQL
    Server and PostgreSQL, the browser specs (not run since the review's fixes began), the page's
    tests, the meta tests and the coverage of changed lines. The one job that fails on GitHub now,
    `backend-compat (3.14, 3)`, is a timing test of the job store that a slow machine fails: run it
    again.
-3. *The pull request's title and description.* They are from 23 December. The new ones say what the
+4. *The pull request's title and description.* They are from 23 December. The new ones say what the
    branch does, how a charge is worked out, and what a deployed workbench's database needs before
    it is upgraded.
-4. *A random test.* The check that found the last three faults isn't in the repository. It makes
-   random forms, releases and MTAs, and asks that an MTA with nothing typed on it charges nothing,
-   that one saved again as it opens is as it was, and that MTAs total the same in whatever order
-   they are made. Add it as a property test.
+5. *A random test.* The check that found the last three faults in the charges isn't in the
+   repository. It makes random forms, releases and MTAs, and asks that an MTA with nothing typed on
+   it charges nothing, that one saved again as it opens is as it was, and that MTAs total the same in
+   whatever order they are made. Add it as a property test.
 
 **Acceptance:** Codex has no Critical or Major open on the branch's last commit, CI passes on it,
 and #530 is merged with a description of what it holds.
 
 **Dependencies:** None.
 
-**Evidence:** `src/haute/_workbench_versions.py`; `src/haute/_workbench_differences.py`;
-`tests/test_workbench_versions.py`; `specs/workbench/high-level.md` (*An MTA is its policy and what
-is typed on it*).
+**Evidence:** `src/haute/_workbench_tables.py::stored_quote`;
+`src/haute/_workbench_export.py::preview_export`; `frontend/src/utils/policyChange.ts`
+(`pricedVersion`, `asCancelled`); `frontend/src/utils/workbenchForm.ts` (`setTableRows`,
+`pricingBasis`); `src/haute/_workbench_versions.py::sample_request`; `specs/workbench/high-level.md`
+(*An MTA is its policy and what is typed on it*).
 
 ### WB-86 — What is left open on policies
 **Why:** Each of these came up while policies were built and was put to the owner or left for
