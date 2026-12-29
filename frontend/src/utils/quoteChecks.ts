@@ -167,9 +167,11 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
     if (table.rows === "one") {
       held.push({ name: "", typed: typed[0] ?? {}, filled: written(typed[0]), asked: true, rated: true, priced: answered[0] })
     } else if (index !== null && hasInputs(table)) {
+      const names = typed.map((row, place) => rowName(index, row, place))
+      const pricedOf = (name: string) => answered.find((candidate) => candidate[index.name] !== null && candidate[index.name] !== undefined && String(candidate[index.name]) === name)
       typed.forEach((row, place) => {
-        const name = rowName(index, row, place)
-        const priced = answered.find((candidate) => candidate[index.name] !== null && candidate[index.name] !== undefined && String(candidate[index.name]) === name)
+        const name = names[place]
+        const priced = pricedOf(name)
         const shown = written(row)
         // A row holding values in store columns the form no longer holds is a row the store
         // keeps too, its cells empty.
@@ -180,6 +182,9 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
         const rated = known.has(name) || kept || (price === null ? shown : typedIn(row))
         if (shown || rated) held.push({ name, typed: row, filled: shown, asked: shown || kept, rated, priced })
       })
+      // The sheets have no row for a value no longer allowed, so nothing typed on one is asked
+      // about; but the quote holds it, and it was priced.
+      if (index.index === "values") for (const name of known) if (!names.includes(name)) held.push({ name, typed: {}, filled: false, asked: false, rated: true, priced: pricedOf(name) })
     } else if (index !== null) {
       for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, asked: true, rated: true, priced: row })
     }

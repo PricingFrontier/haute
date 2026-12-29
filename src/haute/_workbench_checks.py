@@ -242,21 +242,21 @@ def _on_sheets(
 ) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
     """A quote's *rows* of *table* as its sheets show them, which leave out *left_out*, but for
     Haute's own: with one for each value its index allows, blank where the quote holds none, in the
-    values' order. A box not ticked is unticked, which is a value, in a row with something typed,
-    and holds nothing in any other; and one of a numbered table with nothing typed is no row, but
-    for what it holds in the store's columns outside the form. Beside them, the rows it holds, on
-    which alone what is priced is checked (:func:`haute._workbench_tables.rows_held`): one of the
-    policy an MTA changes was priced whatever its sheets show of it, and whatever the pipeline gave
-    it, nothing among it, while one they show for a value allowed since is no row of the MTA."""
+    values' order, and none for any other value. A box not ticked is unticked, which is a value, in
+    a row with something typed, and holds nothing in any other; and one of a numbered table with
+    nothing typed is no row, but for what it holds in the store's columns outside the form. Beside
+    them, the rows it holds, on which alone what is priced is checked
+    (:func:`haute._workbench_tables.rows_held`): one of the policy an MTA changes was priced
+    whatever its sheets show of it, and whatever the pipeline gave it, nothing among it, while one
+    they show for a value allowed since is no row of the MTA; and one of a value no longer allowed
+    was priced, though they show none."""
     held, index = list(rows), table.index
     if not table.has_inputs:
         return held, held
     given = held
-    if index is not None:
+    if index is not None and index.index == "values":
         by_value = {row.get(index.name): row for row in held}
-        values = index_values(index)
-        given = [by_value.get(value, {index.name: value}) for value in values]
-        given += [row for row in held if row.get(index.name) not in values]
+        given = [by_value.get(value, {index.name: value}) for value in index_values(index)]
     numbered = index is not None and index.index == "numbered"
     of_form = {column.name for column in table.columns}
     typing = [

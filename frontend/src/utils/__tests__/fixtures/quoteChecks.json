@@ -1,5 +1,5 @@
 {
-  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day, and a case may lay the form's sheets out otherwise (`pages`) or hold the version of the policy its MTA changes (`policy`), where that holds more than the sheets show. The cases of which rows what is priced is checked on are on a third form, with a table of each kind of index, and say which rows the entry holds of each (`rows_held`).",
+  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day, and a case may lay the form's sheets out otherwise (`pages`) or hold the version of the policy its MTA changes (`policy`), where that holds more than the sheets show. The cases of which rows what is priced is checked on are on a third form, with a table of each kind of index, and say which rows the entry holds of each (`rows_held`), those kept on a release that allowed other values among them (`dropped`).",
   "form": {
     "version": 1,
     "name": "checks",
@@ -9725,8 +9725,8 @@
               "label": "",
               "group": "",
               "required": false,
-              "min": null,
-              "max": null,
+              "min": 1,
+              "max": 500,
               "options": [],
               "options_source": null,
               "validation": false,
@@ -10293,6 +10293,13 @@
       },
       "expected": [
         {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "required",
           "table": "perils",
           "column": "premium",
@@ -10377,6 +10384,13 @@
       },
       "expected": [
         {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "required",
           "table": "perils",
           "column": "premium",
@@ -10458,6 +10472,13 @@
       },
       "expected": [
         {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "required",
           "table": "perils",
           "column": "premium",
@@ -10518,6 +10539,13 @@
       },
       "expected": [
         {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "required",
           "table": "perils",
           "column": "premium",
@@ -10563,6 +10591,13 @@
       },
       "tables": null,
       "expected": [
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
         {
           "kind": "required",
           "table": "perils",
@@ -10712,6 +10747,13 @@
       },
       "expected": [
         {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
           "kind": "required",
           "table": "perils",
           "column": "premium",
@@ -10742,6 +10784,89 @@
           "rows": [
             "3"
           ]
+        }
+      ]
+    },
+    {
+      "name": "a row held for a value no longer allowed is held to what was priced of it, and asked for nothing typed, as the sheets show none of it",
+      "dropped": {
+        "perils": [
+          {
+            "peril": "War",
+            "excess": 900
+          }
+        ]
+      },
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          },
+          {
+            "peril": "Storm",
+            "premium": 2,
+            "safe": true
+          },
+          {
+            "peril": "War",
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire",
+          "Storm",
+          "War"
+        ]
+      },
+      "expected": [
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": false,
+          "rows": [
+            "War"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
         }
       ]
     }

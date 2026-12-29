@@ -66,9 +66,11 @@ def stored(
     on: FormSpec = FORM,
     charged: dict[str, float | None] | None = None,
     policy: dict[str, Any] | None = None,
+    dropped: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """The rows the store writes for *values* typed *on* a form, an MTA's of a *policy*, the
-    *tables* their price gave and what they *charged*, as a save makes them."""
+    *tables* their price gave and what they *charged*, as a save makes them; and *dropped*, those
+    it holds since a release that allowed other values."""
     form = with_own_tables(on)
     document = None
     if tables is not None:
@@ -76,16 +78,18 @@ def stored(
         document = {
             name: rows[0] if name in one_row else rows for name, rows in tables.items() if rows
         }
-    rows = with_outputs(
-        form,
-        {
-            **input_rows(form, values, IDENTITY, policy=policy),
-            **output_rows(form, document, IDENTITY),
-        },
-        document,
-    )
+    typed = input_rows(form, values, IDENTITY, policy=policy)
+    for name, more in (dropped or {}).items():
+        typed[name] = [*typed[name], *more]
+    rows = with_outputs(form, {**typed, **output_rows(form, document, IDENTITY)}, document)
     [amounts] = rows[TRANSACTION_NAME]
     return {**rows, TRANSACTION_NAME: [{**amounts, **(charged or {})}]}
+
+
+def held(on: FormSpec, case: dict[str, Any]) -> dict[str, Any]:
+    """The rows the store holds of a shared *case*, *on* its form."""
+    more = {name: case.get(name) for name in ("charged", "policy", "dropped")}
+    return stored(case["values"], case["tables"], on, **more)
 
 
 def said(check: Check) -> dict[str, Any]:
@@ -102,10 +106,9 @@ def said(check: Check) -> dict[str, Any]:
 def test_a_stored_quotes_checks_are_what_the_shared_cases_say(
     on: FormSpec, case: dict[str, Any]
 ) -> None:
-    rows = stored(case["values"], case["tables"], on, case.get("charged"), case.get("policy"))
     shown = visibility(on, case["values"])
 
-    checks = quote_checks(on, rows, shown.hidden, shown.left_out)
+    checks = quote_checks(on, held(on, case), shown.hidden, shown.left_out)
 
     assert [said(check) for check in checks] == case["expected"]
 
@@ -117,10 +120,8 @@ def test_a_stored_quote_says_which_rows_it_holds_as_the_shared_cases_do(
     """As a page is told beside its price, which says nothing of a row the pipeline gave nothing."""
     if case["tables"] is None:
         return
-    form = with_own_tables(on)
-    rows = stored(case["values"], case["tables"], on, case.get("charged"), case.get("policy"))
 
-    assert rows_held(form, rows) == case.get("rows_held", {})
+    assert rows_held(with_own_tables(on), held(on, case)) == case.get("rows_held", {})
 
 
 #: An Export writing whether the quote passed its checks, beside the fixture's components.
@@ -151,7 +152,11 @@ SLIP: dict[str, Any] = {
 }
 
 
-@pytest.mark.parametrize(("on", "case"), SHARED, ids=NAMED)
+@pytest.mark.parametrize(
+    ("on", "case"),
+    # Preview's sample holds what its sheets do, and so no row of a value no longer allowed.
+    [pytest.param(on, case, id=case["name"]) for on, case in SHARED if "dropped" not in case],
+)
 def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
     on: FormSpec, case: dict[str, Any]
 ) -> None:

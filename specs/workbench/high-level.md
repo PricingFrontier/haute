@@ -4032,7 +4032,9 @@ Out of scope:
   it changes was priced, so a validation the pipeline does not pass on it stops the entry, and names
   it, whether the pipeline failed it, left it empty or gave the row nothing at all. The blank row of
   a value allowed since is no row of the entry until something is typed in it, so nothing priced is
-  asked of it: an MTA of an older policy is not stopped by a value the list has gained. The page is
+  asked of it: an MTA of an older policy is not stopped by a value the list has gained. A row kept
+  for a value the list has lost since has none on the sheets, so nothing typed on it is asked about,
+  but what was priced of it is, until the quote is priced and saved again without it. The page is
   told which rows those are beside every price and saved quote. An
   empty value passes a range and allowed values, which are Required's to ask for. A
   range is a number column's rule, and the schema view takes one away when a column
