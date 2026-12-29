@@ -35,7 +35,9 @@ from haute._quote_store import (
     Source,
     StaleQuoteError,
     WriteSupersededError,
+    details_of,
     open_book,
+    with_details,
 )
 from haute._quote_store._store import run_again, writing
 from haute._workbench_change import Priced
@@ -588,6 +590,21 @@ def test_a_required_column_holds_a_value_in_every_row(
             book.finalise("A-1", 1, version=quote.version, actor=ANA, release=RELEASE).stage
             == "final"
         )
+
+
+def test_a_detail_that_says_nothing_is_left_out_and_a_box_left_unticked_is_kept() -> None:
+    entry = {"rates_basis": "", "cancellation_reason": "  ", "cancelled_from_inception": False}
+    typed = {
+        "quote_details": [{"insured": "  ", "quote_name": "Fleet"}],
+        "transaction_details": [entry],
+    }
+    said = {"quote_name": "Fleet", "cancelled_from_inception": False}
+
+    assert details_of(typed, "quote_reference") == said
+    assert with_details(typed, {**said, "insured": "  "}, "quote_reference") == {
+        "quote_details": [{"quote_name": "Fleet"}],
+        "transaction_details": [{"cancelled_from_inception": False}],
+    }
 
 
 def test_text_of_spaces_alone_is_no_value(book: QuoteBook) -> None:

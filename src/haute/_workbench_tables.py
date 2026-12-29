@@ -506,10 +506,10 @@ def sheet_cell(column: SchemaColumn, value: Any, *, whole: bool = False) -> str 
     one of the column's allowed values as that value is written (:func:`allowed_values`, so
     a Decimal 1000.0 the ``1000.00`` its choices offer), else an Integer its digits, a
     Decimal the shortest text that reads back as it (``1000`` for 1000.0), a Date its ISO
-    text, a tick for true and anything else its text; None, no cell, for null, and for false
-    but with *whole*, as a change's sheets say which boxes are unticked (:func:`cell_said`).
-    The one rule a saved quote and a test quote are put back on the sheets by."""
-    if value is None or (value is False and not whole):
+    text, a tick for true and anything else its text; None, no cell, for what says nothing
+    (:func:`cell_said`), and for false but with *whole*, as a change's sheets say which boxes are
+    unticked. The one rule a saved quote and a test quote are put back on the sheets by."""
+    if not cell_said(value) or (value is False and not whole):
         return None
     if isinstance(value, bool):
         return value
@@ -684,17 +684,13 @@ def key_collisions(table: SchemaTable) -> list[str]:
     ]
 
 
-def _missing_index(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not trim_typed(value))
-
-
 def request_key_problem(table: WorkbenchTable, keys: Sequence[Any]) -> str | None:
     """Why the request's rows of a many-row side cannot be priced, given each row's
     index value in order: a row holding none, two holding one, or a Text index's value
     longer than the store keys a row by; None when each holds its own."""
     if table.key is None:
         return None
-    missing = [place for place, value in enumerate(keys, 1) if _missing_index(value)]
+    missing = [place for place, value in enumerate(keys, 1) if not cell_said(value)]
     if missing:
         rows = "row" if len(missing) == 1 else "rows"
         verb = "holds" if len(missing) == 1 else "hold"
@@ -730,7 +726,7 @@ def output_misfit(
     if table.key is None or table.index_kind == "numbered":
         return None
     parts: list[str] = []
-    given = [value for value in answer if not _missing_index(value)]
+    given = [value for value in answer if cell_said(value)]
     missing = len(answer) - len(given)
     if missing:
         parts.append(
@@ -749,7 +745,7 @@ def output_misfit(
             f"{table.key} {_values(twice)} {'is' if len(twice) == 1 else 'are'} given twice"
         )
     if table.index_kind is None:
-        held = {value for value in request if not _missing_index(value)}
+        held = {value for value in request if cell_said(value)}
         stray = list(dict.fromkeys(value for value in given if value not in held))
         if stray:
             parts.append(
@@ -903,7 +899,7 @@ def _quoted(
             )
         ]
         typed = typed or any(
-            _filled(row.get(column.name)) and not _starting(table, column, row.get(column.name))
+            holds_typed(row.get(column.name)) and not _starting(table, column, row.get(column.name))
             for _, row in rows
             for column in columns
             if _is_typing(column) and (table.name, column.name) not in untyped
@@ -1045,7 +1041,7 @@ def preset_rows(
     loose: list[Mapping[str, str | bool]] = []
     for row in rows:
         raw = row.get(column.name)
-        if not _filled(raw):
+        if not holds_typed(raw):
             loose.append(row)
             continue
         at = places.get(_typed(column.type, trim_typed(raw))) if isinstance(raw, str) else None
@@ -1130,8 +1126,8 @@ def typed_index_problems(
         places: dict[Any, list[int]] = {}
         for number, row in enumerate(rows, 1):
             raw = row.get(index.name)
-            if not _filled(raw):
-                if any(_filled(row.get(column.name)) for column in read) or (
+            if not holds_typed(raw):
+                if any(holds_typed(row.get(column.name)) for column in read) or (
                     kept is not None and row.get(kept) is not None
                 ):
                     blank.append(number)
@@ -1190,14 +1186,14 @@ def _record(
     table has now (:func:`haute._workbench_charge.refund_places`)."""
     own = table.name == TRANSACTION_NAME
     typing = [row.get(column.name) for column in columns if column.index != "numbered"]
-    if not any(_filled(raw) or (held and raw is False) for raw in typing):
+    if not any(holds_typed(raw) or (held and raw is False) for raw in typing):
         return {}
     record: dict[str, Any] = {}
     for column in columns:
         raw = row.get(column.name)
         if column.index == "numbered":
             record[column.name] = numbered_value(column, number)
-        elif isinstance(raw, str) and trim_typed(raw):
+        elif isinstance(raw, str) and cell_said(raw):
             # Typed text, even in a box: a column whose type changed keeps what was typed.
             value = _typed(column.type, trim_typed(raw))
             places = None if held else _amount_places(table, column)
@@ -1230,7 +1226,7 @@ def starting_value(
         and (entries is None or kind in entries)
         and table.rows == "one"
         and not column.index
-        and _filled(start)
+        and holds_typed(start)
     ):
         return start
     return None
@@ -1242,20 +1238,18 @@ def _starting(table: SchemaTable, column: SchemaColumn, raw: str | bool | None) 
     return start is not None and raw == start
 
 
+def cell_said(value: Any) -> bool:
+    """Whether *value*, a cell of the sheets or what a request or the store holds in its column,
+    says something: anything but null and text of spaces alone. No sheet sends that text, but a
+    pipeline can write it in an output that a release makes an input. A box that is unticked says
+    so, as the sheets of a change of a policy say of each the policy holds unticked."""
+    return not (value is None or (isinstance(value, str) and not trim_typed(value)))
+
+
 def holds_typed(value: Any) -> bool:
-    """Whether *value*, as a request or the store holds it, is anything typed: a box left unticked
-    is nothing typed."""
-    return not (value is None or value is False or value == "")
-
-
-def _filled(raw: str | bool | None) -> bool:
-    return raw is True or (isinstance(raw, str) and trim_typed(raw) != "")
-
-
-def cell_said(raw: str | bool | None) -> bool:
-    """Whether *raw* is a cell that says something: anything typed (:func:`_filled`), or a box that
-    is unticked, as the sheets of a change of a policy say of each the policy holds unticked."""
-    return raw is False or _filled(raw)
+    """Whether *value*, as :func:`cell_said` is given one, is anything typed: what says something,
+    but a box left unticked."""
+    return value is not False and cell_said(value)
 
 
 def typed_cell(column: SchemaColumn, raw: str | bool | None) -> Any:

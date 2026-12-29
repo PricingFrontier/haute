@@ -42,6 +42,7 @@ from haute._workbench_form import (
 from haute._workbench_tables import (
     RowGapsError,
     WorkbenchTable,
+    cell_said,
     check_row_gaps,
     holds_output,
     index_order,
@@ -494,13 +495,16 @@ def _of_the_form(table: SchemaTable, row: Mapping[str, Any]) -> bool:
     alone."""
     typed = [column.name for column in table.own_inputs if column.index is None]
     priced = [column.name for column in table.own_outputs]
-    return any(row.get(name) is not None for name in typed) or any(
+    return any(cell_said(row.get(name)) for name in typed) or any(
         holds_output(row.get(name)) for name in priced
     )
 
 
 def _sent(value: Any) -> Any:
-    """A stored *value* as a request's JSON holds it."""
+    """A stored *value* of an input as a request's JSON holds it: null for text that says nothing
+    (:func:`haute._workbench_tables.cell_said`), as the sheets send it."""
+    if not cell_said(value):
+        return None
     return value.isoformat() if isinstance(value, date) else value
 
 

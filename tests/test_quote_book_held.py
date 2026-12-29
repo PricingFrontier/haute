@@ -35,6 +35,7 @@ from haute._quote_store._schema import STORE_COLUMN_NAMES, store_schema
 from haute._quote_store._store import QuoteNotOpenedError
 from haute._workbench_app_quotes import held_model, held_quote
 from haute._workbench_form import ChangedVersion, FormSpec, SchemaColumn
+from haute._workbench_versions import entry_request
 from haute.schemas import WorkbenchAppHeldQuote
 from tests._store_servers import Target, configured
 from tests._workbench_helpers import tables_form
@@ -45,6 +46,7 @@ from tests.test_quote_book_order import Mta, _changed, _held, _nothing, _opened,
 from tests.test_quote_book_typed import (
     FIVE,
     ITEM,
+    LEFT_NOTHING,
     LIMIT,
     SINCE,
     WORTH,
@@ -131,6 +133,29 @@ def test_what_a_form_has_dropped_or_hidden_since_is_given_with_the_quote(
 
     # The next release has it back, or shows it again.
     released(before)
+    assert _opened_otherwise(store, given) == []
+
+
+@pytest.mark.parametrize("what", LEFT_NOTHING)
+def test_a_line_a_release_leaves_nothing_of_is_on_neither_side_of_a_change_it_is_given(
+    sold: Seller, changed_and_cancelled: Any, released: Any, store: Target, what: str
+) -> None:
+    """Which its app prices of what production's holds, before that has the release."""
+    before, gear, after, _ = LEFT_NOTHING[what]
+    changed_and_cancelled(sold(before, {"policy": FIVE, "gear": gear}))
+    given = _given(store, after, "A-1")
+
+    released(after)
+    with _opened(store) as book:
+        for option in (2, 3):
+            request = entry_request(after, *book.opens(given["A-1", option]))
+            # A column left out of a row and one that is null are the same to the pipeline.
+            own, policy = (
+                [{name: value for name, value in row.items() if value is not None} for row in rows]
+                for rows in (request["gear"], request["haute_previous"]["inputs"]["gear"])
+            )
+            assert own == policy
+            assert [{*row} - {"line"} for row in own] == [{"item"}] * 2
     assert _opened_otherwise(store, given) == []
 
 

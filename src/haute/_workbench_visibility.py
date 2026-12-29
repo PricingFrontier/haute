@@ -78,7 +78,7 @@ from haute._workbench_form import (
     rating_date,
     worked_out,
 )
-from haute._workbench_tables import _filled, _typed, preset_rows
+from haute._workbench_tables import _typed, holds_typed, preset_rows
 from haute._workbench_transaction import CHARGE_NAMES, HAUTE_NAMES, TRANSACTION_NAME
 
 #: The values typed into the sheets: rows by table name, each a cell (text, or a tick) by
@@ -506,7 +506,9 @@ def _typed_rows(
         row
         for row in preset_rows(table, rows, cancelled)
         if any(
-            _filled(row.get(column.name)) for column in table.inputs if column.index != "numbered"
+            holds_typed(row.get(column.name))
+            for column in table.inputs
+            if column.index != "numbered"
         )
     ]
 
@@ -678,9 +680,9 @@ def _passes(
     if op == "not_ticked":
         return cell is not True
     if op == "filled":
-        return _filled(cell)
+        return holds_typed(cell)
     if op == "empty":
-        return not _filled(cell)
+        return not holds_typed(cell)
     if op == "one_of":
         return _equals_any(column_type, cell, condition.values)
     if op == "not_one_of":
@@ -713,7 +715,7 @@ def _text_passes(op: ConditionTest, cell: str | bool | None, value: str) -> bool
     """Whether *cell* holds *value*, at its start or its end, or does not, as *op* asks, both
     without the spaces around them and compared exactly, as ``equals`` compares text: an
     empty cell, or a tick, holds nothing."""
-    if not isinstance(cell, str) or not _filled(cell):
+    if not isinstance(cell, str) or not holds_typed(cell):
         return op == "not_contains"
     text, part = trim_typed(cell), trim_typed(value)
     if op == "contains":
@@ -748,7 +750,7 @@ def _day_number(day: str) -> int:
 def _equals_any(column_type: ColumnType, cell: str | bool | None, values: Sequence[str]) -> bool:
     """Whether *cell* is filled text equal to any of *values*, both typed by the column's
     type: numbers as numbers, text and days as text. A tick never equals a value."""
-    if not isinstance(cell, str) or not _filled(cell):
+    if not isinstance(cell, str) or not holds_typed(cell):
         return False
     typed = _typed(column_type, trim_typed(cell))
     return any(typed == _typed(column_type, trim_typed(value)) for value in values)

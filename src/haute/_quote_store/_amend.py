@@ -46,7 +46,7 @@ from haute._workbench_form import (
     managed_details,
     renewal_details,
 )
-from haute._workbench_tables import index_number, numbered_value, preset_rows
+from haute._workbench_tables import holds_typed, index_number, numbered_value, preset_rows
 from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_visibility import visibility
 
@@ -166,9 +166,9 @@ def _transaction(opened: Values, values: Values) -> dict[str, Any]:
 def _entered(cell: Any) -> str | bool | None:
     """A *cell* as entered: its text without the spaces around it, a tick, or None for a box
     unticked and for nothing."""
-    if isinstance(cell, str):
-        return trim_typed(cell) or None
-    return True if cell is True else None
+    if not holds_typed(cell):
+        return None
+    return trim_typed(cell) if isinstance(cell, str) else True
 
 
 def _typed_in(table: SchemaTable, sent: Mapping[str, Any]) -> bool:

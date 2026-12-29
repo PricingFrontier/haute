@@ -180,7 +180,7 @@ from haute._workbench_form import (
     typed_on,
     untyped_inputs,
 )
-from haute._workbench_tables import quote_request, starting_value, unplaced_rows
+from haute._workbench_tables import cell_said, quote_request, starting_value, unplaced_rows
 from haute._workbench_transaction import (
     ENTRY_NAMES,
     FEE,
@@ -633,7 +633,7 @@ def details_of(values: Values, reference: str) -> dict[str, Any]:
     return {
         name: int(value) if name in _WHOLE and isinstance(value, str) else value
         for name, value in entry_details(values).items()
-        if name in names and value is not None and value != ""
+        if name in names and cell_said(value)
     }
 
 
@@ -645,7 +645,7 @@ def with_details(values: Values, details: Mapping[str, Any], reference: str) -> 
     said = {
         name: _detail_cell(value)
         for name, value in details.items()
-        if name in names and value is not None and value != ""
+        if name in names and cell_said(value)
     }
     held = next(iter(values.get(TRANSACTION_NAME) or ()), {})
     rows = {

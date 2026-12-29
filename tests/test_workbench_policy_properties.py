@@ -18,7 +18,7 @@ from hypothesis import strategies as st
 import tests.test_quote_book_order as made_in
 from haute._quote_store._rows import KeptColumns, Rows, cells, input_rows, version_inputs
 from haute._workbench_change import Pricer, entry_of, price_entry, work_out
-from haute._workbench_form import FormSpec
+from haute._workbench_form import FormSpec, SchemaTable
 from haute._workbench_tables import quote_request
 from haute._workbench_versions import entry_request
 from tests._property_budget import pr_budget
@@ -27,6 +27,11 @@ from tests.test_quote_book import column
 from tests.test_quote_book_order import CRANE, DEARER, INCEPTION, Edit, Mta, Sheets, _nothing
 
 STARTS = INCEPTION.isoformat()
+#: Why the underwriter is asked for the premium of an MTA dated before others.
+ASKED = (
+    "which rows of gear an MTA changed cannot be told apart",
+    "the order of the rows of gear is not known",
+)
 
 
 # ── A policy without a store ────────────────────────────────────────────────
@@ -112,7 +117,7 @@ class Policy:
             # Of one dated before others alone the underwriter can be asked for it. Were that
             # often, Hypothesis would fail the test.
             assert "versions" in previous, premium.why
-            assert premium.why == "which rows of gear an MTA changed cannot be told apart"
+            assert premium.why in ASKED, premium.why
             reject()
         self.versions.append(rows)
         self._charged(on, premium.charged)
@@ -163,6 +168,13 @@ MOVES = {
 TYPES = {(of, name): kind for of in ALWAYS for name, kind in {**ALWAYS[of], **MOVES[of]}.items()}
 #: Each type as the store names it.
 STORED = {"float": "float", "bool": "boolean", "str": "string"}
+#: What a form says of a column its pipeline fills, and what one can: text no sheet says among it.
+PRICED = "priced"
+FILLED: dict[str, st.SearchStrategy[Any]] = {
+    "float": st.sampled_from([None, 0.0, 10.0]),
+    "bool": st.sampled_from([None, False, True]),
+    "str": st.sampled_from([None, "", "  ", "Leith"]),
+}
 #: What is typed: so little that many rows hold the same.
 TYPED: dict[str, st.SearchStrategy[Any]] = {
     "float": st.sampled_from(["10", "20"]),
@@ -196,12 +208,13 @@ def _form(states: States, perils: Sequence[str]) -> FormSpec:
     ]
     for of in ALWAYS:
         there = {**dict.fromkeys(ALWAYS[of], "always"), **{n: states[of, n] for n in MOVES[of]}}
-        shown = {name: state for name, state in there.items() if state is not None}
+        shown = {name: state for name, state in there.items() if state not in (None, PRICED)}
         inputs = [column(name, TYPES[of, name]) for name in shown]
+        outputs = [column(name, TYPES[of, name]) for name in MOVES[of] if there[name] == PRICED]
         if of in index:
-            tables.append({"name": of, "rows": "many", "inputs": [index[of], *inputs]})
-        else:
-            tables.append({"name": of, "rows": "one", "inputs": inputs})
+            inputs = [index[of], *inputs]
+        rows = "many" if of in index else "one"
+        tables.append({"name": of, "rows": rows, "inputs": inputs, "outputs": outputs})
         fields += [(of, [name], SHOWN[state]) for name, state in shown.items()]
     return on_sheets(tables_form(tables), *fields)
 
@@ -239,6 +252,8 @@ class Case:
     since: States
     allowed: tuple[str, ...]
     typed: Sheets
+    #: What the pipeline filled on each row of a table, by table and name.
+    filled: dict[tuple[str, str], list[Any]]
     mtas: tuple[list[Typed], list[Typed], list[Typed]]
     #: Whether a line put on is typed on the blank one below the winch's, or put in above that.
     on_blank: bool
@@ -252,6 +267,9 @@ class Case:
             for table in ALWAYS
         }
         sold = input_rows(before, values, ("A-1", 1))
+        for (of, name), each in self.filled.items():
+            for row, value in zip(sold[of], each, strict=False):
+                row[name] = value
         return Policy(after, sold, lambda request: _rated(after, request), kept)
 
     def made(self, *order: int) -> Policy:
@@ -281,11 +299,16 @@ class Case:
 
 @st.composite
 def cases(draw: st.DrawFn) -> Case:
-    states = st.sampled_from([None, "always", *SHOWN])
+    states = st.sampled_from([None, "always", *SHOWN, PRICED])
     moving = [(of, name) for of in MOVES for name in MOVES[of]]
     sold: States = {key: draw(states) for key in moving}
     since: States = {key: draw(st.one_of(st.just(sold[key]), states)) for key in moving}
     allowed = draw(st.sampled_from([("Fire", "Storm"), ("Flood", "Fire", "Storm")]))
+    # A release can price what was typed on a line, and have typed what was filled there.
+    swapped = draw(st.integers(0, 3)) == 0
+    if swapped:
+        sold |= {("gear", "port"): PRICED, ("gear", "weight"): "always"}
+        since |= {("gear", "port"): "always", ("gear", "weight"): PRICED}
 
     def filled(of: str, names: Sequence[str]) -> dict[str, Any]:
         """Something typed in some of the columns *names*."""
@@ -294,12 +317,14 @@ def cases(draw: st.DrawFn) -> Case:
         return cells
 
     def row(of: str, *always: str, **typed: str | bool) -> dict[str, Any]:
-        return {**typed, **filled(of, [*always, *(n for n in MOVES[of] if sold[of, n])])}
+        typing = [name for name in MOVES[of] if sold[of, name] not in (None, PRICED)]
+        return {**typed, **filled(of, [*always, *typing])}
 
     cover, cargo = draw(st.booleans()), draw(st.sampled_from([{}, {"cargo": "Grain"}]))
     # Two lines that say what they are, and others that say little or nothing.
     lines = [row("gear", item="Winch"), row("gear", item="Pump")]
     lines += [row("gear") for _ in range(draw(st.integers(0, 3)))]
+    lines += [{"weight": "10"}] if swapped else []
     gear = draw(st.permutations(lines))
     below = gear[gear.index(lines[0]) + 1 :]
     on_blank = below[:1] == [{}] and draw(st.booleans())
@@ -343,12 +368,46 @@ def cases(draw: st.DrawFn) -> Case:
     types("vessels", "Tug", lambda: None)
     if "Flood" in allowed:
         types("perils", "Flood", lambda: filled("perils", there["perils"]))
-    return Case(sold, since, allowed, typed, mtas, on_blank)
+    pipeline = {
+        (of, name): draw(st.lists(FILLED[TYPES[of, name]], min_size=6, max_size=6))
+        for of, name in moving
+        if sold[of, name] == PRICED
+    }
+    return Case(sold, since, allowed, typed, pipeline, mtas, on_blank)
 
 
-def _policy(rows: Mapping[str, Rows]) -> dict[str, list[str]]:
-    """What *rows* say of a policy, but whose they are."""
-    return held({table: rows[table] for table in ALWAYS}, "quote_reference", "quote_option")
+def _policy(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, list[str]]:
+    """What *rows* say of a policy on *form*, but whose they are: nothing its pipeline fills, no
+    text that says nothing, and no line of gear that says nothing at all."""
+    outputs = [each.name for table in form.data_schema.tables for each in table.outputs]
+    says = {
+        table: [{name: _said(value) for name, value in row.items()} for row in rows[table]]
+        for table in ALWAYS
+    }
+    aside = ("quote_reference", "quote_option", *outputs)
+    says["gear"] = [
+        row
+        for row in says["gear"]
+        if any(value is not None for name, value in row.items() if name not in (*aside, "line"))
+    ]
+    return held(says, *aside)
+
+
+def _said(value: Any) -> Any:
+    return None if _blank(value) else value
+
+
+def _blank(value: Any) -> bool:
+    return isinstance(value, str) and not value.strip()
+
+
+def _empty(value: Any) -> bool:
+    return _said(value) is None
+
+
+def _table(form: FormSpec, name: str) -> SchemaTable:
+    [table] = [table for table in form.data_schema.tables if table.name == name]
+    return table
 
 
 @pr_budget(60)
@@ -361,7 +420,7 @@ def test_an_mta_with_nothing_typed_holds_what_its_policy_does_and_charges_nothin
     policy.mta(Mta(DAYS[0], _nothing))
 
     sold, changed = policy.versions
-    assert _policy(changed) == _policy(sold)
+    assert _policy(policy.form, changed) == _policy(policy.form, sold)
     assert policy.charges[1:] == [0.0]
 
 
@@ -384,8 +443,14 @@ def test_mtas_come_to_one_policy_and_one_total_in_whatever_order_they_are_made(
 ) -> None:
     as_dated, made = case.made(0, 1, 2), case.made(*order)
 
-    assert _policy(made.versions[-1]) == _policy(as_dated.versions[-1])
+    form = made.form
+    assert _policy(form, made.versions[-1]) == _policy(form, as_dated.versions[-1])
     assert round(sum(made.charges), 2) == round(sum(as_dated.charges), 2)
+
+
+#: The first policy found will do, as none is read: one in seven is of either kind, but many drawn
+#: together can be alike.
+FIRST = settings(pr_budget(1_000), phases=[Phase.generate])
 
 
 def test_some_of_these_policies_hold_what_their_sheets_do_not_send() -> None:
@@ -397,5 +462,16 @@ def test_some_of_these_policies_hold_what_their_sheets_do_not_send() -> None:
         holds = version_inputs(policy.form, policy.versions[0])
         return any(sent.get("deck", {}).get(name) != value for name, value in holds["deck"].items())
 
-    # The first will do, as none is read.
-    find(cases(), unsent, settings=settings(pr_budget(60), phases=[Phase.generate]))
+    find(cases(), unsent, settings=FIRST)
+
+
+def test_and_some_a_line_with_text_alone_that_says_nothing() -> None:
+    """Which the pipeline wrote where a release has something typed."""
+
+    def says_nothing(case: Case) -> bool:
+        policy = case.policy()
+        typed = [each.name for each in _table(policy.form, "gear").typed_inputs]
+        lines = [[row.get(name) for name in typed] for row in policy.versions[0]["gear"]]
+        return any(any(map(_blank, line)) and all(map(_empty, line)) for line in lines)
+
+    find(cases(), says_nothing, settings=FIRST)

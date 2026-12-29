@@ -55,7 +55,7 @@ from haute._workbench_form import (
     kept_whole,
     locked_inputs,
 )
-from haute._workbench_tables import allowed_values, holds_typed, index_values
+from haute._workbench_tables import allowed_values, cell_said, holds_typed, index_values
 from haute._workbench_transaction import (
     FEE_CHARGED,
     FULL_TERM_PREMIUM,
@@ -104,11 +104,6 @@ class Check:
     period: tuple[str | None, str | None] | None = None
 
 
-def _blank(value: Any) -> bool:
-    """Whether *value* is no value: null, or text of spaces alone. Zero and false are values."""
-    return value is None or (isinstance(value, str) and not value.strip())
-
-
 def _kinds(column: SchemaColumn, *, hidden: bool = False, priced: bool = False) -> list[CheckKind]:
     """The checks *column* gives, in their order: none of an index, which is always filled,
     and none of the rules of an input the sheets hide. One *priced* is an amount the pipeline
@@ -136,10 +131,10 @@ def broken_rules(column: SchemaColumn, value: Any) -> list[CheckKind]:
 
 def _passes(kind: CheckKind, column: SchemaColumn, value: Any) -> bool:
     if kind == "required":
-        return not _blank(value)
+        return cell_said(value)
     if kind == "validation":
         return value is True
-    if _blank(value):
+    if not cell_said(value):
         return True
     if kind == "allowed":
         return value in allowed_values(column)
@@ -165,7 +160,7 @@ def _ranged(value: Any) -> int | float | None:
 
 def _iso(value: Any) -> str | None:
     """A date as its ISO text, which sorts as the day it is; None for no value."""
-    if _blank(value):
+    if not cell_said(value):
         return None
     return value.isoformat() if isinstance(value, date) else str(value)
 
@@ -195,7 +190,7 @@ def quote_checks(
         # A many-row table's rows are named by its index; a one-row table has none.
         index = table.index
         own: Mapping[str, tuple[CheckKind, ...]] = {}
-        unpriced = table.name == TRANSACTION_NAME and _blank(shown[0].get(FULL_TERM_PREMIUM))
+        unpriced = table.name == TRANSACTION_NAME and not cell_said(shown[0].get(FULL_TERM_PREMIUM))
         if table.name == TRANSACTION_NAME and entry != "quote":
             own = CHANGE_CHECKS[entry]
             if from_inception(details):
@@ -209,11 +204,11 @@ def quote_checks(
                 continue
             for kind in own.get(column.name, ()):
                 value = shown[0].get(column.name)
-                if kind == "charged" and entry == "mta" and _blank(value) and unpriced:
+                if kind == "charged" and entry == "mta" and not cell_said(value) and unpriced:
                     # Not worked out for want of the premium, which is asked for below.
                     continue
                 within = period if kind == "period" else None
-                passed = in_period(_iso(value), period) if within else not _blank(value)
+                passed = in_period(_iso(value), period) if within else cell_said(value)
                 checks.append(Check(kind, table.name, column.name, passed, period=within))
             named = (table.name, column.name)
             off = is_input and (named in hidden or named in locked)

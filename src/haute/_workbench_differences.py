@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
 from haute._workbench_tables import (
+    cell_said,
     input_tables,
     key_text,
     request_columns,
@@ -94,16 +95,16 @@ class Compared:
 
     def rows_in(self, inputs: Mapping[str, Any]) -> list[Row]:
         """Its rows in *inputs*, a version's: always one of a one-row table. A part of another
-        shape has none, and is the Workbench Input's to refuse. A numbered row that holds nothing
-        in any column is none, as nothing is typed in it: the store keeps one whose columns the
-        form has lost for what they hold."""
+        shape has none, and is the Workbench Input's to refuse. A numbered row that says nothing
+        in any column (:func:`haute._workbench_tables.cell_said`) is none, as a blank line of a
+        sheet is: the store keeps one whose columns the form has lost for what they hold."""
         part = inputs.get(self.name)
         if self.key is None:
             return [part if isinstance(part, Mapping) else {}]
         rows: list[Row] = part if _all_rows(part) else []
         if not self.numbered:
             return rows
-        return [row for row in rows if any(row.get(name) is not None for name in self.columns)]
+        return [row for row in rows if any(cell_said(row.get(name)) for name in self.columns)]
 
     def named(self, row: Row) -> str | None:
         """*row* as an answer names it, by its index's value; None in a one-row table."""

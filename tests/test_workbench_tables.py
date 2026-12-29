@@ -36,10 +36,10 @@ from haute._workbench_tables import (
     COLUMN_DTYPES,
     WorkbenchTable,
     WorkbenchTablesError,
-    _filled,
     _typed,
     check_tables,
     holds_output,
+    holds_typed,
     index_order,
     input_tables,
     key_collisions,
@@ -1320,7 +1320,7 @@ def test_typed_text_is_read_by_the_rule_the_view_applies(case: dict[str, Any]) -
     "case", TYPED_TEXT["filled"], ids=[case["name"] for case in TYPED_TEXT["filled"]]
 )
 def test_a_value_counts_as_typed_by_the_rule_the_view_applies(case: dict[str, Any]) -> None:
-    assert _filled(case["value"]) is case["filled"]
+    assert holds_typed(case["value"]) is case["filled"]
 
 
 #: Whether a quote has anything typed, which the view's ``quoteEligible`` holds itself to.

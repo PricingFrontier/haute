@@ -1300,6 +1300,43 @@ def test_an_mtas_test_quote_opens_with_each_line_its_policy_shows_an_unticked_bo
     assert test_quotes.effective_request(opened)["gear"] == sold
 
 
+@pytest.mark.parametrize("blank", ["", "  "], ids=["empty", "spaces"])
+@pytest.mark.parametrize("index", ["numbered", "typed"])
+def test_text_that_says_nothing_in_a_test_quote_is_on_neither_side_of_its_change(
+    index: str, blank: str
+) -> None:
+    """As one written by hand, or by a system that writes its blanks out, can hold, on a line, in a
+    table of one row, or as all there is of either."""
+    line = {"name": "line", "type": "str", "index": index}
+    typed = [{"name": "item", "type": "str"}, {"name": "note", "type": "str"}]
+    gear = {"name": "gear", "rows": "many", "inputs": [line, *typed]}
+    hull = {"name": "hull", "rows": "one", "inputs": [{"name": "yard", "type": "str"}]}
+    spec = with_own_tables(
+        FormSpec.model_validate({**form(), "schema": {"tables": [gear, hull]}}),
+    )
+    lines = [{"item": "Winch", "note": blank}, {"note": blank}, {"item": "Pump", "note": "Aft"}]
+    sold = {
+        "gear": [{"line": f"{at}", **row} for at, row in enumerate(lines, 1)],
+        "hull": {"yard": blank},
+    }
+    kept = {
+        **sold,
+        "transaction_details": {"transaction_type": "mta"},
+        "haute_previous": {"inputs": sold, "charges": []},
+    }
+
+    sample, not_opened = test_quotes.opened_values(spec, kept)
+
+    assert not_opened == []
+    held = {"sample": sample.values, "previous": sample.previous}
+    request = test_quotes.effective_request(spec.model_copy(update=held))
+    policy = request["haute_previous"]["inputs"]
+    assert {name: request.get(name, {}) for name in sold} == {name: policy[name] for name in sold}
+    # A name is what a row is known by, and a number is what its line is.
+    left = ["1", "3"] if index == "numbered" else ["1", "2", "3"]
+    assert [row["line"] for row in request["gear"]] == left
+
+
 def test_an_opened_test_quotes_row_whose_value_is_no_longer_allowed_is_left_out_whole() -> None:
     request = {"cover": [{"code": 3, "amount": 300.0}, {"code": 2, "amount": 200.0}]}
 

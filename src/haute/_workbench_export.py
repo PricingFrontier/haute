@@ -39,7 +39,7 @@ from haute._workbench_form import (
     with_own_tables,
 )
 from haute._workbench_input import with_stand_in
-from haute._workbench_tables import COLUMN_DTYPES, input_tables, quote_request_rows
+from haute._workbench_tables import COLUMN_DTYPES, cell_said, input_tables, quote_request_rows
 from haute._workbench_transaction import TRANSACTION_NAME
 from haute._workbench_versions import sample_request
 from haute._workbench_visibility import visibility
@@ -430,11 +430,6 @@ def _write_true_false(cell: Any, text: TrueFalseText, value: Any, field: str) ->
     _write_text(cell, written, f"The True/False text of {field}", "the Export's settings")
 
 
-def _is_empty(value: Any) -> bool:
-    """Whether *value* is empty, as an empty text counts it: none, or text that is blank."""
-    return value is None or (isinstance(value, str) and value.strip() == "")
-
-
 def _date_text(value: date, dates: ExportDates) -> str:
     """*value* as the format *dates* shows it."""
     year, month, day = value.isoformat()[:10].split("-")
@@ -460,12 +455,12 @@ def _write(
     *dates_as_text*; a number in its column's format while *formatted*, else in
     Excel's General format, as it is; a True/false value given
     *true_false* that text (:func:`_write_true_false`), even when it is none; an empty
-    value (:func:`_is_empty`) given an *empty_text* that is not blank that text, as text;
-    none else leaving the cell empty."""
+    value (:func:`haute._workbench_tables.cell_said`) given an *empty_text* that is not blank
+    that text, as text; none else leaving the cell empty."""
     if true_false is not None and column.type == "bool":
         _write_true_false(cell, true_false, value, field)
         return
-    if empty_text.strip() and _is_empty(value):
+    if empty_text.strip() and not cell_said(value):
         _write_text(cell, empty_text, f"The text of {field} when empty", "the Export's settings")
         return
     if value is None:

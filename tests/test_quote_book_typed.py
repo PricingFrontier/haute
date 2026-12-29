@@ -43,6 +43,9 @@ from tests.test_quote_store_compare import exported
 LIMIT, COVER = column("limit", "float"), column("cover", "bool")
 ITEM, WORTH, HIRED = column("item"), column("worth", "float"), column("hired", "bool")
 CREWED, SPARE = column("crewed", "bool"), column("spare", "bool")
+NOTE, REMARK = column("note"), column("remark")
+#: What the pipeline writes in each where it is an output of a line: text that says nothing.
+WRITTEN = {"note": "", "remark": "  "}
 #: A field shown while the policy's cover is ticked, and one while it and another box are.
 COVERED = {"table": "policy", "column": "cover", "op": "ticked"}
 BOTH = {"match": "all", "conditions": [COVERED, {**COVERED, "column": "crewed"}]}
@@ -86,7 +89,7 @@ def _form(
 def priced_apart(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every row priced for being there, and every value on it, a box that holds nothing, one
     unticked and one ticked each at its own: all as the pipeline is given them, and dearer by what
-    the policy's limit is."""
+    the policy's limit is. An output of :data:`WRITTEN` is what that says on every line."""
 
     def rated(request: Mapping[str, Any]) -> dict[str, Any]:
         tables = [t for t in pipeline_tables(made_in.FORM) if t.name != "transaction_details"]
@@ -106,7 +109,15 @@ def priced_apart(monkeypatch: pytest.MonkeyPatch) -> None:
                     elif name not in ("quote_reference", "quote_option", "line", "peril"):
                         premium += value * 3 if isinstance(value, float) else 7.0
         amounts = {"full_term_premium": round(premium * (1 + limit / 100), 2), "fee": 0.0}
-        return {"transaction_details": amounts}
+        answer: dict[str, Any] = {"transaction_details": amounts}
+        for table in made_in.FORM.data_schema.tables:
+            written = {
+                each.name: WRITTEN[each.name] for each in table.outputs if each.name in WRITTEN
+            }
+            if written and table.index is not None:
+                key = table.index.name
+                answer[table.name] = [{key: row[key], **written} for row in request[table.name]]
+        return answer
 
     monkeypatch.setattr(made_in, "rated", rated)
 
@@ -490,6 +501,19 @@ LEFT_NOTHING: dict[str, tuple[FormSpec, list[dict[str, Any]], FormSpec, str]] = 
         _form([LIMIT], [ITEM, WORTH]),
         [{"item": "Winch"}, {"worth": "9"}, {"item": "Pump"}],
         _form([LIMIT], [ITEM], priced=[WORTH]),
+        "gear row 2",
+    ),
+    # What the pipeline wrote there is text no sheet sends, which says nothing on one.
+    "and an output with an empty text in it an input": (
+        _form([LIMIT], [ITEM, WORTH], priced=[NOTE]),
+        [{"item": "Winch"}, {"worth": "9"}, {"item": "Pump"}],
+        _form([LIMIT], [ITEM, NOTE], priced=[WORTH]),
+        "gear row 2",
+    ),
+    "and one with spaces alone in it": (
+        _form([LIMIT], [ITEM, WORTH], priced=[REMARK]),
+        [{"item": "Winch"}, {"worth": "9"}, {"item": "Pump"}],
+        _form([LIMIT], [ITEM, REMARK], priced=[WORTH]),
         "gear row 2",
     ),
 }

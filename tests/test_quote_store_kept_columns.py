@@ -357,6 +357,16 @@ def test_a_row_moved_to_its_values_place_takes_its_kept_value_with_it(store: Tar
     assert [row["reg"] for row in written_out] == ["REG3", "REG1", "REG2"]
 
 
+def test_an_export_writes_no_line_left_with_text_that_says_nothing_alone() -> None:
+    """As a pipeline leaves one in an output that a release has made an input."""
+    line = {"name": "line", "type": "int", "index": "numbered"}
+    note = {"name": "note", "type": "str"}
+    form = tables_form([{"name": "gear", "rows": "many", "inputs": [line, note]}])
+    gear = [{"line": at, "note": said} for at, said in enumerate(("Aft", "", "  "), 1)]
+
+    assert stored_inputs(form, {"gear": gear})["gear"] == gear[:1]
+
+
 def test_an_mtas_rows_keep_their_kept_values_beside_a_row_it_has_none_of(store: Target) -> None:
     """The sheets give it a row for REG2, a value allowed since, above the row for REG3."""
     keyed = _by_reg(FORM, ["REG1", "REG3"])

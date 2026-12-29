@@ -4211,6 +4211,10 @@ Out of scope:
     unticked, and so is each box of a row the MTA adds, or of a one-row table the policy holds
     nothing in, once something is typed there.
   - Everything else is as the policy holds it, whatever the form shows, hides or has lost since.
+  - Text with nothing in it, or spaces alone, says nothing, by one rule for the sheets, the store and
+    each version of the policy. No sheet sends any, but a pipeline can write it in an output, and a
+    release can make that output an input. Taken for something on the policy and for nothing on the
+    sheets, it would be charged for as taken off.
   - A row left blank for a value the policy has no row of is no row of the MTA. Once anything is
     typed in it, a box ticked among them, it is a row the MTA adds.
   - A line of the sheets is the row of the policy its index names. In a Numbered table, where
@@ -4224,9 +4228,9 @@ Out of scope:
   - A row a release leaves nothing of is on neither side of what the MTA charges. A Numbered table's
     row is told from a blank line by what is typed in it. Where all of that was its index, before that
     was numbered, or a field made an output or taken off the form since, the sheets show a blank line,
-    which nothing prices. That is the release's doing and no part of the change, so the MTA is made and
-    charged as one of a policy sold with that line left blank, and says nothing of it (decided
-    2026-12-29). The quote that holds the row names it as it opens, but for one that held only a field
+    which nothing prices, whatever text that says nothing the pipeline left on it. That is the
+    release's doing and no part of the change, so the MTA is made and charged as one of a policy sold
+    with that line left blank, and says nothing of it (decided 2026-12-29). The quote that holds the row names it as it opens, but for one that held only a field
     since taken off the form, which a save keeps for the value the store still has. A row left with
     only an unticked box is a blank line of a quote's sheets too, which say nothing of the box, so the
     quote names it, and a save or a renewal leaves it out; an MTA's sheets say of each box that it is

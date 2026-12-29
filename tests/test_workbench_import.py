@@ -178,9 +178,12 @@ def test_a_query_runs_on_its_named_connection_its_parameter_bound_to_its_field(
     ]
 
 
-def test_a_parameter_holding_nothing_is_refused_naming_the_field_to_fill(tmp_path: Path) -> None:
+@pytest.mark.parametrize("held", [{}, {"reference": None}, {"reference": ""}, {"reference": "  "}])
+def test_a_parameter_holding_nothing_is_refused_naming_the_field_to_fill(
+    held: dict[str, Any],
+) -> None:
     with pytest.raises(ImportRefusedError, match='Fill Reference first: Import "Layers" reads it'):
-        run_import(_form(SQL), "w_in", {}, source=_no_source)
+        run_import(_form(SQL), "w_in", {"policy": held}, source=_no_source)
 
 
 def test_more_rows_than_a_quotes_table_holds_are_refused(
@@ -837,7 +840,7 @@ def test_a_workbook_is_read_as_wide_as_its_header_to_its_first_row_empty_across_
         {"A2": 1, "XFD2": "x"},
         {"B3": "a note"},
         {"A4": 3},
-        {"XFD5": "past the table"},
+        {"A5": "  ", "XFD5": "past the table"},
         {"A6": 9},
     )
     seen: list[int] = []

@@ -41,7 +41,7 @@ from haute._workbench_form import (
     managed_details,
     with_own_tables,
 )
-from haute._workbench_tables import sheet_cell
+from haute._workbench_tables import cell_said, sheet_cell
 from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
 
 #: The most rows an Import fills a table with.
@@ -510,7 +510,7 @@ def _parameters(
             )
         row = request.get(table.name)
         value = row.get(column.name) if isinstance(row, Mapping) else None
-        if value is None or value == "":
+        if not cell_said(value):
             raise ImportRefusedError(
                 f'Fill {column.label or column.name} first: Import "{label}" reads it.'
             )
@@ -658,7 +658,7 @@ def _excel_rows(read: ExcelImport, data: bytes, keep: Keep) -> tuple[list[str], 
         def body() -> Iterator[list[Any]]:
             for row in rows:
                 # A row empty across the header's columns ends the table.
-                if all(value is None or str(value).strip() == "" for value in row):
+                if not any(cell_said(value) for value in row):
                     return
                 yield _taken(row, places)
 
