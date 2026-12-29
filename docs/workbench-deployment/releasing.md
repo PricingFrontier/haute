@@ -30,6 +30,8 @@ Once staging is rolled out, the same run compares it with production on quotes y
 - each quote whose prices moved, with production's value, staging's and the change. A many-row table's rows are matched by the table's index in each release, even when the index has been renamed. If the index is of another kind (**Numbered**, **Typed** or **A row for each value**) or another type in the new release, the rows can't be matched, and the report lists the quote among those that no longer compare;
 - the quotes that no longer compare, those the new release refuses, and those production couldn't price.
 
+Staging prices each quote as it would open it from production's database, so the report shows what production would charge after the release. If you make a table's index **Numbered** in the release, for example, each row goes on the line its old value says, and a row whose value isn't a number goes after them.
+
 When the pipeline fails on a quote, the app tells the underwriter that it failed and gives an incident id, never the error itself, which can name files and settings. The report names that incident and the app whose log holds what failed, so you can find it there.
 
 **What fails the run.**

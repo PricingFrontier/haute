@@ -30,7 +30,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import (
     BaseModel,
@@ -1984,6 +1984,42 @@ def raw_reference(tables: list[Any]) -> str:
             return name
         return DEFAULT_REFERENCE
     return DEFAULT_REFERENCE
+
+
+class RawIndex(NamedTuple):
+    """A table's index as a form's document, as data, has it: the column's name, how it gets its
+    values (an :data:`IndexKind`) and its type."""
+
+    name: str
+    kind: str
+    type: str
+
+
+def raw_index(table: Mapping[str, Any]) -> RawIndex | None:
+    """The index of a form's *table*, as data, None for one without. An index of an earlier form, a
+    flag, numbered its rows."""
+    columns = [
+        column
+        for side in ("inputs", "outputs")
+        for column in table.get(side) or []
+        if isinstance(column, Mapping)
+    ]
+    index = next((column for column in columns if column.get("index")), None)
+    if index is None:
+        return None
+    kind = index["index"]
+    return RawIndex(
+        str(index.get("name")),
+        kind if isinstance(kind, str) else "numbered",
+        str(index.get("type", "str")),
+    )
+
+
+def raw_tables(form: Mapping[str, Any]) -> list[Any]:
+    """The tables of a *form*'s document, as data: none for one that holds none."""
+    schema = form.get("schema")
+    tables = schema.get("tables") if isinstance(schema, Mapping) else None
+    return tables if isinstance(tables, list) else []
 
 
 def quote_details_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:

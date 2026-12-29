@@ -5,6 +5,7 @@ two real apps serving releases of different forms."""
 from __future__ import annotations
 
 import json
+import sqlite3
 import urllib.parse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -1182,6 +1183,126 @@ def test_a_change_moves_nothing_on_a_release_that_only_names_its_reference_other
     assert report.verdict == "compared", report.why
     found = {quote.label: (quote.outcome, quote.reason, quote.moves) for quote in report.quotes}
     assert found == {f"Q-000001/{option}": ("unchanged", None, ()) for option in (1, 2, 3, 4)}
+
+
+#: The index of the policy's gear on production and on staging, each its name, how it gets its
+#: values and its type.
+INDEXES = {
+    "typed to numbered": (("line", "typed", "int"), ("line", "numbered", "int")),
+    "typed text to numbered": (("line", "typed", "str"), ("line", "numbered", "str")),
+    "values to typed": (("line", "values", "str"), ("line", "typed", "str")),
+    "numbered to typed": (("line", "numbered", "int"), ("line", "typed", "int")),
+    "numbered to values": (("line", "numbered", "str"), ("line", "values", "str")),
+    "numbered, renamed": (("line", "numbered", "int"), ("item_no", "numbered", "int")),
+    "typed, renamed": (("line", "typed", "str"), ("item_no", "typed", "str")),
+    "values, renamed": (("line", "values", "str"), ("item_no", "values", "str")),
+    "typed to numbered, renamed": (("line", "typed", "int"), ("item_no", "numbered", "int")),
+}
+
+
+@pytest.mark.parametrize(("was", "now"), INDEXES.values(), ids=INDEXES)
+def test_staging_prices_a_quote_as_its_form_opens_it_whatever_becomes_of_an_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    was: tuple[str, str, str],
+    now: tuple[str, str, str],
+) -> None:
+    """A pipeline can price a row by what it is known by, so the report says what staging would
+    charge once production's store is its own, an MTA that changed none of it charging nothing."""
+    from tests._workbench_impact_apps import SIGNED_IN, STAGING, TwoApps, client_of
+
+    answered: list[dict[str, Any]] = []
+    with TwoApps(tmp_path, monkeypatch, production=_geared(*was), staging=_geared(*now)) as apps:
+        rows = [{}, {"worth": "10"}, {}, {"worth": "100"}, {"worth": "7"}]
+        if was[1] != "numbered":
+            named = ["2", "4", "5" if was[2] == "int" else "Leeds"]
+            rows = [{"line": name, **row} for name, row in zip(named, filter(None, rows))]
+        apps.final_quote("Q-1", vehicles="3", note="", bound=True, gear=rows)
+        apps.actioned_change("Q-1", 1, "2027-06-01")
+        apps.actioned_change("Q-1", 2, "2027-02-01")
+        apps.cancelled("Q-1", 3)
+
+        def send(url: str, headers: Any, body: bytes) -> HttpAnswer:
+            answer = apps.send(url, headers, body)
+            if STAGING in url:
+                answered.append(json.loads(answer.body))
+            return answer
+
+        report = impact(
+            apps.prod_host,
+            apps.staging_host,
+            sample=10,
+            say=lambda _: None,
+            get=apps.get,
+            send=send,
+        )
+    # Production's store, its key renamed as the script a schema's change comes with does.
+    with sqlite3.connect(tmp_path / "prod.sqlite") as store:
+        if was[0] != now[0]:
+            store.execute(f"ALTER TABLE gear RENAME COLUMN {was[0]} TO {now[0]}")
+    reopened = []
+    with client_of(tmp_path / "staging", tmp_path / "prod.sqlite") as app:
+        release = app.get("/api/app/release", headers=SIGNED_IN).json()
+        for quote in report.quotes:
+            opened = app.get(f"/api/app/quotes/Q-1/{quote.option}", headers=SIGNED_IN).json()
+            body = {"form_revision": release["form_revision"], "release": release["id"]}
+            if quote.option > 1:
+                body["entry"] = {"reference": "Q-1", "option": quote.option}
+            body["values"] = opened["values"]
+            reopened.append(app.post("/api/app/price", json=body, headers=SIGNED_IN).json())
+
+    assert [quote.option for quote in report.quotes] == [4, 3, 2, 1]
+    refund, *charged = [answer["charge"]["premium"]["charged"] for answer in answered]
+    assert [refund, *charged] == [answer["charge"]["premium"]["charged"] for answer in reopened]
+    assert charged[:2] == [0.0, 0.0]
+    assert refund < 0
+    assert [answer["tables"] for answer in answered] == [answer["tables"] for answer in reopened]
+
+
+def _geared(name: str, kind: str, type_: str) -> Any:
+    """A release whose policy holds gear under an index *name* of a *kind* and *type_*, priced by
+    each row's worth and what it is known by, 40 for a name that is no number."""
+    from tests._workbench_impact_apps import PROD_CODE, Release, column, form_of
+
+    index: dict[str, Any] = {**column(name, type_), "index": kind}
+    if kind == "values":
+        source = {"file": "lines.csv", "column": "line"}
+        index |= {"options": ["Leeds", "5", "4", "2"], "options_source": source}
+    policy = [column("state"), column("exposure", "float"), column("vehicles"), column("note")]
+    gear = {"name": "gear", "rows": "many", "inputs": [index, column("worth", "float")]}
+    known = f"pl.col('{name}').cast(pl.String).cast(pl.Float64, strict=False).fill_null(40.0)"
+    amounts = (
+        f"df = gear_input.select(full_term_premium=({known} * "
+        "pl.col('worth').fill_null(0.0)).sum(), fee=pl.lit(0.0))"
+    )
+    return Release(form_of(policy, [column("premium", "float")], gear), PROD_CODE, amounts)
+
+
+def test_a_quote_staging_could_not_open_for_its_rows_is_refused_saying_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests._workbench_impact_apps import TwoApps
+
+    production, staging = _geared("line", "typed", "int"), _geared("line", "numbered", "int")
+    with TwoApps(tmp_path, monkeypatch, production=production, staging=staging) as apps:
+        gear = [{"line": "1", "worth": "10"}, {"line": "10003", "worth": "100"}]
+        apps.final_quote("Q-1", vehicles="3", note="", gear=gear)
+
+        report = impact(
+            apps.prod_host,
+            apps.staging_host,
+            sample=10,
+            say=lambda _: None,
+            get=apps.get,
+            send=apps.send,
+        )
+
+    [quote] = report.quotes
+    assert (quote.outcome, quote.reason) == (
+        "refused",
+        "gear.line would create 10,001 empty rows in its numbered grid (limit 10,000)",
+    )
+    assert report.passed
 
 
 def test_saved_quotes_priced_on_two_real_apps_of_different_forms(

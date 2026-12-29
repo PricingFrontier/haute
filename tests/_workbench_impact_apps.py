@@ -106,7 +106,7 @@ def _node(nid: str, node_type: NodeType, config: dict[str, Any]) -> GraphNode:
 
 def _graph(spec: dict[str, Any], code: str, amounts: str) -> PipelineGraph:
     """*spec*'s policy priced by *code*, and what it charges by *amounts*, which takes what the
-    entry is where it reads it."""
+    entry is, and any other of the tables, where it reads it."""
     form = FormSpec.model_validate(spec)
     graph = PipelineGraph(
         nodes=[
@@ -135,8 +135,9 @@ def _graph(spec: dict[str, Any], code: str, amounts: str) -> PipelineGraph:
             ),
         ],
     )
-    entry = [port for port in ("transaction_details_input",) if port in amounts]
-    return with_amounts(graph, "request", "policy_details_input", *entry, code=amounts)
+    ports = [table.port for table in pipeline_tables(form) if table.name != "policy_details"]
+    read = [port for port in ports if port in amounts]
+    return with_amounts(graph, "request", "policy_details_input", *read, code=amounts)
 
 
 def written_release(
@@ -265,14 +266,23 @@ class TwoApps:
         answered: dict[str, Any] = answer.json()
         return answered
 
-    def final_quote(self, reference: str, *, vehicles: str, note: str, bound: bool = False) -> None:
+    def final_quote(
+        self,
+        reference: str,
+        *,
+        vehicles: str,
+        note: str,
+        bound: bool = False,
+        **others: list[dict[str, str]],
+    ) -> None:
         """A quote saved priced on production and marked final, and *bound* when asked, as an
-        underwriter makes one."""
+        underwriter makes one, its *others* the rows of the form's other tables."""
         values = {
             "policy_details": [
                 {"state": "NY", "exposure": "1000", "vehicles": vehicles, "note": note}
             ],
             "quote_details": [{**DETAILS, "expiry_date": "2027-10-31"}],
+            **others,
         }
         made = self._saved(reference, values, 500.0, {"reference": reference})
         address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}/1"
@@ -315,7 +325,8 @@ class TwoApps:
         exposure: str = "1600",
     ) -> None:
         """An MTA of the version *reference*/*option* of a policy that makes its exposure
-        *exposure* from the day it is *effective*, saved priced on production and actioned."""
+        *exposure*, and nothing else, from the day it is *effective*, saved priced on production
+        and actioned."""
         entry = {"effective_date": effective, "rates_basis": "Inception"}
         self._actioned(reference, option, "mta", entry, float(exposure) / 2, exposure=exposure)
 
@@ -347,7 +358,7 @@ class TwoApps:
         address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}"
         opened = self.prod.get(f"{address}/{option}", headers=SIGNED_IN).json()
         values = {
-            "quote_details": opened["values"]["quote_details"],
+            **opened["values"],
             "transaction_details": [entry],
             "policy_details": [{**opened["values"]["policy_details"][0], **changed}],
         }

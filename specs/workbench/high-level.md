@@ -468,8 +468,17 @@ Out of scope:
   for the three stages with `final` last: production may run a Haute from before Bind, whose
   list takes one stage and reads the last named. Each quote is opened on production for its
   values, by table and column name as production's form reads them, and those values are sent
-  unchanged to production's price route and then staging's, one request at a time, each with
-  that app's own release and form revision. Staging's store holds none of production's
+  to production's price route as they are and then to staging's, one request at a time, each with
+  that app's own release and form revision. Staging is sent them as its own form would open the quote
+  from production's store once it is released there, so the report says what production would then
+  charge. A store hands a form each row of a many-row table under what the row was kept by, whatever
+  the table's index is now called and however it gets its values: so where the two forms name an
+  index differently, its values go under staging's name; where staging has made it Numbered, each row
+  goes on the line its value says, one with no number after them all; and where staging has made a
+  Numbered one Typed or a row for each value, each goes under its line's number. Sent as production's
+  sheets have them, a row would be another row of the quote on staging, or none, and an MTA would be
+  charged for the difference. One whose rows are further apart than a numbered sheet takes, which
+  staging's app would not open, is named as refused, saying so. Staging's store holds none of production's
   quotes, so the version an MTA or a cancellation changes is read from production too
   (`GET /api/app/quotes/{reference}/{option}/previous`) and sent beside the values to both
   (`previous`), its whole numbers exact however large. What the change charges is compared too
@@ -736,8 +745,8 @@ Out of scope:
   keyed reference say it in place of "reference"; a quote's address, the routes and their
   `reference` field are unchanged. `haute app impact` prices production's values on both
   releases, each app building its request by its own form: where the two forms name the
-  reference differently, the values sent to staging hold it under staging's name, and so does
-  every version of the policy sent beside them, its value
+  reference differently, or a many-row table's index, the values sent to staging hold it under
+  staging's name, and so does every version of the policy sent beside them, its value
   and the option unchanged, and the comparison, like a test quote's, leaves each form's
   identity out by that form's own name, so a release that only renames the reference
   prices every sampled quote on both and reports none moved.

@@ -40,7 +40,7 @@ from haute._workbench_form import (
     managed_details,
     with_own_tables,
 )
-from haute._workbench_impact import _named_for
+from haute._workbench_impact import _Opening
 from haute._workbench_input import WorkbenchInputError, null_quote, read_quote, with_stand_in
 from haute._workbench_output import WorkbenchOutputTables, with_quote_identity
 from haute._workbench_tables import (
@@ -480,23 +480,17 @@ def test_two_releases_naming_the_reference_differently_share_every_field() -> No
     }
 
 
-class _Side:
-    def __init__(self, reference: str) -> None:
-        self.form = _released(reference)
-
-
 def test_impact_sends_the_reference_under_the_candidates_name() -> None:
-    values = {
-        QUOTE_DETAILS_NAME: [{DEFAULT_REFERENCE: "P-1", QUOTE_OPTION: "1", "insured": "Acme"}],
-        "policy": [{"region": "north"}],
-    }
+    # A field of production's own has the name the reference takes on staging.
+    details = {DEFAULT_REFERENCE: "P-1", QUOTE_OPTION: "1", REFERENCE: "X", "insured": "Acme"}
+    values = {QUOTE_DETAILS_NAME: [details], "policy": [{"region": "north"}]}
 
-    sent = _named_for(values, _Side(DEFAULT_REFERENCE), _Side(REFERENCE))  # type: ignore[arg-type]
+    sent = _Opening.between(_released(DEFAULT_REFERENCE), _released(REFERENCE)).sheets(values)
 
     assert sent[QUOTE_DETAILS_NAME] == [{REFERENCE: "P-1", QUOTE_OPTION: "1", "insured": "Acme"}]
     assert sent["policy"] == [{"region": "north"}]
     # The same name on both sides: the values as they were.
-    assert _named_for(values, _Side(REFERENCE), _Side(REFERENCE)) is values  # type: ignore[arg-type]
+    assert _Opening.between(_released(REFERENCE), _released(REFERENCE)).sheets(values) == values
 
 
 def test_a_release_that_only_renames_the_reference_moves_no_price_in_impact() -> None:
