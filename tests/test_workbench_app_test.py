@@ -4,6 +4,7 @@ and takes each test quote through the app's own routes."""
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 from sqlalchemy.engine import make_url
 
+from haute import _workbench_app_test
 from haute._project_context import current_project
 from haute._quote_store import StoreLocation, store_url
 from haute._workbench_app import build_release, read_release
@@ -22,6 +24,7 @@ from haute._workbench_app_test import (
     SERVER_READY_SECONDS,
     AppTestError,
     _reached,
+    _shown_charge,
     run_app_test,
     server_store,
     sqlite_store,
@@ -32,7 +35,7 @@ from haute._workbench_rollout import Clock
 from haute._workbench_tables import input_tables, quote_request
 from tests._project import use_project
 from tests._store_servers import Target, configured, server_sign_in
-from tests._workbench_helpers import form_files, with_amounts, write_files
+from tests._workbench_helpers import form_files, form_table, with_amounts, write_files
 from tests.test_workbench_app import PROJECT_TABLES, PROJECT_VALUES, SETTINGS, STORE_DECLARED
 from tests.test_workbench_routes import form, section
 
@@ -75,13 +78,15 @@ def _export(cells: list[dict[str, str]]) -> dict[str, Any]:
     }
 
 
-def _sheets(project: Path, *widgets: dict[str, Any]) -> FormSpec:
-    """The project's form folder holding PROJECT_TABLES and *widgets* on its one sheet."""
+def _sheets(
+    project: Path, *widgets: dict[str, Any], tables: list[dict[str, Any]] = PROJECT_TABLES
+) -> FormSpec:
+    """The project's form folder holding *tables* and *widgets* on its one sheet."""
     spec = FormSpec.model_validate(
         {
             **form(),
             "name": "motor",
-            "schema": {"tables": PROJECT_TABLES},
+            "schema": {"tables": tables},
             "pages": [
                 {"id": "p", "title": "Sheet 1", "width": 1280, "sections": [section("s", *widgets)]}
             ],
@@ -163,6 +168,42 @@ def test_a_test_quote_that_changes_a_policy_is_priced_on_the_version_it_holds(
     ]
 
 
+def test_a_test_quote_kept_by_names_runs_on_its_lines_once_they_are_numbered(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As a quote the app keeps does: the names are left off, which is said and fails nothing."""
+    line = {"name": "row_number", "type": "str", "index": "numbered"}
+    items = form_table("items", line, ("item_id", "str"), ("value", "float"), many=True, index=None)
+    spec = _sheets(
+        project, tables=[each if each["name"] != "items" else items for each in PROJECT_TABLES]
+    )
+    fleet, change = _request(spec), _changing(spec)
+    for request in (fleet, change, change["haute_previous"]["inputs"]):
+        rows = [{"row_number": "Ferry", "value": 10.0}, {"row_number": "Tug", "value": 30.0}]
+        request["items"] = rows
+    change["haute_previous"]["inputs"]["policy"] = change["policy"]
+    charged: list[Any] = []
+    sent = _workbench_app_test.post
+
+    def heard(address: str, *asked: Any, **how: Any) -> Any:
+        answer = sent(address, *asked, **how)
+        if address.endswith("/api/app/price") and answer.status == 200:
+            charged.append(_shown_charge(json.loads(answer.body)["charge"])["premium_charged"])
+        return answer
+
+    monkeypatch.setattr(_workbench_app_test, "post", heard)
+
+    report = _run(project, spec, [("Mid-term", change), ("Fleet", fleet)])
+
+    assert report.failed == []
+    names = "items[1].row_number, items[2].row_number left off, as those rows go by their line"
+    assert report.notes == [f"Mid-term: {names}", f"Fleet: {names}"]
+    assert "Mid-term: priced on the version it changes" in report.passed
+    assert "Fleet: marked final" in report.passed
+    # Nothing was typed on the change, so it charges nothing.
+    assert charged[0] == 0.0
+
+
 def test_an_export_that_cannot_be_written_fails_the_run_naming_it(project: Path) -> None:
     # A cell of a many-row table, which holds a value per row: a problem of the Export's.
     spec = _sheets(project, _export([_cell("items", "value", "B1")]))
@@ -208,8 +249,6 @@ def test_a_store_whose_tables_do_not_fit_fails_the_run(project: Path, tmp_path: 
 def test_haute_app_test_takes_the_projects_test_quotes_through_the_built_app(
     project: Path,
 ) -> None:
-    import json
-
     from click.testing import CliRunner
 
     from haute.cli import cli

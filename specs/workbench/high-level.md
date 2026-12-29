@@ -310,7 +310,8 @@ Out of scope:
   exported by each Export to an Excel workbook of cells the form holds, the answer a
   workbook. Each step is printed; one that fails, a quote that cannot be put on the sheets
   among them, fails the command after them all, and a quote that cannot be marked final
-  is said and left unexported. An MTA's or a cancellation's test quote is priced and charged from
+  is said and left unexported. A row kept by a name before its table's index was numbered goes on
+  its line, as that of a quote the app keeps does: the name left off is said and fails nothing. An MTA's or a cancellation's test quote is priced and charged from
   the version it holds under `haute_previous`, and nothing of
   it is saved: the app makes one only from a policy it keeps. A project with no test quotes opens its store and saves
   nothing. Nothing of a hosted environment is reached.

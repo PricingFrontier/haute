@@ -137,4 +137,6 @@ Before any app is rolled out, every pull request and every merge tests the packa
 - **A new quote or a renewal** is made in the app, priced, saved, reopened and marked final. If your sheets have an Export to Excel whose layout is **Cells**, it is then exported with each of them.
 - **An MTA or a cancellation** is priced and charged. It isn't saved or exported, as there is no policy in the store for it to change.
 
-If a step fails, the check fails. The one exception is a test quote that can't be marked final because it isn't complete, or fails one of your checks: the report says what it lacks, and nothing is exported for it. If a complete test quote gets that note, underwriters won't be able to mark theirs final either, so put it right before you release. You can run it yourself after `haute app build`; it changes no environment's database.
+If a step fails, the check fails. The one exception is a test quote that can't be marked final because it isn't complete, or fails one of your checks: the report says what it lacks, and nothing is exported for it. If a complete test quote gets that note, underwriters won't be able to mark theirs final either, so put it right before you release.
+
+A test quote that holds a field you have since renamed or removed fails as well. Open it in [Preview](../building-the-workbench/preview.md#test-quotes), fill in what it lacks, and press **Replace**. You can run the test yourself after `haute app build`; it changes no environment's database.

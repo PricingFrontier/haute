@@ -815,6 +815,7 @@ def _refused_out_of_date(book: QuoteBook, quote: Any, why: str) -> None:
         lambda: save_change(book, stands),
         lambda: action(book, stands),
         lambda: book.previous(quote.reference, quote.option),
+        lambda: book.held(quote.reference, quote.option),
         lambda: book.read_to_export(quote.reference, quote.option, release=RELEASE),
         lambda: book.record_export(
             quote.reference, quote.option, version=stands.version, actor=ANA, release=RELEASE

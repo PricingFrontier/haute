@@ -251,9 +251,9 @@ def opened_by(form: FormSpec, held: HeldQuote) -> tuple[Values, dict[str, Any] |
     script = _Script(form, held)
 
     def version(given: Mapping[str, Any]) -> dict[str, Any]:
-        return {**given, "inputs": version_inputs(form, script.rows(given["inputs"]))}
+        return {**given, "inputs": version_inputs(form, script.leaves(given["inputs"]))}
 
-    values, _ = opened(form, script.rows(held.rows))
+    values, _ = opened(form, script.leaves(held.rows))
     if held.previous is None:
         return values, None
     versions = [version(each) for each in held.previous.get("versions", ())]
@@ -334,9 +334,9 @@ class _Script:
         by = self._rekeyed.get(table.name, {})
         return replace(table, primary_key=tuple(by.get(name, name) for name in table.primary_key))
 
-    def rows(self, tables: Mapping[str, Rows]) -> dict[str, Rows]:
-        """The rows of the form's tables of all a quote or a version of its policy holds, *tables*
-        by name."""
+    def leaves(self, tables: Mapping[str, Rows]) -> dict[str, Rows]:
+        """The rows it leaves in the form's tables of all a quote or a version of its policy holds,
+        *tables* by name."""
         return {
             table.name: self._rows(table, tables.get(table.name, []))
             for table in self._form.data_schema.tables

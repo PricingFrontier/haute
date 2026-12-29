@@ -539,7 +539,7 @@ def _row_values(
             not_opened.append(f"{where}.{name}")
             continue
         if column.index == "numbered":
-            # Where the row is (:func:`_in_places`); a typed index or an index of values is a value.
+            # Where the row is (:func:`_lines`); a typed index or an index of values is a value.
             continue
         if value is not None and not _fits(column, value):
             not_opened.append(f"{where}.{name}")
@@ -550,35 +550,43 @@ def _row_values(
     return cells
 
 
-def _in_places(
-    table: SchemaTable,
-    index: SchemaColumn,
-    rows: Sequence[Any],
-    cells: list[dict[str, str | bool]],
-    not_opened: list[str],
-) -> list[dict[str, str | bool]]:
-    """*cells*, what the sheets hold of each of *rows*, a numbered *table*'s, at the numbers the
-    request gave them, the rows it left empty among them, as the pipeline may read a row's number.
-    One with a number no sheet gives it is named in *not_opened*, and so is the index where the
-    numbers are too far apart to be a sheet's, which then has the rows in the order held."""
+def _lines(
+    table: SchemaTable, index: SchemaColumn, rows: Sequence[Any]
+) -> tuple[list[int | None], list[str]]:
+    """Which of *rows*, a request's, each line of a numbered *table*'s sheet has, at the numbers
+    the request gave them, None for one it left empty, as the pipeline may read a row's number; and
+    the index of each with a number no sheet gives it, named, or the index alone where the numbers
+    are too far apart to be a sheet's, which then has the rows in the order held."""
     held = [row.get(index.name) if isinstance(row, Mapping) else None for row in rows]
     try:
-        places = numbered_places(table, index, held)
+        lines = numbered_places(table, index, held)
     except RowGapsError:
-        not_opened.append(f"{table.name}.{index.name}")
-        return cells
-    not_opened.extend(
+        return [*range(len(rows))], [f"{table.name}.{index.name}"]
+    anew = [
         f"{table.name}[{place + 1}].{index.name}"
-        for number, place in enumerate(places, 1)
+        for number, place in enumerate(lines, 1)
         if place is not None and held[place] not in (None, numbered_value(index, number))
-    )
-    return [{} if place is None else cells[place] for place in places]
+    ]
+    return lines, anew
+
+
+def numbered_anew(form: FormSpec, request: Mapping[str, Any]) -> list[str]:
+    """The index of each row of *request* that *form*'s sheets number otherwise than it is kept,
+    named: one kept by a name, before its index was numbered, goes on a line as that of a quote the
+    app keeps does, with all else it holds."""
+    return [
+        name
+        for table in form.data_schema.tables
+        if table.has_inputs and table.index is not None and table.index.index == "numbered"
+        if isinstance(rows := request.get(table.name), list)
+        for name in _lines(table, table.index, rows)[1]
+    ]
 
 
 def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSample, list[str]]:
     """*request* put back on *form*'s sheets: each input table's rows by table and column
     name as the sheets hold values, the version it changes as it is held, and each value it
-    cannot place, named."""
+    cannot place, named, but for what a row now numbered was kept by (:func:`numbered_anew`)."""
     tables = {table.name: table for table in form.data_schema.tables if table.has_inputs}
     values: dict[str, list[dict[str, str | bool]]] = {}
     not_opened: list[str] = []
@@ -609,7 +617,8 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
             if read is not None:
                 cells.append(read)
         if table.index is not None and table.index.index == "numbered":
-            cells = _in_places(table, table.index, rows, cells, not_opened)
+            lines, _ = _lines(table, table.index, rows)
+            cells = [{} if place is None else cells[place] for place in lines]
         values[table.name] = [dict(row) for row in preset_rows(table, cells, cancelled)]
     return HeldSample(values=values, previous=previous), not_opened
 

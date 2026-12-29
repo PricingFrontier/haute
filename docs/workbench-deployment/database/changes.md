@@ -57,7 +57,7 @@ A **Typed** index, or one that gives **A row for each value**, holds a value on 
 
     You copy them again in step 3, for the quotes saved in between. Copying them now as well lets the [impact report](../releasing.md#the-impact-report) price production's quotes with their names.
 
-2. Make the index **Numbered** and rename it, to **vessel_no** for example. Leave its type as it is, because it still holds the names of the quotes already saved. Export the script again, which now renames the index, and keep the file. Then commit, push and merge as usual.
+2. Make the index **Numbered** and rename it, to **vessel_no** for example. Leave its type as it is, because it still holds the names of the quotes already saved. Export the script again, which now renames the index, and keep the file. Open each test quote that has rows in the table in [Preview](../../building-the-workbench/preview.md#test-quotes), type its names in the new field and press **Replace**, as [the packaged app test](../releasing.md#the-packaged-app-test) fails on one that still has the old index. Then commit, push and merge as usual.
 3. Once the release is out in an environment, its quotes close, and the rollout's run fails naming the difference, with the release left running ([Rolling out](../releasing.md#rolling-out)). On that environment's database, run the `UPDATE` from step 1 again, then the script from step 2 straight away. The app opens its quotes within ten seconds, each row with its name. Then run the failed stage again.
 
 On the sheets, a row whose index held a number goes on that line, and the others go below those, in the order of their names.

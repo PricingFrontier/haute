@@ -524,7 +524,8 @@ def _key_step(
         quotes=found.quotes if found.quotes is not None and found.quotes >= 0 else None,
     )
     if held is not None:
-        if held.name != name or never_converts(held.kind, index["type"]):
+        kept = FORM_TYPES.get(held.kind, held.kind)
+        if held.name != name or never_converts(kept, index["type"]):
             return None
         return step if held.quotes == 0 or not numbered else None
     differs = {

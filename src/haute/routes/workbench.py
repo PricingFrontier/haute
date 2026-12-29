@@ -73,6 +73,7 @@ from haute._workbench_test_quotes import (
     check_name,
     check_test_quote,
     effective_request,
+    numbered_anew,
     opened_values,
     price_request,
     read_test_quote,
@@ -854,7 +855,9 @@ async def open_test_quote(
             path = _named_file(config, _test_quote_folder(config), file)
             _, quote = _held(path)
         assert quote.input is not None
-        sample, not_opened = opened_values(with_own_tables(body.form), quote.input)
+        form = with_own_tables(body.form)
+        sample, not_opened = opened_values(form, quote.input)
+        not_opened += numbered_anew(form, quote.input)
         return WorkbenchTestQuoteOpenResponse(sample=sample, not_opened=not_opened)
 
     try:

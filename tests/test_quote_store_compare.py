@@ -1188,12 +1188,19 @@ def test_a_numbered_index_whose_column_holds_values_moves_no_key(target: Target)
     assert not answered_by(comparison, additions)
 
 
-def test_a_day_is_made_no_index_of_whole_numbers(target: Target) -> None:
+@pytest.mark.parametrize("held_as", ["date", "moment"])
+def test_a_day_is_made_no_index_of_whole_numbers(target: Target, held_as: str) -> None:
     def held(index: str, *others: dict[str, Any]) -> FormSpec:
         keyed = {**column(index, "int"), "index": "typed"}
         return form(table("vehicles", keyed, *others, rows="many"))
 
     made_from_sql(target, held("row_number", column("bought", "date")))
+    if held_as == "moment":
+        # As the database's owners can have it.
+        moment = "DATETIME2" if target.backend == "sqlserver" else "TIMESTAMP"
+        target.run(
+            "ALTER TABLE vehicles DROP COLUMN bought", f"ALTER TABLE vehicles ADD bought {moment}"
+        )
     quote(target, held("row_number"), "A-1")
     release = held("bought", column("row_number", "int"))
 

@@ -417,7 +417,7 @@ def run_app_test(
     tables and nothing else, and each of *quotes*, a test quote's name and its request, run
     through it (:func:`_quote_run`); each line said through *say* as it is found."""
     from haute._workbench_app import read_release
-    from haute._workbench_test_quotes import opened_values
+    from haute._workbench_test_quotes import numbered_anew, opened_values
 
     _release, form, _manifest = read_release(release_dir)
     report = AppTestReport()
@@ -435,6 +435,9 @@ def run_app_test(
             if not_opened:
                 report.failed.append(f"{name}: put on the sheets, but not " + ", ".join(not_opened))
                 continue
+            if anew := numbered_anew(form, request):
+                left_off = ", ".join(anew)
+                report.notes.append(f"{name}: {left_off} left off, as those rows go by their line")
             if PREVIOUS_KEY in request or _is_a_change(request):
                 given = request.get(PREVIOUS_KEY)
                 _change_run(app, form, name, sample.values, given, f"APP-TEST-{place}", report)

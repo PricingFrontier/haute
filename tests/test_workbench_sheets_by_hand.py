@@ -21,10 +21,12 @@ from tests._source_files import REPO_ROOT, source_files
 
 pytestmark = pytest.mark.meta
 
-#: What reads a request off a quote's sheets; and what reads an MTA's off them and its policy, which
-#: it takes as it comes: the one the MTA is priced against, each row on its line of the sheet and
-#: none without a place there.
-_READERS = frozenset({"quote_request", "quote_request_rows", "sample_quote", "mta_rows"})
+#: What reads a request off a quote's sheets; what reads an MTA's off them and its policy, which it
+#: takes as it comes: the one the MTA is priced against, each row on its line of the sheet and none
+#: without a place there; and what puts a request that is kept on the sheets, which show less of it.
+_READERS = frozenset(
+    {"quote_request", "quote_request_rows", "sample_quote", "mta_rows", "opened_values"}
+)
 _DEFINED_IN = "src/haute/_workbench_tables.py"
 _THE_RULE = "src/haute/_workbench_versions.py"
 
@@ -48,8 +50,15 @@ _READ_FROM_THE_SHEETS: dict[str, str] = {
     ),
     "src/haute/_workbench_app_quotes.py::quote_router.answer": _FOR_THE_GRIDS,
     "src/haute/_workbench_app_quotes.py::quote_router.save_quote": "whether anything is typed",
+    "src/haute/_workbench_app_test.py::run_app_test": (
+        "the app takes a test quote as its page sends one, with the version an MTA changes as "
+        "it is kept; what the sheets cannot take fails the run"
+    ),
     "src/haute/_workbench_export.py::_sample_passes": (
         "a sample with nothing typed, which is not priced and changes no policy"
+    ),
+    "src/haute/routes/workbench.py::open_test_quote.read": (
+        "a test quote opened in Preview, which says what the sheets cannot take"
     ),
     "src/haute/routes/workbench_price.py::price_sample.answered": _FOR_THE_GRIDS,
 }

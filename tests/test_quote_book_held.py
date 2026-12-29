@@ -315,6 +315,16 @@ def _refused(form: FormSpec, held: HeldQuote) -> str | None:
     return None
 
 
+def test_a_table_left_to_be_done_by_hand_stops_no_quote_with_nothing_in_it() -> None:
+    now, then, _ = RELEASES["one row where there were many"]
+    policy = [{"limit": 5.0}]
+
+    values, _ = opened_by(then, _holding("postgresql", now, policy=policy, gear=[]))
+
+    assert values["policy"] == [{"limit": "5"}]
+    assert _refused(then, _holding("postgresql", now, policy=policy, gear=[{"line": "Leeds"}]))
+
+
 #: Each kind of index's order of rows kept under these.
 IN_ORDER = {
     "typed": ["10", "2", "Bristol", "Leeds", "bristol"],

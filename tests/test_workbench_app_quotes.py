@@ -1916,6 +1916,20 @@ def test_a_value_no_column_holds_is_refused_as_it_comes_in(
     assert "policy_details" in refused.text
 
 
+@pytest.mark.parametrize("asked", ["release", "form_revision"])
+def test_a_quote_of_another_app_is_priced_on_no_other_release_than_the_one_asked_of(
+    page: Page, asked: str
+) -> None:
+    drawn = {"form_revision": page.revision, "release": page.release, asked: "another"}
+
+    refused = page.client.post(
+        "/api/app/held/price", json={**drawn, "held": _given(page)}, headers=ANA
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert "drawn for another release" in refused.text
+
+
 def test_a_quote_the_form_cannot_open_is_refused_saying_which_column(page: Page) -> None:
     held = _given(page)
     held["rows"]["policy_details"][0]["exposure"] = "ZEBRA"

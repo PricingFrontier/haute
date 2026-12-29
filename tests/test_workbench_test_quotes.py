@@ -351,6 +351,16 @@ def test_opening_puts_values_back_by_name_onto_the_form_the_view_holds(
     assert sorted(reopened["not_opened"]) == ["policy.limit", "policy.state"]
     assert reopened["sample"]["values"]["policy"] == [{}]
 
+    # Kept by names, before the table was numbered: opened on its lines, which the names are not.
+    file = project / FOLDER / "Fleet.json"
+    [kept] = json.loads(file.read_text(encoding="utf-8"))
+    for name, row in zip(("Ferry", "Tug"), kept["input"]["items"], strict=True):
+        row["row_number"] = name
+    file.write_text(json.dumps([kept]), encoding="utf-8")
+    named = http.post("/api/workbench/test-quotes/Fleet.json/open", json={"form": held}).json()
+    assert named["not_opened"] == ["items[1].row_number", "items[2].row_number"]
+    assert named["sample"]["values"]["items"] == opened["sample"]["values"]["items"]
+
 
 @pytest.mark.parametrize(
     "file",
@@ -1218,7 +1228,7 @@ def test_a_numbered_tables_rows_open_at_the_numbers_they_were_kept_with(type_: s
 
 
 @pytest.mark.parametrize(
-    ("numbers", "sums", "not_opened"),
+    ("numbers", "sums", "anew"),
     [
         # Kept before the table was numbered: a key of the project's own, or no number at all.
         (["7", "01"], ["", "", "", "", "", "", "10", "20"], ["items[2].row_number"]),
@@ -1229,14 +1239,15 @@ def test_a_numbered_tables_rows_open_at_the_numbers_they_were_kept_with(type_: s
     ids=["no-number", "too-far-apart", "none-given"],
 )
 def test_a_number_no_sheet_gives_a_row_is_named_as_it_opens(
-    numbers: list[Any], sums: list[str], not_opened: list[str]
+    numbers: list[Any], sums: list[str], anew: list[str]
 ) -> None:
     rows = [{"row_number": number, "sum": 10 * at} for at, number in enumerate(numbers, 1)]
 
-    sample, named = test_quotes.opened_values(_numbered("str"), {"items": rows})
+    sample, not_opened = test_quotes.opened_values(_numbered("str"), {"items": rows})
 
     assert [row.get("sum", "") for row in sample.values["items"]] == sums
-    assert named == not_opened
+    assert not_opened == []
+    assert test_quotes.numbered_anew(_numbered("str"), {"items": rows}) == anew
 
 
 def test_an_mtas_test_quote_opens_with_each_line_its_policy_shows_an_unticked_box_alone_on() -> (
