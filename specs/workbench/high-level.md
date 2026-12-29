@@ -586,9 +586,9 @@ Out of scope:
   values and the key values of the rows they are in); the quotes that no longer compare; and
   those refused by the release, those staging failed on, those production could not price
   and those not compared, each with its status and what the status means, never the app's
-  own words, which can quote the values typed; but for a quote staging does not open, where they name
-  tables and columns alone. Quotes with one reason are named together. It names quotes by reference and
-  option and
+  own words, which can quote the values typed; but where either app says why a quote of production's
+  is not opened by staging's, which names tables and columns alone. Quotes with one reason are named
+  together. It names quotes by reference and option and
   holds no input but the keys of the rows that moved, so nothing of `quote_details` (the
   insured, the broker). It is a CI
   artifact, readable by whoever can read the repository's runs and kept as long as the

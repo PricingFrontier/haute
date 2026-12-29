@@ -1043,7 +1043,9 @@ no longer has; and `InputSource` in
   **`WorkbenchAppQuoteResponse`**: `quote`, `values`, `tables` (null unpriced), `request`
   (the request its values price as), `rows_held` (the rows it holds, as a price of it says them, and
   each kept for what the store holds of it outside the form, which none prices),
-  `charge` (what it charges, null for one saved by a Haute that kept none), `dropped` and `moved` (a
+  `charge` (what it charges, null for one saved by a Haute that kept none), `dropped` (each row it
+  holds of a value its index no longer allows, which stops a change of it), `unshown` (each its sheets
+  show nothing of, which stops none: the page warns that a save leaves it out) and `moved` (a
   save's prices, made again on
   the server, not the ones the page showed). **`WorkbenchAppQuoteCreateRequest`**:
   `operation`, `form_revision`, `release`, `values`, `source` (`WorkbenchAppQuoteSource`:

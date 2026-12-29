@@ -166,8 +166,6 @@ Test quotes are priced on the project as saved, exactly as the app's build price
 | **Accept** (the tick), or **Accept all** | Prices it again and keeps the new answer as the one it is compared with. A quote changed since the run, or a pipeline changed since, isn't accepted until you run again |
 | **Delete** (the bin) | Removes the test quote's file |
 
-A test quote saved from an MTA or a cancellation keeps the version it changes, so it is always priced from that same version. What it charges is compared as its outputs are.
-
 A run marks each test quote with one of four results:
 
 - **Unchanged**: no output has moved from the value it was accepted at.
@@ -182,3 +180,15 @@ When you build the app (`haute app build`, which CI runs on every pull request),
 - One that doesn't price fails the build.
 
 Deploying to an endpoint prices the test quotes too, but for the MTAs and cancellations, which an endpoint doesn't price. The deploy says how many it left out. Keep at least one test quote that is neither.
+
+### A test quote of an MTA or a cancellation
+
+A test quote saved from an MTA or a cancellation keeps the version of the policy it changes, so it is always priced from that same version. What it charges is compared as its outputs are.
+
+When that version lacks something, such as a field you have added or renamed, make the MTA or cancellation again. Typed on the MTA's own sheets, it would be charged as part of the change.
+
+1. Open the test quote. Note its date and what else is typed in its panel, and what the MTA changes, which the panel lists under **What changed**.
+2. Press **Close MTA** or **Close cancellation**. The sheets now hold a new quote, with the MTA's changes in it.
+3. Type the policy as it was before the change, with what it lacks.
+4. Once it is priced, press **MTA** or **Cancel policy**, enter the date, and type the rest of what you noted. For a cancellation made after an MTA, make that MTA first.
+5. Press **Replace**. It saves over the test quote you opened last, so open no other in between.
