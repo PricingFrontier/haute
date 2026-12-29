@@ -264,6 +264,11 @@ RELEASES = {
         _gear(column("item", index="numbered"), WORTH),
         "none",
     ),
+    "another column made the index, one of days made one of whole numbers": (
+        _gear(LINE, ITEM, WORTH, column("bought", "date")),
+        _gear(column("bought", "int", index="typed"), ITEM, WORTH),
+        "none",
+    ),
     "the index of another type": (_geared("typed"), _gear(LINES, ITEM, WORTH), "none"),
     "a column of another type": (_geared("typed"), _gear(LINE, ITEM, column("worth")), "servers"),
     "a column back as another type": (
