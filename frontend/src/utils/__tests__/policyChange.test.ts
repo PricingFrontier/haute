@@ -159,6 +159,20 @@ describe("withoutPolicyChange", () => {
     expect(withoutPolicyChange(typed)).toEqual(quote)
   })
 
+  it("lets a test quote's MTA be made anew once its policy is typed with what it lacked, which both sides of the change then hold", () => {
+    // Kept before the form had the policy's state, with its limit doubled by the MTA.
+    const { state, ...lacking } = fixture.changed.previous.inputs.policy
+    const previous = { ...fixture.changed.previous, inputs: { ...fixture.changed.previous.inputs, policy: lacking } }
+    const kept = { ...form, sample: { ...fixture.changed.sample, policy: [{ limit: "2,000" }] }, previous } as unknown as FormSpec
+
+    const closed = withoutPolicyChange(kept)
+    const asItWas = { ...closed, sample: { ...closed.sample, policy: [{ ...closed.sample.policy[0], limit: "1,000", state }] } }
+
+    // The very quote that `price` is the price of, so the version is as it was, with its state.
+    expect(asItWas).toEqual(form)
+    expect(withPolicyChange(asItWas, price, "mta", on("2026-08-08"))).toEqual({ ...form, ...fixture.changed })
+  })
+
   it("makes a cancellation a new quote, without its reason and what it charged and with no cell for an unticked box, as a new quote's", () => {
     const version = cancelled.form as unknown as FormSpec
     const changed = withPolicyChange(version, cancelled.price as unknown as PricedSample, "cancellation", on("2026-09-01"))
