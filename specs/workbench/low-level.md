@@ -2347,10 +2347,12 @@ no longer has; and `InputSource` in
     allowed values, each compared as the column's type reads it
     (`src/haute/_workbench_tables.py::allowed_values`, so `1` is the Integer `01` and `1000.0`
     the Decimal `1000.00`), is named in `not_opened` as `table.column` (`table[N].column` in a
-    many-row table) and left out. `numbered_anew(form, request)` names so what a row was kept by
-    that no sheet gives it, as one kept by a name before its index was numbered, and the index alone
-    where the numbers are more than `MAX_NUMBERED_GAPS` apart, the rows then in order: nothing else
-    of the row is lost, so Preview lists it beside the rest and the packaged app's test notes it
+    many-row table) and left out. A numbered index is named there too, `table.column`, where the
+    table's rows leave more than `MAX_NUMBERED_GAPS` lines empty, which are then in the order held,
+    and `haute_previous.table.column` where those of the version it changes do: the store opens no
+    quote of such rows, so none is a change of one. `numbered_anew(form, request)` names what a row
+    was kept by that no sheet gives it, as one kept by a name before its index was numbered: nothing
+    else of the row is lost, so Preview lists it beside the rest and the packaged app's test notes it
     (Control flow 39). A row whose index of values' value is no longer allowed is
     named whole, `table[N]`, and left out whole, so its values never land on another value's
     row.
@@ -4482,7 +4484,8 @@ no longer has; and `InputSource` in
   that refuses its first connections: asked again until it connects, the last refusal
   raised once the wait is spent, whether the time went on the waits between or on
   connections slow to be refused, and an error that is no refused connection raised at
-  once.
+  once. A test quote whose rows, or those of the version it changes, are numbered further apart
+  than a sheet takes fails before anything is priced.
 - `tests/test_scaffold.py` also covers Azure DevOps' workbench pipeline parsed: every step
   no stage started by hand naming a `dependsOn`, in any generated pipeline, the workbench's
   production stage held to main by its `condition`; every step

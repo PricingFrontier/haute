@@ -1258,13 +1258,12 @@ def test_a_numbered_tables_rows_open_at_the_numbers_they_were_kept_with(type_: s
 @pytest.mark.parametrize(
     ("numbers", "sums", "anew"),
     [
-        # Kept before the table was numbered: a key of the project's own, or no number at all.
+        # Kept before the table was numbered, by a key of the project's own.
         (["7", "01"], ["", "", "", "", "", "", "10", "20"], ["items[2].row_number"]),
-        (["1000000000", "2"], ["10", "20"], ["items.row_number"]),
         # Written by hand, with no number to put it back at.
         ([None, "1"], ["20", "10"], []),
     ],
-    ids=["no-number", "too-far-apart", "none-given"],
+    ids=["no-number", "none-given"],
 )
 def test_a_number_no_sheet_gives_a_row_is_named_as_it_opens(
     numbers: list[Any], sums: list[str], anew: list[str]
@@ -1276,6 +1275,26 @@ def test_a_number_no_sheet_gives_a_row_is_named_as_it_opens(
     assert [row.get("sum", "") for row in sample.values["items"]] == sums
     assert not_opened == []
     assert test_quotes.numbered_anew(_numbered("str"), {"items": rows}) == anew
+
+
+#: One more line than a sheet takes empty above it, beside one on the first.
+FAR = [{"row_number": "1", "sum": 10}, {"row_number": "10003", "sum": 20}]
+
+
+@pytest.mark.parametrize("held", ["both", "its own", "the policy's"])
+def test_rows_further_apart_than_a_sheet_takes_are_not_opened(held: str) -> None:
+    """As the app opens no quote that holds them, and makes no change of a version that does."""
+    own = FAR if held != "the policy's" else FAR[:1]
+    policy = FAR if held != "its own" else FAR[:1]
+    kept = {"items": own, "haute_previous": {"inputs": {"items": policy}, "charges": []}}
+    named = {"its own": "items.row_number", "the policy's": "haute_previous.items.row_number"}
+
+    sample, not_opened = test_quotes.opened_values(_numbered("str"), kept)
+
+    assert not_opened == [name for which, name in named.items() if held in (which, "both")]
+    # Those of its own are on the sheet all the same, in the order held, to be put right there.
+    assert [row["sum"] for row in sample.values["items"]] == [str(row["sum"]) for row in own]
+    assert test_quotes.numbered_anew(_numbered("str"), kept) == []
 
 
 def test_an_mtas_test_quote_opens_with_each_line_its_policy_shows_an_unticked_box_alone_on() -> (

@@ -206,6 +206,43 @@ def test_a_test_quote_kept_by_names_runs_on_its_lines_once_they_are_numbered(
     assert charged[0] == 0.0
 
 
+def test_a_test_quote_whose_rows_are_too_far_apart_for_a_sheet_fails_before_it_is_priced(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Kept by codes, before its table was numbered: the app opens no quote that holds them, and
+    makes no change of a policy that does, whatever is typed on the change."""
+    line = {"name": "row_number", "type": "str", "index": "numbered"}
+    table = form_table("items", line, ("item_id", "str"), ("value", "float"), many=True, index=None)
+    spec = _sheets(
+        project, tables=[each if each["name"] != "items" else table for each in PROJECT_TABLES]
+    )
+    far = [{"row_number": "10002", "value": 10.0}]
+    fleet, same, off = _request(spec), _changing(spec), _changing(spec)
+    fleet["items"] = same["items"] = far
+    off["items"] = []
+    for change in (same, off):
+        policy = {**change["haute_previous"]["inputs"], "policy": change["policy"], "items": far}
+        change["haute_previous"] = {**change["haute_previous"], "inputs": policy}
+    asked: list[str] = []
+    sent = _workbench_app_test.post
+
+    def heard(address: str, *body: Any, **how: Any) -> Any:
+        asked.append(address)
+        return sent(address, *body, **how)
+
+    monkeypatch.setattr(_workbench_app_test, "post", heard)
+
+    report = _run(project, spec, [("Fleet", fleet), ("Same", same), ("Off", off)])
+
+    own, policys = "items.row_number", "haute_previous.items.row_number"
+    assert report.failed == [
+        f"Fleet: put on the sheets, but not {own}",
+        f"Same: put on the sheets, but not {own}, {policys}",
+        f"Off: put on the sheets, but not {policys}",
+    ]
+    assert (report.passed, report.notes, asked) == (["the app opened its store"], [], [])
+
+
 def test_an_export_that_cannot_be_written_fails_the_run_naming_it(project: Path) -> None:
     # A cell of a many-row table, which holds a value per row: a problem of the Export's.
     spec = _sheets(project, _export([_cell("items", "value", "B1")]))

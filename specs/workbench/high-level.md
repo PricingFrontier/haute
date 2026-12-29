@@ -311,7 +311,10 @@ Out of scope:
   workbook. Each step is printed; one that fails, a quote that cannot be put on the sheets
   among them, fails the command after them all, and a quote that cannot be marked final
   is said and left unexported. A row kept by a name before its table's index was numbered goes on
-  its line, as that of a quote the app keeps does: the name left off is said and fails nothing. An MTA's or a cancellation's test quote is priced and charged from
+  its line, as that of a quote the app keeps does: the name left off is said and fails nothing.
+  Rows kept by numbers further apart than a sheet takes fail it, whether the test quote's own or those
+  of the version it changes: the app opens no such quote, and so makes no change of one. An MTA's or
+  a cancellation's test quote is priced and charged from
   the version it holds under `haute_previous`, and nothing of
   it is saved: the app makes one only from a policy it keeps. A project with no test quotes opens its store and saves
   nothing. Nothing of a hosted environment is reached.
@@ -2706,7 +2709,9 @@ Out of scope:
     value whose table or column the form no longer has, or that its column's type or
     allowed values no longer take, compared as the column's type reads both, is listed as
     not opened, and a row whose index value is no longer allowed is listed and left out
-    whole. The version an MTA or a cancellation changes opens with it, as it is held, and a
+    whole. So is the index of a Numbered table whose rows are numbered further apart than a sheet
+    takes, which has them in the order they are held, and of one the version it changes holds. The
+    version an MTA or a cancellation changes opens with it, as it is held, and a
     cancellation as it holds its own: each box that is unticked, and no row for a value
     allowed since. What
     is opened can be changed and saved as a new test quote, or replace

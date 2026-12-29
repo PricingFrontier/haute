@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -550,46 +550,65 @@ def _row_values(
     return cells
 
 
-def _lines(
-    table: SchemaTable, index: SchemaColumn, rows: Sequence[Any]
-) -> tuple[list[int | None], list[str]]:
+def _numbers(index: SchemaColumn, rows: Sequence[Any]) -> list[Any]:
+    """What each of *rows*, a request's of a numbered table, holds in its *index*."""
+    return [row.get(index.name) if isinstance(row, Mapping) else None for row in rows]
+
+
+def _lines(table: SchemaTable, index: SchemaColumn, rows: Sequence[Any]) -> list[int | None] | None:
     """Which of *rows*, a request's, each line of a numbered *table*'s sheet has, at the numbers
     the request gave them, None for one it left empty, as the pipeline may read a row's number; and
-    the index of each with a number no sheet gives it, named, or the index alone where the numbers
-    are too far apart to be a sheet's, which then has the rows in the order held."""
-    held = [row.get(index.name) if isinstance(row, Mapping) else None for row in rows]
+    None for the sheet where they are further apart than one takes."""
     try:
-        lines = numbered_places(table, index, held)
+        return numbered_places(table, index, _numbers(index, rows))
     except RowGapsError:
-        return [*range(len(rows))], [f"{table.name}.{index.name}"]
-    anew = [
-        f"{table.name}[{place + 1}].{index.name}"
-        for number, place in enumerate(lines, 1)
-        if place is not None and held[place] not in (None, numbered_value(index, number))
+        return None
+
+
+def _numbered_rows(
+    form: FormSpec, request: Mapping[str, Any]
+) -> Iterator[tuple[SchemaTable, SchemaColumn, list[Any]]]:
+    """Each numbered table of *form* that *request* holds rows of, its index and those rows."""
+    for table in form.data_schema.tables:
+        index, rows = table.index, request.get(table.name)
+        if index is not None and index.index == "numbered" and table.has_inputs:
+            if isinstance(rows, list):
+                yield table, index, rows
+
+
+def _too_far_apart(form: FormSpec, request: Mapping[str, Any]) -> list[str]:
+    """The index of each numbered table whose rows in *request* are further apart than a sheet
+    takes, named: the app opens no quote that holds such rows, nor makes a change of a policy that
+    does."""
+    return [
+        f"{table.name}.{index.name}"
+        for table, index, rows in _numbered_rows(form, request)
+        if _lines(table, index, rows) is None
     ]
-    return lines, anew
 
 
 def numbered_anew(form: FormSpec, request: Mapping[str, Any]) -> list[str]:
     """The index of each row of *request* that *form*'s sheets number otherwise than it is kept,
     named: one kept by a name, before its index was numbered, goes on a line as that of a quote the
     app keeps does, with all else it holds."""
-    return [
-        name
-        for table in form.data_schema.tables
-        if table.has_inputs and table.index is not None and table.index.index == "numbered"
-        if isinstance(rows := request.get(table.name), list)
-        for name in _lines(table, table.index, rows)[1]
-    ]
+    anew: list[str] = []
+    for table, index, rows in _numbered_rows(form, request):
+        held = _numbers(index, rows)
+        for number, place in enumerate(_lines(table, index, rows) or (), 1):
+            if place is not None and held[place] not in (None, numbered_value(index, number)):
+                anew.append(f"{table.name}[{place + 1}].{index.name}")
+    return anew
 
 
 def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSample, list[str]]:
     """*request* put back on *form*'s sheets: each input table's rows by table and column
     name as the sheets hold values, the version it changes as it is held, and each value it
-    cannot place, named, but for what a row now numbered was kept by (:func:`numbered_anew`)."""
+    cannot place, named, but for what a row now numbered was kept by (:func:`numbered_anew`). Rows
+    of either further apart than a sheet takes (:func:`_too_far_apart`) are among those, its own
+    being on the sheet in the order held."""
     tables = {table.name: table for table in form.data_schema.tables if table.has_inputs}
     values: dict[str, list[dict[str, str | bool]]] = {}
-    not_opened: list[str] = []
+    not_opened = _too_far_apart(form, request)
     previous: PreviousVersion | None = None
     cancelled, whole = cancels(request), changes_policy(request)
     for name, held in request.items():
@@ -598,6 +617,9 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
                 previous = PreviousVersion.model_validate(held)
             except ValidationError:
                 not_opened.append(name)
+            else:
+                apart = _too_far_apart(form, previous.inputs)
+                not_opened += [f"{name}.{index}" for index in apart]
             continue
         table = tables.get(name)
         if table is None:
@@ -617,8 +639,9 @@ def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSampl
             if read is not None:
                 cells.append(read)
         if table.index is not None and table.index.index == "numbered":
-            lines, _ = _lines(table, table.index, rows)
-            cells = [{} if place is None else cells[place] for place in lines]
+            lines = _lines(table, table.index, rows)
+            if lines is not None:
+                cells = [{} if place is None else cells[place] for place in lines]
         values[table.name] = [dict(row) for row in preset_rows(table, cells, cancelled)]
     return HeldSample(values=values, previous=previous), not_opened
 
