@@ -4176,7 +4176,12 @@ Out of scope:
   So an MTA with nothing typed on it charges nothing, one saved as it opens is as it was, and the
   same MTAs come to one total in whatever order they are made, but where one types on what another
   types on, hides what another types on or shows, or leaves nothing of a row another types on or
-  shows a box of. The request the sheets themselves send, which holds the box as unticked and the
+  shows a box of. Nor need they where the pipeline prices a row of a Numbered table by its number and
+  one puts on, takes off or clears a line beside one that another takes off or clears: what each
+  line holds is known, and not which of the two was above the other.
+  The policy is read by its lines too: a row stored under another key than its number on the sheet,
+  as one saved before its index was numbered is, is given to the pipeline under that number, as the
+  row of the MTA is. The request the sheets themselves send, which holds the box as unticked and the
   blank row, is what a price answers with, whose rows are the sheets' own, so each output lines up
   with its row.
   Preview's answers with what it priced beside it, which its Export writes and which a further
@@ -5089,7 +5094,12 @@ where one of them and a row elsewhere in the table share as many cells with each
 it was taken for, and more than one of them does. Two that are closer still to each other stay sure: an MTA
 that takes one row off and changes another is charged as any other, unless what the second became is as close
 to the first. A change to a row that is not
-on the policy yet is left out until it is. Each policy rebuilt is priced as it is, its Numbered rows counted afresh.
+on the policy yet is left out until it is. Each policy rebuilt is priced as it is.
+A Numbered table is followed as the lines of its sheet, the blank ones among them, so each row of a policy
+rebuilt has the number of the line it would be on. A line left blank stays where it is, a row put on it takes
+its place, a row taken off takes its line with it, and one an MTA hides leaves its line blank. Counted afresh
+instead, a row below a blank line would have another number on a day than in every version that holds it, and
+a pipeline that prices it by that would charge by the order the MTAs were made in.
 Haute never guesses a premium: where one of these matters to the policy on a date it is needed for, none is worked
 out, saying why, and the underwriter types it.
 
@@ -5097,6 +5107,7 @@ out, saying why, and the underwriter types it.
 |---|---|
 | An MTA changed a row that could be one of several, left one with less than half of what it held, or may have both moved and changed one | "which rows of equipment an MTA changed cannot be told apart" |
 | The policy held a row the form no longer allows | "the policy held perils row 2 (War) before, which the form no longer allows" |
+| A version's rows are further apart than a sheet takes, which only a request written by hand holds | "equipment.item_no would create 10,001 empty rows in its numbered grid (limit 10,000)" |
 | A later MTA cannot be priced again | "ABC-1/2: " and why |
 | No time is left to price a later MTA again, there being so many | "ABC-1/2: it took too long" |
 

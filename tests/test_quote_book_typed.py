@@ -49,14 +49,16 @@ def _form(
     perils: Sequence[Mapping[str, Any]] = (),
     deck: Sequence[Mapping[str, Any]] = (),
     line: str = "int",
+    index: str = "numbered",
     **shown: Mapping[str, Any],
 ) -> FormSpec:
     """A form of the columns of its tables, *policy* and *deck* of one row and the lines of gear
-    numbered in the type *line*, all on its sheet, each of *shown* while its condition holds."""
+    of the kind *index* in the type *line*, all on its sheet, each of *shown* while its condition
+    holds."""
     tables: list[dict[str, Any]] = [{"name": "policy", "rows": "one", "inputs": [*policy]}]
     if gear:
-        number = column("line", line, index="numbered")
-        tables.append({"name": "gear", "rows": "many", "inputs": [number, *gear]})
+        key = column("line", line, index=index)
+        tables.append({"name": "gear", "rows": "many", "inputs": [key, *gear]})
     if perils:
         source = {"file": "perils.csv", "column": "peril"}
         peril = column("peril", options=["Fire", "Storm"], index="values", options_source=source)
@@ -99,6 +101,23 @@ def priced_apart(monkeypatch: pytest.MonkeyPatch) -> None:
         return {"transaction_details": amounts}
 
     monkeypatch.setattr(made_in, "rated", rated)
+
+
+@pytest.fixture
+def priced_by_line(monkeypatch: pytest.MonkeyPatch, priced_apart: None) -> None:
+    """The same, and each line dearer by what its worth is for each line it is down the sheet, one
+    known by no number as far down as none is."""
+    rated = made_in.rated
+
+    def by_line(request: Mapping[str, Any]) -> dict[str, Any]:
+        answer = rated(request)
+        for row in request["gear"]:
+            key = str(row["line"])
+            down = int(key) if key.lstrip("-").isdigit() else 40
+            answer["transaction_details"]["full_term_premium"] += down * (row.get("worth") or 0.0)
+        return answer
+
+    monkeypatch.setattr(made_in, "rated", by_line)
 
 
 class Sold:
@@ -345,6 +364,60 @@ def test_a_line_sql_sorts_before_those_above_it_is_the_policys_own(
     assert backdated == in_date_order
 
 
+@pytest.mark.parametrize(
+    ("type_", "keys"),
+    [("str", {"0": 2, "1": 1, "Leeds": 3}), ("int", {"0": 3, "1": 1, "-3": 2})],
+    ids=["str", "int"],
+)
+@pytest.mark.parametrize("what", ["nothing", "a worth", "a line off", "two out of order"])
+def test_a_policy_sold_before_its_lines_were_numbered_is_changed_as_one_sold_since(
+    sold: Seller,
+    priced_by_line: None,
+    store: Target,
+    monkeypatch: pytest.MonkeyPatch,
+    type_: str,
+    keys: dict[str, int],
+    what: str,
+) -> None:
+    """It is on its sheets by the lines its rows are given there, and so it is to the pipeline: by
+    the key one was typed under, it would be priced as another row than the MTA holds, and be
+    followed in another order than its sheets', its unticked boxes read as typed."""
+    lines = [
+        {"line": key, "item": f"Item {at}", "worth": f"{at * 10}"} for at, key in enumerate(keys, 1)
+    ]
+    typed = _form([LIMIT], [ITEM, WORTH], line=type_, index="typed")
+    policy = sold(typed, {"policy": FIVE, "gear": lines})
+    policy.released(_form([LIMIT], [ITEM, WORTH], line=type_))
+    # One sold since holds them on the lines the first shows them on.
+    placed = sorted(lines, key=lambda line: keys[line["line"]])
+    since = [{name: line[name] for name in ("item", "worth")} for line in placed]
+    monkeypatch.setitem(made_in.POLICY, "gear", since)
+    with _opened(store) as book:
+        other = bound(book, "A-2")
+    policy.released(_form([LIMIT], [ITEM, WORTH, SPARE], line=type_))
+
+    def worth(sheets: Sheets) -> None:
+        sheets["gear"][0]["worth"] = "35"
+
+    mtas = {
+        "nothing": [Mta("2027-03-01", _nothing)],
+        "a worth": [Mta("2027-03-01", worth)],
+        "a line off": [Mta("2027-03-01", _off(0))],
+        "two out of order": [Mta("2027-09-01", worth), Mta("2027-03-01", _off(1))],
+    }[what]
+    came_to = []
+    for stands in (policy.stands, other):
+        policy.stands = stands
+        policy.changed(*mtas)
+        held = [policy.held(at, stands.reference) for at in range(2, len(mtas) + 2)]
+        came_to.append((held, charges(store, stands.reference)[1:], policy.premiums[1:]))
+
+    before, after = came_to
+    assert before == after
+    if what == "nothing":
+        assert before[1] == [0.0]
+
+
 @pytest.mark.parametrize("covered", [True, False], ids=["hides", "shows"])
 def test_an_mta_that_moves_which_boxes_a_line_shows_leaves_the_rest_of_it(
     sold: Seller, covered: bool
@@ -367,6 +440,51 @@ def test_an_mta_that_moves_which_boxes_a_line_shows_leaves_the_rest_of_it(
     ]
     # At 200 for a box unticked, 300 for one ticked and 100 for one that holds nothing.
     assert policy.charged[1:] == [420.0 * (-1 if covered else 1)]
+
+
+def _worth(item: str, worth: str) -> Edit:
+    def edit(sheets: Sheets) -> None:
+        [line] = [row for row in sheets["gear"] if row.get("item") == item]
+        line["worth"] = worth
+
+    return edit
+
+
+WORTHS = {"Winch": "10", "Pump": "30", "Saw": "40"}
+#: What two MTAs of a policy each do to its lines: the first, two left blank and two below them.
+AROUND_BLANKS: dict[str, tuple[Edit, Edit]] = {
+    "one above and one below them": (_worth("Winch", "20"), _worth("Pump", "50")),
+    "each puts a line on one": (
+        lambda sheets: sheets["gear"][1].update(item="Crane", worth="7"),
+        lambda sheets: sheets["gear"][2].update(item="Rope", worth="9"),
+    ),
+    "one takes off the line below them": (_off(3), _worth("Saw", "50")),
+}
+
+
+@pytest.mark.parametrize("what", AROUND_BLANKS)
+def test_a_line_priced_by_its_number_is_charged_the_same_whichever_mta_is_made_first(
+    sold: Seller, priced_by_line: None, store: Target, what: str
+) -> None:
+    """The policy on a day before the last MTA made holds no version of its own: each of its lines
+    is where it would be, the blank ones counted, as a pipeline can price it by its number."""
+    winch, *rest = [{"item": i, "worth": w} for i, w in WORTHS.items()]
+    gear = [winch, {}, {}, *rest]
+    policy = sold(_form([LIMIT], [ITEM, WORTH]), {"policy": FIVE, "gear": gear})
+    with _opened(store) as book:
+        other = bound(book, "A-2")
+    first, second = AROUND_BLANKS[what]
+    mtas = Mta("2027-03-01", first), Mta("2027-09-01", second)
+
+    came_to = []
+    for stands, order in zip((policy.stands, other), permutations(mtas), strict=True):
+        policy.stands = stands
+        policy.changed(*order)
+        total = round(sum(charges(store, stands.reference)), 2)
+        came_to.append((policy.held(3, stands.reference), policy.premiums, total))
+
+    in_date_order, backdated = came_to
+    assert backdated == in_date_order
 
 
 #: Two MTAs, what each types showing or making more only together: the form, and what each types.

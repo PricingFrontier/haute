@@ -644,14 +644,6 @@ def test_a_changes_request_is_read_by_its_version_and_a_quotes_is_what_its_sheet
 # ── The policy with some of its MTAs made ───────────────────────────────────
 
 
-def counted(policy: Mapping[str, Any]) -> dict[str, Any]:
-    """*policy* without what it holds nothing in, its lines counted afresh as those of a day's."""
-    held = filled(policy)
-    if "gear" in held:
-        held["gear"] = [{**row, "line": at} for at, row in enumerate(held["gear"], 1)]
-    return held
-
-
 #: The same policy with its cover ticked, which shows the rest of it, and two lines more: one of
 #: which shows a box alone, the other an item with it.
 COVERED: dict[str, Any] = {
@@ -711,9 +703,10 @@ def test_an_mta_leaves_without_another_what_it_would_have_typed_on_the_policy_al
     both = mta(form, one, second)
     versions = Versions(form, [policy, one, both])
 
-    assert counted(versions.holding([2])) == counted(mta(form, policy, second))
-    assert counted(versions.holding([1])) == counted(one)
-    assert counted(versions.holding([1, 2])) == counted(both)
+    # Each line where it would be, the blank ones counted.
+    assert filled(versions.holding([2])) == filled(mta(form, policy, second))
+    assert filled(versions.holding([1])) == filled(one)
+    assert filled(versions.holding([1, 2])) == filled(both)
 
 
 #: The form while everything on it showed, whatever was ticked.
@@ -725,7 +718,7 @@ def test_what_an_mta_holds_where_a_condition_added_since_hides_it_is_what_it_lef
     second = typed("policy", cover=False, excess="8")
     versions = Versions(FLEET, [COVERED, one, mta(ALWAYS, one, second)])
 
-    assert counted(versions.holding([2])) == counted(mta(ALWAYS, COVERED, second))
+    assert filled(versions.holding([2])) == filled(mta(ALWAYS, COVERED, second))
 
 
 def test_with_every_mta_up_to_one_made_a_line_that_one_left_is_there_though_nothing_shows() -> None:
@@ -735,8 +728,8 @@ def test_with_every_mta_up_to_one_made_a_line_that_one_left_is_there_though_noth
 
     policy = Versions(FLEET, [SOLD, one, both]).holding([1, 2])
 
-    assert policy["gear"][-1] == {"line": 3, "hired": False, "port": "Hull", "spare": False}
-    assert counted(policy) == counted(both)
+    assert policy["gear"][-1] == {"line": 4, "hired": False, "port": "Hull", "spare": False}
+    assert filled(policy) == filled(both)
 
 
 #: A voyage as the policy holds it: where to, and for how many days.
@@ -755,6 +748,16 @@ def alike(*rows: Voyage) -> dict[str, Any]:
     """:func:`voyages`, each under the same flag with the same cargo, half of what it holds."""
     held = voyages(*rows)["voyages"]
     return {"voyages": [{**row, "flag": "UK", "cargo": "Grain"} for row in held]}
+
+
+def sheet(rows: Sequence[Voyage | None]) -> dict[str, Any]:
+    """:func:`voyages`, None a line left blank."""
+    held = voyages(*[row or (None, None) for row in rows])["voyages"]
+    return {"voyages": [line for line, row in zip(held, rows, strict=True) if row]}
+
+
+def lines(version: Mapping[str, Any]) -> list[tuple[int, Any, Any]]:
+    return [(row["voyage"], row["port"], row["days"]) for row in version["voyages"]]
 
 
 def vessels(**worth: float) -> dict[str, Any]:
@@ -813,6 +816,83 @@ def test_a_numbered_row_is_followed_wherever_another_taken_off_or_put_on_moves_i
     # The longer voyage to Hull is that one with Leith still above it, and Bergen not there.
     assert sailed(versions, 2) == [LEITH, ("Hull", 6), OSLO]
     assert sailed(versions, 1) == [HULL, OSLO, ("Bergen", 9)]
+
+
+#: Four voyages with two blank lines, and what two MTAs do to them, by what that shows.
+SAILED = [LEITH, None, None, HULL, OSLO]
+BLANKS: dict[str, tuple[list[Voyage | None], list[Voyage | None], list[Voyage | None]]] = {
+    "each a row, on either side of them": (
+        [("Leith", 4), None, None, HULL, OSLO],
+        [("Leith", 4), None, None, ("Hull", 6), OSLO],
+        [LEITH, None, None, ("Hull", 6), OSLO],
+    ),
+    "each a row put on one of them": (
+        [LEITH, None, ("Bergen", 9), HULL, OSLO],
+        [LEITH, ("Kiel", 1), ("Bergen", 9), HULL, OSLO],
+        [LEITH, ("Kiel", 1), None, HULL, OSLO],
+    ),
+    "a row put on one, and one on a line put in between": (
+        [LEITH, ("Bergen", 9), None, HULL, OSLO],
+        [LEITH, ("Bergen", 9), ("Kiel", 1), None, HULL, OSLO],
+        [LEITH, None, ("Kiel", 1), None, HULL, OSLO],
+    ),
+    "one of them taken off, and a row put on the other": (
+        [LEITH, None, HULL, OSLO],
+        [LEITH, ("Kiel", 1), HULL, OSLO],
+        [LEITH, ("Kiel", 1), None, HULL, OSLO],
+    ),
+    "the row below them taken off, and one put on the first": (
+        [LEITH, None, None, OSLO],
+        [LEITH, ("Kiel", 1), None, OSLO],
+        [LEITH, ("Kiel", 1), None, HULL, OSLO],
+    ),
+    "the row below them cleared, and the next changed": (
+        [LEITH, None, None, None, OSLO],
+        [LEITH, None, None, None, ("Oslo", 8)],
+        [LEITH, None, None, HULL, ("Oslo", 8)],
+    ),
+    "every row below them taken off, and one put on the first": (
+        [LEITH],
+        [LEITH, ("Kiel", 1)],
+        [LEITH, ("Kiel", 1), None, HULL, OSLO],
+    ),
+}
+
+
+@pytest.mark.parametrize("what", BLANKS)
+def test_a_row_is_on_the_line_it_would_be_on_the_blank_ones_counted(what: str) -> None:
+    """A pipeline can price it by its number."""
+    one, both, second = BLANKS[what]
+    versions = [sheet(SAILED), sheet(one), sheet(both)]
+
+    assert lines(rebuilt(versions, 2)) == lines(sheet(second))
+    for made in range(3):
+        assert lines(rebuilt(versions, *range(1, made + 1))) == lines(versions[made])
+
+
+def test_a_row_an_mta_hides_leaves_its_line_blank_but_for_one_put_on_it() -> None:
+    """The third line shows no more once the cover is unticked, and an item is typed there."""
+    gear = [{"line": 1, "item": "Winch"}, {"line": 2, "spare": True}, {"line": 3, "item": "Saw"}]
+    policy = {"policy": {"limit": 5.0, "cover": True}, "gear": gear}
+    one = mta(FLEET, policy, typed("gear", 0, worth="7"))
+    both = mta(FLEET, one, UNCOVERED, typed("gear", 1, item="Rope"))
+
+    left = Versions(FLEET, [policy, one, both]).holding([2])
+
+    def named(held: Mapping[str, Any]) -> list[tuple[int, str]]:
+        return [(row["line"], row["item"]) for row in held["gear"]]
+
+    assert named(left) == named(both) == [(1, "Winch"), (2, "Rope"), (3, "Saw")]
+
+
+def test_rows_further_apart_than_a_sheet_takes_leave_the_policy_unknown() -> None:
+    apart = voyages(LEITH, HULL)
+    apart["voyages"][1]["voyage"] = MAX_NUMBERED_GAPS + 3
+
+    said = "voyages.voyage would create 10,001 empty rows in its numbered grid (limit 10,000)"
+    with pytest.raises(UnknownPolicyError) as raised:
+        rebuilt([apart, voyages(LEITH)], 1)
+    assert str(raised.value) == said
 
 
 def test_a_row_taken_off_by_an_mta_that_is_not_made_is_back_where_it_was() -> None:
@@ -1028,12 +1108,68 @@ def test_the_same_mtas_leave_the_same_policy_on_each_day_in_whatever_order_they_
             assert sorted(rows) == sorted(held.values()), (order, day)
 
 
+#: Lines by name, a row's or None for one left blank, in the order of their sheet.
+Lines = dict[Hashable, Voyage | None]
+#: What an MTA does to a line: types on it, takes it off, or puts one in above it.
+Does = tuple[str, Hashable]
+
+
+@st.composite
+def sheets(draw: st.DrawFn) -> tuple[Lines, list[list[Does]]]:
+    """A bound quote's sheet, some lines above its last row blank and no two rows alike, and what
+    each of two or three MTAs does to lines of its own. A blank line is typed on alone, as nothing
+    says which of two one took off was."""
+    blank = [*draw(st.lists(st.booleans(), max_size=6)), False]
+    bound: Lines = {at: None if none else (f"Port {at}", at) for at, none in enumerate(blank)}
+    mtas: list[list[Does]] = [[] for _ in range(draw(st.integers(2, 3)))]
+    for name, row in bound.items():
+        whose = draw(st.integers(0, len(mtas)))
+        if whose < len(mtas):
+            does = draw(st.sampled_from(["type"] if row is None else ["type", "take off", "above"]))
+            mtas[whose].append((does, name))
+    return bound, mtas
+
+
 @pr_budget(200)
-@given(st.lists(st.lists(ROWS, max_size=6), min_size=2, max_size=4))
-def test_with_every_mta_up_to_one_made_the_policy_is_the_version_that_one_left(
-    held: list[list[Voyage]],
+@given(sheets())
+def test_each_row_is_on_the_line_it_would_be_on_whatever_order_mtas_are_made_in(
+    term: tuple[Lines, list[list[Does]]],
 ) -> None:
-    """However little one version has to do with the next, and in the order it holds its rows."""
-    versions = [voyages(*rows) for rows in held]
-    for last, rows in enumerate(held):
-        assert sailed(versions, *range(1, last + 1)) == rows
+    bound, mtas = term
+
+    def after(held: Lines, whose: int) -> Lines:
+        for does, name in mtas[whose]:
+            listed = list(held.items())
+            at = [each for each, _ in listed].index(name)
+            port, days = held[name] or (f"New port {name}", 0)
+            if does == "type":
+                listed[at] = (name, (port, days + 100))
+            else:
+                put = [((whose, name), (f"Above {name}", days)), listed[at]]
+                listed[at : at + 1] = [] if does == "take off" else put
+            held = dict(listed)
+        return held
+
+    def left(made: Sequence[int]) -> Lines:
+        held = bound
+        for whose in made:
+            held = after(held, whose)
+        return held
+
+    for order in permutations(range(len(mtas))):
+        versions = [sheet([*left(order[:made]).values()]) for made in range(len(order) + 1)]
+        policy = Versions(FORM, versions)
+        for day in range(len(mtas) + 1):
+            held = policy.holding([order.index(whose) + 1 for whose in range(day)])
+            assert lines(held) == lines(sheet([*left(range(day)).values()])), (order, day)
+
+
+@pr_budget(200)
+@given(st.lists(st.lists(st.none() | ROWS, max_size=6), min_size=2, max_size=4))
+def test_with_every_mta_up_to_one_made_the_policy_is_the_version_that_one_left(
+    held: list[list[Voyage | None]],
+) -> None:
+    """However little one version has to do with the next, each row on its line."""
+    versions = [sheet(rows) for rows in held]
+    for last, version in enumerate(versions):
+        assert lines(rebuilt(versions, *range(1, last + 1))) == lines(version)

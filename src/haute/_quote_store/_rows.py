@@ -454,7 +454,10 @@ def version_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
     it but what is typed of a charge, so none of the quote's identity and none the app changes
     over an entry's life. Every row is there as it was stored, one the form no longer allows
     among them, with no default filled in and nothing hidden left out; a date is its ISO text and
-    a whole number itself, however large."""
+    a whole number itself, however large. But a numbered table's are under their numbers on the
+    sheet (:func:`sheet_numbered`), as the change's own are: under the key one was stored by before
+    its index was numbered, the pipeline would price the policy as another than the change of it."""
+    rows = sheet_numbered(form, rows)
     inputs: dict[str, Any] = {}
     for table in pipeline_tables(form):
         names = [column.name for column in request_columns(table)]

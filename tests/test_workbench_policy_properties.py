@@ -208,21 +208,23 @@ def _form(states: States, perils: Sequence[str]) -> FormSpec:
 
 def _rated(form: FormSpec, request: Mapping[str, Any]) -> dict[str, Any]:
     """Each row of *request* priced for being there and for what it holds in each column of *form*,
-    a box that holds nothing, one unticked and one ticked each at its own; dearer by the limit. A
-    table of one row has it whatever it holds, as the pipeline is given it."""
+    a box that holds nothing, one unticked and one ticked each at its own, and all that as many
+    times as its number where it is a line's; dearer by the limit. A table of one row has it
+    whatever it holds, as the pipeline is given it."""
     premium = 1_000.0
     for table in form.data_schema.tables:
         if table.name not in ALWAYS:
             continue
         one = table.rows == "one"
         for row in [request.get(table.name) or {}] if one else request.get(table.name) or []:
-            premium += 50.0
+            worth = 50.0
             for each in table.typed_inputs:
                 value = row.get(each.name)
                 if value is None or isinstance(value, bool):
-                    premium += {None: 100.0, False: 200.0, True: 300.0}[value]
+                    worth += {None: 100.0, False: 200.0, True: 300.0}[value]
                 else:
-                    premium += value * 3 if isinstance(value, float) else 7.0
+                    worth += value * 3 if isinstance(value, float) else 7.0
+            premium += worth * row.get("line", 1)
     premium *= 1 + request["policy"]["limit"] / 100
     return {"transaction_details": {"full_term_premium": round(premium, 2), "fee": 0.0}}
 
@@ -230,13 +232,16 @@ def _rated(form: FormSpec, request: Mapping[str, Any]) -> dict[str, Any]:
 @dataclass(frozen=True)
 class Case:
     """A policy: what the form it was sold on, and that of a release since, say of each column that
-    moves, the perils each allows, what was typed, and what is typed on each of three MTAs."""
+    moves, the perils each allows, what was typed, and what is typed on each of three MTAs, and
+    where."""
 
     sold: States
     since: States
     allowed: tuple[str, ...]
     typed: Sheets
     mtas: tuple[list[Typed], list[Typed], list[Typed]]
+    #: Whether a line put on is typed on the blank one below the winch's, or put in above that.
+    on_blank: bool
 
     def policy(self) -> Policy:
         before, after = _form(self.sold, ("Fire", "Storm")), _form(self.since, self.allowed)
@@ -262,6 +267,11 @@ class Case:
                 rows = sheets.setdefault(table, [])
                 key = {} if name is None else {NAMED[table]: name}
                 here = [n for n, row in enumerate(rows) if key.items() <= row.items()]
+                if not here and table == "gear":
+                    [winch] = [n for n, row in enumerate(rows) if row.get("item") == "Winch"]
+                    place = winch + self.on_blank
+                    rows[place : place + self.on_blank] = [{**key, **(typed or {})}]
+                    continue
                 [place] = here or [len(rows)]
                 was = rows[place] if here else key
                 rows[place : place + 1] = [] if typed is None else [{**was, **typed}]
@@ -290,10 +300,13 @@ def cases(draw: st.DrawFn) -> Case:
     # Two lines that say what they are, and others that say little or nothing.
     lines = [row("gear", item="Winch"), row("gear", item="Pump")]
     lines += [row("gear") for _ in range(draw(st.integers(0, 3)))]
+    gear = draw(st.permutations(lines))
+    below = gear[gear.index(lines[0]) + 1 :]
+    on_blank = below[:1] == [{}] and draw(st.booleans())
     typed: Sheets = {
         "policy": [row("policy", limit="10", cover=cover)],
         "vessels": [row("vessels", "worth", vessel=name) for name in ("Ferry", "Tug")],
-        "gear": draw(st.permutations(lines)),
+        "gear": gear,
         "perils": [row("perils", "insured", peril=name) for name in ("Fire", "Storm")],
         "deck": [row("deck", **cargo)],
     }
@@ -330,13 +343,12 @@ def cases(draw: st.DrawFn) -> Case:
     types("vessels", "Tug", lambda: None)
     if "Flood" in allowed:
         types("perils", "Flood", lambda: filled("perils", there["perils"]))
-    return Case(sold, since, allowed, typed, mtas)
+    return Case(sold, since, allowed, typed, mtas, on_blank)
 
 
 def _policy(rows: Mapping[str, Rows]) -> dict[str, list[str]]:
-    """What *rows* say of a policy: neither whose they are, nor how its lines are numbered."""
-    of_policy = {table: rows[table] for table in ALWAYS}
-    return held(of_policy, "quote_reference", "quote_option", "line")
+    """What *rows* say of a policy, but whose they are."""
+    return held({table: rows[table] for table in ALWAYS}, "quote_reference", "quote_option")
 
 
 @pr_budget(60)

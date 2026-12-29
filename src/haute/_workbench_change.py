@@ -31,6 +31,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from functools import cached_property
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -501,13 +502,18 @@ class _Term:
         assert entry.version is not None and isinstance(entry.dates, Dates)
         self._entry, self._pricer = entry, pricer
         self._made = entry.version.versions
-        self._policy = Versions(entry.form, [*(each.inputs for each in self._made), entry.request])
         #: The place of the last made, and the day each takes effect, by the place of its version.
         self._last = len(self._made)
         self._days = {
             **{place: each.effective for place, each in enumerate(self._made) if place},
             self._last: entry.dates.effective,
         }
+
+    @cached_property
+    def _policy(self) -> Versions:
+        """The versions of the term, the last made's among them."""
+        held = [*(each.inputs for each in self._made), self._entry.request]
+        return Versions(self._entry.form, held)
 
     def own(self) -> Change:
         """What the last made changes of the policy as it stood on its day."""

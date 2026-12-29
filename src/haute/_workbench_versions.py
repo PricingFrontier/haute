@@ -17,9 +17,10 @@ with what was typed on them alone, in the order they were made (:class:`Versions
 is over what an earlier one changed, and all of them together are the newest version.
 
 A row is followed from version to version by its index's value or, in a numbered table, by which
-row of the version before it is (:func:`haute._workbench_differences.matched`). A change to a row
-the policy does not hold yet is none to it; of rows that all hold the same, the one changed is one
-the policy does hold.
+row of the version before it is (:func:`haute._workbench_differences.matched`), there as a line of
+the sheet, the blank ones followed too, so that each has the number of the line it would be on. A
+change to a row the policy does not hold yet is none to it; of rows that all hold the same, the one
+changed is one the policy does hold.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ from haute._workbench_form import (
     managed_details,
 )
 from haute._workbench_tables import (
+    RowGapsError,
     cell_said,
     holds_typed,
     key_text,
@@ -277,8 +279,8 @@ class _PolicyTable:
 
     def with_typed(self, held: Row, typed: Row, then: _Names, now: _Names) -> dict[str, Any] | None:
         """*held* with what is *typed* on it (:meth:`values`), as a request holds a row, but for
-        its number (:meth:`numbered`): None once it is no row, as one of a numbered table is when
-        nothing shows on it that did, as on a quote."""
+        its number (:meth:`numbered`): None where it is no row, as a line of a numbered table is
+        that was blank or that nothing shows on now that did, as on a quote."""
         values = self.values(held, typed, then, now)
         if self.compared.numbered:
             # What a version holds where a condition added since hides it was typed all the same.
@@ -288,8 +290,9 @@ class _PolicyTable:
         return values if key is None else {key: held.get(key), **values}
 
     def _gone(self, held: Row, values: Row, then: _Names, now: _Names) -> bool:
-        """Whether *held*, a numbered table's, is no row where it is left with *values*."""
-        return not values or (self.shows(held, then) and not self.shows(values, now))
+        """Whether *held*, a line of a numbered table, is no row where it is left with *values*."""
+        shown = self.shows(held, then) and not self.shows(values, now)
+        return not held or not values or shown
 
     def matched(
         self, held: Sequence[Row], rows: Sequence[Row], then: _Names, now: _Names
@@ -426,7 +429,8 @@ class _Changed(NamedTuple):
 
 class Versions:
     """The versions of a policy's term, in the order they were made, the bound quote's first, each
-    as the inputs a request holds."""
+    as the inputs a request holds: :class:`UnknownPolicyError` where the rows of one are further
+    apart than a sheet takes."""
 
     def __init__(self, form: FormSpec, inputs: Sequence[Mapping[str, Any]]) -> None:
         self._form = form
@@ -456,11 +460,10 @@ class Versions:
         left_out: Mapping[str, _Names] = self._left_out[at]
         for place in places[at:]:
             rows, left_out = self._with(place, rows, left_out)
-        held: dict[str, Any] = {}
-        for followed, of in zip(self._tables, rows, strict=True):
-            table = followed.table
-            listed = [table.numbered(row, number) for number, row in enumerate(of.values(), 1)]
-            held[table.name] = listed[0] if table.compared.key is None else listed
+        held = {
+            followed.table.name: followed.sent(of)
+            for followed, of in zip(self._tables, rows, strict=True)
+        }
         unplaced = unplaced_rows(self._form, held)
         if unplaced:
             raise UnknownPolicyError(
@@ -497,13 +500,14 @@ class Versions:
                 )
                 for name, each in of.items()
             }
-            after.append({name: row for name, row in made.items() if row is not None})
+            after.append(followed.left(made))
         return after, now
 
 
 class _Followed:
     """A table's rows in each version of a term, by a name each keeps in all of them, and what was
-    typed on them on each MTA."""
+    typed on them on each MTA. A numbered table's are the lines of its sheet, one left blank a row
+    that holds nothing, as a row's number is that of its line."""
 
     def __init__(
         self,
@@ -514,78 +518,147 @@ class _Followed:
         self.table = table
         self.versions: list[_Rows] = []
         self._left_out = left_out
-        #: By each version, what was typed on the rows of the one before it, of those it was on,
-        #: and the names of those taken off.
+        #: By each version, what was typed on the rows of the one before it, of those it was on;
+        #: the names of those taken off; and of the lines taken off that were blank on the sheets of
+        #: its MTA, which are there still where they are not, a row that those hid being on one.
         self._typed: list[Mapping[_Name, Row]] = []
         self._taken: list[frozenset[_Name]] = []
+        self._cut: list[frozenset[_Name]] = []
+        #: The row put on each line that was blank.
+        self._put: dict[_Name, _Name] = {}
         #: By each version, the names of the rows that could as well be others of those before it.
         self._unsure: list[frozenset[_Name]] = []
         self._fresh = itertools.count()
         for at, rows in enumerate(versions):
-            self._follow(at, [self._held(row) for row in rows])
+            self._follow(at, self._lines(rows))
 
-    def _held(self, row: Row) -> Row:
-        """*row* as :meth:`_PolicyTable.with_typed` gives one: no more than it holds of what an
-        MTA can change, and its index where that is no number."""
-        compared = self.table.compared
+    def _lines(self, rows: Sequence[Row]) -> list[Row]:
+        """*rows*, a version's, as :meth:`_PolicyTable.with_typed` gives one: no more than each
+        holds of what an MTA can change, and its index where that is no number; a numbered table's
+        on the lines of its sheet (:func:`haute._workbench_tables.numbered_places`)."""
+        compared, index = self.table.compared, self.table.schema.index
         key = None if compared.numbered else compared.key
         names = compared.columns if key is None else (key, *compared.columns)
-        return {name: row[name] for name in names if row.get(name) is not None}
+        held: list[Row] = [
+            {name: row[name] for name in names if row.get(name) is not None} for row in rows
+        ]
+        if index is None or not compared.numbered:
+            return held
+        keys = [row.get(index.name) for row in rows]
+        try:
+            places = numbered_places(self.table.schema, index, keys)
+        except RowGapsError as exc:
+            raise UnknownPolicyError(str(exc).rstrip(".")) from None
+        return [{} if place is None else held[place] for place in places]
 
     def _follow(self, at: int, rows: Sequence[Row]) -> None:
         """Adds *rows*, those of the version at *at*, each under the name of the row of the version
         before that it is, and what was typed on its MTA."""
-        compared, hidden = self.table.compared, self._left_out[max(at - 1, 0) : at + 1]
+        key, numbered = self.table.compared.key, self.table.compared.numbered
         before = self.versions[-1] if at else {}
-        # The version before as the sheets of the MTA would leave it with nothing typed.
+        hidden = self._left_out[max(at - 1, 0)], self._left_out[at]
+        # The version before as the sheets of the MTA would leave it with nothing typed: the lines
+        # blank on them are those it left so and those whose rows they show nothing of.
         left = {name: self.table.values(row, {}, *hidden) for name, row in before.items()}
+        blank = {
+            name for name, row in before.items() if self.table.with_typed(row, {}, *hidden) is None
+        }
         unsure = self._unsure[-1] if at else frozenset()
-        names: list[_Name]
-        if not compared.numbered:
-            names = [
-                None if compared.key is None else key_text(row.get(compared.key)) for row in rows
-            ]
-        elif not at:
-            names = [next(self._fresh) for _ in rows]
+        version: Mapping[_Name, Row]
+        if not numbered:
+            version = {None if key is None else key_text(row.get(key)): row for row in rows}
         else:
-            were, match = list(before), self.table.matched([*before.values()], rows, *hidden)
-            follows = {new: old for old, new in match.pairs}
-            names = [
-                next(self._fresh) if (old := follows[place]) is None else were[old]
-                for place in range(len(rows))
-            ]
+            were = [name for name, row in before.items() if row]
+            here = [place for place, row in enumerate(rows) if row]
+            match = self.table.matched(
+                [before[name] for name in were], [rows[place] for place in here], *hidden
+            )
+            same = {here[b]: were[a] for a, b in match.pairs if a is not None and b is not None}
+            version = self._on_lines(before, rows, same, blank)
+            named = [name for name, row in version.items() if row]
             unsure = unsure.union(
                 (were[place] for place in match.unsure[0]),
-                (names[place] for place in match.unsure[1]),
+                (named[place] for place in match.unsure[1]),
             )
-        version = dict(zip(names, rows, strict=True))
         typed = {
-            name: self._cells(row, version[name]) for name, row in left.items() if name in version
+            name: self._cells(row, version[name])
+            for name, row in left.items()
+            # Nothing is, on a line left blank.
+            if name in version and (version[name] or not numbered)
         }
+        gone = before.keys() - version.keys()
         self.versions.append(version)
         self._typed.append({name: cells for name, cells in typed.items() if cells})
-        self._taken.append(
-            frozenset(
-                name
-                for name, row in before.items()
-                # One that the MTA's sheets leave out was not taken off.
-                if name not in version and self.table.with_typed(row, {}, *hidden) is not None
-            )
-        )
+        self._taken.append(frozenset(gone - blank))
+        self._cut.append(frozenset(gone & blank))
         self._unsure.append(unsure)
+
+    def _on_lines(
+        self,
+        before: _Rows,
+        rows: Sequence[Row],
+        same: Mapping[int, _Name],
+        blank: Collection[_Name],
+    ) -> dict[_Name, Row]:
+        """*rows*, the lines of a numbered table's sheet in a version, by name: at each place in
+        *same*, the row it is of the version *before*. Between two of those that are in both in
+        that order, the lines are the ones that were *blank* there, one by one: where there are
+        more lines than were, those still blank and then the first a row is put on."""
+        lines, held = [*before], {*same.values()}
+        order = {name: place for place, name in enumerate(lines)}
+        ends = [(-1, -1)]
+        for place in sorted(same):
+            if order[same[place]] > ends[-1][0]:
+                ends.append((order[same[place]], place))
+        ends.append((len(lines), len(rows)))
+        were: dict[int, _Name] = {}
+        left: list[_Name] = []
+        for (above, over), (below, under) in itertools.pairwise(ends):
+            left = [n for n in lines[above + 1 : below] if n in blank and n not in held]
+            free = [place for place in range(over + 1, under) if place not in same]
+            on = sorted(sorted(free, key=lambda place: bool(rows[place]))[: len(left)])
+            were.update(zip(on, left, strict=False))
+            left = left[len(on) :]
+        version: dict[_Name, Row] = {}
+        for place, row in enumerate(rows):
+            name = same.get(place, were.get(place) if not row else None)
+            if name is None:
+                name = next(self._fresh)
+                if place in were:
+                    self._put[were[place]] = name
+            version[name] = row
+        # Every line below a sheet's last row is blank, so those that were are there still.
+        return {**version, **{name: {} for name in left}}
+
+    def left(self, made: Mapping[_Name, Row | None]) -> _Rows:
+        """The rows of a policy that an MTA leaves as those *made*: the line of one that is None is
+        blank, unless a row is put on it."""
+        return {
+            name: row or {}
+            for name, row in made.items()
+            if row is not None or self._put.get(name) not in made
+        }
+
+    def sent(self, rows: _Rows) -> Any:
+        """The table of a policy that holds *rows*, as a request holds it."""
+        listed = enumerate(rows.values(), 1)
+        if self.table.compared.key is None:
+            return next(row for _, row in listed)
+        return [self.table.numbered(row, number) for number, row in listed if row]
 
     def changed(self, at: int, rows: _Rows, then: _Names) -> dict[_Name, _Changed]:
         """*rows*, a policy's whose sheets leave out *then*, with what was typed on the MTA whose
         version is at *at*: each still there, and each it put on, in their order."""
         was, now = self.versions[at - 1], self.versions[at]
         typed, taken = self._typed[at], self._taken[at]
+        numbered = self.table.compared.numbered
         # What it changed that *rows* does not hold as that version did.
         otherwise = [
             name
             for name, row in was.items()
             if (name in typed or name in taken) and self._moves(row, rows.get(name))
         ]
-        if otherwise and self.table.compared.numbered:
+        if otherwise and numbered:
             rows, otherwise = self._alike(at, rows, otherwise)
         if not self._unsure[at].isdisjoint(otherwise):
             raise UnknownPolicyError(
@@ -596,14 +669,22 @@ class _Followed:
             if name not in was:
                 after[name] = _Changed(row, {}, self._left_out[at])
             elif name in rows:
-                after[name] = _Changed(rows[name], typed.get(name, {}), then)
-        # One that an MTA not among these took off is still there, below the row it was below.
-        places = {name: (place, 0) for place, name in enumerate(after)}
+                # A change to a row that another MTA hides is none, its line being blank.
+                cells = {} if numbered and not rows[name] else typed.get(name, {})
+                after[name] = _Changed(rows[name], cells, then)
+        places = {name: (place, 0) for place, name in enumerate(now)}
         last = (-1, 0)
         for name, row in rows.items():
+            put = None if row else self._put.get(name)
             if name in after:
                 last = places[name]
-            elif name not in taken:
+            elif put in places:
+                # A blank line that a row was put on, there only where that row is not.
+                last = places[name] = places[put]
+                if put not in after:
+                    after[name] = _Changed(row, {}, then)
+            elif name not in taken and (row or name not in self._cut[at]):
+                # One that an MTA not among these took off is still there, below what it was below.
                 last = places[name] = (last[0], last[1] + 1)
                 after[name] = _Changed(row, {}, then)
         return {name: after[name] for name in sorted(after, key=places.__getitem__)}
@@ -614,7 +695,7 @@ class _Followed:
         there is one; and the names left."""
         was, columns = self.versions[at - 1], self.table.compared.columns
         alike: dict[str, list[_Name]] = {}
-        for name in reversed(list(was)):
+        for name in reversed([name for name, row in was.items() if row]):
             touched = name in self._typed[at] or name in self._taken[at]
             if not touched and not self._moves(was[name], rows.get(name)):
                 alike.setdefault(held_text(was[name], columns), []).append(name)

@@ -754,6 +754,17 @@ class TestAnMtaDatedBeforeAnother:
         assert (answer.premium.charged, answer.premium.why) == (None, why)
         assert answer.total is None
 
+    def test_rows_further_apart_than_a_sheet_takes_leave_the_premium_typed(self) -> None:
+        request = before_another()
+        for held in request["haute_previous"]["versions"]:
+            held["inputs"]["voyages"] = [{"voyage": 10_002, "port": "Hull", "days": 3}]
+
+        answer = worked(request, dearer).answer
+
+        why = "voyages.voyage would create 10,001 empty rows in its numbered grid (limit 10,000)"
+        assert (answer.premium.charged, answer.premium.why) == (None, why)
+        assert answer.total is None
+
     @pytest.mark.parametrize(
         ("missing", "priced"),
         [

@@ -567,14 +567,14 @@ def index_order(column: SchemaColumn, values: Sequence[Any]) -> list[int]:
 
 
 def index_number(value: Any) -> int | None:
-    """A numbered index's stored *value* as its number: an Integer's, or a Text one's written
-    as Haute writes one, digits with no sign or leading zero, so ``"01"`` beside ``"1"`` is
-    no number and never takes its place."""
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
+    """A numbered index's stored *value* as the number of a row: an Integer's, or a Text one's
+    written as Haute writes one, digits with no sign or leading zero, so ``"01"`` beside ``"1"``
+    is no number and never takes its place. A sheet's rows are numbered from 1, so what is below
+    that is none either."""
+    number = value if isinstance(value, int) and not isinstance(value, bool) else 0
     if isinstance(value, str) and value.isascii() and value.isdigit() and value == str(int(value)):
-        return int(value)
-    return None
+        number = int(value)
+    return number if number > 0 else None
 
 
 #: How many empty rows a numbered table's rows may leave between them on its sheet: numbers further
@@ -603,14 +603,14 @@ def numbered_places(
 ) -> list[int | None]:
     """A quote's rows as the sheet of a *table* numbered by its *index* holds them, *values* being
     what each has there: for each row of the sheet the place in *values* of the one numbered so,
-    None for one left empty; then each that has no number from 1, written as Haute writes one, or
-    has another row's, as one saved before the index was numbered can (``"01"`` or ``"Leeds"``).
+    None for one left empty; then each that has no row's number (:func:`index_number`), or has
+    another row's, as one saved before the index was numbered can (``"01"`` or ``"Leeds"``).
     :class:`RowGapsError` where they are further apart than a sheet takes."""
     placed: dict[int, int] = {}
     after: list[int] = []
     for place in index_order(index, values):
         number = index_number(values[place])
-        if number is None or number < 1 or number in placed:
+        if number is None or number in placed:
             after.append(place)
         else:
             placed[number] = place
