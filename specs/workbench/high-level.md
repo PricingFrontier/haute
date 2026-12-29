@@ -487,7 +487,7 @@ Out of scope:
   bring production's database to the form. So the app makes that script's plan of the tables it was
   given, for the kind of database production is on, by the code that writes the script, and does to the
   quote's rows what each step of the plan does. A row keeps what it was kept by however its index gets
-  its values now, an index or the reference holds under its new name what it did under its old one, a
+  its values now, an index holds under its new name what it did under its old one, a
   column whose type changes holds what the script converts its value to, a column the release brings
   back holds what it did, one it drops is left out, and one it adds holds nothing typed, read as the
   form reads a blank (an unticked box in a filled row is false, say). The report therefore says what
@@ -503,7 +503,13 @@ Out of scope:
     chose, say); a name that differs from the database's by its case alone; and on SQLite any change of
     type or of which column is the index. What whoever does it will do is theirs to choose.
   - The script would stop at a value the quote holds: one its column's new type does not take, or a row
-    with no value, or two with one, in the column that becomes its table's index.
+    with no value, two with one, or one longer than an index takes, in the column that becomes its
+    table's index.
+  - The release renames the quote's reference. The script does that in every table of the database, or in
+    none where one has another column of the new name, and the table that stops it can be one that
+    neither release's form has any more. Nothing else the script does to a table hangs on another.
+    Giving every table's columns with each quote was set aside: a project makes that rename once, if it
+    does at all, and as a rule before its first quote.
   - Production's app cannot say what the quote holds in a table the release brings back: its sign-in may
     not read that table, or may not be shown whether there is one. With SELECT granted there the quotes
     are compared; a release that brings no table back needs no such grant.
@@ -774,11 +780,8 @@ Out of scope:
   in its head, the New quote window's
   field is labelled so, and the search box, the Create alternative tip and the refusals of a
   keyed reference say it in place of "reference"; a quote's address, the routes and their
-  `reference` field are unchanged. `haute app impact` gives each app a quote with production's tables
-  as its database has them, and each opens it under its own form's names; the comparison, like a test
-  quote's, leaves each form's
-  identity out by that form's own name, so a release that only renames the reference
-  prices every sampled quote on both and reports none moved.
+  `reference` field are unchanged. `haute app impact` compares no quote with a release that renames
+  the reference (Impact on saved quotes, below).
 
   A sheet has a title, its `width` in pixels, when it
   shows (`show_when`) and its sections (`sections`, at least one): strips across the sheet's

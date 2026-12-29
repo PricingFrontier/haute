@@ -36,6 +36,7 @@ Staging prices each quote as it would open it from production's database once th
 
 - **Part of the change is done by hand.** The script only notes some changes, such as a table of one row per quote becoming one of many rows, or any change of type on SQLite.
 - **The script would stop at a value the quote holds**, such as `n/a` in a field you make an Integer. Put the value right before you run the script ([Exporting the SQL](database/changes.md#exporting-the-sql) lists what it stops at). The report reads only the quotes it prices, so the script can still stop at another quote's value.
+- **The release renames the quote's reference.** The script renames it in every table or, where one already has a column of that name, in none ([Renaming the quote's reference](database/changes.md#renaming-the-quotes-reference)). The report reads only the tables in the two releases' schemas, so it can't tell which.
 - **Production's app may not read a table the release brings back.** Ask the database's owners to grant its sign-in `SELECT` on that table.
 
 When the pipeline fails on a quote, the app tells the underwriter that it failed and gives an incident id, never the error itself, which can name files and settings. The report names that incident and the app whose log holds what failed, so you can find it there.

@@ -287,7 +287,8 @@ def test_a_quote_opens_as_the_releases_script_leaves_it_and_only_where_that_open
     sold: Seller, changed_and_cancelled: Any, released: Any, store: Target, what: str
 ) -> None:
     """Where the script leaves something of a table to be done by hand, the store stays closed until
-    whoever owns the database has done it, and what the quote then holds is theirs to say."""
+    whoever owns the database has done it, and what the quote then holds is theirs to say. One that
+    renames the quote's reference opens none, wherever the script leaves the store."""
     now, then, on = RELEASES[what]
     index = next((table.index for table in now.data_schema.tables if table.index), LINE_OF)
     gear = _rows("typed", index.type)
@@ -301,9 +302,41 @@ def test_a_quote_opens_as_the_releases_script_leaves_it_and_only_where_that_open
     with _opened(store) as book:
         opens = book.mismatch("quote") is None
     assert opens is (on == "all" or (on == "servers" and store.backend != "sqlite"))
-    assert refused == ([] if opens else [*given])
-    if opens:
+    if opens and now.reference == then.reference:
+        assert refused == []
         assert _opened_otherwise(store, given) == []
+    else:
+        assert refused == [*given]
+
+
+@pytest.mark.parametrize("stopped_by", [None, "gear", "haute_activity"])
+def test_a_release_that_renames_the_reference_opens_no_quote_of_the_one_before(
+    sold: Seller,
+    changed_and_cancelled: Any,
+    released: Any,
+    store: Target,
+    stopped_by: str | None,
+) -> None:
+    """The script renames it in every table that keeps quotes or in none: one that neither form has
+    can hold a column of the new name, and so can the activity, and the quote says nothing of it."""
+    taken = "policy_no" if stopped_by == "gear" else "berth"
+    gear = [{"line": "10", "item": "Winch", taken: "7"}]
+    changed_and_cancelled(sold(_gear(LINE, ITEM, column(taken)), {"policy": FIVE, "gear": gear}))
+    released(BARE)
+    if stopped_by == "haute_activity":
+        store.run("ALTER TABLE haute_activity ADD policy_no VARCHAR(10)")
+
+    then = _named("policy_no", BARE)
+    said = {_refused(then, held) for held in _given(store, then, "A-1").values()}
+    released(then)
+
+    with _opened(store) as book:
+        assert (book.mismatch("quote") is None) is (stopped_by is None)
+    assert said == {
+        "The release renames the quote's reference from quote_reference to policy_no. Its exported "
+        "SQL does that in every table of the database, or in none where one has another column "
+        "policy_no, so what the quote will hold is not known."
+    }
 
 
 def _refused(form: FormSpec, held: HeldQuote) -> str | None:
@@ -476,19 +509,25 @@ def test_a_value_the_script_does_not_carry_over_is_said_by_its_column_alone(
     assert _refused(_covering(2), held) == said
 
 
-@pytest.mark.parametrize("keys", [("Winch", None), ("Winch", "Winch")])
-def test_a_key_missing_or_held_twice_stops_the_script_that_makes_it_one(
-    keys: tuple[str | None, ...],
+@pytest.mark.parametrize(
+    ("keys", "what"),
+    [
+        (("Winch", None), "a value missing or held twice"),
+        (("Winch", "Winch"), "a value missing or held twice"),
+        (("Winch", "x" * 256), "a value longer than an index takes"),
+    ],
+    ids=["missing", "held twice", "too long"],
+)
+def test_a_value_that_is_no_key_stops_the_script_that_makes_it_one(
+    keys: tuple[str | None, ...], what: str
 ) -> None:
     now, then, _ = RELEASES["another column made the index"]
     gear = [{"line": f"{at}", "item": key, "worth": 1.0} for at, key in enumerate(keys)]
 
     why = _refused(then, _holding("postgresql", now, gear=gear))
 
-    assert why == (
-        "gear.item holds a value missing or held twice, at which the release's exported SQL stops."
-    )
-    apart = [{**row, "item": f"Item {at}"} for at, row in enumerate(gear)]
+    assert why == f"gear.item holds {what}, at which the release's exported SQL stops."
+    apart = [{**row, "item": f"{at}".rjust(255, "x")} for at, row in enumerate(gear)]
     assert _refused(then, _holding("postgresql", now, gear=apart)) is None
 
 

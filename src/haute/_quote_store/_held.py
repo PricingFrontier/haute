@@ -34,7 +34,7 @@ from haute._quote_store._review import TYPES, ReviewChange, review_plan
 from haute._quote_store._rows import Rows, Values, in_sheet_order, opened, version_inputs
 from haute._quote_store._schema import ACTIVITY_TABLE, KEPT_TYPES, StoreSchema, is_store_column
 from haute._quote_store._store import QuoteNotOpenedError, QuoteStoreError
-from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, SchemaTable
+from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, SchemaTable, index_text_limit
 
 # ── What the database holds ─────────────────────────────────────────────────
 
@@ -247,7 +247,8 @@ def opened_by(form: FormSpec, held: HeldQuote) -> tuple[Values, dict[str, Any] |
     policy it changes as a request holds it (``PREVIOUS_KEY``), None for one that changes none: as
     that store would open them once the SQL exported to bring its database to this form had run.
     :class:`QuoteNotOpenedError` where that SQL leaves what the quote will hold to be done by hand,
-    or would stop at a value of it."""
+    would stop at a value of it, or renames the quote's reference, which hangs on tables that *held*
+    does not give."""
     script = _Script(form, held)
 
     def version(given: Mapping[str, Any]) -> dict[str, Any]:
@@ -264,7 +265,7 @@ def opened_by(form: FormSpec, held: HeldQuote) -> tuple[Values, dict[str, Any] |
 #: hold. Any other way, as a column that takes no null, says nothing of that.
 _PUTS_RIGHT: Mapping[str, frozenset[str]] = {
     "missing": frozenset({"create table", "add column"}),
-    "renamed": frozenset({"rename reference", "rename key"}),
+    "renamed": frozenset({"rename key"}),
     "type": frozenset({"retype column", "rekey table"}),
     "rows": frozenset(),
 }
@@ -301,6 +302,15 @@ class _Script:
         self._dialect = provider.dialect
         self._unread = held.tables.unread
         self._catalogue = held.tables.catalogue
+        named = self._catalogue.identity().reference
+        if named is not None and named != form.reference:
+            # All else it does to a table goes by that table alone. This, one that neither form has
+            # stops too, in every table, by holding a column of the new name.
+            raise QuoteNotOpenedError(
+                f"The release renames the quote's reference from {named} to {form.reference}. Its "
+                "exported SQL does that in every table of the database, or in none where one has "
+                f"another column {form.reference}, so what the quote will hold is not known."
+            )
         comparison = compare(form, self._catalogue, provider=provider)
         script = additions_plan(form, self._catalogue, comparison)
         #: Each change it makes, by the form's names for what that makes.
@@ -360,29 +370,28 @@ class _Script:
             keys = [row[index] for row in rows]
             if None in keys or len({*keys}) < len(keys):
                 raise self._stops(table, index, "a value missing or held twice")
+            if any(isinstance(key, str) and index_text_limit(key) for key in keys):
+                raise self._stops(table, index, "a value longer than an index takes")
         return rows
 
     def _row(
         self, table: SchemaTable, found: CatalogueTable, held: Mapping[str, Any]
     ) -> dict[str, Any]:
-        """*held*, a row of the database's table *found*, as the script leaves it in *table*: under
-        the names this form has, each value as its column's type, and with every other column the
-        database keeps beside them."""
-        row = dict(held)
-        made: dict[str, Any] = {}
+        """*held*, a row of the database's table *found*, as the script leaves it in *table*'s
+        columns: under the names this form has, each value as its column's type."""
+        row: dict[str, Any] = {}
         for column in table.columns:
             step = self._steps.get((table.name, column.name))
-            name = column.name
             if step is not None and step.kind == "add column":
-                made[name] = None
+                row[column.name] = None
                 continue
-            if step is not None and step.kind in ("rename reference", "rename key"):
+            name = column.name
+            if step is not None and step.kind == "rename key":
                 name = str(step.was)
-                row.pop(name, None)
             source = found.column(name)
             assert source is not None
-            made[column.name] = self._value(table, column.name, column.type, source, held)
-        return {**row, **made}
+            row[column.name] = self._value(table, column.name, column.type, source, held)
+        return row
 
     def _value(
         self,

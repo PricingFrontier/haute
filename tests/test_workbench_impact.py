@@ -1199,11 +1199,30 @@ def test_the_cli_takes_a_sample_from_one_to_a_thousand(
 # ── Two real apps ─────────────────────────────────────────────────────────
 
 
-def test_a_change_moves_nothing_on_a_release_that_only_names_its_reference_otherwise(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("reference", "outcome", "reason"),
+    [
+        ("quote_reference", "unchanged", None),
+        (
+            "control_number",
+            "not_compared",
+            "The release renames the quote's reference from quote_reference to control_number. Its "
+            "exported SQL does that in every table of the database, or in none where one has "
+            "another column control_number, so what the quote will hold is not known.",
+        ),
+    ],
+    ids=["the reference as it was", "the reference renamed"],
+)
+def test_a_change_moves_nothing_on_a_release_that_prices_as_production_does(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reference: str,
+    outcome: str,
+    reason: str | None,
 ) -> None:
     """Though a rate moves under both, production having priced the policy before it did: each
-    prices the policy and the change of it now, on the version of it production holds."""
+    prices the policy and the change of it now, on the version of it production holds. One that
+    renames the quote's reference too is not compared, and passes."""
     from tests._workbench_impact_apps import PROD_CODE, PROD_FORM, Release, TwoApps
 
     rates = tmp_path / "rates.csv"
@@ -1213,10 +1232,10 @@ def test_a_change_moves_nothing_on_a_release_that_only_names_its_reference_other
         "df = policy_details_input.select("
         "full_term_premium=pl.col('exposure') / 2 * by, fee=pl.lit(0.0))"
     )
-    renamed = json.loads(json.dumps(PROD_FORM).replace('"quote_reference"', '"control_number"'))
+    named = json.loads(json.dumps(PROD_FORM).replace('"quote_reference"', f'"{reference}"'))
     releases = {
         "production": Release(PROD_FORM, PROD_CODE, amounts),
-        "staging": Release(renamed, PROD_CODE, amounts),
+        "staging": Release(named, PROD_CODE, f"{amounts}  # another release than production's"),
     }
     with TwoApps(tmp_path, monkeypatch, **releases) as apps:
         apps.final_quote("Q-000001", vehicles="3", note="private", bound=True)
@@ -1236,9 +1255,9 @@ def test_a_change_moves_nothing_on_a_release_that_only_names_its_reference_other
             send=apps.send,
         )
 
-    assert report.verdict == "compared", report.why
+    assert (report.verdict, report.passed) == ("compared", True), report.why
     found = {quote.label: (quote.outcome, quote.reason, quote.moves) for quote in report.quotes}
-    assert found == {f"Q-000001/{option}": ("unchanged", None, ()) for option in (1, 2, 3, 4)}
+    assert found == {f"Q-000001/{option}": (outcome, reason, ()) for option in (1, 2, 3, 4)}
 
 
 #: The index of the policy's gear on the release a quote was saved on, on production's now and on
