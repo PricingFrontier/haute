@@ -21,9 +21,11 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import textwrap
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from typing import Any, Literal
 
 from alembic.ddl.impl import DefaultImpl
@@ -927,6 +929,74 @@ def _conversion(
         written = f"LOWER({column}) NOT IN ('true', 'false', '1', '0')"
         return _Conversion(value, written, "a text other than true, false, 1 and 0")
     return _Conversion(value)
+
+
+#: The text of a whole number, of another number and of a day that the script converts.
+_WHOLE_TEXT = re.compile(r"0|-?[1-9][0-9]*")
+_NUMBER_TEXT = re.compile(r"-?(0|[1-9][0-9]*)?([.][0-9]*)?")
+_DAY_TEXT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+#: What each engine reads as true and as false, whatever its case.
+_TRUTHS: Mapping[str, Mapping[str, bool]] = {
+    "mssql": {"true": True, "1": True, "false": False, "0": False},
+    "postgresql": {
+        **dict.fromkeys(("t", "tr", "tru", "true", "y", "ye", "yes", "on", "1"), True),
+        **dict.fromkeys(("f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "0"), False),
+    },
+}
+
+
+def converted(value: Any, held: str, to: str, dialect: str) -> Any:
+    """What the statement :func:`_conversion` writes for *dialect*'s engine makes of *value*, which
+    a column of the form's type *held* holds, for the type *to*: for a quote read as it will be once
+    the script has run. A day is its ISO text. :class:`ValueError`, saying nothing of the value,
+    where the script stops at it, and for a type no form has. Both servers' tests hold it to the
+    statement itself."""
+    if value is None or held == to:
+        return value
+    server = dialect == "mssql"
+    # SQL Server compares two texts without the spaces at their ends.
+    text = value.rstrip(" ") if held == "str" and server else value
+    match held, to:
+        case "bool", "int":
+            return int(value)
+        case "bool", "float":
+            return float(value)
+        case "bool", "str":
+            return str(int(value)) if server else str(value).lower()
+        case "int" | "float", "bool" if value in (0, 1):
+            return bool(value)
+        case "int", "float" if int(float(value)) == value:
+            return float(value)
+        case "int", "str":
+            return str(value)
+        case "float", "int" if value.is_integer() and _holds(value):
+            return int(value)
+        case "float", "str":
+            # The fewest digits that read back the same, where the engine writes no exponent: SQL
+            # Server writes six at most, and PostgreSQL a number of 1e15 or more with one.
+            written = repr(value).removesuffix(".0")
+            if "e" not in written and abs(value) < 1e15:
+                if not server or written == f"{value:.6g}":
+                    return written
+        case "str", "int" if _WHOLE_TEXT.fullmatch(text) and _holds(int(text)):
+            return int(text)
+        case "str", "float" if _NUMBER_TEXT.fullmatch(value):
+            if 1 <= sum(each.isdigit() for each in value) <= 15:
+                return float(value)
+        case "str", "bool":
+            word = text.lower() if server else text.strip(" \t\n\r\v\f").lower()
+            if word in _TRUTHS[dialect]:
+                return _TRUTHS[dialect][word]
+        case "str", "date" if _DAY_TEXT.fullmatch(text):
+            return date.fromisoformat(text).isoformat()
+        case "date", "str":
+            return value
+    raise ValueError(f"The script converts no such {held} to {to}.")
+
+
+def _holds(number: int | float) -> bool:
+    """Whether the store's type for a whole number holds *number*."""
+    return -(2**63) <= number < 2**63
 
 
 def _retype_in_place(

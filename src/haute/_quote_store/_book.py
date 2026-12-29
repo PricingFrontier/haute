@@ -69,10 +69,11 @@ from haute._quote_store._amend_check import (
 )
 from haute._quote_store._catalogue import read_columns
 from haute._quote_store._held import (
-    DroppedTable,
+    HeldQuote,
     all_held,
     dropped_tables,
-    held_by_forms,
+    held_rows,
+    held_tables,
     opened_by,
 )
 from haute._quote_store._history import (
@@ -94,6 +95,7 @@ from haute._quote_store._policy_list import (
     policy_standings,
     read_cursor,
 )
+from haute._quote_store._providers import provider_of
 from haute._quote_store._rows import (
     KEPT_KEY,
     PricedTables,
@@ -995,55 +997,45 @@ class QuoteBook:
             "open it again."
         )
 
-    def held(self, reference: str, option: int) -> dict[str, Any]:
+    def held(self, reference: str, option: int, asked: Collection[str] = ()) -> HeldQuote:
         """All the database holds of the quote, whatever this app's form shows of it, for another
-        app, whose store keeps none of it, to open by its own (:func:`._held.opened_by`): its
-        ``rows`` by table (:func:`._held.held_by_forms`), those of a table the form has dropped
-        among them where the app may read it; what the database calls the quote's ``reference``,
-        and in ``keys`` the rows of each many-row table by; and as ``previous`` the version of the
-        policy an MTA or a cancellation changes, as :meth:`previous` gives it but for each version's
-        inputs, which are its rows. It is read again, :data:`READS` times at most, when it changed
-        while it was read."""
+        app, whose store keeps none of it, to open by its own (:func:`._held.opened_by`): its rows
+        in the tables of this form and in those *asked* for beside, which the other's has
+        (:func:`._held.held_tables`), and the version of the policy an MTA or a cancellation
+        changes. It is read again, :data:`READS` times at most, when it changed while it was
+        read."""
         for _ in range(READS):
             with self._engine.begin() as connection:
                 quote = self._get(connection, reference, option)
-                dropped = dropped_tables(connection, self._schema, every=False)
-                rows = partial(self._held_by_forms, connection, dropped)
-                previous, source = None, quote.source
-                if quote.kind != "quote" and source is not None:
-                    _refuse_out_of_date(quote)
-                    of = partial(rows, source.reference)
-                    previous = self._version_held(
-                        connection, quote.kind, source, quote.term, quote.details, of
-                    )
-                held = {
-                    "reference": self._reference,
-                    "keys": {
-                        **{each.found.name: each.key for each in dropped if each.key},
-                        **{each.form.name: each.index for each in self._schema.tables if each.many},
-                    },
-                    "rows": rows(reference, option),
-                    "previous": previous,
-                }
+                held = self._held(connection, quote, asked)
                 if self._get(connection, reference, option) == quote:
                     return held
         raise QuoteStoreError(
             f"{identity_label(reference, option)} kept changing while it was read: open it again."
         )
 
-    def opens(self, held: Mapping[str, Any]) -> tuple[Values, dict[str, Any] | None]:
+    def _held(self, connection: Connection, quote: AppQuote, asked: Collection[str]) -> HeldQuote:
+        """What :meth:`held` answers of *quote*, as *connection* reads it."""
+        tables = held_tables(connection, self._schema, asked)
+
+        def rows(reference: str, option: int) -> dict[str, Any]:
+            return held_rows(connection, self._schema, tables.catalogue, (reference, option))
+
+        previous, source = None, quote.source
+        if quote.kind != "quote" and source is not None:
+            _refuse_out_of_date(quote)
+            inputs = partial(rows, source.reference)
+            previous = self._version_held(
+                connection, quote.kind, source, quote.term, quote.details, inputs
+            )
+        provider = provider_of(str(self._engine.url)).name
+        return HeldQuote(provider, tables, rows(quote.reference, quote.option), previous)
+
+    def opens(self, held: HeldQuote) -> tuple[Values, dict[str, Any] | None]:
         """What the sheets of this app's form hold of a quote another app's store *held*
         (:meth:`held`), and the version of the policy it changes, None for one that changes none:
         as this app would open them once that store's database had its form's tables."""
-        return opened_by(self._form, held, self._engine.dialect.name)
-
-    def _held_by_forms(
-        self, connection: Connection, dropped: Sequence[DroppedTable], reference: str, option: int
-    ) -> dict[str, Any]:
-        """All the quote holds that another app's form can have, its rows of the tables *dropped*
-        from this one's among them (:func:`._held.held_by_forms`)."""
-        rows = self._rows(connection, reference, option)
-        return held_by_forms(connection, self._schema, (reference, option), rows, dropped)
+        return opened_by(self._form, held)
 
     def _inputs_of(self, connection: Connection, reference: str) -> Callable[[int], dict[str, Any]]:
         """By its option, the inputs of a version of *reference* as a request holds them
@@ -1434,9 +1426,9 @@ class QuoteBook:
     def _whole(self, connection: Connection, reference: str, option: int) -> dict[str, Any]:
         """All the quote holds, as the history keeps it (:func:`._held.all_held`): refused where
         some of it may not be read, as the write it is kept before would leave that kept nowhere."""
+        self._check_tables(connection)
         dropped = dropped_tables(connection, self._schema)
-        rows = self._rows(connection, reference, option)
-        return {"held": all_held(connection, self._schema, (reference, option), rows, dropped)}
+        return {"held": all_held(connection, self._schema, (reference, option), dropped)}
 
     def _rows(self, connection: Connection, reference: str, option: int) -> dict[str, Rows]:
         """Every form table's rows of the quote, by table name, in the columns this store reads

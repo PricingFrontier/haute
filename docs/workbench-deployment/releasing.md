@@ -28,9 +28,15 @@ Once staging is rolled out, the same run compares it with production on quotes y
 - the output fields only one release has, listed once;
 - for each output field both releases have, and each **_charged** amount ([What it charges](../building-the-workbench/schema.md#what-it-charges)), how many quotes it moved in, and its largest rise and fall;
 - each quote whose prices moved, with production's value, staging's and the change. A many-row table's rows are matched by the table's index in each release, even when the index has been renamed. If the index is of another kind (**Numbered**, **Typed** or **A row for each value**) or another type in the new release, the rows can't be matched, and the report lists the quote among those that no longer compare;
-- the quotes that no longer compare, those the new release refuses, and those production couldn't price.
+- the quotes that no longer compare, those the new release refuses, those production couldn't price, and those not compared, each with why.
 
 Staging prices each quote as it would open it from production's database once the release's script has run there, so the report shows what production would charge after the release. If you make a table's index **Numbered** in the release, for example, each row goes on the line its old value says, and a row whose value isn't a number goes after them. A field you rename is a new, empty one, as in the script, so staging prices every quote with it empty.
+
+**Quotes that aren't compared.** Where the script doesn't settle what a quote will hold, the report leaves the quote out and says why:
+
+- **Part of the change is done by hand.** The script only notes some changes, such as a table of one row per quote becoming one of many rows, or any change of type on SQLite.
+- **The script would stop at a value the quote holds**, such as `n/a` in a field you make an Integer. Put the value right before you run the script ([Exporting the SQL](database/changes.md#exporting-the-sql) lists what it stops at). The report reads only the quotes it prices, so the script can still stop at another quote's value.
+- **Production's app may not read a table the release brings back.** Ask the database's owners to grant its sign-in `SELECT` on that table.
 
 When the pipeline fails on a quote, the app tells the underwriter that it failed and gives an incident id, never the error itself, which can name files and settings. The report names that incident and the app whose log holds what failed, so you can find it there.
 

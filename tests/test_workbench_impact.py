@@ -83,7 +83,7 @@ PRICE = "/api/app/held/price"
 
 def _given(rows: dict[str, Any]) -> dict[str, Any]:
     """A quote of *rows* as an app gives one that changes no policy."""
-    return {"reference": "quote_reference", "keys": {}, "rows": rows, "previous": None}
+    return {"provider": "sqlite", "tables": [], "unread": {}, "rows": rows, "previous": None}
 
 
 def _answered(premium: float) -> HttpAnswer:
@@ -767,6 +767,53 @@ def test_each_quote_outcome_is_named_and_a_staging_failure_fails_the_run() -> No
     assert "Acme" not in text and "1,000" not in text
 
 
+def _not_opened(what: str) -> HttpAnswer:
+    """An app refusing a quote whose rows its form cannot open, of which it says *what*."""
+    return _refused(422, {"error_code": "quote_not_opened", "message": what})
+
+
+def test_why_the_release_could_not_open_quotes_is_said_in_the_apps_words_once() -> None:
+    """What a release does to a table is one reason, however many quotes it is of."""
+    by_hand = "The release changes gear in a way its exported SQL leaves to be done by hand."
+    stops = "gear.worth holds a value that does not convert to Integer."
+    apps = _apps(count=5)
+    apps.staging.queued[PRICE] = [
+        _not_opened(by_hand),
+        _answered(500.0),
+        _not_opened(stops),
+        _not_opened(by_hand),
+    ]
+    held = "What the quote holds in crew is not known."
+    apps.prod.queued[PRICE] = [*(_answered(500.0) for _ in range(4)), _not_opened(held)]
+
+    report = _run(apps)
+
+    assert [quote.outcome for quote in report.quotes] == [
+        *("not_compared", "unchanged", "not_compared", "not_compared", "baseline_failed")
+    ]
+    assert report.passed
+    text = render_report(report)
+    assert f"- `Q-000001/1`, `Q-000004/1`: {by_hand}\n- `Q-000003/1`: {stops}\n" in text
+    assert f"- `Q-000005/1`: {held}\n" in text
+    assert "| Not compared | 3 |" in text
+
+
+def test_production_is_asked_for_the_rows_of_each_table_only_the_release_has() -> None:
+    beside = [_table(name, ["worth"]) for name in ("gear & crew", "deck")]
+    apps = _apps(count=1, form=_form(PRICING, *beside))
+
+    _run(apps)
+
+    [asked] = [path for _, path, _ in apps.prod.asked if "/held?" in path]
+    assert asked == "/api/app/quotes/Q-000001/1/held?table=gear+%26+crew&table=deck"
+    apps = _apps(count=1)
+    _run(apps)
+    assert [path for _, path, _ in apps.prod.asked if "/held" in path] == [
+        "/api/app/quotes/Q-000001/1/held",
+        PRICE,
+    ]
+
+
 # ── The deadline ──────────────────────────────────────────────────────────
 
 
@@ -1195,8 +1242,13 @@ def test_a_change_moves_nothing_on_a_release_that_only_names_its_reference_other
 
 
 #: The index of the policy's gear on the release a quote was saved on, on production's now and on
-#: staging's: each its name, how it gets its values and its type.
-INDEXES = {
+#: staging's: each its name, how it gets its values and its type, None where the form has no gear.
+INDEXES: dict[str, tuple[tuple[str, str, str] | None, ...]] = {
+    "gone since it was saved, and back by staging's": (
+        ("line", "typed", "str"),
+        None,
+        ("line", "typed", "str"),
+    ),
     "numbered by staging's": (
         ("line", "typed", "str"),
         ("line", "typed", "str"),
@@ -1229,13 +1281,15 @@ INDEXES = {
 
 @pytest.mark.parametrize("releases", INDEXES.values(), ids=INDEXES)
 def test_staging_prices_a_quote_as_production_would_once_it_has_its_release(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, releases: tuple[tuple[str, str, str], ...]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    releases: tuple[tuple[str, str, str] | None, ...],
 ) -> None:
     """The pipeline prices a row by what it is known by. An MTA that changes none of the gear
     charges nothing on either, however the policy was kept."""
     from tests._workbench_impact_apps import STAGING, TwoApps
 
-    saved, now, then = (_geared(*each) for each in releases)
+    saved, now, then = (_geared(*each or ()) for each in releases)
     then = replace(then, amounts=f"{then.amounts}  # another release than production's")
     answered: list[dict[str, Any]] = []
     with TwoApps(tmp_path, monkeypatch, production=saved, staging=then) as apps:
@@ -1246,7 +1300,7 @@ def test_staging_prices_a_quote_as_production_would_once_it_has_its_release(
                 answered.append(json.loads(answer.body))
             return answer
 
-        named = ["4", "2", "5" if releases[0][2] == "int" else "Hull"]
+        named = ["4", "2", "5" if "int" in (releases[0] or ()) else "Hull"]
         worth = ({"worth": "10"}, {"worth": "100"}, {"worth": "7"})
         gear = [{"line": name, **row} for name, row in zip(named, worth, strict=True)]
         apps.final_quote("Q-1", vehicles="3", note="", bound=True, gear=gear)
@@ -1271,23 +1325,26 @@ def test_staging_prices_a_quote_as_production_would_once_it_has_its_release(
         reopened = [apps.shown("Q-1", option) for option in compared]
 
     assert [quote.option for quote in report.quotes] == [4, 3, 2, 1]
-    assert compared == ([1] if releases[1][1] == "values" else [4, 3, 2, 1])
+    assert compared == ([1] if "values" in (releases[1] or ()) else [4, 3, 2, 1])
     of_each = [answer["charge"]["premium"]["charged"] for answer in answered]
     assert of_each == [answer["charge"]["premium"]["charged"] for answer in reopened]
     assert of_each[-3:-1] == [0.0, 0.0][: len(of_each) - 1]
     assert [answer["tables"] for answer in answered] == [answer["tables"] for answer in reopened]
 
 
-def _geared(name: str, kind: str, type_: str) -> Any:
+def _geared(name: str = "", kind: str = "", type_: str = "") -> Any:
     """A release whose policy holds gear under an index *name* of a *kind* and *type_*, priced by
-    each row's worth and what it is known by, 40 for a name that is no number."""
+    each row's worth and what it is known by, 40 for a name that is no number; or none, with no
+    *name*."""
     from tests._workbench_impact_apps import PROD_CODE, Release, column, form_of
 
+    policy = [column("state"), column("exposure", "float"), column("vehicles"), column("note")]
+    if not name:
+        return Release(form_of(policy, [column("premium", "float")]), PROD_CODE)
     index: dict[str, Any] = {**column(name, type_), "index": kind}
     if kind == "values":
         source = {"file": "lines.csv", "column": "line"}
         index |= {"options": ["5", "4", "2"], "options_source": source}
-    policy = [column("state"), column("exposure", "float"), column("vehicles"), column("note")]
     gear = {"name": "gear", "rows": "many", "inputs": [index, column("worth", "float")]}
     known = f"pl.col('{name}').cast(pl.String).cast(pl.Float64, strict=False).fill_null(40.0)"
     amounts = (
@@ -1346,17 +1403,48 @@ def test_a_quote_staging_could_not_open_for_its_rows_is_refused(
     assert report.passed
 
 
+def test_quotes_are_not_compared_where_the_releases_script_leaves_their_table_to_be_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The vehicles, a text, are a number in the release, which SQLite's script leaves to be done
+    by hand: no app knows what each quote will hold then."""
+    from tests._workbench_impact_apps import PROD_CODE, PROD_FORM, Release, TwoApps
+
+    form = json.loads(json.dumps(PROD_FORM))
+    [policy] = [each for each in form["schema"]["tables"] if each["name"] == "policy_details"]
+    [vehicles] = [each for each in policy["inputs"] if each["name"] == "vehicles"]
+    vehicles["type"] = "int"
+    with TwoApps(tmp_path, monkeypatch, staging=Release(form, PROD_CODE)) as apps:
+        apps.final_quote("Q-1", vehicles="3", note="private")
+        apps.final_quote("Q-2", vehicles="three", note="private")
+
+        report = impact(
+            apps.prod_host,
+            apps.staging_host,
+            sample=10,
+            say=lambda _: None,
+            get=apps.get,
+            send=apps.send,
+        )
+
+    assert [quote.outcome for quote in report.quotes] == ["not_compared"] * 2, report.why
+    assert report.passed
+    assert (
+        "- `Q-2/1`, `Q-1/1`: The release changes policy_details in a way its exported SQL leaves "
+        "to be done by hand (vehicles: the database holds it as TEXT, not BIGINT), so what the "
+        "quote will hold there is not known.\n"
+    ) in render_report(report)
+
+
 def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Production's form keeps a note and takes the vehicles as text; staging's drops the
-    note, adds an age, takes the vehicles as a number and prices a quarter of the exposure,
-    not half: a quote whose vehicles staging cannot read is refused, the rest move."""
+    """Production's form keeps a note; staging's drops it, adds an age and prices a quarter of the
+    exposure, not half."""
     from tests._workbench_impact_apps import TwoApps
 
     with TwoApps(tmp_path, monkeypatch) as apps:
         apps.final_quote("Q-000001", vehicles="3", note="private")
-        apps.final_quote("Q-000002", vehicles="three", note="private")
         apps.final_quote("Q-000003", vehicles="3", note="private", bound=True)
         apps.actioned_change("Q-000003")
         apps.cancelled("Q-000003", 2)
@@ -1398,7 +1486,5 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
     }
     # What the policy was charged is given back as it was charged, and neither app prices it.
     assert (outcomes["Q-000003/3"].outcome, outcomes["Q-000003/3"].moves) == ("unchanged", ())
-    assert outcomes["Q-000002/1"].outcome == "refused"
-    assert outcomes["Q-000002/1"].reason == "HTTP 422: the release refuses the quote's values"
     assert report.fields is not None and report.fields.added == ("pricing_output.fee",)
     assert "private" not in render_report(report)

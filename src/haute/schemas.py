@@ -813,9 +813,16 @@ class WorkbenchAppPreviousVersion(BaseModel):
     )
 
 
+#: A value a database holds, as JSON holds it: a day or a time its ISO text, and a whole number too
+#: large for a browser its digits.
+_HeldValue = _RequestCell | StrictInt | StrictFloat | None
 #: All the rows a database holds of a quote, by table, each by its columns' names.
 RequestHeldRows = dict[
-    BoundedName, Annotated[list[RequestEntry], Field(max_length=MAX_REQUEST_ITEMS)]
+    BoundedName,
+    Annotated[
+        list[Annotated[dict[BoundedName, _HeldValue], Field(max_length=MAX_REQUEST_ITEMS)]],
+        Field(max_length=MAX_REQUEST_ITEMS),
+    ],
 ]
 
 
@@ -838,13 +845,14 @@ class WorkbenchAppHeldPrevious(BaseModel):
 
 class WorkbenchAppHeldQuote(BaseModel):
     """All an app's database holds of a quote, whatever its own form shows of that, for another
-    app to open by its own (:meth:`haute._quote_store.QuoteBook.opens`): its rows, what the database
-    calls the quote's reference, what it knows each many-row table's rows by (``keys``), and the
-    version of the policy an MTA or a cancellation changes. The impact report alone reads it, and
-    no browser, which would round its largest whole numbers."""
+    app to open by its own (:meth:`haute._quote_store.QuoteBook.opens`): the engine it is on
+    (``provider``), its tables as it has them, why the rows of each asked for cannot be given
+    (``unread``), its rows in the others, and the version of the policy an MTA or a cancellation
+    changes. The impact report alone reads it, and no browser."""
 
-    reference: BoundedName
-    keys: dict[BoundedName, BoundedName] = Field(max_length=MAX_REQUEST_ITEMS)
+    provider: Literal["sqlite", "sqlserver", "postgresql"]
+    tables: list[WorkbenchCatalogueTable] = Field(max_length=MAX_REQUEST_ITEMS)
+    unread: dict[BoundedName, BoundedText] = Field(max_length=MAX_REQUEST_ITEMS)
     rows: RequestHeldRows = Field(max_length=MAX_REQUEST_ITEMS)
     previous: WorkbenchAppHeldPrevious | None = None
 

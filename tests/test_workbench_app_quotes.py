@@ -1862,6 +1862,76 @@ def test_the_apps_pages_are_its_one_page(release_dir: Path, url: str, tmp_path: 
         assert client.get("/quotes/ABC-1/2").status_code == 401
 
 
+# ── Given to another app, as the impact report has it ─────────────────────
+
+
+def _given(page: Page, *asked: str) -> dict[str, Any]:
+    """A saved quote as its app gives it to one whose form has the tables *asked* for."""
+    named = "".join(f"{'&' if at else '?'}table={name}" for at, name in enumerate(asked))
+    answer = page.client.get(f"{address(page.priced())}/held{named}", headers=ANA)
+    assert answer.status_code == 200, answer.text
+    held: dict[str, Any] = answer.json()
+    return held
+
+
+def _price_of(page: Page, held: dict[str, Any]) -> Any:
+    drawn = {"form_revision": page.revision, "release": page.release}
+    return page.client.post("/api/app/held/price", json={**drawn, "held": held}, headers=ANA)
+
+
+def test_a_quote_is_given_as_its_database_holds_it_and_priced_from_that(
+    page: Page, path: Path
+) -> None:
+    with sqlite3.connect(path) as raw:
+        raw.execute("CREATE TABLE remarks (line INTEGER PRIMARY KEY)")
+
+    held = _given(page, "remarks", "covers")
+
+    assert held["provider"] == "sqlite"
+    named = {table["name"] for table in held["tables"]}
+    assert named == held["rows"].keys() == {"quote_details", "policy_details", *PRICED}
+    assert held["rows"]["policy_details"][0]["exposure"] == 1000.0
+    assert held["unread"].keys() == {"remarks"}
+    assert held["previous"] is None
+    priced = _price_of(page, held)
+    assert priced.status_code == 200, priced.text
+    assert priced.json()["tables"]["pricing_output"] == [{"premium": 500.0}]
+
+
+@pytest.mark.parametrize("value", [[], {}, [1], {"__haute_type__": "non_finite_float"}])
+@pytest.mark.parametrize("where", ["rows", "changed", "version"])
+def test_a_value_no_column_holds_is_refused_as_it_comes_in(
+    page: Page, where: str, value: Any
+) -> None:
+    held = _given(page)
+    rows = {**held["rows"], "policy_details": [{"exposure": value}]}
+    fine = held["rows"]
+    made = {"label": "Q-000001/1", "option": 1, "inputs": rows if where == "version" else fine}
+    changed = {"inputs": rows if where == "changed" else fine, "charges": [], "versions": [made]}
+    held = {**held, "rows": rows} if where == "rows" else {**held, "previous": changed}
+
+    refused = _price_of(page, held)
+
+    assert refused.status_code == 422, refused.text
+    assert "policy_details" in refused.text
+
+
+def test_a_quote_the_form_cannot_open_is_refused_saying_which_column(page: Page) -> None:
+    held = _given(page)
+    held["rows"]["policy_details"][0]["exposure"] = "ZEBRA"
+
+    refused = _price_of(page, held)
+
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == {
+        "error_code": "quote_not_opened",
+        "message": "The value given for policy_details.exposure is none that DOUBLE holds.",
+    }
+
+
+# ── The store as the app starts ───────────────────────────────────────────
+
+
 def test_an_app_on_a_database_without_its_forms_tables_starts_with_its_quotes_closed(
     release_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1876,7 +1946,7 @@ def test_an_app_on_a_database_without_its_forms_tables_starts_with_its_quotes_cl
         assert (quotes["open"], quotes["error_code"]) == (False, "quote_store_mismatch")
         assert "the table quote_details is missing" in quotes["differences"]
         page = Page(app)
-        given = {"reference": "quote_reference", "keys": {}, "rows": {}, "previous": None}
+        given = {"provider": "sqlite", "tables": [], "unread": {}, "rows": {}, "previous": None}
         drawn = {"form_revision": page.revision, "release": page.release}
         for refused in (
             app.get("/api/app/quotes", headers=ANA),

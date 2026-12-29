@@ -36,6 +36,7 @@ from haute._workbench_compare import (
     shared_fields,
 )
 from haute._workbench_config import WorkbenchError
+from haute._workbench_form import raw_tables
 from haute._workbench_rollout import (
     CLOCK,
     RECORD_TAGS,
@@ -78,6 +79,9 @@ _QUOTE_FAILURES: Mapping[int, str] = {
     504: "pricing the quote took too long",
     507: "the quote needed more memory than the app has",
 }
+#: An app's code for a quote whose rows its form cannot open, not knowing what its release's script
+#: would make of them. Its words name tables and columns alone, so they are said as they are.
+_NOT_OPENED = "quote_not_opened"
 
 #: An incident as an app names one, the one part of its answer to a failed quote said.
 _INCIDENT = re.compile(r"[0-9a-f]{12}")
@@ -212,13 +216,22 @@ def _reason(answer: HttpAnswer) -> str:
     return f"HTTP {answer.status}: {detail}" if isinstance(detail, str) else f"HTTP {answer.status}"
 
 
+def _refusal(answer: HttpAnswer) -> Mapping[str, Any]:
+    """What an app says of a request it refused, by name; nothing where it says it in words."""
+    detail = _body(answer).get("detail")
+    return detail if isinstance(detail, Mapping) else {}
+
+
 def _quote_reason(answer: HttpAnswer, side: Side) -> str:
     """Why *side*'s app refused or failed a quote, said without the app's own words, which
-    may quote the values typed: its status and what the status means, and for a pipeline
-    failing on the quote the incident under which that app's log holds what failed."""
+    may quote the values typed, but for a refusal that never does (:data:`_NOT_OPENED`): its
+    status and what the status means, and for a pipeline failing on the quote the incident
+    under which that app's log holds what failed."""
+    detail = _refusal(answer)
+    if detail.get("error_code") == _NOT_OPENED and isinstance(detail.get("message"), str):
+        return str(detail["message"])
     said = f"HTTP {answer.status}: " + _QUOTE_FAILURES.get(answer.status, "the app's own error")
-    detail = _body(answer).get("detail")
-    incident = detail.get("incident") if isinstance(detail, Mapping) else None
+    incident = detail.get("incident")
     if answer.status == 500 and isinstance(incident, str) and _INCIDENT.fullmatch(incident):
         said += f" (incident {incident} in {side.environment}'s log)"
     return said
@@ -457,6 +470,10 @@ def _quote(
 ) -> QuoteImpact:
     """One quote as production's database holds it, priced on both apps and compared."""
     path = "/api/app/quotes/{}/{}/held".format(urllib.parse.quote(reference, safe=""), option)
+    # A table the release has and production's app does not, its database may still hold.
+    ours = _table_names(baseline.form)
+    if beside := [name for name in _table_names(candidate.form) if name not in ours]:
+        path += "?" + urllib.parse.urlencode({"table": beside}, doseq=True)
     given = _checked(baseline, budget.ask(lambda: get(baseline.url(path), baseline.signed())))
     if given.status == 404:
         _gives_quotes(given)
@@ -478,7 +495,9 @@ def _quote(
     baseline_tables, baseline_charge = _tables(baseline, before), _charge(baseline, before)
     after = _priced(candidate, held, send, budget)
     if after.status == 422:
-        return QuoteImpact(reference, option, "refused", reason=_quote_reason(after, candidate))
+        opened = _refusal(after).get("error_code") != _NOT_OPENED
+        refused: Outcome = "refused" if opened else "not_compared"
+        return QuoteImpact(reference, option, refused, reason=_quote_reason(after, candidate))
     if after.status != 200:
         return QuoteImpact(reference, option, "failed", reason=_quote_reason(after, candidate))
     compared = compare_quote(
@@ -491,13 +510,18 @@ def _quote(
     return QuoteImpact(reference, option, outcome, moves=moves)
 
 
+def _table_names(form: Mapping[str, Any]) -> list[str]:
+    """The names of the tables of a form's document."""
+    return [str(table.get("name")) for table in raw_tables(form) if isinstance(table, Mapping)]
+
+
 def _gives_quotes(answer: HttpAnswer) -> None:
     """Told from production's 404 *answer* for a quote whether its app gives them: one that holds no
     such quote does. The app of a release built with an earlier Haute has no such address, and says
     so; any other 404 is not the app's."""
-    detail = _body(answer).get("detail")
-    if isinstance(detail, Mapping) and detail.get("error_code") == "quote_not_found":
+    if _refusal(answer).get("error_code") == "quote_not_found":
         return
+    detail = _body(answer).get("detail")
     if isinstance(detail, str) and detail.startswith("No such route"):
         raise _NoBaselineError(
             "production's app was built with an earlier Haute, which gives no quote to compare"
@@ -754,8 +778,12 @@ def render_report(report: ImpactReport) -> str:
     ):
         named = [quote for quote in report.quotes if quote.outcome == outcome]
         if named:
+            # What a release does to a table is one reason for every quote.
+            labels: dict[str | None, list[str]] = {}
+            for quote in named:
+                labels.setdefault(quote.reason, []).append(f"`{quote.label}`")
             lines += [f"## {title}", ""]
-            lines += [f"- `{quote.label}`: {_cell(quote.reason)}" for quote in named]
+            lines += [f"- {', '.join(these)}: {_cell(why)}" for why, these in labels.items()]
             lines.append("")
     return "\n".join(lines).rstrip("\n") + "\n"
 

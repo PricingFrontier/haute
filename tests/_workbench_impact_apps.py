@@ -71,19 +71,19 @@ def form_of(
     return with_own_tables(FormSpec.model_validate(spec)).model_dump(mode="json", by_alias=True)
 
 
-#: Production keeps a note and takes the vehicles as text, pricing half the exposure.
+#: Production keeps a note, pricing half the exposure.
 PROD_FORM = form_of(
     [column("state"), column("exposure", "float"), column("vehicles"), column("note")],
     [column("premium", "float")],
 )
 PROD_CODE = "df = policy_details_input.select(premium=pl.col('exposure') / 2)"
-#: Staging drops the note, adds an age, takes the vehicles as a number and prices a quarter
-#: of the exposure, with a fee beside the premium.
+#: Staging drops the note, adds an age and prices a quarter of the exposure, with a fee beside the
+#: premium.
 STAGING_FORM = form_of(
     [
         column("state"),
         column("exposure", "float"),
-        column("vehicles", "int"),
+        column("vehicles"),
         column("age", "int"),
     ],
     [column("premium", "float"), column("fee", "float")],

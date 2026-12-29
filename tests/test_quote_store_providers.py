@@ -10,6 +10,7 @@ and privileges, and a release started apart from its project signing in as it de
 from __future__ import annotations
 
 import json
+import re
 import socket
 import struct
 import threading
@@ -1270,8 +1271,8 @@ def test_what_the_history_could_not_keep_whole_is_refused_until_it_can_be_read(
     """The app asks for nothing on a table its form no longer has as it opens, so an owner who
     grants what it asks may have granted nothing there, where a release that has the table still
     writes over what was sold. SQL Server shows the sign-in no such table, but where it may be
-    shown them all, which can have been taken from it since the app opened. What another app is
-    given of the quote leaves out what may not be read, as nothing is lost by that."""
+    shown them all, which can have been taken from it since the app opened. Another app is given
+    the quote all the same, and told why its rows there are not, where that app's form has it."""
     server.make(FORM)
     schema = FORM.data_schema
     left = [table for table in schema.tables if table.name not in ("interests", "covers")]
@@ -1299,23 +1300,37 @@ def test_what_the_history_could_not_keep_whole_is_refused_until_it_can_be_read(
             answer = _answer(amend(book, bound, **dearer), "change", "Worth more")
             amend(book, bound, **dearer, answer=answer)
 
-        def given() -> set[str]:
-            return {"interests", "covers"} & book.held("A-1", 1)["rows"].keys()
+        def given(*asked: str) -> tuple[set[str], dict[str, str]]:
+            held = book.held("A-1", 1, asked)
+            return {*asked} & held.rows.keys(), dict(held.tables.unread)
 
         kept = "SELECT changes FROM haute_activity WHERE action IN ('undone', 'amended')"
-        assert given() == {"covers"}
+        beside = "interests", "covers", "lines_no_one_has"
+        assert given() == (set(), {})
         if server.backend == "sqlserver":
-            hidden = "may not see every table of the schema dbo. Ask .* grant it VIEW DEFINITION"
-            with pytest.raises(QuoteStoreError, match=hidden):
+            unseen = (
+                "the app's sign-in may not see every table of the schema dbo. Ask the database's "
+                "owners to grant it VIEW DEFINITION there."
+            )
+            assert given(*beside) == (
+                {"covers"},
+                {"interests": unseen, "lines_no_one_has": unseen},
+            )
+            with pytest.raises(QuoteStoreError, match=re.escape(unseen)):
                 done()
             assert book.get("A-1", 1) == bound and server.read(kept) == []
             server.run(f"GRANT VIEW DEFINITION ON {SHOWN[0]} TO {sign_in.username}")
-        with pytest.raises(QuoteStoreError, match="may not read interests, which the form no"):
+        unreadable = (
+            "the app's sign-in may not read interests, which its form does not have. Ask the "
+            "database's owners to grant it SELECT there."
+        )
+        assert given(*beside) == ({"covers"}, {"interests": unreadable})
+        with pytest.raises(QuoteStoreError, match=re.escape(unreadable)):
             done()
         assert book.get("A-1", 1) == bound and server.read(kept) == []
 
         server.run(f"GRANT SELECT ON interests TO {sign_in.username}")
-        assert given() == {"interests", "covers"}
+        assert given(*beside) == ({"interests", "covers"}, {})
         done()
 
     [(text_kept,)] = server.read(kept)

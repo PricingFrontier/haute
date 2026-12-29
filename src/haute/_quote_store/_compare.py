@@ -65,7 +65,7 @@ from haute._quote_store._store import (
 from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION, FormSpec
 
 #: Each catalogue kind a form's column type is held as.
-_FORM_TYPES: Mapping[str, str] = {
+FORM_TYPES: Mapping[str, str] = {
     "integer": "int",
     "float": "float",
     "string": "str",
@@ -155,7 +155,7 @@ def _live_column(
     return {
         "key": column_key,
         "name": column.name,
-        "type": column.type if holds_less else _FORM_TYPES.get(column.kind, column.kind),
+        "type": column.type if holds_less else FORM_TYPES.get(column.kind, column.kind),
         "index": False,
         # Whether it is the column the table holds the quote's reference under.
         "reference": reference,
@@ -762,7 +762,7 @@ def _match_table(
         wanted_column = expected.c[column["name"]]
         # Of the form's type but holding less than the store's (a REAL for a Decimal): a type
         # the plan changes, as one of another kind is.
-        holds_less = _FORM_TYPES.get(found_column.kind) == column["type"] and any(
+        holds_less = FORM_TYPES.get(found_column.kind) == column["type"] and any(
             kind == "type"
             for kind, _ in column_problems(wanted_column, found_column, matcher.dialect)
         )

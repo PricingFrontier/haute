@@ -133,6 +133,13 @@ class WriteSupersededError(QuoteStoreError):
         self.changed_at = changed_at
 
 
+class QuoteNotOpenedError(QuoteStoreError):
+    """A quote another app's store holds is not opened by this app's form, as what it will hold once
+    that store has this form is not known: the message names tables and columns and no value."""
+
+    error_code = "quote_not_opened"
+
+
 class ReferenceTakenError(QuoteStoreError):
     """A new quote's reference is one another quote holds; *label* names that quote."""
 

@@ -473,29 +473,44 @@ Out of scope:
   Each quote is read from production as its database holds it
   (`GET /api/app/quotes/{reference}/{option}/held`), and never as production's sheets show it: a
   quote can have been saved many releases ago, and its sheets leave out what was taken off the form
-  since, or show by its line a row that was kept by a name. That is every row it has in each table
-  that keeps quotes, one the form has dropped among them, each value under its column; what the
-  database calls a quote's reference, and each many-row table's rows by; and for an MTA or a
-  cancellation the version of the policy it changes, held so too, with what its term was charged and,
-  for an MTA dated before others, every version of the term. It is sent as it came to production's
-  app and then to staging's to price (`POST /api/app/held/price`), one request at a time, each with
-  that app's own release and form revision, and each app opens it by its own form, as production's
-  own store would once it had that form. The SQL the workbench writes for a release names the
-  reference and an index as the new form does and converts a column whose type changes, and it leaves
-  all the rest as it is. So a row keeps what it was kept by however its index gets its values now, a
-  column the release brings back holds what it did, one it drops is left out, and one it adds holds
-  nothing typed, read as the form reads a blank (an unticked box in a filled row is false, say). The
-  report therefore says what production would charge for each quote after the release. What a change
-  charges is compared too (What each entry charges, below).
+  since, or show by its line a row that was kept by a name. That is every row it has in each table of
+  production's form, each value under its column; those tables as the database has them; and for an MTA
+  or a cancellation the version of the policy it changes, held so too, with what its term was charged
+  and, for an MTA dated before others, every version of the term. A table staging's form has and
+  production's does not is asked for beside, as an earlier release can have left one with rows in it. It
+  is sent as it came to production's app and then to staging's to price (`POST /api/app/held/price`),
+  one request at a time, each with that app's own release and form revision, and each app opens it by
+  its own form, as production's own store would once it had that form.
 
-  - A quote staging's form cannot open is named as refused: one whose rows are further apart than a
-    numbered sheet takes, one holding a value its column's new type does not take, or one with rows in a
-    table that holds one row a quote on one side and many on the other, which no SQL Haute writes
-    changes.
-  - Production gives neither the store's own columns of a quote, such as who saved it, nor a column of
-    a kind Haute never writes, nor a table its form has dropped and its sign-in may not read.
-  - A column a release renames, paired in Compare, reads as one dropped and one added: neither form
-    says it was renamed.
+  What a quote will hold then is for the release's own script to say: the SQL that Export SQL writes to
+  bring production's database to the form. So the app makes that script's plan of the tables it was
+  given, for the kind of database production is on, by the code that writes the script, and does to the
+  quote's rows what each step of the plan does. A row keeps what it was kept by however its index gets
+  its values now, an index or the reference holds under its new name what it did under its old one, a
+  column whose type changes holds what the script converts its value to, a column the release brings
+  back holds what it did, one it drops is left out, and one it adds holds nothing typed, read as the
+  form reads a blank (an unticked box in a filled row is false, say). The report therefore says what
+  production would charge for each quote after the release. What a change charges is compared too (What
+  each entry charges, below).
+
+  Where the script does not settle what a quote will hold, the report does not guess: the quote is not
+  compared, and the report says why, naming the table and the column and no value.
+
+  - The script leaves part of the change to be done by hand, in a table the quote has rows in or one the
+    database lacks: a table of one row a quote made one of many, or many made one; an index of another
+    type, or a Numbered one made of another column; a column of a type no form has (a DECIMAL its owners
+    chose, say); a name that differs from the database's by its case alone; and on SQLite any change of
+    type or of which column is the index. What whoever does it will do is theirs to choose.
+  - The script would stop at a value the quote holds: one its column's new type does not take, or a row
+    with no value, or two with one, in the column that becomes its table's index.
+  - Production's app cannot say what the quote holds in a table the release brings back: its sign-in may
+    not read that table, or may not be shown whether there is one. With SELECT granted there the quotes
+    are compared; a release that brings no table back needs no such grant.
+
+  Two things a reader of the report is to know. The script runs on the whole database and the report
+  reads one quote at a time, so a value of a quote outside the sample can still stop it. And a column a
+  release renames, paired in Compare, is to the script a new and empty one, so the quotes are priced
+  with it empty.
 
   A 503 is sent again after its `Retry-After`, five seconds without
   one and ten at most, three tries in all.
@@ -513,8 +528,9 @@ Out of scope:
   answer is the quote's. A quote
   production cannot give (other than gone, 404, which is not compared) or price is left out
   of the comparison, counted. A quote production prices and staging answers 422 is named as
-  refused by the release (its Workbench Input refuses the values: a text in a column the
-  release makes a number, say); one staging answers any other way (500, its pipeline failing
+  refused by the release (an MTA with a row the release's form leaves nothing of, say, or rows
+  further apart than a numbered sheet takes), but for one staging does not open, above, which is
+  not compared; one staging answers any other way (500, its pipeline failing
   on it; 504, too long; 507, too much memory; 413, too large) is named as failed, and fails
   the run. A price's move never fails a run: it is the approver's to weigh.
 
@@ -560,7 +576,9 @@ Out of scope:
   values and the key values of the rows they are in); the quotes that no longer compare; and
   those refused by the release, those staging failed on, those production could not price
   and those not compared, each with its status and what the status means, never the app's
-  own words, which can quote the values typed. It names quotes by reference and option and
+  own words, which can quote the values typed; but for a quote staging does not open, where they name
+  tables and columns alone. Quotes with one reason are named together. It names quotes by reference and
+  option and
   holds no input but the keys of the rows that moved, so nothing of `quote_details` (the
   insured, the broker). It is a CI
   artifact, readable by whoever can read the repository's runs and kept as long as the
@@ -755,9 +773,9 @@ Out of scope:
   in its head, the New quote window's
   field is labelled so, and the search box, the Create alternative tip and the refusals of a
   keyed reference say it in place of "reference"; a quote's address, the routes and their
-  `reference` field are unchanged. `haute app impact` gives each app a quote with what production's
-  database calls the reference and each many-row table's index, and each opens it under its own
-  form's names; the comparison, like a test quote's, leaves each form's
+  `reference` field are unchanged. `haute app impact` gives each app a quote with production's tables
+  as its database has them, and each opens it under its own form's names; the comparison, like a test
+  quote's, leaves each form's
   identity out by that form's own name, so a release that only renames the reference
   prices every sampled quote on both and reports none moved.
 

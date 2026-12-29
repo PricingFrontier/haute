@@ -66,10 +66,12 @@ from haute._quote_store import (
     stored_inputs,
 )
 from haute._quote_store._book import MAX_PAGE_SIZE, PAGE_SIZE, Action
+from haute._quote_store._held import HeldQuote, HeldTables
 from haute._quote_store._store import run_again
 from haute._workbench_app import Pricing
 from haute._workbench_app_editing import EDIT_LEASE_SECONDS, EditHeldError, EditLeases
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate
+from haute._workbench_catalogue import api_tables, catalogue_of
 from haute._workbench_change import ChargedAmounts, EntryCharge, charged_amounts
 from haute._workbench_export import (
     XLSX_MEDIA_TYPE,
@@ -107,6 +109,8 @@ from haute.errors import (
     UnprocessableError,
 )
 from haute.schemas import (
+    MAX_REQUEST_ITEMS,
+    BoundedName,
     WorkbenchAppAmendmentCheck,
     WorkbenchAppEditing,
     WorkbenchAppEditingResponse,
@@ -199,6 +203,30 @@ class QuoteApp:
 
 def _iso(moment: Any) -> str | None:
     return None if moment is None else moment.isoformat()
+
+
+def held_model(held: HeldQuote) -> WorkbenchAppHeldQuote:
+    """A quote as a store's database holds it, as the route gives it to another app."""
+    return WorkbenchAppHeldQuote.model_validate(
+        {
+            "provider": held.provider,
+            "tables": api_tables(held.tables.catalogue),
+            "unread": held.tables.unread,
+            "rows": held.rows,
+            "previous": held.previous,
+        }
+    )
+
+
+def held_quote(given: WorkbenchAppHeldQuote) -> HeldQuote:
+    """The quote :func:`held_model` *given* to this app was made from."""
+    previous = given.previous
+    return HeldQuote(
+        given.provider,
+        HeldTables(catalogue_of(given.tables), given.unread),
+        given.rows,
+        None if previous is None else previous.model_dump(mode="json"),
+    )
 
 
 def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
@@ -1091,11 +1119,20 @@ def quote_router(app: QuoteApp) -> APIRouter:
         )
 
     @router.get("/quotes/{reference}/{option}/held", response_model=WorkbenchAppHeldQuote)
-    async def held(reference: str, option: int) -> WorkbenchAppHeldQuote:
+    async def held(
+        reference: str,
+        option: int,
+        table: Annotated[
+            list[BoundedName], Query(default_factory=list, max_length=MAX_REQUEST_ITEMS)
+        ],
+    ) -> WorkbenchAppHeldQuote:
         """All the store's database holds of the quote, for another app, whose store keeps none of
-        it, to price it from (:meth:`QuoteBook.held`): the impact report reads it, and no page."""
-        given = await _call(app, lambda book: book.held(reference, option), (reference, option))
-        return WorkbenchAppHeldQuote(**given)
+        it, to price it from (:meth:`QuoteBook.held`): in this form's tables and in each *table* the
+        other's has beside. The impact report reads it, and no page."""
+        given = await _call(
+            app, lambda book: book.held(reference, option, table), (reference, option)
+        )
+        return held_model(given)
 
     @router.post("/held/price", response_model=WorkbenchAppPriceResponse)
     async def price_held(http: Request) -> WorkbenchAppPriceResponse:
@@ -1104,7 +1141,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
         and compares them."""
         body = await app_body(http, WorkbenchAppHeldPriceRequest, operation="workbench_app_price")
         _drawn_for(app, body, "price")
-        given = body.held.model_dump(mode="json")
+        given = held_quote(body.held)
         # Nothing is priced that could not be saved: a closed store prices no quote.
         values, previous = await _call(app, lambda book: book.opens(given))
         return price_answer(await app.price(values, previous))

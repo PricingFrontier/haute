@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.dialects import mssql
+from sqlalchemy.exc import DBAPIError
 
 import haute._quote_store._catalogue as catalogue_module
 from haute._quote_store import (
@@ -40,10 +41,10 @@ from haute._quote_store._compare import (
     compare,
     read_store_catalogue,
 )
-from haute._quote_store._migrate import PROVIDER_DIALECTS
+from haute._quote_store._migrate import PROVIDER_DIALECTS, _conversion, converted
 from haute._quote_store._providers import PROVIDERS
 from haute._quote_store._review import review_plan
-from haute._quote_store._schema import is_store_column, store_schema
+from haute._quote_store._schema import column_type, is_store_column, store_schema
 from haute._quote_store._store import make_engine
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target, backends, configured, database
@@ -628,6 +629,105 @@ def test_a_type_change_keeps_every_value_or_stops_with_nothing_changed(
     converted = server.read("SELECT value FROM policy ORDER BY quote_reference")
     assert converted == [(None,), *((answer,) for answer in kept.values())]
     opens(server, after)
+
+
+@pytest.mark.parametrize("backend", ["sqlserver", "postgresql"])
+@pytest.mark.parametrize(("was", "to"), RETYPED)
+def test_a_quote_given_to_another_app_holds_what_the_script_makes_of_each_value(
+    was: str, to: str, backend: str
+) -> None:
+    for value, answer in RETYPED[was, to].items():
+        becomes = answer[backend] if isinstance(answer, dict) else answer
+        held = value.isoformat() if isinstance(value, date) else value
+        if becomes is STOPS:
+            with pytest.raises(ValueError, match=f"^The script converts no such {was} to {to}.$"):
+                converted(held, was, to, PROVIDER_DIALECTS[backend])
+        else:
+            assert converted(held, was, to, PROVIDER_DIALECTS[backend]) == becomes, value
+
+
+#: Values each engine is asked of beside those: what one reads and the other does not, and what
+#: either could take for another value than it is.
+ASKED: dict[str, tuple[Any, ...]] = {
+    "str": (
+        *(
+            "+5",
+            "007",
+            "07",
+            "-07",
+            "-0",
+            " 7",
+            "7 ",
+            "7\t",
+            "7.",
+            "7.0",
+            ".5",
+            "-.5",
+            "00.5",
+            "0.10",
+        ),
+        *("1E5", "1 000", "--1", "1-2", "1.2.3", ".", "-.", " ", "Infinity", "\uff17"),
+        *("123456789012345", "0.12345678901234", "0.123456789012345"),
+        *(str(2**63 - 1), str(2**63), str(-(2**63)), str(-(2**63) - 1)),
+        *("TRUE", "t", "tr", "truee", "y", "ye", "YES", "yess", "on", "onn", "o", "of", "OFF", "f"),
+        *("fals", "n", "no", "nope", "01", "10", "2", " true", "true ", " true ", "false ", "1 "),
+        *("2026-2-8", "2026-02-30", " 2026-02-08", "2026-02-08 ", "2026-02-08 00:00", "0001-01-01"),
+        *("2026-02-08T00:00:00", "2026-W06-7", "9999-12-31", "10000-01-01", "0000-01-01", "1-1-1"),
+    ),
+    "float": (
+        *(-0.0, -0.5, 100000.0, 123456.7, 999999.0, 999999.5, 0.1, 0.0001, 0.00012, 0.000123456),
+        *(0.0001234567, 1e14, 123456789012345.0, 999999999999999.0, 1e16, 9.2e18, 9.3e18),
+        *(9223372036854774784.0, -9223372036854775808.0, 12.34, 1250.55, 0.1 + 0.2, 1 / 3),
+    ),
+    "int": (7, 2**53, 2**53 + 2, 2**62, 2**63 - 1, -(2**63), 10**15, 10**16, 10**18),
+    "bool": (True, False),
+    "date": ("2026-02-08", "0001-01-01", "9999-12-31"),
+}
+
+
+def test_the_server_makes_the_same_of_each_value_by_the_scripts_own_statement(
+    server: Target,
+) -> None:
+    """Asked of the engine itself, a value at a time, with what the script converts a column by and
+    looks for what that would change by."""
+    engine = make_engine(server.url, sign_in=server.sign_in)
+    national = "N" if server.backend == "sqlserver" else ""
+
+    def made(value: Any, was: str, to: str) -> Any:
+        old = str(column_type(was).compile(dialect=engine.dialect))
+        how = _conversion(engine.dialect, '"x"', was, old, to, column_type(to))
+        said = written_as(value, server.backend) if was == "bool" else f"{national}'{value}'"
+        held = f'(SELECT CAST({said} AS {old}) AS "x") AS held'
+        asked = f"SELECT {how.value} FROM {held}"
+        if how.altered:
+            asked += f" WHERE NOT ({how.altered})"
+        try:
+            with engine.connect() as connection:
+                rows = connection.execute(text(asked.replace(":", r"\:"))).fetchall()
+        except DBAPIError:
+            return STOPS
+        if not rows:
+            return STOPS
+        [[value]] = rows
+        return value.isoformat() if isinstance(value, date) else value
+
+    def expected(value: Any, was: str, to: str) -> Any:
+        try:
+            return converted(value, was, to, PROVIDER_DIALECTS[server.backend])
+        except ValueError:
+            return STOPS
+
+    try:
+        otherwise = [
+            (was, to, value, answer, found)
+            for was, to in RETYPED
+            for value in ASKED[was]
+            if (answer := made(value, was, to)) != (found := expected(value, was, to))
+            or type(answer) is not type(found)
+        ]
+    finally:
+        engine.dispose()
+    assert otherwise == []
 
 
 @pytest.mark.parametrize(

@@ -15,13 +15,26 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from sqlalchemy import Table, event
+from sqlalchemy.engine import make_url
 
 import tests.test_quote_book_order as made_in
 from haute._quote_store import QuoteBook, QuoteStoreError
-from haute._quote_store._held import opened_by
+from haute._quote_store._catalogue import (
+    Catalogue,
+    CatalogueColumn,
+    CatalogueTable,
+    capacity_of,
+    kind_of,
+    on_engine,
+)
+from haute._quote_store._held import HeldQuote, HeldTables, opened_by
+from haute._quote_store._providers import PROVIDERS
 from haute._quote_store._rows import KEPT_KEY, in_sheet_order
-from haute._quote_store._schema import STORE_COLUMN_NAMES
-from haute._workbench_form import ChangedVersion, FormSpec
+from haute._quote_store._schema import STORE_COLUMN_NAMES, store_schema
+from haute._quote_store._store import QuoteNotOpenedError
+from haute._workbench_app_quotes import held_model, held_quote
+from haute._workbench_form import ChangedVersion, FormSpec, SchemaColumn
 from haute.schemas import WorkbenchAppHeldQuote
 from tests._store_servers import Target, configured
 from tests._workbench_helpers import tables_form
@@ -45,7 +58,7 @@ from tests.test_quote_book_typed import (
 OPTIONS = (1, 2, 3, 4)
 MTAS = Mta("2027-06-01", _nothing), Mta("2027-03-01", _nothing)
 
-Given = dict[tuple[str, int], dict[str, Any]]
+Given = dict[tuple[str, int], HeldQuote]
 
 
 @pytest.fixture
@@ -62,14 +75,18 @@ def changed_and_cancelled(store: Target) -> Callable[[Any], None]:
     return done
 
 
-def _given(store: Target, *references: str) -> Given:
-    """Every entry of each of *references* as the app of the form there is now gives it to
-    another."""
+def _sent(held: HeldQuote) -> HeldQuote:
+    """*held* as another app has it, sent as the routes send it."""
+    return held_quote(WorkbenchAppHeldQuote.model_validate_json(held_model(held).model_dump_json()))
+
+
+def _given(store: Target, then: FormSpec, *references: str) -> Given:
+    """Every entry of each of *references* as the app of the form there is now gives it to one of
+    the form *then*."""
+    asked = [table.name for table in then.data_schema.tables]
     with _opened(store) as book:
         return {
-            (reference, option): json.loads(
-                WorkbenchAppHeldQuote(**book.held(reference, option)).model_dump_json()
-            )
+            (reference, option): _sent(book.held(reference, option, asked))
             for reference in references
             for option in OPTIONS
         }
@@ -109,7 +126,7 @@ def test_what_a_form_has_dropped_or_hidden_since_is_given_with_the_quote(
     changed_and_cancelled(sold(before, typed))
 
     released(now)
-    given = _given(store, "A-1")
+    given = _given(store, before, "A-1")
     assert _opened_otherwise(store, given) == []
 
     # The next release has it back, or shows it again.
@@ -161,7 +178,7 @@ def test_a_quote_is_given_by_what_its_rows_were_kept_by_whatever_that_was_made_s
     index, then every kind is released after every kind."""
     policy = sold(_geared("typed", type_), {"policy": FIVE, "gear": _rows("typed", type_)})
     changed_and_cancelled(policy)
-    references, given, before = ["A-1"], _given(store, "A-1"), "typed"
+    references, given, before = ["A-1"], _given(store, _geared("typed", type_), "A-1"), "typed"
     for kind in (*WALK, *WALK):
         released(_geared(kind, type_))
         assert _opened_otherwise(store, given) == [], f"{kind} after {before}"
@@ -171,33 +188,126 @@ def test_a_quote_is_given_by_what_its_rows_were_kept_by_whatever_that_was_made_s
             with _opened(store) as book:
                 policy.stands = bound(book, references[-1])
             changed_and_cancelled(policy)
-        given, before = _given(store, *references), kind
+        given, before = _given(store, _geared(kind, type_), *references), kind
     assert len(references) == 3
 
 
+def _gear(*columns: dict[str, Any], table: str = "gear", rows: str = "many") -> FormSpec:
+    """A form whose policy holds gear in the *columns* given."""
+    gear = {"name": table, "rows": rows, "inputs": [*columns]}
+    return tables_form([{"name": "policy", "rows": "one", "inputs": [LIMIT]}, gear])
+
+
+def _named(reference: str, form: FormSpec) -> FormSpec:
+    """*form*, naming the quote's reference *reference*."""
+    named = form.model_dump_json(by_alias=True).replace('"quote_reference"', f'"{reference}"')
+    return FormSpec.model_validate_json(named)
+
+
 BARE = tables_form([{"name": "policy", "rows": "one", "inputs": [LIMIT]}])
-#: The form a policy sold with gear is on now, and a release's.
-RENAMED = {
-    "the index renamed": (_geared("typed"), _geared("typed", name="item_no")),
-    "it renamed as it is numbered": (_geared("typed"), _geared("numbered", name="item_no")),
-    "it renamed before": (_geared("typed", name="item_no"), _geared("numbered", name="item_no")),
-    "the table back": (BARE, _geared("typed")),
-    "the table back, its lines numbered": (BARE, _geared("numbered")),
+LINE, LINES = column("line", index="typed"), column("line", "int", index="numbered")
+LINE_OF = SchemaColumn.model_validate(LINE)
+#: The form a policy sold with gear is on now, a release's, and which databases the script
+#: exported for that release brings to it: SQLite cannot change a table's key or a column's type.
+RELEASES = {
+    "the index renamed": (_geared("typed"), _geared("typed", name="item_no"), "all"),
+    "it renamed as it is numbered": (
+        _geared("typed"),
+        _geared("numbered", name="item_no"),
+        "all",
+    ),
+    "it renamed before": (
+        _geared("typed", name="item_no"),
+        _geared("numbered", name="item_no"),
+        "all",
+    ),
+    "the table back": (BARE, _geared("typed"), "all"),
+    "the table back, its lines numbered": (BARE, _geared("numbered"), "all"),
+    "a table and a column that are new": (
+        BARE,
+        _gear(LINE, ITEM, column("port"), table="deck"),
+        "all",
+    ),
+    "the quote's reference renamed": (
+        _geared("typed"),
+        _named("policy_no", _geared("typed")),
+        "all",
+    ),
+    "it renamed as a column that is there": (
+        _geared("typed"),
+        _named("item", _gear(LINE, WORTH)),
+        "none",
+    ),
+    "another column made the index": (
+        _geared("typed"),
+        _gear(column("item", index="typed"), WORTH),
+        "servers",
+    ),
+    "another column made the index, the old one kept": (
+        _geared("typed", "int"),
+        _gear(column("item", index="typed"), column("line", "int"), WORTH),
+        "servers",
+    ),
+    # A key holds less text than any other column, so the database's is still to be changed.
+    "another column made the index, the old one kept, a text": (
+        _geared("typed"),
+        _gear(column("item", index="typed"), column("line"), WORTH),
+        "none",
+    ),
+    "another column made the index, the table back": (
+        BARE,
+        _gear(column("item", index="typed"), WORTH),
+        "servers",
+    ),
+    "another column made the index, its lines numbered": (
+        _geared("typed"),
+        _gear(column("item", index="numbered"), WORTH),
+        "none",
+    ),
+    "the index of another type": (_geared("typed"), _gear(LINES, ITEM, WORTH), "none"),
+    "a column of another type": (_geared("typed"), _gear(LINE, ITEM, column("worth")), "servers"),
+    "a column back as another type": (
+        _gear(LINE, ITEM),
+        _gear(LINE, ITEM, column("worth", "int")),
+        "servers",
+    ),
+    "a column named in another case": (_geared("typed"), _gear(LINE, column("Item")), "none"),
+    "the table named in another case": (BARE, _gear(LINE, ITEM, WORTH, table="Gear"), "none"),
+    "one row where there were many": (_geared("typed"), _gear(ITEM, WORTH, rows="one"), "none"),
 }
 
 
-@pytest.mark.parametrize("what", RENAMED)
-def test_a_quote_is_given_with_its_rows_whatever_they_are_kept_under(
+@pytest.mark.parametrize("what", RELEASES)
+def test_a_quote_opens_as_the_releases_script_leaves_it_and_only_where_that_opens_it(
     sold: Seller, changed_and_cancelled: Any, released: Any, store: Target, what: str
 ) -> None:
-    now, then = RENAMED[what]
-    changed_and_cancelled(sold(_geared("typed"), {"policy": FIVE, "gear": _rows("typed")}))
+    """Where the script leaves something of a table to be done by hand, the store stays closed until
+    whoever owns the database has done it, and what the quote then holds is theirs to say."""
+    now, then, on = RELEASES[what]
+    index = next((table.index for table in now.data_schema.tables if table.index), LINE_OF)
+    gear = _rows("typed", index.type)
+    changed_and_cancelled(sold(_geared("typed", index.type), {"policy": FIVE, "gear": gear}))
 
     released(now)
-    given = _given(store, "A-1")
+    given = _given(store, then, "A-1")
+    refused = [quote for quote, held in given.items() if _refused(then, held) is not None]
     released(then)
 
-    assert _opened_otherwise(store, given) == []
+    with _opened(store) as book:
+        opens = book.mismatch("quote") is None
+    assert opens is (on == "all" or (on == "servers" and store.backend != "sqlite"))
+    assert refused == ([] if opens else [*given])
+    if opens:
+        assert _opened_otherwise(store, given) == []
+
+
+def _refused(form: FormSpec, held: HeldQuote) -> str | None:
+    """Why *form* does not open the quote *held*, None where it does."""
+    try:
+        opened_by(form, held)
+    except QuoteNotOpenedError as exc:
+        return str(exc)
+    return None
 
 
 #: Each kind of index's order of rows kept under these.
@@ -215,25 +325,6 @@ def test_rows_are_in_one_order_whatever_order_a_database_gives_them_in(kind: str
 
     for given in itertools.permutations({"line": name} for name in IN_ORDER[kind]):
         assert [row["line"] for row in in_sheet_order(gear, [*given])] == IN_ORDER[kind]
-
-
-def test_many_rows_where_a_form_has_one_and_one_where_it_has_many_are_refused(
-    sold: Seller, store: Target
-) -> None:
-    """No script makes one of the other: whoever owns the database does, as they see fit."""
-    policy = {"name": "policy", "rows": "one", "inputs": [LIMIT]}
-    gear = {"name": "gear", "rows": "one", "inputs": [ITEM, WORTH]}
-    limits = [column("at", "int", index="numbered"), LIMIT]
-    sold(_geared("typed"), {"policy": FIVE, "gear": _rows("typed")})
-    with _opened(store) as book:
-        given = book.held("A-1", 1)
-
-    many = "The quote's store holds many rows of gear per quote and this release one"
-    with pytest.raises(QuoteStoreError, match=many):
-        opened_by(tables_form([policy, gear]), given, "sqlite")
-    one = "The quote's store holds one row of policy per quote and this release many"
-    with pytest.raises(QuoteStoreError, match=one):
-        opened_by(tables_form([{**policy, "rows": "many", "inputs": limits}]), given, "sqlite")
 
 
 # ── What a column holds ─────────────────────────────────────────────────────
@@ -276,20 +367,44 @@ def test_a_value_opens_as_the_script_converts_it(
     typed = {name: value for name, (_, value, _, _) in RETYPED.items() if value}
     changed_and_cancelled(sold(_covering(0), {"policy": [{**FIVE[0], **typed}]}))
 
-    given = _given(store, "A-1")
+    given = _given(store, _covering(2), "A-1")
     released(_covering(2))
 
     assert _opened_otherwise(store, given) == []
 
 
+def _on(provider: str, form: FormSpec) -> Catalogue:
+    """The tables of *form* as a database on *provider*'s engine has them."""
+    dialect = make_url(f"{PROVIDERS[provider].dialect}://").get_dialect()()
+
+    def held(table: Table) -> CatalogueTable:
+        columns = tuple(
+            CatalogueColumn(
+                name=each.name,
+                kind=kind_of(each.type),
+                type=each.type.compile(dialect=dialect),
+                nullable=bool(each.nullable),
+                capacity=capacity_of(on_engine(each.type, dialect), dialect),
+            )
+            for each in table.columns
+        )
+        return CatalogueTable(table.name, columns, tuple(each.name for each in table.primary_key))
+
+    return Catalogue(tuple(held(stored.table) for stored in store_schema(form).tables))
+
+
+def _holding(provider: str, form: FormSpec, **rows: Any) -> HeldQuote:
+    """A quote of *rows* by table, as a store of *form* on *provider*'s engine holds it."""
+    return HeldQuote(provider, HeldTables(_on(provider, form), {}), rows, None)
+
+
 @pytest.mark.parametrize(
-    ("dialect", "truths"), [("mssql", ("1", "0")), ("postgresql", ("true", "false"))]
+    ("provider", "truths"), [("sqlserver", ("1", "0")), ("postgresql", ("true", "false"))]
 )
-def test_what_a_column_held_opens_as_what_its_type_is_now(
-    dialect: str, truths: tuple[str, str]
+def test_what_a_column_held_opens_as_what_the_providers_script_makes_of_it(
+    provider: str, truths: tuple[str, str]
 ) -> None:
-    """As each server's script converts it, and what none converts as it was, which the Workbench
-    Input refuses."""
+    """Whatever engine the app that opens it is on."""
     holds: dict[str, Any] = {
         name: {"int": int, "float": float}.get(was, lambda each: each)(value)
         for name, (was, value, _, _) in RETYPED.items()
@@ -298,16 +413,87 @@ def test_what_a_column_held_opens_as_what_its_type_is_now(
     cells |= {"tick_to_text": truths[0], "unticked_to_text": truths[1]}
     # As its JSON writes one that a browser would round.
     holds["large_to_text"] = str(holds["large_to_text"])
-    left = {"text_to_whole": "seven", "text_to_tick": "yes", "decimal_to_whole": 7.5}
 
-    def opens(row: dict[str, Any]) -> dict[str, Any]:
-        held = {"reference": "quote_reference", "keys": {}, "rows": {"policy": [row]}}
-        values, previous = opened_by(_covering(2), {**held, "previous": None}, dialect)
-        assert previous is None
-        return values["policy"][0]
+    held = _holding(provider, _covering(0), policy=[holds])
+    values, previous = opened_by(_covering(2), held)
 
-    assert opens(holds) == cells
-    assert opens({**holds, **left}) == {**cells, **left, "decimal_to_whole": "7.5"}
+    assert values["policy"] == [cells]
+    assert previous is None
+
+
+#: What a quote holds in one column of its policy that the release's script does not carry over,
+#: and what is said of it.
+STOPPED = {
+    "a text it does not make a number of": (
+        {"text_to_whole": "07"},
+        "policy.text_to_whole holds a value that does not convert to Integer, at which the "
+        "release's exported SQL stops.",
+    ),
+    "a number it would change": (
+        {"decimal_to_whole": 7.5},
+        "policy.decimal_to_whole holds a value that does not convert to Integer, at which the "
+        "release's exported SQL stops.",
+    ),
+    "a text where there are whole numbers": (
+        {"whole_to_text": "seven"},
+        "The value given for policy.whole_to_text is none that BIGINT holds.",
+    ),
+    "a tick where there are whole numbers": (
+        {"whole_to_text": True},
+        "The value given for policy.whole_to_text is none that BIGINT holds.",
+    ),
+    "a day there is not": (
+        {"day_to_text": "2027-02-30"},
+        "The value given for policy.day_to_text is none that DATE holds.",
+    ),
+}
+
+
+@pytest.mark.parametrize("provider", ["sqlserver", "postgresql"])
+@pytest.mark.parametrize("what", STOPPED)
+def test_a_value_the_script_does_not_carry_over_is_said_by_its_column_alone(
+    provider: str, what: str
+) -> None:
+    holds, said = STOPPED[what]
+
+    held = _holding(provider, _covering(0), policy=[holds])
+
+    assert _refused(_covering(2), held) == said
+
+
+@pytest.mark.parametrize("keys", [("Winch", None), ("Winch", "Winch")])
+def test_a_key_missing_or_held_twice_stops_the_script_that_makes_it_one(
+    keys: tuple[str | None, ...],
+) -> None:
+    now, then, _ = RELEASES["another column made the index"]
+    gear = [{"line": f"{at}", "item": key, "worth": 1.0} for at, key in enumerate(keys)]
+
+    why = _refused(then, _holding("postgresql", now, gear=gear))
+
+    assert why == (
+        "gear.item holds a value missing or held twice, at which the release's exported SQL stops."
+    )
+    apart = [{**row, "item": f"Item {at}"} for at, row in enumerate(gear)]
+    assert _refused(then, _holding("postgresql", now, gear=apart)) is None
+
+
+def test_a_column_of_a_type_no_form_has_is_opened_where_it_holds_nothing() -> None:
+    """The script can take the day of a moment its owner's own column holds, and Haute does not."""
+    survey = tables_form([{"name": "policy", "rows": "one", "inputs": [column("on", "date")]}])
+    held = _holding("sqlserver", survey, policy=[{"on": "2027-02-08T00:00:00"}])
+    [policy] = [each for each in held.tables.catalogue.tables if each.name == "policy"]
+    moments = tuple(
+        replace(each, kind="datetime", type="DATETIME2") if each.name == "on" else each
+        for each in policy.columns
+    )
+    tables = HeldTables(Catalogue((replace(policy, columns=moments),)), {})
+
+    assert _refused(survey, replace(held, tables=tables)) == (
+        "The database holds policy.on as DATETIME2, a type no form has, so what the quote will "
+        "hold there is not known."
+    )
+    nothing = replace(held, tables=tables, rows={"policy": [{"on": None}]})
+    assert _refused(survey, nothing) is None
 
 
 # ── What is given, and when ─────────────────────────────────────────────────
@@ -322,16 +508,75 @@ def test_nothing_the_store_keeps_for_itself_is_given_nor_a_column_no_store_reads
     kind = {"sqlite": "BLOB", "postgresql": "BYTEA", "sqlserver": "VARBINARY(8)"}[store.backend]
     store.run(f"ALTER TABLE gear ADD stamp {kind} NULL")
 
-    given = _given(store, "A-1")
+    given = _given(store, _geared("typed"), "A-1")
 
+    versions = []
     for held in given.values():
-        previous = held["previous"]
+        previous = held.previous
         others = [] if previous is None else [previous, *previous["versions"]]
-        for rows in (held["rows"], *(each["inputs"] for each in others)):
+        versions.append(len(others))
+        for rows in (held.rows, *(each["inputs"] for each in others)):
             assert not STORE_COLUMN_NAMES & rows["quote_details"][0].keys()
             assert "quote_name" in rows["quote_details"][0]
             assert all("stamp" not in row for row in rows["gear"])
-    assert [len(given["A-1", at]["previous"]["versions"]) for at in (2, 3, 4)] == [0, 2, 0]
+    assert versions == [0, 1, 3, 1]
+
+
+def test_a_table_is_given_that_the_database_holds_and_only_the_other_form_has(
+    sold: Seller, released: Any, store: Target
+) -> None:
+    """As the database names it: which one of another case is, the engine says and not Haute."""
+    sold(_geared("typed"), {"policy": FIVE, "gear": _rows("typed")})
+    released(BARE)
+    store.run("CREATE TABLE remarks (line INTEGER NOT NULL PRIMARY KEY)")
+
+    with _opened(store) as book:
+        alone = book.held("A-1", 1)
+        given = book.held("A-1", 1, ["policy", "GEAR", "covers", "remarks"])
+
+    ours = {"quote_details", "transaction_details", "policy"}
+    assert alone.rows.keys() == {table.name for table in alone.tables.catalogue.tables} == ours
+    assert alone.tables.unread == {}
+    assert given.rows.keys() == {table.name for table in given.tables.catalogue.tables}
+    assert given.rows.keys() == {*ours, "gear"}
+    assert [row["line"] for row in given.rows["gear"]] == ["10", "2", "Fire", "Leeds"]
+    why = "which column of the table remarks there holds a quote's reference cannot be told."
+    assert given.tables.unread == {"remarks": why}
+    remarks = _gear(LINE, ITEM, table="remarks")
+    assert _refused(remarks, given) == f"What the quote holds in remarks is not known: {why}"
+
+
+# A SQLite store is written to by no other connection while one reads it.
+@pytest.mark.parametrize(
+    "store",
+    [pytest.param(name, marks=pytest.mark.store_servers) for name in configured()],
+    indirect=True,
+)
+@pytest.mark.parametrize("read", ["policy", "gear"])
+def test_a_row_taken_off_while_the_quote_is_read_is_given_on_neither_side(
+    sold: Seller, store: Target, read: str
+) -> None:
+    """As a save lands before *read* is: whatever of the quote was read before it is read again."""
+    sold(_geared("typed"), {"policy": FIVE, "gear": _rows("typed")})
+    left = [True]
+
+    def saved_beside(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        if f"FROM {read} " in statement.replace("\n", " ") and left:
+            left.clear()
+            store.run(
+                "DELETE FROM gear WHERE line = 'Leeds'",
+                'UPDATE policy SET "limit" = 6',
+                "UPDATE quote_details SET quote_version = quote_version + 1",
+            )
+
+    with _opened(store) as book:
+        event.listen(book._engine, "before_cursor_execute", saved_beside)
+        given = book.held("A-1", 1)
+
+        assert left == []
+        assert given == book.held("A-1", 1)
+    assert [row["line"] for row in given.rows["gear"]] == ["10", "2", "Fire"]
+    assert [row["limit"] for row in given.rows["policy"]] == [6.0]
 
 
 def test_a_quote_that_moves_on_as_it_is_given_is_read_again(
