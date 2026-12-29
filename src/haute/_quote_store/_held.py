@@ -213,11 +213,7 @@ def _rows_of(
         columns = {column.name: column for column in table.columns}
         rows = []
         for held in given:
-            row = {
-                name: value
-                for name, value in held.items()
-                if name not in renamed and name not in renamed.values()
-            }
+            row = {name: value for name, value in held.items() if name not in renamed}
             row |= {name: held[was] for was, name in renamed.items() if was in held}
             for name in columns.keys() & row.keys():
                 row[name] = _as_type(columns[name], row[name], dialect)
