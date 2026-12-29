@@ -3,7 +3,8 @@
  * first no, and `confirmed` true for yes alone.
  */
 import { afterEach, describe, expect, it } from "vitest"
-import { requestKind, under } from "../../utils/answers"
+import { createStore } from "zustand"
+import { requestKind, under, watch } from "../../utils/answers"
 import useDocumentStatusStore from "../useDocumentStatusStore"
 import useQuestionStore, { confirmed } from "../useQuestionStore"
 
@@ -44,6 +45,17 @@ describe("useQuestionStore", () => {
     expect(useQuestionStore.getState().question).toMatchObject({ title: "Three?" })
     useQuestionStore.getState().answer({ choice: "confirm", reason: "" })
     expect(await second).toMatchObject({ choice: "confirm" })
+  })
+
+  it("stays open while what it is asked of holds, whatever moves beside that", async () => {
+    const page = createStore(() => ({ sheets: "Harbour", price: 100 }))
+    const asked = useQuestionStore.getState().ask({ title: "One?", confirm: "Yes" }, watch(page, (state) => state.sheets))
+
+    page.setState({ price: 200 })
+    expect(useQuestionStore.getState().question).toMatchObject({ title: "One?" })
+
+    page.setState({ sheets: "Coast" })
+    expect(await asked).toBeNull()
   })
 
   it("is confirmed by yes alone", async () => {
