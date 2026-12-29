@@ -481,8 +481,8 @@ class Versions:
     apart than a sheet takes."""
 
     def __init__(self, form: FormSpec, inputs: Sequence[Mapping[str, Any]]) -> None:
-        self._form = form
-        tables = [_as_kept(table, inputs) for table in _policy_tables(form)]
+        self._form = form = _as_kept(form, inputs)
+        tables = _policy_tables(form)
         versions = [
             {table.name: table.compared.rows_in(each) for table in tables} for each in inputs
         ]
@@ -575,20 +575,32 @@ class Versions:
         return _Policy(after, lines, now)
 
 
-def _as_kept(table: _PolicyTable, versions: Iterable[Mapping[str, Any]]) -> _PolicyTable:
-    """*table* as what holds *versions* knows its rows: a numbered one's by their lines, as every
-    request made on the form does (:func:`entry_request`). But one kept from before its index was
-    numbered, as a test quote is, is priced as it was kept: it holds them by the names they had."""
-    index, compared = table.schema.index, table.compared
-    if index is None or not compared.numbered:
-        return table
-    keys = [row.get(index.name) for each in versions for row in compared.rows_in(each)]
-    if all(index_number(key) is not None for key in keys):
-        return table
-    named = index.model_copy(update={"index": "typed"})
-    inputs = [named if column is index else column for column in table.schema.inputs]
-    schema = table.schema.model_copy(update={"inputs": inputs})
-    return replace(table, compared=replace(compared, numbered=False), schema=schema)
+def _as_kept(form: FormSpec, versions: Sequence[Mapping[str, Any]]) -> FormSpec:
+    """*form* as what holds *versions* knows the rows of its tables: a numbered one's by their
+    lines, as every request made on the form does (:func:`entry_request`). But one kept from before
+    an index was numbered, as a test quote is, is priced as it was kept: it holds those rows by the
+    names they had, so here that index is Typed still."""
+
+    def table_of(table: SchemaTable) -> SchemaTable:
+        index = table.index
+        if index is None or index.index != "numbered":
+            return table
+        rows = [row for each in versions for row in _listed(each.get(table.name))]
+        if all(index_number(row.get(index.name)) is not None for row in rows):
+            return table
+        named = index.model_copy(update={"index": "typed"})
+        inputs = [named if column is index else column for column in table.inputs]
+        return table.model_copy(update={"inputs": inputs})
+
+    tables = [table_of(table) for table in form.data_schema.tables]
+    schema = form.data_schema.model_copy(update={"tables": tables})
+    return form.model_copy(update={"data_schema": schema})
+
+
+def _listed(part: Any) -> list[Row]:
+    """The rows of *part*, a many-row table's in a request: what is none is the Workbench Input's to
+    refuse."""
+    return [row for row in part if isinstance(row, Mapping)] if isinstance(part, list) else []
 
 
 def unordered(tables: Iterable[str]) -> str:

@@ -673,7 +673,8 @@ class TestAnMtaDatedBeforeAnother:
         self,
     ) -> None:
         """Every policy it is worked out on holds the vessels by the names it was kept with, so a
-        pipeline that prices a line by its number charges for it what it did."""
+        pipeline that prices a line by its number charges for it what it did, a vessel holding its
+        name alone among them."""
         spec = FORM.model_dump(mode="json", by_alias=True)
         [vessel] = [
             column
@@ -688,13 +689,19 @@ class TestAnMtaDatedBeforeAnother:
         def price(request: Mapping[str, Any]) -> Mapping[str, Any]:
             rows = request["vessels"]
             named.extend(row["vessel"] for row in rows)
-            worth = [row["worth"] * (2 if row["vessel"] == "Ferry" else 40) for row in rows]
+            each = {"Ferry": 2, "Skiff": 7}
+            worth = [row.get("worth", 10) * each.get(row["vessel"], 40) for row in rows]
             return dearer({**request, "vessels": [{"worth": each} for each in worth]})
 
         kept = before_another()
+        bound, second = (each["inputs"] for each in kept["haute_previous"]["versions"])
+        for inputs in (bound, second, kept):
+            inputs["vessels"].append({"vessel": "Skiff"})
 
-        assert worked(kept, price, form=since).answer == worked(kept, price).answer
-        assert {*named} == {"Ferry", "Tug", "Second tug"}
+        answer = worked(kept, price, form=since).answer
+        assert answer.premium.charged is not None
+        assert answer == worked(kept, price).answer
+        assert {*named} == {"Ferry", "Tug", "Second tug", "Skiff"}
 
     def test_the_later_ones_premium_typed_over_stays_as_it_was_agreed(self) -> None:
         asked: list[Mapping[str, Any]] = []
