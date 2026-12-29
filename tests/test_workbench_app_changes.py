@@ -956,14 +956,13 @@ def test_a_quote_is_given_whole_to_an_app_that_keeps_none_of_it(page: Page) -> N
     # None is worked out by a version that does not say what the policy was charged.
     refused = of_a_version(charges=None)
     assert refused.status_code == 422 and "charges" in refused.text
-    # A version this release cannot read leaves the premium not worked out, saying why.
+    # Nor is one opened that holds, in its rows or in that version's, what its column could not.
     inputs = {**held["previous"]["inputs"], "policy_details": [{**was, "mileage": "x"}]}
-    misfit = _ok(of_a_version(inputs=inputs))
-    premium = misfit["charge"]["premium"]
-    assert premium["charged"] is None and "policy_details.mileage is 'x'" in premium["why"]
     rows = {**held["rows"], "policy_details": [{**row, "mileage": "x"}]}
-    unread = _price_held(page, {**held, "rows": rows})
-    assert unread.status_code == 422 and "policy_details.mileage is 'x'" in unread.text
+    for unread in (of_a_version(inputs=inputs), _price_held(page, {**held, "rows": rows})):
+        assert unread.status_code == 422, unread.text
+        assert unread.json()["detail"]["error_code"] == "quote_not_opened"
+        assert "policy_details.mileage is none that BIGINT holds" in unread.text
 
     # A quote that changes no policy has no version it changes.
     new = _held(page, bound)

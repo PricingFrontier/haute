@@ -3367,8 +3367,8 @@ no longer has; and `InputSource` in
   when renamed, a table leading with the identity in the form's reading (`led_by`,
   `holds_identity`), in a node's tables (`WorkbenchTable.reference`) and in a request's
   columns alike or in none, a request, the stand-in and the Workbench Output's identity
-  under the form's name, two releases naming it differently sharing every field, impact
-  sending it under the candidate's name, and a quote made, listed and found under it;
+  under the form's name, two releases naming it differently sharing every field, and a quote
+  made, listed and found under it;
   `tests/test_workbench_tables.py` covers the response's and the request's schemas, a
   request's identity on every row, a request without it, with an option of 0 or giving it
   in another table refused naming the spot, the quote of nulls and the sample under the

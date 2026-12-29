@@ -22,7 +22,6 @@ from pydantic import ValidationError
 
 from haute._project_context import current_project
 from haute._quote_store import open_book
-from haute._quote_store._held import opened_by
 from haute._quote_store._schema import STORE_COLUMN_NAMES, store_schema
 from haute._workbench_compare import shared_fields
 from haute._workbench_config import WorkbenchConfig, WorkbenchError
@@ -478,25 +477,6 @@ def test_two_releases_naming_the_reference_differently_share_every_field() -> No
         "policy": ("premium",),
         "prices": ("total",),
     }
-
-
-def test_a_quote_opens_under_the_name_a_release_has_for_its_reference() -> None:
-    """The impact report gives staging production's: a field of production's own under the name the
-    reference takes there is none of the release's."""
-    details = {DEFAULT_REFERENCE: "P-1", QUOTE_OPTION: 1, REFERENCE: "X", "insured": "Acme"}
-    policy = {DEFAULT_REFERENCE: "P-1", QUOTE_OPTION: 1, "region": "north"}
-    held = {
-        "reference": DEFAULT_REFERENCE,
-        "keys": {},
-        "rows": {QUOTE_DETAILS_NAME: [details], "policy": [policy]},
-        "previous": None,
-    }
-
-    values, previous = opened_by(form(REFERENCE), held, "sqlite")
-
-    assert values[QUOTE_DETAILS_NAME] == [{REFERENCE: "P-1", QUOTE_OPTION: "1", "insured": "Acme"}]
-    assert values["policy"] == [{"region": "north"}]
-    assert previous is None
 
 
 # ── The store ────────────────────────────────────────────────────────────────────
