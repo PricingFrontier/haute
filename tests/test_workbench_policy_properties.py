@@ -7,6 +7,7 @@ be tried."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import permutations
@@ -27,10 +28,11 @@ from tests.test_quote_book import column
 from tests.test_quote_book_order import CRANE, DEARER, INCEPTION, Edit, Mta, Sheets, _nothing
 
 STARTS = INCEPTION.isoformat()
-#: Why the underwriter is asked for the premium of an MTA dated before others.
-ASKED = (
-    "which rows of gear an MTA changed cannot be told apart",
-    "the order of the rows of gear is not known",
+#: Why the underwriter is asked for the premium of an MTA dated before others, naming the entry
+#: that cannot be followed where that is one of those.
+ASKED = re.compile(
+    r"(A-1/\d+: )?(which rows of gear an MTA changed cannot be told apart"
+    r"|the order of the rows of gear is not known)"
 )
 
 
@@ -117,7 +119,7 @@ class Policy:
             # Of one dated before others alone the underwriter can be asked for it. Were that
             # often, Hypothesis would fail the test.
             assert "versions" in previous, premium.why
-            assert premium.why in ASKED, premium.why
+            assert ASKED.fullmatch(premium.why or ""), premium.why
             reject()
         self.versions.append(rows)
         self._charged(on, premium.charged)
