@@ -67,7 +67,7 @@ const covered: FormSchema = { tables: [{ ...policy, inputs: [...policy.inputs, c
 const whileCovered: ShowWhen = { match: "all", conditions: [{ table: "policy_details", column: "cover", op: "ticked", values: [], field: null, days: 0 }] }
 
 /** What the app's route answers: the premium, and the quote as the server typed it. */
-const answered = (premium: number): PricedQuote => ({ tables: { pricing_output: [{ model_premium: premium }] }, sample: { policy_details: { exposure: premium } }, row_numbers: {}, charge: null })
+const answered = (premium: number): PricedQuote => ({ tables: { pricing_output: [{ model_premium: premium }] }, sample: { policy_details: { exposure: premium } }, rows_held: {}, charge: null })
 
 /** A quote pricer whose answers are given by hand, one per call, in turn. */
 function heldPricer() {

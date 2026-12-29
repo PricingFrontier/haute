@@ -205,18 +205,18 @@ export function appDetails(form: FormSpec, details: WorkbenchAppQuote["details"]
 }
 
 /** A quote as the app's routes answer it, by what its last save priced it at and worked out that it charges. */
-export type SavedQuote = Pick<WorkbenchAppQuoteResponse, "values" | "tables" | "request" | "row_numbers" | "charge">
+export type SavedQuote = Pick<WorkbenchAppQuoteResponse, "values" | "tables" | "request" | "rows_held" | "charge">
 
 /** What a quote was saved at: its output tables, the rows priced, and what it charges. */
-export type SavedAt = Pick<PricedQuote, "tables" | "row_numbers" | "charge">
+export type SavedAt = Pick<PricedQuote, "tables" | "rows_held" | "charge">
 
 /**
  * What `saved`, whose own values are `values`, was saved at: null for one saved unpriced. A
  * cancellation, which nothing prices, holds no tables: it is saved at what it charges.
  */
-export function savedAt(values: Values, { tables, row_numbers, charge = null }: SavedQuote): SavedAt | null {
+export function savedAt(values: Values, { tables, rows_held, charge = null }: SavedQuote): SavedAt | null {
   const held = tables ?? (charge !== null && transactionType(values) === "cancellation" ? {} : null)
-  return held === null ? null : { tables: held, row_numbers, charge }
+  return held === null ? null : { tables: held, rows_held, charge }
 }
 
 /** The price `saved` shows on `form`, for `values`, its own as the sheets hold them; null for one saved unpriced. */

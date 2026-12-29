@@ -244,17 +244,19 @@ def _on_sheets(
     Haute's own: with one for each value its index allows, blank where the quote holds none, in the
     values' order. A box not ticked is unticked, which is a value, in a row with something typed,
     and holds nothing in any other; and one of a numbered table with nothing typed is no row, but
-    for what it holds in the store's columns outside the form. Beside them, every row it holds,
-    which what was priced is checked on: one of the policy an MTA changes was priced whatever its
-    sheets show of it, and whatever the pipeline gave it, nothing among it."""
+    for what it holds in the store's columns outside the form. Beside them, the rows it holds, on
+    which alone what is priced is checked (:func:`haute._workbench_tables.rows_held`): one of the
+    policy an MTA changes was priced whatever its sheets show of it, and whatever the pipeline gave
+    it, nothing among it, while one they show for a value allowed since is no row of the MTA."""
     held, index = list(rows), table.index
     if not table.has_inputs:
         return held, held
+    given = held
     if index is not None:
         by_value = {row.get(index.name): row for row in held}
         values = index_values(index)
         given = [by_value.get(value, {index.name: value}) for value in values]
-        held = [*given, *(row for row in held if row.get(index.name) not in values)]
+        given += [row for row in held if row.get(index.name) not in values]
     numbered = index is not None and index.index == "numbered"
     of_form = {column.name for column in table.columns}
     typing = [
@@ -265,7 +267,7 @@ def _on_sheets(
     ]
     boxes = [column.name for column in table.own_inputs if column.type == "bool"]
     shown: list[Mapping[str, Any]] = []
-    for row in held:
+    for row in given:
         typed = any(holds_typed(row.get(name)) for name in typing)
         kept = any(value is not None for name, value in row.items() if name not in of_form)
         if typed or kept or not numbered:

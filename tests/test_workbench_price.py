@@ -194,7 +194,7 @@ def test_a_new_quote_is_priced_whole_and_charged_what_it_is_priced_at() -> None:
     # A row the pipeline gave nothing for is left out, as a deployed pipeline's answer is.
     assert answer["tables"]["voyages"] == [{**stand_in, "row_number": 1, "voyage_premium": 20.0}]
     # It was priced all the same, as the checks of it are made by.
-    assert answer["row_numbers"] == {"voyages": [1, 3]}
+    assert answer["rows_held"] == {"voyages": [1, 3]}
     assert answer["tables"]["transaction_details"] == [
         {**stand_in, "full_term_premium": 1200.0, "fee": 25.0}
     ]

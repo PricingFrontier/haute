@@ -33,7 +33,7 @@ describe("priceWorkbenchSample", () => {
   })
 
   it("fails with why the pipeline could not price the sample, and with what the server refused it for", async () => {
-    answered({ sample: {}, priced: {}, cells: {}, tables: {}, row_numbers: {}, charge: null, error: "price: column 'limit' not found" })
+    answered({ sample: {}, priced: {}, cells: {}, tables: {}, rows_held: {}, charge: null, error: "price: column 'limit' not found" })
     await expect(priceWorkbenchSample(graph, FORM, "live")).rejects.toThrow("price: column 'limit' not found")
 
     answered({ ...PRICE, charge: null, error: null })
@@ -60,7 +60,7 @@ describe("exportWorkbenchFile", () => {
     const fetch = vi.fn(async () => new Response("PK", { status: 200, headers: { "Content-Disposition": 'attachment; filename="Slip.xlsx"' } }))
     vi.stubGlobal("fetch", fetch)
 
-    const { sample: _sent, cells: _held, row_numbers: _rows, ...price } = { ...PRICE, priced: { policy: { limit: 5 } } }
+    const { sample: _sent, cells: _held, rows_held: _rows, ...price } = { ...PRICE, priced: { policy: { limit: 5 } } }
     const file = await exportWorkbenchFile(FORM, "w_out", { ...PRICE, ...price })
 
     expect(file.fileName).toBe("Slip.xlsx")

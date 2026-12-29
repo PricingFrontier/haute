@@ -253,7 +253,7 @@ describe("WidgetBody", () => {
     }
     loadForm(form)
     useWorkbenchPricingStore.setState({ price: {
-      charge: null, basis: previewBasis(form), sample: { b: [{ site: "B", amount: 100 }, { site: "C", amount: 200 }] }, row_numbers: {},
+      charge: null, basis: previewBasis(form), sample: { b: [{ site: "B", amount: 100 }, { site: "C", amount: 200 }] }, rows_held: {},
       tables: { b: [{ site: "C", premium: 2 }, { site: "B", premium: 1 }] },
     } })
     renderBody("w_grid")
@@ -1040,7 +1040,7 @@ describe("WidgetBody", () => {
     form.theme = { ...BLANK_THEME, background_color: "#059669", border_color: "#D97706", font_color: "#2563EB", input_cell_color: "#DC2626", output_cell_color: "#9333EA" }
     loadForm(form)
     useWorkbenchPricingStore.setState({
-      price: { charge: null, basis: previewBasis(form), sample: { equipment: [{ row_number: 1, item: "Crane" }] }, row_numbers: {}, tables: { premiums: [{ row_number: 1, premium: 10 }] } },
+      price: { charge: null, basis: previewBasis(form), sample: { equipment: [{ row_number: 1, item: "Crane" }] }, rows_held: {}, tables: { premiums: [{ row_number: 1, premium: 10 }] } },
     })
     // The borders' #D97706 as the page holds it in a style.
     const border = "1px solid rgb(217, 119, 6)"
@@ -1310,7 +1310,7 @@ describe("WidgetBody", () => {
     const box = () => screen.getByTestId("priced-premiums:premium")
     expect(box()).toHaveTextContent("—")
 
-    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(form), sample: {}, row_numbers: {}, tables: { premiums: [{ premium: 1234.5 }] } } })
+    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(form), sample: {}, rows_held: {}, tables: { premiums: [{ premium: 1234.5 }] } } })
     rerender(body("w_boxes"))
     expect(box()).toHaveTextContent("1,234.5")
     expect(box()).not.toHaveAttribute("data-stale")
@@ -1320,14 +1320,14 @@ describe("WidgetBody", () => {
     expect(box()).toHaveAttribute("data-stale", "true")
     expect(box()).toHaveStyle({ opacity: "0.5" })
 
-    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, row_numbers: {}, tables: { premiums: [{ premium: null }] } } })
+    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, rows_held: {}, tables: { premiums: [{ premium: null }] } } })
     rerender(body("w_boxes"))
     expect(box()).toHaveTextContent("—")
     expect(box()).not.toHaveAttribute("data-stale")
 
     // In its column's format, once it has one.
     loadForm(updateSchemaColumn(currentForm(), "premiums", "premium", { number_format: "currency_gbp" }))
-    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, row_numbers: {}, tables: { premiums: [{ premium: 1234.5 }] } } })
+    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, rows_held: {}, tables: { premiums: [{ premium: 1234.5 }] } } })
     rerender(body("w_boxes"))
     expect(box()).toHaveTextContent("£1,234.50")
   })
@@ -1340,7 +1340,7 @@ describe("WidgetBody", () => {
     form.sample = { equipment: [{ row_number: "1", item: "Crane", value: "1234567.4" }, {}, {}] }
     loadForm(form)
     useWorkbenchPricingStore.setState({
-      price: { charge: null, basis: previewBasis(form), sample: { equipment: [{ row_number: 1, item: "Crane" }] }, row_numbers: {}, tables: { premiums: [{ row_number: 1, premium: 1234.5 }] } },
+      price: { charge: null, basis: previewBasis(form), sample: { equipment: [{ row_number: 1, item: "Crane" }] }, rows_held: {}, tables: { premiums: [{ row_number: 1, premium: 1234.5 }] } },
     })
     const { rerender } = renderBody("w_grid")
 
@@ -1399,7 +1399,7 @@ describe("WidgetBody", () => {
         charge: null, basis: previewBasis(form),
         // The request has the Integer values typed into the index, omitting the blank row.
         sample: { equipment: [{ row_number: 1, item: "Crane" }, { row_number: 3, item: "Paver" }] },
-        row_numbers: {},
+        rows_held: {},
         tables: { premiums: [{ row_number: 3, premium: 20 }, { row_number: 1, premium: 10 }] },
       },
     })
@@ -1434,7 +1434,7 @@ describe("WidgetBody", () => {
       price: {
         charge: null, basis: previewBasis(shown),
         sample: { equipment: [{ row_number: 1, item: "Crane" }, { row_number: 2, item: "Paver" }, { row_number: 3, item: "Lift" }] },
-        row_numbers: { equipment: [1, 2, 3] },
+        rows_held: { equipment: [1, 2, 3] },
         tables: { equipment: [{ row_number: 3, premium: 30 }, { row_number: 1, premium: 10 }] },
       },
     })
@@ -1475,7 +1475,7 @@ describe("WidgetBody", () => {
         price: {
           charge: null, basis: previewBasis(form),
           sample: {},
-          row_numbers: {},
+          rows_held: {},
           tables: {
             premiums: [
               { row_number: 1, item: "Crane", premium: 10 },
@@ -1529,7 +1529,7 @@ describe("WidgetBody", () => {
         price: {
           charge: null, basis: previewBasis(form),
           sample: {},
-          row_numbers: {},
+          rows_held: {},
           tables: {
             peril_premiums: [
               { premium_number: 1, peril: "EQ", premium: 20 },
@@ -1572,7 +1572,7 @@ describe("WidgetBody", () => {
         price: {
           charge: null, basis: previewBasis(currentForm()),
           sample: {},
-          row_numbers: {},
+          rows_held: {},
           tables: {
             premiums: [{ row_number: 1, premium: 10 }, { row_number: 2, premium: 20 }],
             fees: [{ row_number: 2, item: "Lift", fee: 200 }, { row_number: 1, item: "Crane", fee: 100 }, { row_number: 3, item: "Dozer", fee: 300 }],
@@ -1687,10 +1687,10 @@ describe("WidgetBody", () => {
 
     // An output box shows the quote's price, not the sample's.
     loadForm(toggleField(sheetForm(), "w_boxes", { table: "premiums", column: "premium" }))
-    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, row_numbers: {}, tables: { premiums: [{ premium: 1 }] } } })
+    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, rows_held: {}, tables: { premiums: [{ premium: 1 }] } } })
     useWorkbenchPreviewStore.setState({
       quote: { policy: [{ state: "CA" }] },
-      price: { charge: null, basis: valuesBasis(currentForm().schema, new Set(), { policy: [{ state: "CA" }] }), sample: {}, row_numbers: {}, tables: { premiums: [{ premium: 777 }] } },
+      price: { charge: null, basis: valuesBasis(currentForm().schema, new Set(), { policy: [{ state: "CA" }] }), sample: {}, rows_held: {}, tables: { premiums: [{ premium: 777 }] } },
     })
     cleanup()
     renderBody("w_boxes", "quote")
@@ -1967,7 +1967,7 @@ describe("WidgetBody", () => {
     }
     /** The sample priced as it stands on `priced`, all it holds, which its sheets send less of. */
     function pricedOn(priced: Record<string, unknown>, tables: SamplePrice["tables"] = {}) {
-      const price = { charge: charging(120), basis: previewBasis(currentForm()), sample: { policy: { state: "NY" } }, row_numbers: {}, priced, tables }
+      const price = { charge: charging(120), basis: previewBasis(currentForm()), sample: { policy: { state: "NY" } }, rows_held: {}, priced, tables }
       useWorkbenchPricingStore.setState({ price })
     }
     const slip = () => screen.getByRole("button", { name: "Slip" })

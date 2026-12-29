@@ -66,8 +66,8 @@ export function amendmentPricer(price: QuotePricer, opened: Values, agreed: Samp
     const checks = (held: Values, at: PricedQuote) => quoteChecks(form, held, checkedPrice(at))
     // What the changes break, and not what the rates did, where the price that stands passes it.
     const broken = newlyFailing(checks(opened, stored), checks(values, amended))
-    const { tables, sample, row_numbers, charge } = agreed
-    return { tables, sample, row_numbers, charge, breaks: newlyFailing(checks(values, agreed), broken) }
+    const { tables, sample, rows_held, charge } = agreed
+    return { tables, sample, rows_held, charge, breaks: newlyFailing(checks(values, agreed), broken) }
   }
 }
 

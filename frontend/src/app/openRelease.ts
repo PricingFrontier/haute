@@ -42,7 +42,7 @@ export function openRelease(form: FormSpec, revision: string, release: string): 
       },
     })
     return priced.then(
-      ({ tables, request, row_numbers, charge }) => ({ tables, sample: request, row_numbers, charge }),
+      ({ tables, request, rows_held, charge }) => ({ tables, sample: request, rows_held, charge }),
       (error: unknown) => {
         // Tables that do not fit are named in the bar's own words, on one line.
         if (storeMisfits(error) !== null) throw new Error(appErrorMessage(error, { oneLine: true }))

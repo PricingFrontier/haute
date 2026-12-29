@@ -55,7 +55,7 @@ describe("UnderwriterApp's quote store refusals", () => {
     vi.mocked(request).mockImplementation(async (path: string) => serve(path) as never)
     vi.mocked(post).mockImplementation(async () => {
       if (refused !== null) throw refused
-      return { tables: { premiums: [] }, request: {}, row_numbers: {} } as never
+      return { tables: { premiums: [] }, request: {}, rows_held: {} } as never
     })
     useWorkbenchFormStore.setState({ form: null, status: "idle" })
     useWorkbenchViewStore.setState({ mode: "build", schemaOpen: false, underwriterApp: false, pageId: null, zoom: 1, fitted: false, viewport: null, sheet: null })

@@ -63,8 +63,8 @@ describe("values", () => {
   it("show a saved quote's price and what it charges for the values as they are, and none unpriced", () => {
     const form = sheetForm()
     const values = { policy: [{ state: "NY" }] }
-    const saved = { values, tables: { premiums: [{ premium: 1 }] }, request: { policy: { state: "NY" } }, row_numbers: { equipment: [1, 3] }, charge: charging(1) }
-    expect(savedPrice(form, values, saved)).toEqual({ basis: expect.any(String), tables: saved.tables, sample: saved.request, row_numbers: saved.row_numbers, charge: saved.charge })
+    const saved = { values, tables: { premiums: [{ premium: 1 }] }, request: { policy: { state: "NY" } }, rows_held: { equipment: [1, 3] }, charge: charging(1) }
+    expect(savedPrice(form, values, saved)).toEqual({ basis: expect.any(String), tables: saved.tables, sample: saved.request, rows_held: saved.rows_held, charge: saved.charge })
     expect(savedPrice(form, values, { ...saved, tables: null, charge: null })).toBeNull()
     // A quote saved unpriced since still names what nothing was worked out for.
     expect(savedPrice(form, values, { ...saved, tables: null, charge: charging(null) })).toBeNull()
@@ -72,7 +72,7 @@ describe("values", () => {
 
   it("show a cancellation, which nothing prices, at what it was saved charging", () => {
     const values = { transaction_details: [{ transaction_type: "cancellation" }] }
-    const saved = { values, tables: null, request: {}, row_numbers: {}, charge: charging(-40, "cancellation") }
+    const saved = { values, tables: null, request: {}, rows_held: {}, charge: charging(-40, "cancellation") }
     expect(savedPrice(sheetForm(), values, saved)).toMatchObject({ tables: {}, charge: saved.charge })
     expect(savedPrice(sheetForm(), values, { ...saved, charge: null })).toBeNull()
   })

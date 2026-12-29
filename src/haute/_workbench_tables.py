@@ -618,20 +618,19 @@ def numbered_places(
     return [*map(placed.get, range(1, max(placed, default=0) + 1)), *after]
 
 
-def row_numbers(form: FormSpec, held: Mapping[str, Any]) -> dict[str, list[int]]:
-    """The number on its sheet of each row *held*, all an entry holds by table name, has of a
-    numbered table with inputs and outputs: which of its rows were priced. Neither its sheets nor
-    its priced tables say so. They can show nothing of a row of the policy an MTA changes, and
-    these leave out one the pipeline gave nothing."""
-    numbers: dict[str, list[int]] = {}
+def rows_held(form: FormSpec, held: Mapping[str, Any]) -> dict[str, list[Any]]:
+    """What the index holds, as JSON, of each row in *held*, all an entry holds by table name, of a
+    many-row table with inputs and outputs: the rows what is priced is checked on. Neither its
+    sheets nor its priced tables say which they are. The sheets can show nothing of a row of the
+    policy an MTA changes, and show one for a value allowed since that was sold, which the MTA
+    does not hold until something is typed in it; the tables leave out one the pipeline gave
+    nothing."""
+    keys: dict[str, list[Any]] = {}
     for table in form.data_schema.tables:
         index, rows = table.index, held.get(table.name)
-        if not rows or index is None or index.index != "numbered":
-            continue
-        if table.has_inputs and table.has_outputs:
-            read = (index_number(row.get(index.name)) for row in rows)
-            numbers[table.name] = sorted(number for number in read if number is not None)
-    return numbers
+        if rows and index is not None and table.has_inputs and table.has_outputs:
+            keys[table.name] = [to_json_safe(row.get(index.name)) for row in rows]
+    return keys
 
 
 def key_collisions(table: SchemaTable) -> list[str]:

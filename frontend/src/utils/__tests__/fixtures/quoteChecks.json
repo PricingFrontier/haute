@@ -1,5 +1,5 @@
 {
-  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day, and a case may lay the form's sheets out otherwise (`pages`) or hold the version of the policy its MTA changes (`policy`), where that holds more than the sheets show.",
+  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day, and a case may lay the form's sheets out otherwise (`pages`) or hold the version of the policy its MTA changes (`policy`), where that holds more than the sheets show. The cases of which rows what is priced is checked on are on a third form, with a table of each kind of index, and say which rows the entry holds of each (`rows_held`).",
   "form": {
     "version": 1,
     "name": "checks",
@@ -2578,7 +2578,7 @@
           }
         ]
       },
-      "row_numbers": {
+      "rows_held": {
         "drivers": [
           1,
           2,
@@ -2749,7 +2749,7 @@
           }
         ]
       },
-      "row_numbers": {
+      "rows_held": {
         "drivers": [
           1,
           3
@@ -3469,7 +3469,7 @@
           }
         ]
       },
-      "row_numbers": {
+      "rows_held": {
         "drivers": [
           1
         ]
@@ -3629,7 +3629,7 @@
           }
         ]
       },
-      "row_numbers": {
+      "rows_held": {
         "drivers": [
           1,
           2
@@ -3822,7 +3822,7 @@
           }
         ]
       },
-      "row_numbers": {
+      "rows_held": {
         "drivers": [
           1,
           2
@@ -4007,7 +4007,7 @@
           }
         ]
       },
-      "row_numbers": {
+      "rows_held": {
         "drivers": [
           1,
           2
@@ -9557,6 +9557,1191 @@
           "column": "surcharge",
           "passed": false,
           "rows": []
+        }
+      ]
+    }
+  ],
+  "rows_form": {
+    "version": 1,
+    "name": "rows",
+    "theme": {
+      "sheet_color": null,
+      "background_color": null,
+      "border_color": null,
+      "font_color": null,
+      "input_cell_color": null,
+      "output_cell_color": null
+    },
+    "cover_ends": "end_of_day",
+    "amend_days": 30,
+    "schema": {
+      "tables": [
+        {
+          "name": "voyage",
+          "rows": "one",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "days",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "name": "perils",
+          "rows": "many",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "peril",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [
+                "Fire",
+                "Storm"
+              ],
+              "options_source": {
+                "file": "perils.csv",
+                "column": "peril"
+              },
+              "validation": false,
+              "validation_message": "",
+              "index": "values",
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "excess",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": [
+            {
+              "name": "premium",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": true,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "safe",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": true,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ]
+        },
+        {
+          "name": "berths",
+          "rows": "many",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "berth",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": "typed",
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "length",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": [
+            {
+              "name": "safe",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": true,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ]
+        },
+        {
+          "name": "tugs",
+          "rows": "many",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "tug",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": "numbered",
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "length",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": [
+            {
+              "name": "safe",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": true,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ]
+        }
+      ]
+    },
+    "pages": [
+      {
+        "id": "p",
+        "title": "Sheet 1",
+        "width": 1280,
+        "show_when": {
+          "match": "all",
+          "conditions": []
+        },
+        "sections": [
+          {
+            "id": "s",
+            "title": "s",
+            "height": 480,
+            "show_when": {
+              "match": "all",
+              "conditions": []
+            },
+            "collapse": "never",
+            "description": "",
+            "widgets": [
+              {
+                "id": "w_0",
+                "name": "w_0",
+                "x": 0,
+                "y": 0,
+                "w": 400,
+                "h": 100,
+                "type": "collection",
+                "title": "",
+                "fields": [
+                  {
+                    "table": "voyage",
+                    "column": "days"
+                  }
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": []
+                },
+                "collapse": "never",
+                "columns": 3,
+                "labels": "above",
+                "density": "comfortable",
+                "frame": true,
+                "font_size": 12,
+                "header": "plain",
+                "header_font_size": null,
+                "header_bold": false,
+                "header_wrap": false,
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "label_width": null,
+                "box_style": "solid",
+                "box_weight": "thin",
+                "box_color": null,
+                "box_align": "auto",
+                "box_width": null,
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": [],
+                "spacers": []
+              },
+              {
+                "id": "w_1",
+                "name": "w_1",
+                "x": 0,
+                "y": 120,
+                "w": 400,
+                "h": 100,
+                "type": "tableInput",
+                "title": "",
+                "fields": [
+                  {
+                    "table": "perils",
+                    "column": "excess"
+                  }
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": []
+                },
+                "collapse": "never",
+                "rows": 3,
+                "row_numbers": true,
+                "density": "compact",
+                "gridlines": "rows",
+                "striped": true,
+                "fixed_rows": false,
+                "header": "plain",
+                "frame": true,
+                "transposed": false,
+                "groups": false,
+                "font_size": 12,
+                "header_font_size": null,
+                "header_bold": true,
+                "header_wrap": false,
+                "header_orientation": "horizontal",
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "grid_color": null,
+                "grid_weight": "thin",
+                "grid_style": "solid",
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": []
+              },
+              {
+                "id": "w_2",
+                "name": "w_2",
+                "x": 0,
+                "y": 240,
+                "w": 400,
+                "h": 100,
+                "type": "tableInput",
+                "title": "",
+                "fields": [
+                  {
+                    "table": "berths",
+                    "column": "berth"
+                  },
+                  {
+                    "table": "berths",
+                    "column": "length"
+                  }
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": [
+                    {
+                      "table": "voyage",
+                      "column": "days",
+                      "op": "above",
+                      "values": [
+                        "9"
+                      ],
+                      "field": null,
+                      "days": 0
+                    }
+                  ]
+                },
+                "collapse": "never",
+                "rows": 3,
+                "row_numbers": true,
+                "density": "compact",
+                "gridlines": "rows",
+                "striped": true,
+                "fixed_rows": false,
+                "header": "plain",
+                "frame": true,
+                "transposed": false,
+                "groups": false,
+                "font_size": 12,
+                "header_font_size": null,
+                "header_bold": true,
+                "header_wrap": false,
+                "header_orientation": "horizontal",
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "grid_color": null,
+                "grid_weight": "thin",
+                "grid_style": "solid",
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": []
+              },
+              {
+                "id": "w_3",
+                "name": "w_3",
+                "x": 0,
+                "y": 360,
+                "w": 400,
+                "h": 100,
+                "type": "tableInput",
+                "title": "",
+                "fields": [
+                  {
+                    "table": "tugs",
+                    "column": "length"
+                  }
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": [
+                    {
+                      "table": "voyage",
+                      "column": "days",
+                      "op": "above",
+                      "values": [
+                        "9"
+                      ],
+                      "field": null,
+                      "days": 0
+                    }
+                  ]
+                },
+                "collapse": "never",
+                "rows": 3,
+                "row_numbers": true,
+                "density": "compact",
+                "gridlines": "rows",
+                "striped": true,
+                "fixed_rows": false,
+                "header": "plain",
+                "frame": true,
+                "transposed": false,
+                "groups": false,
+                "font_size": 12,
+                "header_font_size": null,
+                "header_bold": true,
+                "header_wrap": false,
+                "header_orientation": "horizontal",
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "grid_color": null,
+                "grid_weight": "thin",
+                "grid_style": "solid",
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": []
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sample": {},
+    "previous": null
+  },
+  "rows_cases": [
+    {
+      "name": "a value allowed since an MTA's policy was sold has no row, so nothing priced is asked of it",
+      "policy": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": 5
+          }
+        ]
+      },
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire"
+        ]
+      },
+      "charged": {
+        "premium_charged": 1,
+        "fee_charged": 0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "the same row with something typed in it is priced, and held to what was given it",
+      "policy": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": 5
+          }
+        ]
+      },
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          },
+          {
+            "peril": "Storm",
+            "excess": "7"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          },
+          {
+            "peril": "Storm",
+            "premium": 2,
+            "safe": false
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire",
+          "Storm"
+        ]
+      },
+      "charged": {
+        "premium_charged": 1,
+        "fee_charged": 0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "the same row typed in that the pipeline gives nothing fails all that is asked of it",
+      "policy": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": 5
+          }
+        ]
+      },
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          },
+          {
+            "peril": "Storm",
+            "excess": "7"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire",
+          "Storm"
+        ]
+      },
+      "charged": {
+        "premium_charged": 1,
+        "fee_charged": 0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "every value has its row on a quote, so one with nothing typed is priced too",
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire",
+          "Storm"
+        ]
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a quote not priced yet is asked for what is priced on every value's row",
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ]
+      },
+      "tables": null,
+      "expected": [
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": false,
+          "rows": [
+            "Fire",
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Fire",
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA is held to what was priced on every row of its policy, however the row is known, on sheets that show none of them",
+      "policy": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": 5
+          }
+        ],
+        "berths": [
+          {
+            "berth": "Hull",
+            "length": 5
+          },
+          {
+            "berth": "Goole",
+            "length": 6
+          }
+        ],
+        "tugs": [
+          {
+            "tug": 1,
+            "length": 5
+          },
+          {
+            "tug": 3,
+            "length": 6
+          }
+        ]
+      },
+      "values": {
+        "voyage": [
+          {
+            "days": "2"
+          }
+        ],
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ],
+        "berths": [
+          {
+            "berth": "Hull",
+            "length": "5"
+          },
+          {
+            "berth": "Goole",
+            "length": "6"
+          }
+        ],
+        "tugs": [
+          {
+            "length": "5"
+          },
+          {},
+          {
+            "length": "6"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          }
+        ],
+        "berths": [
+          {
+            "berth": "Hull",
+            "safe": true
+          },
+          {
+            "berth": "Goole",
+            "safe": false
+          }
+        ],
+        "tugs": [
+          {
+            "tug": 1,
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire"
+        ],
+        "berths": [
+          "Hull",
+          "Goole"
+        ],
+        "tugs": [
+          1,
+          3
+        ]
+      },
+      "charged": {
+        "premium_charged": 1,
+        "fee_charged": 0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Goole"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "3"
+          ]
         }
       ]
     }

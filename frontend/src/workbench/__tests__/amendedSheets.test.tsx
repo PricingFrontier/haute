@@ -20,7 +20,7 @@ const OPENED: Record<string, SampleRow[]> = {
   policy: [{ state: "NY", year: "2020" }],
   equipment: [{ $row: "1", item: "Crane", value: "100" }, { $row: "2", item: "Lift", value: "50" }],
 }
-const priced = (premium: number) => ({ sample: {}, tables: { equipment: [{ row_number: 1, premium }] }, row_numbers: { equipment: [1, 2] }, charge: null })
+const priced = (premium: number) => ({ sample: {}, tables: { equipment: [{ row_number: 1, premium }] }, rows_held: { equipment: [1, 2] }, charge: null })
 
 /** The sheets, the equipment's rows priced. */
 function pricedForm(): FormSpec {

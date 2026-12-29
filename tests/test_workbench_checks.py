@@ -16,12 +16,12 @@ import pytest
 from openpyxl import load_workbook
 
 from haute._json_safe import to_json_safe
-from haute._quote_store._rows import input_rows, output_rows, stored_inputs, with_outputs
+from haute._quote_store._rows import input_rows, output_rows, with_outputs
 from haute._workbench_change import charged_amounts
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
-from haute._workbench_tables import quote_request, row_numbers
+from haute._workbench_tables import quote_request, rows_held
 from haute._workbench_transaction import TRANSACTION_NAME
 from haute._workbench_versions import sample_request
 from haute._workbench_visibility import visibility
@@ -34,6 +34,8 @@ CASES: dict[str, Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))
 FORM = FormSpec.model_validate(CASES["form"])
 #: The form of an MTA's and a cancellation's cases, whose rows are its own quote_details too.
 CHANGE_FORM = FormSpec.model_validate(CASES["change_form"])
+#: The form of the cases of which rows what is priced is checked on.
+ROWS_FORM = FormSpec.model_validate(CASES["rows_form"])
 #: Each shared case with the form it is on.
 SHARED = [(FORM, case) for case in CASES["cases"]] + [
     (
@@ -47,6 +49,7 @@ SHARED = [(FORM, case) for case in CASES["cases"]] + [
     )
     for case in CASES["change_cases"]
 ]
+SHARED += [(ROWS_FORM, case) for case in CASES["rows_cases"]]
 NAMED = [case["name"] for _, case in SHARED]
 IDENTITY = ("Q-1", 1)
 
@@ -54,6 +57,7 @@ IDENTITY = ("Q-1", 1)
 def test_the_fixtures_form_is_canonical_so_the_cases_cannot_drift_from_the_files_shape() -> None:
     assert FORM.model_dump(mode="json") == CASES["form"]
     assert CHANGE_FORM.model_dump(mode="json") == CASES["change_form"]
+    assert ROWS_FORM.model_dump(mode="json") == CASES["rows_form"]
 
 
 def stored(
@@ -107,7 +111,7 @@ def test_a_stored_quotes_checks_are_what_the_shared_cases_say(
 
 
 @pytest.mark.parametrize(("on", "case"), SHARED, ids=NAMED)
-def test_a_stored_quote_says_which_of_its_rows_were_priced_as_the_shared_cases_do(
+def test_a_stored_quote_says_which_rows_it_holds_as_the_shared_cases_do(
     on: FormSpec, case: dict[str, Any]
 ) -> None:
     """As a page is told beside its price, which says nothing of a row the pipeline gave nothing."""
@@ -116,7 +120,7 @@ def test_a_stored_quote_says_which_of_its_rows_were_priced_as_the_shared_cases_d
     form = with_own_tables(on)
     rows = stored(case["values"], case["tables"], on, case.get("charged"), case.get("policy"))
 
-    assert row_numbers(form, stored_inputs(form, rows)) == case.get("row_numbers", {})
+    assert rows_held(form, rows) == case.get("rows_held", {})
 
 
 #: An Export writing whether the quote passed its checks, beside the fixture's components.
@@ -159,7 +163,8 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
     form = FormSpec.model_validate(document)
     priced = to_json_safe(sample_request(with_own_tables(form)))
     # A form without Haute's transaction_details is given it, and so its pipeline's answer.
-    own = {TRANSACTION_NAME: [AMOUNTS]} if on is FORM else {}
+    given = TRANSACTION_NAME not in {table.name for table in on.data_schema.tables}
+    own = {TRANSACTION_NAME: [AMOUNTS]} if given else {}
 
     _, data = preview_export(
         form,

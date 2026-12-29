@@ -14,13 +14,14 @@ import fixture from "./fixtures/quoteChecks.json"
 
 const form = fixture.form as unknown as FormSpec
 const changeForm = fixture.change_form as unknown as FormSpec
+const rowsForm = fixture.rows_form as unknown as FormSpec
 
 interface Case {
   name: string
   values: RowsByTable
   tables: Record<string, PricedRows> | null
-  /** The rows priced of a numbered table, which the server says of the quote it stores (`tests/test_workbench_checks.py`): none where not given. */
-  row_numbers?: CheckedPrice["row_numbers"]
+  /** The rows the quote holds of each table with inputs and outputs, which the server says of it (`tests/test_workbench_checks.py`): none where not given. */
+  rows_held?: CheckedPrice["rows_held"]
   expected: QuoteCheck[]
 }
 /** An MTA or a cancellation, which charges `charged`. */
@@ -31,9 +32,9 @@ interface ChangeCase extends Case {
   pages?: FormSpec["pages"]
   charged: ChargedAmounts | null
 }
-/** What was priced: nothing, or the tables given, the rows they are of, and what they were charged. */
-const priced = ({ tables, row_numbers = {}, charged = null }: Pick<Case, "tables" | "row_numbers"> & { charged?: ChargedAmounts | null }): CheckedPrice | null =>
-  tables === null && charged === null ? null : { tables: tables ?? {}, row_numbers, charged }
+/** What was priced: nothing, or the tables given, the rows the quote holds, and what it was charged. */
+const priced = ({ tables, rows_held = {}, charged = null }: Pick<Case, "tables" | "rows_held"> & { charged?: ChargedAmounts | null }): CheckedPrice | null =>
+  tables === null && charged === null ? null : { tables: tables ?? {}, rows_held, charged }
 
 describe("quoteChecks", () => {
   it.each(fixture.cases as unknown as Case[])("$name", ({ expected, ...each }) => {
@@ -42,6 +43,20 @@ describe("quoteChecks", () => {
 
   it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ cover_ends = "end_of_day", pages = changeForm.pages, expected, ...each }) => {
     expect(quoteChecks({ ...changeForm, cover_ends, pages }, each.values, priced(each))).toEqual(expected)
+  })
+
+  it.each(fixture.rows_cases as unknown as ChangeCase[])("$name", ({ expected, ...each }) => {
+    expect(quoteChecks(rowsForm, each.values, priced(each))).toEqual(expected)
+  })
+
+  it("asks for what is worked out on a row typed in since the price given, and on one kept for what the store holds of it", () => {
+    const [before, after] = fixture.rows_cases as unknown as ChangeCase[]
+    const kept = { ...before.values, perils: [...before.values.perils, { peril: "Storm", $kept: '{"note":"On hire"}' }] }
+
+    for (const values of [after.values, kept]) {
+      const failing = quoteChecks(rowsForm, values, priced(before)).filter((check) => !check.passed)
+      expect(failing.map(({ column, rows }) => [column, rows])).toEqual([["premium", ["Storm"]], ["safe", ["Storm"]]])
+    }
   })
 
   it("asks for what is worked out on a row holding what its sheets show on a quote alone, which an MTA holds, and not on one they hide for what is typed", () => {
@@ -73,6 +88,7 @@ describe("quoteChecks", () => {
 describe("the marks beside the fields", () => {
   const cases = [
     ...(fixture.cases as unknown as Case[]).map((each) => ({ ...each, of: form, charged: null })),
+    ...(fixture.rows_cases as unknown as ChangeCase[]).map((each) => ({ ...each, of: rowsForm })),
     ...(fixture.change_cases as unknown as ChangeCase[]).map(({ cover_ends = "end_of_day", pages = changeForm.pages, ...each }) => ({ ...each, of: { ...changeForm, cover_ends, pages } })),
   ]
   /** What an entry is asked for by what it is, which the window made it with and the list say. */

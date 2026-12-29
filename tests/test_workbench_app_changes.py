@@ -361,13 +361,13 @@ def test_a_change_is_exported_with_each_row_of_its_policy_whatever_a_release_sin
     assert written == [held, held]
 
 
-def test_a_price_and_a_saved_quote_say_each_row_that_was_priced_whatever_shows_or_came_of_it(
+def test_a_price_and_a_saved_quote_say_each_row_they_hold_whatever_shows_or_came_of_it(
     tmp_path: Path,
 ) -> None:
     """The pipeline gives no item anything, and the release running now shows none of them: a page
     told so checks each as the server does, and finds a change it saved as it was worked out. The
-    last holds only a note, which that release has no column for, so it is kept, asked about as
-    the page asks about it, and never priced."""
+    last holds only a note, which that release has no column for: it is kept, and never priced, so
+    a price says nothing of it."""
     line = {**column("line", "int"), "index": "numbered"}
     safe = {**column("safe", "bool"), "validation": True}
 
@@ -384,7 +384,7 @@ def test_a_price_and_a_saved_quote_say_each_row_that_was_priced_whatever_shows_o
         opened = _ok(client.get(address(made), headers=ANA))["values"]
         priced = _ok(_price(page, opened))
         saved = _ok(page.save(made, values=opened, shown=priced["tables"]))
-        assert priced["row_numbers"] == saved["row_numbers"] == {"gear": [1, 3, 4]}
+        assert priced["rows_held"] == saved["rows_held"] == {"gear": [1, 3, 4]}
         # As a bound policy has passed every check, one that no pipeline has since.
         with sqlite3.connect(store) as raw:
             raw.execute("UPDATE gear SET safe = 1")
@@ -408,8 +408,8 @@ def test_a_price_and_a_saved_quote_say_each_row_that_was_priced_whatever_shows_o
             read = _ok(client.get(address(made), headers=ANA))
             assert "gear" not in priced["tables"]
             assert ("gear" in priced["request"]) == (relation == "cancellation")
-            for answer in (priced, saved, read):
-                assert answer["row_numbers"] == {"gear": [1, 3]}, relation
+            assert priced["rows_held"] == {"gear": [1, 3]}, relation
+            assert saved["rows_held"] == read["rows_held"] == {"gear": [1, 3, 4]}, relation
             answers[relation] = saved
         refused = page.change(answers["mta"]["quote"], "action", operation=page.key())
 
@@ -418,18 +418,19 @@ def test_a_price_and_a_saved_quote_say_each_row_that_was_priced_whatever_shows_o
     assert refused.status_code == 409 and "gear rows 1, 3, 4.safe does not pass" in refused.text
 
 
+@pytest.mark.parametrize(("stored", "safe"), [("0", False), ("NULL", None)])
 def test_a_quote_saved_before_its_rows_were_numbered_is_read_by_the_lines_they_are_on(
-    tmp_path: Path,
+    tmp_path: Path, stored: str, safe: bool | None
 ) -> None:
     """Each is stored under what was typed for it, and a release since numbers the table. What was
-    priced of a row, that it was, and an Export of it go by its line of the sheet, so a page shows
-    and checks it beside what that line holds: here one that shows nothing and was never passed,
-    below one kept for a note the release dropped, which holds a line and was not priced."""
-    safe = {**column("safe", "bool"), "validation": True}
+    priced of a row, that the quote holds it, and an Export of it go by its line of the sheet, so a
+    page shows and checks it beside what that line holds: here one that shows nothing, which the
+    pipeline failed or gave nothing, below one kept for a note the release dropped."""
+    passed = {**column("safe", "bool"), "validation": True}
 
     def sold(index: str, *items: dict[str, Any]) -> dict[str, Any]:
         inputs = [{**column("line"), "index": index}, column("item"), *items]
-        gear = {"name": "gear", "rows": "many", "inputs": inputs, "outputs": [safe]}
+        gear = {"name": "gear", "rows": "many", "inputs": inputs, "outputs": [passed]}
         return form_of(POLICY_COLUMNS, PREMIUM, gear)
 
     typed = [
@@ -440,9 +441,9 @@ def test_a_quote_saved_before_its_rows_were_numbered_is_read_by_the_lines_they_a
     ]
     store = tmp_path / "store.sqlite"
 
-    def passes(safe: str, where: str = "") -> None:
+    def passes(said: str, where: str = "") -> None:
         with sqlite3.connect(store) as raw:
-            raw.execute(f"UPDATE gear SET safe = {safe} {where}")
+            raw.execute(f"UPDATE gear SET safe = {said} {where}")
 
     noted = sold("typed", column("note"))
     before = written_release(tmp_path / "before", noted, CODE, RATED)
@@ -454,7 +455,7 @@ def test_a_quote_saved_before_its_rows_were_numbered_is_read_by_the_lines_they_a
         passes("1")
         final = _ok(page.change(saved, "final"))["quote"]
         bound = _ok(page.change(final, "bind", operation=page.key()))["quote"]
-        passes("0", "WHERE line = 'Leeds'")
+        passes(stored, "WHERE line = 'Leeds'")
         passes("NULL", "WHERE line = 'Goole'")
 
     block = {"sheet": "Slip", "header": "none", "table": "gear", "cell": "A1"}
@@ -466,11 +467,66 @@ def test_a_quote_saved_before_its_rows_were_numbered_is_read_by_the_lines_they_a
 
     lines = [row.get("item", [*row]) for row in read["values"]["gear"]]
     assert lines == [[], "Saw", ["$kept"], "Winch", []]
-    assert read["row_numbers"] == {"gear": [2, 4, 5]}
+    assert read["rows_held"] == {"gear": ["2", "3", "4", "5"]}
+    # What was given nothing is in no priced table, nor on a line an Export writes.
+    last = [] if safe is None else [safe]
     priced = [(row["line"], row["safe"]) for row in read["tables"]["gear"]]
-    assert priced == [("2", True), ("4", True), ("5", False)]
-    written = [("2", "Saw", True), ("4", "Winch", True), ("5", None, False)]
+    assert priced == [("2", True), ("4", True), *(("5", each) for each in last)]
+    written = [("2", "Saw", True), ("4", "Winch", True), *(("5", None, each) for each in last)]
     assert [*workbook["Slip"].values] == written
+
+
+def test_an_mta_of_a_policy_sold_before_a_value_was_allowed_has_no_row_of_it_to_pass(
+    tmp_path: Path,
+) -> None:
+    """Its sheets show one, blank, which nobody typed in and no pipeline priced. Once something is
+    typed in it the MTA holds it, and is actioned only where the pipeline passes it."""
+    peril = {**column("peril"), "index": "values"}
+    safe = {**column("safe", "bool"), "validation": True}
+
+    def sold(*perils: str) -> dict[str, Any]:
+        source = {"file": "perils.csv", "column": "peril"}
+        given = {**peril, "options": [*perils], "options_source": source}
+        inputs = [given, column("excess", "float")]
+        covered = {"name": "perils", "rows": "many", "inputs": inputs, "outputs": [safe]}
+        return form_of(POLICY_COLUMNS, PREMIUM, covered)
+
+    store = tmp_path / "store.sqlite"
+
+    def passes(peril: str) -> None:
+        with sqlite3.connect(store) as raw:
+            raw.execute("UPDATE perils SET safe = 1 WHERE peril = ?", (peril,))
+
+    fire = {"perils": [{"peril": "Fire", "excess": "5"}]}
+    with client_of(written_release(tmp_path / "a", sold("Fire"), CODE, RATED), store) as client:
+        page = Page(client)
+        made = _ok(page.create(values={**VALUES, **fire}))["quote"]
+        opened = _ok(client.get(address(made), headers=ANA))["values"]
+        saved = _ok(page.save(made, values=opened, shown=shown(500.0, fee=20.0)))["quote"]
+        passes("Fire")
+        final = _ok(page.change(saved, "final"))["quote"]
+        bound = _ok(page.change(final, "bind", operation=page.key()))["quote"]
+
+    since = written_release(tmp_path / "b", sold("Storm", "Fire"), CODE, RATED)
+    with client_of(since, store) as client:
+        page, page.operations = Page(client), page.operations
+        made = _ok(_change(page, bound, changed(), "mta"))["quote"]
+        opened = _ok(client.get(address(made), headers=ANA))["values"]
+        storm, blank = (
+            [{"peril": "Storm", **cell}, *opened["perils"]] for cell in ({"excess": "7"}, {})
+        )
+        answers = []
+        for perils, held in ((storm, ["Storm", "Fire"]), (blank, ["Fire"])):
+            values = {**opened, "perils": perils}
+            made = _ok(page.save(made, values=values, shown=shown(800.0)))
+            assert made["rows_held"] == {"perils": held}
+            made = made["quote"]
+            passes("Fire")
+            answers.append(page.change(made, "action", operation=page.key()))
+
+    refused, actioned = answers
+    assert refused.status_code == 409 and "perils row Storm.safe does not pass" in refused.text
+    assert _ok(actioned)["quote"]["stage"] == "actioned"
 
 
 def test_a_cancellation_is_exported_with_what_it_refunds_and_no_release(

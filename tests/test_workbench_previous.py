@@ -35,7 +35,7 @@ from haute._workbench_input import WorkbenchInputError, with_stand_in, workbench
 from haute._workbench_nodes import given_config
 from haute._workbench_tables import (
     input_tables,
-    row_numbers,
+    rows_held,
     sample_quote,
     version_as_held,
     workbench_tables,
@@ -92,7 +92,7 @@ def _priced(form: FormSpec, tables: Mapping[str, Any]) -> dict[str, Any]:
         "priced": to_json_safe(request),
         "cells": opening_cells(form, request),
         "tables": tables,
-        "row_numbers": row_numbers(form, request),
+        "rows_held": rows_held(form, request),
         "charge": work_out(entry, priced).answer.model_dump(mode="json"),
     }
 

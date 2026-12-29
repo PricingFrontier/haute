@@ -59,7 +59,7 @@ const form: FormSpec = {
   previous: null,
 }
 
-const priced = (premium: number | null): PricedQuote => ({ sample: { policy_details: { exposure: 1 } }, tables: { pricing_output: [{ model_premium: premium }] }, row_numbers: {}, charge: null })
+const priced = (premium: number | null): PricedQuote => ({ sample: { policy_details: { exposure: 1 } }, tables: { pricing_output: [{ model_premium: premium }] }, rows_held: {}, charge: null })
 
 /** What a Collection would show for the model premium now, and whether it is dimmed. */
 const premium = () => {

@@ -158,7 +158,7 @@
         {"quote_reference": "12345", "quote_option": 1, "row_number": 2, "layer_premium": 40.0}
       ]
     },
-    "row_numbers": {"items": [1, 3]},
+    "rows_held": {"items": [1, 3]},
     "charge": {
       "kind": "quote",
       "rates_basis": null,
@@ -254,7 +254,7 @@
         {"quote_reference": "12345", "quote_option": 1, "row_number": 2, "layer_premium": 40.0}
       ]
     },
-    "row_numbers": {"items": [1, 3]},
+    "rows_held": {"items": [1, 3]},
     "charge": {
       "kind": "mta",
       "rates_basis": "Inception",

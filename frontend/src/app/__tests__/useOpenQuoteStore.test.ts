@@ -174,14 +174,14 @@ describe("useOpenQuoteStore", () => {
     const charge = charging(-40, "cancellation")
     vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({}, "cancellation"), { values, charge: null }))
     vi.mocked(saveAppQuote).mockResolvedValue(answer(changeQuote({ version: 2 }, "cancellation"), { values, charge }))
-    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables: {}, sample: {}, row_numbers: {}, charge })) })
+    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables: {}, sample: {}, rows_held: {}, charge })) })
     await store().openQuote("ABC-1", 2, "edit")
     expect(store().savedAt).toBeNull()
 
     await store().save()
 
     expect(vi.mocked(saveAppQuote).mock.calls[0][2]).toMatchObject({ shown: {}, shown_charge: { premium_charged: -40, total_charged: -40 } })
-    expect(store().savedAt).toEqual({ tables: {}, row_numbers: {}, charge })
+    expect(store().savedAt).toEqual({ tables: {}, rows_held: {}, charge })
     expect(preview().price).toMatchObject({ tables: {}, charge })
   })
 
@@ -193,7 +193,7 @@ describe("useOpenQuoteStore", () => {
     const other = { rates_basis: "Effective date" as const, total: 75, why: null }
     vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({ priced_release: null }), { values, charge: null }))
     vi.mocked(saveAppQuote).mockResolvedValue(answer(changeQuote({ version: 2 }), { values, charge: charging(60, "mta"), moved }))
-    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables: TABLES, sample: {}, row_numbers: {}, charge: charging(60, "mta", { other }) })) })
+    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables: TABLES, sample: {}, rows_held: {}, charge: charging(60, "mta", { other }) })) })
     await store().openQuote("ABC-1", 2, "edit")
 
     await store().save()
@@ -242,7 +242,7 @@ describe("useOpenQuoteStore", () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     vi.mocked(saveAppQuote).mockResolvedValue(answer({ version: 2 }))
     const tables = { premiums: [{ item: "Crane", premium: 9 }] }
-    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables, sample: {}, row_numbers: {}, charge: charging(9) })) })
+    useWorkbenchPricingStore.setState({ quotePricer: vi.fn<QuotePricer>(() => Promise.resolve({ tables, sample: {}, rows_held: {}, charge: charging(9) })) })
     await store().openQuote("Q-000001", 1, "edit")
 
     // Typed and saved at once: the save waits for the pricing the typing asked for.
@@ -255,7 +255,7 @@ describe("useOpenQuoteStore", () => {
   it("opens a quote that may change, priced on another release, to be priced again on this one", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer({ priced_release: "rel-0" }))
     const tables = { premiums: [{ item: "Crane", premium: 130 }] }
-    const quotePricer = vi.fn<QuotePricer>(() => Promise.resolve({ tables, sample: {}, row_numbers: {}, charge: charging(9) }))
+    const quotePricer = vi.fn<QuotePricer>(() => Promise.resolve({ tables, sample: {}, rows_held: {}, charge: charging(9) }))
     useWorkbenchPricingStore.setState({ quotePricer })
 
     await store().openQuote("Q-000001", 1, "edit")

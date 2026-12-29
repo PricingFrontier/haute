@@ -239,7 +239,7 @@ describe("ChartBody", () => {
   it("is dimmed while it plots a price for other values, until the next pricing", async () => {
     const form = chartForm([PREMIUM], { title: "Premiums" })
     loadForm(form)
-    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(form), sample: {}, row_numbers: {}, tables: { premiums: [{ item: "Crane", premium: 10 }] } } })
+    useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(form), sample: {}, rows_held: {}, tables: { premiums: [{ item: "Crane", premium: 10 }] } } })
     renderChart()
     await waitFor(() => expect(plotted()).toEqual([[10]]))
     const figure = screen.getByRole("figure")
@@ -252,7 +252,7 @@ describe("ChartBody", () => {
     expect(figure).toHaveStyle({ opacity: "0.5" })
 
     // The runtime loaded once, each new option is set as the price arrives, not after another import.
-    act(() => useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, row_numbers: {}, tables: { premiums: [{ item: "Crane", premium: 12 }] } } }))
+    act(() => useWorkbenchPricingStore.setState({ price: { charge: null, basis: previewBasis(currentForm()), sample: {}, rows_held: {}, tables: { premiums: [{ item: "Crane", premium: 12 }] } } }))
     expect(figure).not.toHaveAttribute("data-stale")
     expect(plotted()).toEqual([[12]])
   })

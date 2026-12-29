@@ -4021,10 +4021,13 @@ Out of scope:
   holds what its policy does of what nobody typed on it (*An MTA is its policy and what is typed on
   it*, below), which is checked as its sheets show it: a box the policy holds nothing in as unticked;
   a value allowed since it was bound as a row left blank, so a field Required in it fails; and a row
-  of a Numbered table on which nothing typed shows any more as no row, so it is asked for nothing. It
-  was priced all the same, so the checks of an output are made of it: a validation the pipeline does
-  not pass on that row stops the entry, and names it, whether it failed it, left it empty or gave the
-  row nothing at all. An
+  of a Numbered table on which nothing typed shows any more as no row, so it is asked for nothing.
+  What is priced is checked on the rows the entry holds, whatever its sheets show. One of the policy
+  it changes was priced, so a validation the pipeline does not pass on it stops the entry, and names
+  it, whether the pipeline failed it, left it empty or gave the row nothing at all. The blank row of
+  a value allowed since is no row of the entry until something is typed in it, so nothing priced is
+  asked of it: an MTA of an older policy is not stopped by a value the list has gained. The page is
+  told which rows those are beside every price and saved quote. An
   empty value passes a range and allowed values, which are Required's to ask for. A
   range is a number column's rule, and the schema view takes one away when a column
   stops being a number, but a form written by hand can give one to a Text or a Date

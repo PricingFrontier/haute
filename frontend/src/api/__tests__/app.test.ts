@@ -69,7 +69,7 @@ describe("the app's quote routes on the wire", () => {
   })
 
   it("prices the values typed on the sheets of a revision and a release", async () => {
-    answering({ tables: {}, request: {}, row_numbers: {}, charge: charging(120) })
+    answering({ tables: {}, request: {}, rows_held: {}, charge: charging(120) })
 
     await priceAppQuote("rev-9", "rel-1", SAVE.values, null)
 
@@ -80,7 +80,7 @@ describe("the app's quote routes on the wire", () => {
   })
 
   it("names the MTA or the cancellation it prices, for the version of the policy it changes", async () => {
-    answering({ tables: {}, request: {}, row_numbers: {}, charge: charging(120) })
+    answering({ tables: {}, request: {}, rows_held: {}, charge: charging(120) })
 
     await priceAppQuote("rev-9", "rel-1", SAVE.values, { reference: "ABC 1", option: 2 })
     const { body } = sent()

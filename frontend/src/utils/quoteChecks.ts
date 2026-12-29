@@ -25,7 +25,7 @@ import { ENTRY_DETAILS, entryDetails, fromInception, hasInputs, isOutputColumn, 
 import { isLockedInput } from "./entryTyping"
 import { amountCharged, chargedAmounts, FEE_CHARGED, FULL_TERM_PREMIUM, heldAmount, isPricedOn, isTransaction, OVERRIDE_REASON, PREMIUM_CHARGED, PREMIUM_OVERRIDE, REFUND_FEES } from "./transactionDetails"
 import { dayText } from "./isoDate"
-import { isAllowed, KEPT_KEY, rowFilled, typedValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
+import { filled, isAllowed, isTyping, KEPT_KEY, rowFilled, typedValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { readableName, type SampleRow, type SampleValue } from "./workbenchForm"
@@ -126,16 +126,16 @@ export function changePeriod(form: Pick<FormSpec, "cover_ends">, details: Sample
 /** Whether `day` is within the period, an end that is null holding it to nothing; no day at all is, as Required asks for one. */
 export const inPeriod = (day: string | null, [first, last]: Period): boolean => day === null || ((first === null || first <= day) && (last === null || day <= last))
 
-/** What pricing a quote gave, as its checks read it: its output tables by name, which rows of each numbered one were priced, and what it charges (`chargedAmounts`). */
+/** What pricing a quote gave, as its checks read it: its output tables by name, which rows the quote holds of each, and what it charges (`chargedAmounts`). */
 export interface CheckedPrice {
   tables: Readonly<Record<string, PricedRows>>
-  row_numbers: PricedQuote["row_numbers"]
+  rows_held: PricedQuote["rows_held"]
   charged: ChargedAmounts | null
 }
 
 /** `price`, a pricing's answer, as the checks read it; null for none. */
-export const checkedPrice = (price: Pick<PricedQuote, "tables" | "row_numbers" | "charge"> | null): CheckedPrice | null =>
-  price === null ? null : { tables: price.tables, row_numbers: price.row_numbers, charged: price.charge && chargedAmounts(price.charge) }
+export const checkedPrice = (price: Pick<PricedQuote, "tables" | "rows_held" | "charge"> | null): CheckedPrice | null =>
+  price === null ? null : { tables: price.tables, rows_held: price.rows_held, charged: price.charge && chargedAmounts(price.charge) }
 
 /**
  * Every check of `form` on the `values` typed into its sheets and the `price` they were given
@@ -157,28 +157,31 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
     const written = (row: SampleRow | undefined): boolean => rowFilled(sent.get(table.name) ?? table, row)
     const typed = rows[table.name] ?? []
     const answered = price?.tables[table.name] ?? []
-    const numbers = new Set(price?.row_numbers[table.name])
+    const known = new Set((price?.rows_held[table.name] ?? []).map(String))
+    const typedIn = (row: SampleRow): boolean => (sent.get(table.name) ?? table).inputs.some((column) => isTyping(column) && filled(row[column.name]))
     // The rows the quote holds: a one-row table's one, a many-row input table's filled
     // rows, each by its name, and a table of outputs alone's rows as pricing gave them.
-    // `filled` is whether the store writes the row's cells, a tick box among them, and `asked`
-    // whether its inputs are asked about.
-    const held: { name: string; typed: SampleRow; filled: boolean; asked: boolean; priced: Record<string, unknown> | undefined }[] = []
+    // `filled` is whether the store writes the row's cells, a tick box among them, `asked`
+    // whether its inputs are asked about, and `rated` whether what is priced on it is.
+    const held: { name: string; typed: SampleRow; filled: boolean; asked: boolean; rated: boolean; priced: Record<string, unknown> | undefined }[] = []
     if (table.rows === "one") {
-      held.push({ name: "", typed: typed[0] ?? {}, filled: written(typed[0]), asked: true, priced: answered[0] })
+      held.push({ name: "", typed: typed[0] ?? {}, filled: written(typed[0]), asked: true, rated: true, priced: answered[0] })
     } else if (index !== null && hasInputs(table)) {
       typed.forEach((row, place) => {
-        const filled = written(row)
         const name = rowName(index, row, place)
         const priced = answered.find((candidate) => candidate[index.name] !== null && candidate[index.name] !== undefined && String(candidate[index.name]) === name)
+        const shown = written(row)
         // A row holding values in store columns the form no longer holds is a row the store
-        // keeps too, its cells empty. Any other with nothing typed is one only where it was
-        // priced, as a row of the policy an MTA changes is whatever its sheets show of it, and
-        // whatever the pipeline gave it.
-        const asked = filled || KEPT_KEY in row
-        if (asked || numbers.has(place + 1)) held.push({ name, typed: row, filled, asked, priced })
+        // keeps too, its cells empty.
+        const kept = KEPT_KEY in row
+        // The rows the quote holds are those its price says it does, whatever the sheets show of
+        // one and the pipeline gave it, and any typed in since. One the sheets give a value
+        // allowed since an MTA's policy was sold is no row of the MTA until then.
+        const rated = known.has(name) || kept || (price === null ? shown : typedIn(row))
+        if (shown || rated) held.push({ name, typed: row, filled: shown, asked: shown || kept, rated, priced })
       })
     } else if (index !== null) {
-      for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, asked: true, priced: row })
+      for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, asked: true, rated: true, priced: row })
     }
     const row = typed[0] ?? {}
     // From inception, a cancellation is dated the day its policy begins, whatever days that covers.
@@ -200,7 +203,7 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, price: CheckedP
       const off = !output && (hidden.has(columnKey(table.name, column.name)) || isLockedInput(table, column, type))
       const priced = isPricedOn(table, column.name, type)
       for (const kind of kinds(column, off, priced)) {
-        const failing = held.filter((row) => (output || row.asked) && !(output || priced ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, table, column, type, row.typed[column.name], row.filled)))
+        const failing = held.filter((row) => (output ? row.rated : row.asked) && !(output || priced ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, table, column, type, row.typed[column.name], row.filled)))
         checks.push({ kind, table: table.name, column: column.name, passed: failing.length === 0, rows: table.rows === "many" ? failing.map((row) => row.name) : [] })
       }
     }

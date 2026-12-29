@@ -86,7 +86,7 @@ from haute._workbench_output import priced_document
 from haute._workbench_tables import (
     priced_tables,
     quote_request,
-    row_numbers,
+    rows_held,
     version_as_held,
 )
 from haute._workbench_transaction import RatesBasis
@@ -117,7 +117,7 @@ from haute.schemas import (
     WorkbenchAppReleaseResponse,
     WorkbenchImportResponse,
     WorkbenchPricedTables,
-    WorkbenchRowNumbers,
+    WorkbenchRowsHeld,
     WorkbenchValues,
 )
 
@@ -214,13 +214,13 @@ class Release:
 @dataclass(frozen=True)
 class Pricing:
     """A quote's values priced through the release's pipeline: the output tables as the page
-    shows them, the request its sheets send, the rows priced of each numbered table, what the
-    pipeline gave, every value that is not finite null, which the quote store works from, and what
-    the quote charges."""
+    shows them, the request its sheets send, the rows it holds of each table with both inputs and
+    outputs, what the pipeline gave, every value that is not finite null, which the quote store
+    works from, and what the quote charges."""
 
     tables: WorkbenchPricedTables
     request: dict[str, Any]
-    row_numbers: WorkbenchRowNumbers
+    rows_held: WorkbenchRowsHeld
     priced: Priced
     charge: EntryCharge
 
@@ -1148,7 +1148,7 @@ def create_app(
         return Pricing(
             tables=priced_tables(priced.document),
             request=to_json_safe(request),
-            row_numbers=row_numbers(form, entry.request),
+            rows_held=rows_held(form, entry.request),
             priced=priced,
             charge=worked.answer,
         )
@@ -1206,7 +1206,7 @@ def create_app(
         return WorkbenchAppPriceResponse(
             tables=pricing.tables,
             request=pricing.request,
-            row_numbers=pricing.row_numbers,
+            rows_held=pricing.rows_held,
             charge=pricing.charge,
         )
 

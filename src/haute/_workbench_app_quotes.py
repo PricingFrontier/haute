@@ -88,7 +88,7 @@ from haute._workbench_tables import (
     carries_identity,
     output_tables,
     quote_request,
-    row_numbers,
+    rows_held,
     sheet_cell,
 )
 from haute.deploy._request_limits import (
@@ -592,7 +592,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
             values=opened.values,
             tables=opened.outputs,
             request=to_json_safe(quote_request(app.form, opened.values)),
-            row_numbers=row_numbers(app.form, stored_inputs(app.form, opened.rows)),
+            rows_held=rows_held(app.form, opened.rows),
             dropped=opened.dropped,
             charge=opened.charge,
             moved=saved is not None

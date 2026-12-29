@@ -150,7 +150,7 @@ describe("UnderwriterApp", () => {
     vi.mocked(priceAppQuote).mockResolvedValue({
       tables: { premiums: [{ item: "Crane", premium: 120 }] },
       request: { policy: { state: "NY" } },
-      row_numbers: { equipment: [1, 3] },
+      rows_held: { equipment: [1, 3] },
       charge: charging(120),
     })
     await opened()
@@ -164,7 +164,7 @@ describe("UnderwriterApp", () => {
     // An MTA is priced as the entry it is, by the identity the app set on it.
     await pricer?.(sheetForm(), MTA)
     expect(priceAppQuote).toHaveBeenLastCalledWith("rev-9", "0a1b2c3d4e5f", MTA, { reference: "ABC-1", option: 2 })
-    expect(priced).toEqual({ tables: { premiums: [{ item: "Crane", premium: 120 }] }, sample: { policy: { state: "NY" } }, row_numbers: { equipment: [1, 3] }, charge: charging(120) })
+    expect(priced).toEqual({ tables: { premiums: [{ item: "Crane", premium: 120 }] }, sample: { policy: { state: "NY" } }, rows_held: { equipment: [1, 3] }, charge: charging(120) })
   })
 
   it("runs an Import through the app's route on the quote as it is priced, an MTA as the entry it is", async () => {

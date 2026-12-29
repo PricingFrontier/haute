@@ -69,7 +69,7 @@ from haute._workbench_tables import (
     WorkbenchTables,
     input_tables,
     priced_tables,
-    row_numbers,
+    rows_held,
     sample_quote,
     workbench_tables,
 )
@@ -404,7 +404,7 @@ async def price_sample(
             priced=to_json_safe(request),
             cells=cells,
             tables=priced_tables(priced.document),
-            row_numbers=row_numbers(form, request),
+            rows_held=rows_held(form, request),
             charge=worked.answer,
         )
 
