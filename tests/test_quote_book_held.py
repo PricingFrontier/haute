@@ -23,7 +23,7 @@ from haute._quote_store._rows import KEPT_KEY, in_sheet_order
 from haute._quote_store._schema import STORE_COLUMN_NAMES
 from haute._workbench_form import ChangedVersion, FormSpec
 from haute.schemas import WorkbenchAppHeldQuote
-from tests._store_servers import Target
+from tests._store_servers import Target, configured
 from tests._workbench_helpers import tables_form
 from tests.test_quote_book import column
 from tests.test_quote_book import store as store
@@ -264,11 +264,15 @@ def _covering(at: int) -> FormSpec:
     return tables_form([{"name": "policy", "rows": "one", "inputs": [LIMIT, *columns]}])
 
 
+# The script for SQLite leaves a change of type to be made by hand.
+@pytest.mark.parametrize(
+    "store",
+    [pytest.param(name, marks=pytest.mark.store_servers) for name in configured()],
+    indirect=True,
+)
 def test_a_value_opens_as_the_script_converts_it(
     sold: Seller, changed_and_cancelled: Any, released: Any, store: Target
 ) -> None:
-    if store.backend == "sqlite":
-        pytest.skip("the script for SQLite leaves a change of type to be made by hand")
     typed = {name: value for name, (_, value, _, _) in RETYPED.items() if value}
     changed_and_cancelled(sold(_covering(0), {"policy": [{**FIVE[0], **typed}]}))
 

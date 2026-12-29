@@ -728,6 +728,7 @@ _NOT_DRIVEN: dict[str, str] = {
         "Polars' is_float(), before they are cast to the solver's Float32"
     ),
     "src/haute/_pipeline_settings.py": _PYTHON_NUMBER,
+    "src/haute/_quote_store/_held.py": _PYTHON_NUMBER,
     "src/haute/_workbench_checks.py": _PYTHON_NUMBER,
     "src/haute/_workbench_differences.py": _PYTHON_NUMBER,
     "src/haute/_workbench_export.py": _PYTHON_NUMBER,
