@@ -32,9 +32,15 @@ from haute._quote_store._migrate import converted
 from haute._quote_store._providers import PROVIDERS, VIEW_DEFINITION, hiding, lacking
 from haute._quote_store._review import TYPES, ReviewChange, review_plan
 from haute._quote_store._rows import Rows, Values, in_sheet_order, opened, version_inputs
-from haute._quote_store._schema import ACTIVITY_TABLE, KEPT_TYPES, StoreSchema, is_store_column
+from haute._quote_store._schema import (
+    ACTIVITY_TABLE,
+    KEPT_TYPES,
+    StoreSchema,
+    fits_an_index,
+    is_store_column,
+)
 from haute._quote_store._store import QuoteNotOpenedError, QuoteStoreError
-from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, SchemaTable, index_text_limit
+from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, SchemaTable
 
 # ── What the database holds ─────────────────────────────────────────────────
 
@@ -370,7 +376,8 @@ class _Script:
             keys = [row[index] for row in rows]
             if None in keys or len({*keys}) < len(keys):
                 raise self._stops(table, index, "a value missing or held twice")
-            if any(isinstance(key, str) and index_text_limit(key) for key in keys):
+            texts = (key for key in keys if isinstance(key, str))
+            if not all(fits_an_index(key, self._dialect) for key in texts):
                 raise self._stops(table, index, "a value longer than an index takes")
         return rows
 

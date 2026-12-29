@@ -55,6 +55,7 @@ from tests.test_quote_book_typed import (
     released,
     sold,
 )
+from tests.test_quote_store_compare import exported
 
 #: A policy, two MTAs of it, the second dated before the first, and its cancellation.
 OPTIONS = (1, 2, 3, 4)
@@ -554,6 +555,33 @@ def test_a_value_that_is_no_key_stops_the_script_that_makes_it_one(
     assert why == f"gear.item holds {what}, at which the release's exported SQL stops."
     apart = [{**row, "item": f"{at}".rjust(255, "x")} for at, row in enumerate(gear)]
     assert _refused(then, _holding("postgresql", now, gear=apart)) is None
+
+
+#: A text that a key takes on one engine and not on the other: SQL Server counts its UTF-16 units,
+#: PostgreSQL its characters.
+LONG = {"of plain characters": "x" * 256, "of ones of two units each": "\U0001f6a2" * 184}
+TOO_LONG = {"sqlserver": "of ones of two units each", "postgresql": "of plain characters"}
+
+
+@pytest.mark.parametrize("text", LONG)
+def test_a_text_is_too_long_for_a_key_where_the_databases_own_script_stops_at_it(
+    sold: Seller, store: Target, text: str
+) -> None:
+    now, then, _ = RELEASES["another column made the index"]
+    sold(now, {"policy": FIVE, "gear": [{"line": "1", "item": LONG[text]}]})
+    with _opened(store) as book:
+        held = _sent(book.held("A-1", 1, [table.name for table in then.data_schema.tables]))
+
+    script, why = exported(store, then), _refused(then, held)
+
+    if TOO_LONG.get(store.backend) == text:
+        with pytest.raises(Exception, match="would be truncated|too long for type"):
+            store.script(script)
+        assert why is not None and "a value longer than an index takes" in why
+    else:
+        store.script(script)
+        # SQLite's leaves the key to be changed by hand.
+        assert (why is None) is (store.backend != "sqlite")
 
 
 def test_a_column_of_a_type_no_form_has_is_opened_where_it_holds_nothing() -> None:

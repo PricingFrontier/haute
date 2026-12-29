@@ -85,12 +85,16 @@ INDEX_TEXT_LENGTH = 255
 INDEX_TEXT_UTF16_LENGTH = 366
 
 
+def utf16_units(value: str) -> int:
+    """How many UTF-16 code units *value* is, as SQL Server counts a text."""
+    return sum(2 if ord(character) > 0xFFFF else 1 for character in value)
+
+
 def index_text_limit(value: str) -> str | None:
     """The first Text index limit *value* exceeds, in the words used by validation."""
     if len(value) > INDEX_TEXT_LENGTH:
         return f"{INDEX_TEXT_LENGTH} characters"
-    units = sum(2 if ord(character) > 0xFFFF else 1 for character in value)
-    if units > INDEX_TEXT_UTF16_LENGTH:
+    if utf16_units(value) > INDEX_TEXT_UTF16_LENGTH:
         return f"{INDEX_TEXT_UTF16_LENGTH} UTF-16 code units"
     return None
 

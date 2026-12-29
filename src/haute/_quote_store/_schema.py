@@ -56,6 +56,7 @@ from haute._workbench_form import (
     SchemaTable,
     identity_names,
     table_reference,
+    utf16_units,
 )
 
 #: Haute's own table: what was done to each quote.
@@ -177,6 +178,15 @@ def _index_text() -> TypeEngine[Any]:
     return String(INDEX_TEXT_LENGTH).with_variant(
         mssql.NVARCHAR(INDEX_TEXT_UTF16_LENGTH, collation=EXACT_COLLATION), "mssql"
     )
+
+
+def fits_an_index(value: str, dialect: str) -> bool:
+    """Whether the column of a Text index (:func:`_index_text`) takes *value* on the engine of the
+    SQL *dialect*, whatever another's takes: what the app takes is within all of them
+    (:func:`haute._workbench_form.index_text_limit`)."""
+    if dialect == "mssql":
+        return utf16_units(value) <= INDEX_TEXT_UTF16_LENGTH
+    return len(value) <= INDEX_TEXT_LENGTH
 
 
 #: The store's own columns of quote_details, in order: each one's name, type and whether it
