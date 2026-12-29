@@ -1,8 +1,9 @@
 """An MTA and a cancellation through the underwriter app's routes (specs/workbench): made from
 the version the policy stands at, charged for what they change of it by the server whichever of
-the price route and a save asks, actioned and undone, and that version given to an app that does
-not keep it. The rules themselves are the book's (tests/test_quote_book_changes.py and
-tests/test_quote_book_charges.py) and the sums' (tests/test_workbench_charge.py)."""
+the price route and a save asks, actioned and undone, and given with that version to an app that
+keeps neither. The rules themselves are the book's (tests/test_quote_book_changes.py,
+tests/test_quote_book_charges.py and tests/test_quote_book_held.py) and the sums'
+(tests/test_workbench_charge.py)."""
 
 from __future__ import annotations
 
@@ -135,6 +136,16 @@ def _entry(quote: dict[str, Any]) -> dict[str, Any]:
 def _price(page: Page, values: dict[str, Any], **fields: Any) -> Any:
     body = {"form_revision": page.revision, "release": page.release, "values": values, **fields}
     return page.client.post("/api/app/price", json=body, headers=ANA)
+
+
+def _held(page: Page, quote: dict[str, Any]) -> Any:
+    """All that the app's database holds of *quote*, for an app that keeps none of it."""
+    return _ok(page.client.get(f"{address(quote)}/held", headers=ANA))
+
+
+def _price_held(page: Page, held: dict[str, Any], **drawn: str) -> Any:
+    body = {"form_revision": page.revision, "release": page.release, "held": held, **drawn}
+    return page.client.post("/api/app/held/price", json=body, headers=ANA)
 
 
 def _change(page: Page, quote: dict[str, Any], values: dict[str, Any], relation: str) -> Any:
@@ -866,21 +877,19 @@ def test_an_mta_priced_itself_is_saved_though_time_runs_out_on_what_it_changes(
     assert (saved["charge"]["total"], done["stage"]) == (10.0, "actioned")
 
 
-def test_a_price_given_the_version_it_changes_goes_by_nothing_priced_before(
+def test_a_quote_given_whole_is_priced_by_nothing_priced_before(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The impact report gives two apps one to compare what they charge, where one may have priced
     the policy minutes before and the other never."""
     made = _ok(_change(page, _bound(page), changed(), "mta"))["quote"]
-    sheets = _ok(page.client.get(address(made), headers=ANA))["values"]
-    sheets["policy_details"][0]["exposure"] = "1600"
-    previous = _ok(page.client.get(f"{address(made)}/previous", headers=ANA))
+    _ok(page.save(made, values=changed(), shown=shown(800.0)))
     asked: list[float] = []
     _answering(monkeypatch, lambda sent: asked.append(sent["policy_details"]["exposure"]))
-
-    shown_first = _ok(_price(page, sheets, entry=_entry(made)))
+    shown_first = _ok(_price(page, changed(), entry=_entry(made)))
     asked.clear()
-    given = _ok(_price(page, sheets, previous=previous))
+
+    given = _ok(_price_held(page, _held(page, made)))
 
     assert asked == [1600.0, 1000.0]
     assert _charged(given) == _charged(shown_first)
@@ -889,14 +898,13 @@ def test_a_price_given_the_version_it_changes_goes_by_nothing_priced_before(
 def test_a_price_names_a_change_alone_and_never_two_versions(page: Page) -> None:
     bound = _bound(page)
     made = _ok(_change(page, bound, changed(), "mta"))["quote"]
-    previous = _ok(page.client.get(f"{address(made)}/previous", headers=ANA))
 
-    both = _price(page, changed(), entry=_entry(made), previous=previous)
+    both = _price(page, changed(), entry=_entry(made), previous={"inputs": {}, "charges": []})
     new = _price(page, VALUES, entry=_entry(bound))
     gone = _price(page, VALUES, entry={"reference": bound["reference"], "option": 9})
     alone = _price(page, _identified(made))
 
-    assert both.status_code == 422
+    assert both.status_code == 422 and "or gives the version it changes" in both.text
     assert new.status_code == 422 and "changes no policy" in new.json()["detail"]["message"]
     assert gone.status_code == 404
     # A price of the sheets that say they change a policy, given no version, is no new quote's.
@@ -904,26 +912,30 @@ def test_a_price_names_a_change_alone_and_never_two_versions(page: Page) -> None
 
 
 def _identified(quote: dict[str, Any]) -> dict[str, Any]:
-    """The change's sheets with its identity, as an app that does not keep it prices it."""
+    """The change's sheets with its identity."""
     named = {"quote_reference": quote["reference"], "quote_option": str(quote["option"])}
     sheets = changed(transaction_type="mta")
     return {**sheets, "quote_details": [{**sheets["quote_details"][0], **named}]}
 
 
-def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_keeps_neither(
-    page: Page,
-) -> None:
+def test_a_quote_is_given_whole_to_an_app_that_keeps_none_of_it(page: Page) -> None:
     bound = _bound(page)
     made = _ok(_change(page, bound, changed(), "mta"))["quote"]
+    _ok(page.save(made, values=changed(), shown=shown(800.0)))
 
-    previous = _ok(page.client.get(f"{address(made)}/previous", headers=ANA))
+    held = _held(page, made)
 
-    assert previous["inputs"]["policy_details"] == {
-        "state": "NY",
-        "exposure": 1000.0,
-        "mileage": MILEAGE,
+    # Each row by its columns' names, a whole number a browser would round as its digits.
+    policy = {"state": "NY", "exposure": 1000.0, "mileage": str(MILEAGE)}
+    [row] = held["rows"]["policy_details"]
+    assert row == {
+        **{f"quote_{name}": part for name, part in _entry(made).items()},
+        **policy,
+        "exposure": 1600.0,
     }
-    [term] = previous["charges"]
+    [was] = held["previous"]["inputs"]["policy_details"]
+    assert was == {**{f"quote_{name}": part for name, part in _entry(bound).items()}, **policy}
+    [term] = held["previous"]["charges"]
     assert term == {
         "option": 1,
         "from": YEAR["inception_date"],
@@ -932,26 +944,35 @@ def test_the_version_a_change_is_made_of_is_answered_exactly_for_an_app_that_kee
         "premium_charged": 500.0,
         "fee_charged": 20.0,
     }
-    # Sent beside the values, it charges what the app that keeps the quote says it does, the
-    # rates it is not at left out, as nobody chooses there.
-    given = _ok(_price(page, {**changed(), **_identified(made)}, previous=previous))
+    # It charges what the app that keeps the quote says it does, the rates it is not at left out,
+    # as nobody chooses there.
+    given = _ok(_price_held(page, held))
     assert _charged(given) == charging(premium=round(300 * LEFT, 2))
     assert given["charge"]["other"] is None
+
+    def of_a_version(**changes: Any) -> Any:
+        return _price_held(page, {**held, "previous": {**held["previous"], **changes}})
+
     # None is worked out by a version that does not say what the policy was charged.
-    without = {name: held for name, held in previous.items() if name != "charges"}
-    refused = _price(page, {**changed(), **_identified(made)}, previous=without)
+    refused = of_a_version(charges=None)
     assert refused.status_code == 422 and "charges" in refused.text
-    # From a release whose form held the exposure as text and the state as a number.
-    held = {"state": 36, "exposure": "1000", "mileage": 7.0}
-    other = {**previous, "inputs": {**previous["inputs"], "policy_details": held}}
-    assert _ok(_price(page, {**changed(), **_identified(made)}, previous=other))
-    unreadable = {**previous, "inputs": {**previous["inputs"], "policy_details": {"mileage": "x"}}}
     # A version this release cannot read leaves the premium not worked out, saying why.
-    misfit = _ok(_price(page, {**changed(), **_identified(made)}, previous=unreadable))
+    inputs = {**held["previous"]["inputs"], "policy_details": [{**was, "mileage": "x"}]}
+    misfit = _ok(of_a_version(inputs=inputs))
     premium = misfit["charge"]["premium"]
     assert premium["charged"] is None and "policy_details.mileage is 'x'" in premium["why"]
-    refused = page.client.get(f"{address(bound)}/previous", headers=ANA)
-    assert refused.status_code == 422 and "changes no policy" in refused.text
+    rows = {**held["rows"], "policy_details": [{**row, "mileage": "x"}]}
+    unread = _price_held(page, {**held, "rows": rows})
+    assert unread.status_code == 422 and "policy_details.mileage is 'x'" in unread.text
+
+    # A quote that changes no policy has no version it changes.
+    new = _held(page, bound)
+    assert new["previous"] is None and new["rows"]["policy_details"] == [was]
+    assert _charged(_ok(_price_held(page, new))) == charging(premium=500.0, fee=20.0)
+    gone = page.client.get(f"{address({**bound, 'option': 9})}/held", headers=ANA)
+    assert (gone.status_code, gone.json()["detail"]["error_code"]) == (404, "quote_not_found")
+    other = _price_held(page, held, release="r0")
+    assert other.status_code == 409 and "reload it to price on this one" in other.text
 
 
 #: The exposure from 1 June, 1,600 of the 1,000 the policy was bound at.
@@ -1012,20 +1033,15 @@ def test_an_mta_dated_before_another_is_priced_and_saved_on_every_version_of_the
     assert (saved["moved"], _table(saved)) == (False, _table(priced))
 
     # An app that keeps neither is given every version, and charges the same of them.
-    previous = _ok(page.client.get(f"{address(made)}/previous", headers=ANA))
-    held = [(each["option"], each["from"], each["overridden"]) for each in previous["versions"]]
-    assert held == [(1, YEAR["inception_date"], False), (2, "2027-06-01", False)]
-    exposed = [each["inputs"]["policy_details"]["exposure"] for each in previous["versions"]]
+    held = _held(page, made)
+    versions = held["previous"]["versions"]
+    said = [(each["option"], each["from"], each["overridden"]) for each in versions]
+    assert said == [(1, YEAR["inception_date"], False), (2, "2027-06-01", False)]
+    exposed = [each["inputs"]["policy_details"][0]["exposure"] for each in versions]
     assert exposed == [1000.0, 1600.0]
-    sheets = {**_identified(made), "policy_details": march["policy_details"]}
-    # Each is read as this release holds it: a form before it held the exposure as text.
-    for each in previous["versions"]:
-        details = each["inputs"]["policy_details"]
-        details["exposure"] = str(details["exposure"])
-    given = _ok(_price(page, sheets, previous=previous))
-    assert _table(given) == _table(priced)
-    without = {name: part for name, part in previous.items() if name != "versions"}
-    refused = _price(page, sheets, previous=without)
+    assert _table(_ok(_price_held(page, held))) == _table(priced)
+    without = {**held, "previous": {**held["previous"], "versions": []}}
+    refused = _price_held(page, without)
     assert refused.status_code == 422 and "haute_previous.versions is not given" in refused.text
 
 
@@ -1085,7 +1101,7 @@ def _covering(*covers: str) -> dict[str, Any]:
 def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_priced_on_it(
     tmp_path: Path,
 ) -> None:
-    """By the app that keeps it, or by another given its version, as the impact report gives
+    """By the app that keeps it, or by another given all of it, as the impact report gives
     staging production's: without the row it would read as taken off the policy."""
     held = [{"cover": "fire", "sum_insured": "1"}, {"cover": "theft", "sum_insured": "2"}]
     sheets = {**changed(), "covers": held}
@@ -1100,7 +1116,7 @@ def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_p
         mta = _ok(_change(page, bound, sheets, "mta"))["quote"]
         priced = _ok(_price(page, sheets, entry=_entry(mta)))
         assert _charged(priced) == charging(premium=round(300 * LEFT, 2))
-        previous = _ok(client.get(f"{address(mta)}/previous", headers=ANA))
+        held_by_the_app = _held(page, mta)
 
     after = written_release(tmp_path / "after", _covering("fire"), CODE)
     with client_of(after, store) as client:
@@ -1110,7 +1126,7 @@ def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_p
             _price(page, sheets, entry=_entry(mta)),
             page.save(mta, values=sheets, shown=shown(800.0)),
             page.save(mta, values=sheets, shown=None),
-            _price(page, {**sheets, **_identified(mta)}, previous=previous),
+            _price_held(page, held_by_the_app),
         ]
         for answer in refused:
             assert 400 <= answer.status_code < 500, answer.text

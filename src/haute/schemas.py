@@ -804,14 +804,49 @@ class WorkbenchAppPreviousVersion(BaseModel):
     """The version of the policy an MTA or a cancellation changes, as a request holds it under
     ``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's
     under its name, and what each entry of its term charged, with every version of the term for an
-    MTA dated before one of them. Its whole numbers are as they are, so it is read by no
-    browser."""
+    MTA dated before one of them. ``haute app test`` gives a test quote's, and no page any."""
 
     inputs: RequestEntry
     charges: list[TermEntry] = Field(max_length=MAX_REQUEST_ITEMS)
     versions: list[WorkbenchAppMadeVersion] = Field(
         default_factory=list, max_length=MAX_REQUEST_ITEMS
     )
+
+
+#: All the rows a database holds of a quote, by table, each by its columns' names.
+RequestHeldRows = dict[
+    BoundedName, Annotated[list[RequestEntry], Field(max_length=MAX_REQUEST_ITEMS)]
+]
+
+
+class WorkbenchAppHeldVersion(MadeVersion):
+    """A version of a policy's term as its database holds it, its inputs all its rows."""
+
+    inputs: RequestHeldRows
+
+
+class WorkbenchAppHeldPrevious(BaseModel):
+    """The version of the policy that a held MTA or cancellation changes, as
+    :class:`WorkbenchAppPreviousVersion` is one, but each version's inputs all its rows."""
+
+    inputs: RequestHeldRows
+    charges: list[TermEntry] = Field(max_length=MAX_REQUEST_ITEMS)
+    versions: list[WorkbenchAppHeldVersion] = Field(
+        default_factory=list, max_length=MAX_REQUEST_ITEMS
+    )
+
+
+class WorkbenchAppHeldQuote(BaseModel):
+    """All an app's database holds of a quote, whatever its own form shows of that, for another
+    app to open by its own (:meth:`haute._quote_store.QuoteBook.opens`): its rows, what the database
+    calls the quote's reference, what it knows each many-row table's rows by (``keys``), and the
+    version of the policy an MTA or a cancellation changes. The impact report alone reads it, and
+    no browser, which would round its largest whole numbers."""
+
+    reference: BoundedName
+    keys: dict[BoundedName, BoundedName] = Field(max_length=MAX_REQUEST_ITEMS)
+    rows: RequestHeldRows = Field(max_length=MAX_REQUEST_ITEMS)
+    previous: WorkbenchAppHeldPrevious | None = None
 
 
 class WorkbenchAppQuoteEntry(BaseModel):
@@ -838,8 +873,8 @@ class WorkbenchAppImportRequest(BaseModel):
 class WorkbenchAppPriceRequest(BaseModel):
     """A quote typed into the app's sheets, with the form revision and the release the page
     was drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store
-    holds the version it changes; one the app does not keep gives that version (``previous``), and
-    is priced by nothing priced before, as the impact report compares two apps on it."""
+    holds the version it changes; a test quote's, which the app does not keep, gives that version
+    (``previous``)."""
 
     form_revision: BoundedName
     release: BoundedName
@@ -852,6 +887,15 @@ class WorkbenchAppPriceRequest(BaseModel):
         if self.entry is not None and self.previous is not None:
             raise ValueError("a price names the quote it is of or gives the version it changes")
         return self
+
+
+class WorkbenchAppHeldPriceRequest(BaseModel):
+    """A quote as an app's database holds it, this one's or another's, to be priced as this app
+    opens it: the impact report has production's app and staging's price one, and compares them."""
+
+    form_revision: BoundedName
+    release: BoundedName
+    held: WorkbenchAppHeldQuote
 
 
 class WorkbenchAppPriceResponse(BaseModel):

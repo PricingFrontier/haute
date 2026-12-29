@@ -7468,8 +7468,8 @@ export interface WorkbenchAppQuoteEntry {
 /**
  * A quote typed into the app's sheets, with the form revision and the release the page
  * was drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store
- * holds the version it changes; one the app does not keep gives that version (``previous``), and
- * is priced by nothing priced before, as the impact report compares two apps on it.
+ * holds the version it changes; a test quote's, which the app does not keep, gives that version
+ * (``previous``).
  */
 export interface WorkbenchAppPriceRequest {
   entry?: WorkbenchAppQuoteEntry | null;
@@ -7489,8 +7489,7 @@ export interface WorkbenchAppPriceRequest {
  * The version of the policy an MTA or a cancellation changes, as a request holds it under
  * ``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's
  * under its name, and what each entry of its term charged, with every version of the term for an
- * MTA dated before one of them. Its whole numbers are as they are, so it is read by no
- * browser.
+ * MTA dated before one of them. ``haute app test`` gives a test quote's, and no page any.
  */
 export interface WorkbenchAppPreviousVersion {
   /**

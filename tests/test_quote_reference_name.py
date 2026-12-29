@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from haute._project_context import current_project
 from haute._quote_store import open_book
+from haute._quote_store._held import opened_by
 from haute._quote_store._schema import STORE_COLUMN_NAMES, store_schema
 from haute._workbench_compare import shared_fields
 from haute._workbench_config import WorkbenchConfig, WorkbenchError
@@ -40,7 +41,6 @@ from haute._workbench_form import (
     managed_details,
     with_own_tables,
 )
-from haute._workbench_impact import _Opening
 from haute._workbench_input import WorkbenchInputError, null_quote, read_quote, with_stand_in
 from haute._workbench_output import WorkbenchOutputTables, with_quote_identity
 from haute._workbench_tables import (
@@ -480,80 +480,23 @@ def test_two_releases_naming_the_reference_differently_share_every_field() -> No
     }
 
 
-def test_impact_sends_the_reference_under_the_candidates_name() -> None:
-    # A field of production's own has the name the reference takes on staging.
-    details = {DEFAULT_REFERENCE: "P-1", QUOTE_OPTION: "1", REFERENCE: "X", "insured": "Acme"}
-    values = {QUOTE_DETAILS_NAME: [details], "policy": [{"region": "north"}]}
-
-    sent = _Opening.between(_released(DEFAULT_REFERENCE), _released(REFERENCE)).sheets(values)
-
-    assert sent[QUOTE_DETAILS_NAME] == [{REFERENCE: "P-1", QUOTE_OPTION: "1", "insured": "Acme"}]
-    assert sent["policy"] == [{"region": "north"}]
-    # The same name on both sides: the values as they were.
-    assert _Opening.between(_released(REFERENCE), _released(REFERENCE)).sheets(values) == values
-
-
-def test_a_release_that_only_renames_the_reference_moves_no_price_in_impact() -> None:
-    from tests.test_workbench_impact import PRICING, Apps, FakeApp, _ok, _refused, _run
-
-    def released(reference: str) -> dict[str, Any]:
-        named = {
-            "name": QUOTE_DETAILS_NAME,
-            "rows": "one",
-            "inputs": [
-                {"name": reference, "type": "str"},
-                {"name": QUOTE_OPTION, "type": "int"},
-                {"name": "insured", "type": "str"},
-            ],
-        }
-        policy = {"name": "policy_details", "inputs": [{"name": "exposure", "type": "float"}]}
-        return {"version": 1, "name": "x", "schema": {"tables": [named, policy, PRICING]}}
-
-    def priced_by(reference: str) -> Any:
-        # As the app builds its request by its own form: the quote's reference under the
-        # form's name, or the quote's values are refused.
-        def pricing(values: Any) -> Any:
-            if reference not in values[QUOTE_DETAILS_NAME][0]:
-                return _refused(422, {"message": f"quote_details.{reference} is None"})
-            premium = values["policy_details"][0]["exposure"] / 2
-            return _ok({"tables": {"pricing_output": [{"premium": premium}]}, "request": {}})
-
-        return pricing
-
-    quotes = [("Q-000001", 1), ("Q-000002", 1)]
+def test_a_quote_opens_under_the_name_a_release_has_for_its_reference() -> None:
+    """The impact report gives staging production's: a field of production's own under the name the
+    reference takes there is none of the release's."""
+    details = {DEFAULT_REFERENCE: "P-1", QUOTE_OPTION: 1, REFERENCE: "X", "insured": "Acme"}
+    policy = {DEFAULT_REFERENCE: "P-1", QUOTE_OPTION: 1, "region": "north"}
     held = {
-        quote: {
-            "policy_details": [{"exposure": 1000.0 * place}],
-            QUOTE_DETAILS_NAME: [
-                {DEFAULT_REFERENCE: quote[0], QUOTE_OPTION: "1", "insured": "Acme Ltd"}
-            ],
-        }
-        for place, quote in enumerate(quotes, 1)
+        "reference": DEFAULT_REFERENCE,
+        "keys": {},
+        "rows": {QUOTE_DETAILS_NAME: [details], "policy": [policy]},
+        "previous": None,
     }
-    apps = Apps(
-        FakeApp(
-            "p1",
-            form=released(DEFAULT_REFERENCE),
-            quotes=quotes,
-            values=held,
-            pricing=priced_by(DEFAULT_REFERENCE),
-        ),
-        FakeApp("s1", form=released(REFERENCE), pricing=priced_by(REFERENCE)),
-    )
 
-    report = _run(apps)
+    values, previous = opened_by(form(REFERENCE), held, "sqlite")
 
-    # Production prices its values as it holds them; staging is sent the same quote with
-    # the reference under its own name, its value and the option as they were.
-    assert apps.prod.priced() == list(held.values())
-    assert [values[QUOTE_DETAILS_NAME] for values in apps.staging.priced()] == [
-        [{REFERENCE: reference, QUOTE_OPTION: "1", "insured": "Acme Ltd"}]
-        for reference, _ in quotes
-    ]
-    assert [quote.outcome for quote in report.quotes] == ["unchanged", "unchanged"]
-    assert report.passed
-    assert report.fields is not None
-    assert (report.fields.added, report.fields.removed) == ((), ())
+    assert values[QUOTE_DETAILS_NAME] == [{REFERENCE: "P-1", QUOTE_OPTION: "1", "insured": "Acme"}]
+    assert values["policy"] == [{"region": "north"}]
+    assert previous is None
 
 
 # ── The store ────────────────────────────────────────────────────────────────────

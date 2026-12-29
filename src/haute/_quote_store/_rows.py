@@ -586,13 +586,20 @@ def cells(
 
 
 def in_sheet_order(table: SchemaTable, held: Rows) -> Rows:
-    """The rows a *table* of the store *held*, as SQL gave them, in the order of its index
-    (:func:`index_order`), which is its sheet's: SQL sorts a number held as Text as text, 10 before
-    2, and any text by its database's own rules."""
+    """The rows a *table* of the store *held*, in the order of its index (:func:`index_order`),
+    which is its sheet's: those whose value says nothing of it after the rest, by that value. In
+    whatever order they are read it is one order, as each database sorts text by its own rules."""
     index = table.index
     if index is None:
         return held
-    return [held[place] for place in index_order(index, [row.get(index.name) for row in held])]
+    name = index.name
+
+    def value(row: Mapping[str, Any]) -> tuple[bool, bool, Any]:
+        key = row.get(name)
+        return key is None, isinstance(key, str), 0 if key is None else key
+
+    rows = sorted(held, key=value)
+    return [rows[place] for place in index_order(index, [row.get(name) for row in rows])]
 
 
 def sheet_rows(table: SchemaTable, held: Rows) -> tuple[list[dict[str, Any] | None], list[str]]:
@@ -664,6 +671,20 @@ def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows
         if visibility(form, tried) == shown:
             filled = tried
     return filled
+
+
+def opened(
+    form: FormSpec,
+    rows: Mapping[str, Rows],
+    kept: KeptColumns | None = None,
+    *,
+    keyed: bool = False,
+) -> tuple[Values, list[str]]:
+    """The values a quote of *rows*, by table name, opens with on the sheets, and each row that no
+    longer fits them: what those read back as (:func:`cells`, of the *kept* columns and *keyed* as
+    it says), with the defaults of what they hide (:func:`with_hidden_defaults`)."""
+    values, dropped = cells(form, rows, kept, keyed=keyed)
+    return with_hidden_defaults(form, values, rows), dropped
 
 
 def _stored(rows: Mapping[str, Rows], table: str, column: str) -> Any:

@@ -6,45 +6,23 @@ hold it once, as it stands. So a row says no more of an entry as it was than the
 of all it held then is what it charged.
 
 What no row shows, for whoever reads the database, is all an entry held where the history keeps that
-too: before a write that leaves none of it (:func:`all_held`).
+too: before a write that leaves none of it (:func:`._held.all_held`).
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import groupby
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
-from sqlalchemy import (
-    Column,
-    Connection,
-    MetaData,
-    Row,
-    Select,
-    Table,
-    func,
-    inspect,
-    literal_column,
-    or_,
-    select,
-)
+from sqlalchemy import Connection, Row, Table, func, or_, select
 
-from haute._json_safe import to_json_safe
 from haute._logging import get_logger
-from haute._quote_store._catalogue import CatalogueTable, read_catalogue
-from haute._quote_store._providers import VIEW_DEFINITION, hiding, lacking
-from haute._quote_store._schema import (
-    ACTIVITY_TABLE,
-    QUOTE_DETAILS_NAME,
-    QUOTE_OPTION,
-    Stage,
-    StoreSchema,
-)
-from haute._quote_store._store import QuoteStoreError
+from haute._quote_store._schema import QUOTE_OPTION, Stage
 from haute._workbench_change import EntryCharge, Worked, notices_of
 from haute._workbench_charge import summed
 from haute._workbench_transaction import FULL_TERM_PREMIUM, PREMIUM_CHARGED
@@ -302,94 +280,6 @@ def kept_charge(worked: Worked | None, haute_version: str | None) -> str | None:
     return json.dumps(
         {"haute_version": haute_version, **worked.answer.model_dump(mode="json")},
         ensure_ascii=False,
-    )
-
-
-def all_held(
-    connection: Connection,
-    schema: StoreSchema,
-    reference: str,
-    option: int,
-    known: Mapping[str, Sequence[Mapping[str, Any]]],
-) -> dict[str, Any]:
-    """All the quote *reference*/*option* holds as the history keeps it, by table, each day and
-    time its ISO text: its rows of the form's tables, *known* as the store reads them, with every
-    other column the database holds beside, an output the form has dropped since being one, which
-    the next save clears; and its rows of every other table that keeps quotes
-    (:func:`_dropped`), which a release whose form has the table still writes over. Refused where
-    one of those may not be read: the write it is kept before would leave what the quote holds
-    there kept nowhere."""
-    quote = (reference, option)
-    held: dict[str, list[dict[str, Any]]] = {}
-    for stored in schema.tables:
-        name, key = stored.form.name, [] if stored.index is None else [stored.index]
-        every = {
-            tuple(row[part] for part in key): row
-            for row in _whole_rows(connection, stored.table, schema.identity, quote, key)
-        }
-        held[name] = [{**every[tuple(row[part] for part in key)], **row} for row in known[name]]
-    for found, identity in _dropped(connection, schema):
-        named = dict.fromkeys((*identity, *found.primary_key))
-        columns: list[Column[Any]] = [Column(name) for name in named]
-        table = Table(found.name, MetaData(schema=schema.metadata.schema), *columns)
-        rows = _whole_rows(connection, table, identity, quote, found.primary_key)
-        if rows:
-            held[found.name] = rows
-    return {"held": to_json_safe(held)}
-
-
-def _whole_rows(
-    connection: Connection,
-    table: Table,
-    identity: tuple[str, str],
-    quote: tuple[str, int],
-    order: Iterable[str],
-) -> list[dict[str, Any]]:
-    """Every column of each row *table* holds of *quote*, by the two columns *identity* names, in
-    the *order* of its columns named."""
-    query: Select[Any] = (
-        select(literal_column("*"))
-        .select_from(table)
-        .where(*(table.c[name] == part for name, part in zip(identity, quote, strict=True)))
-        .order_by(*(table.c[name] for name in order))
-    )
-    return [dict(row) for row in connection.execute(query).mappings()]
-
-
-def _dropped(
-    connection: Connection, schema: StoreSchema
-) -> list[tuple[CatalogueTable, tuple[str, str]]]:
-    """Each table of the database that keeps quotes and is none of *schema*'s, as one the form has
-    dropped since is, with what it calls a quote's reference and option, refused where the app's
-    sign-in may not read one, or may not be shown every one there is."""
-    sql_schema = schema.metadata.schema
-    if (hidden_in := hiding(connection, sql_schema)) is not None:
-        raise _not_kept(f"see every table of the schema {hidden_in}", VIEW_DEFINITION)
-    ours = {ACTIVITY_TABLE, *(stored.table.name for stored in schema.tables)}
-    present = inspect(connection).get_table_names(schema=sql_schema)
-    others = [name for name in present if name not in ours]
-    if not others:
-        return []
-    catalogue = read_catalogue(connection, sql_schema, [QUOTE_DETAILS_NAME, *others])
-    identity = catalogue.identity()
-    keeping = [
-        (found, names)
-        for found in catalogue.tables
-        if found.name in others and (names := identity.of(found)) is not None
-    ]
-    unread = lacking(connection, sql_schema, [(found.name, "SELECT") for found, _ in keeping])
-    if unread:
-        named = ", ".join(name for name, _ in unread)
-        raise _not_kept(f"read {named}, which the form no longer has", "SELECT")
-    return keeping
-
-
-def _not_kept(what: str, grant: str) -> QuoteStoreError:
-    """The refusal of a write whose row of the history would leave out something the quote holds:
-    *what* the app's sign-in may not do, and what to *grant* it for that."""
-    return QuoteStoreError(
-        "Not done, as the history could not keep all the quote holds: the app's sign-in may not "
-        f"{what}. Ask the database's owners to grant it {grant} there."
     )
 
 

@@ -30892,7 +30892,7 @@
       "type": "object"
     },
     "WorkbenchAppPreviousVersion": {
-      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's\nunder its name, and what each entry of its term charged, with every version of the term for an\nMTA dated before one of them. Its whole numbers are as they are, so it is read by no\nbrowser.",
+      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's\nunder its name, and what each entry of its term charged, with every version of the term for an\nMTA dated before one of them. ``haute app test`` gives a test quote's, and no page any.",
       "properties": {
         "charges": {
           "items": {
@@ -30928,7 +30928,7 @@
       "type": "object"
     },
     "WorkbenchAppPriceRequest": {
-      "description": "A quote typed into the app's sheets, with the form revision and the release the page\nwas drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store\nholds the version it changes; one the app does not keep gives that version (``previous``), and\nis priced by nothing priced before, as the impact report compares two apps on it.",
+      "description": "A quote typed into the app's sheets, with the form revision and the release the page\nwas drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store\nholds the version it changes; a test quote's, which the app does not keep, gives that version\n(``previous``).",
       "properties": {
         "entry": {
           "anyOf": [

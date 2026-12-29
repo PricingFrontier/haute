@@ -1270,7 +1270,8 @@ def test_what_the_history_could_not_keep_whole_is_refused_until_it_can_be_read(
     """The app asks for nothing on a table its form no longer has as it opens, so an owner who
     grants what it asks may have granted nothing there, where a release that has the table still
     writes over what was sold. SQL Server shows the sign-in no such table, but where it may be
-    shown them all, which can have been taken from it since the app opened."""
+    shown them all, which can have been taken from it since the app opened. What another app is
+    given of the quote leaves out what may not be read, as nothing is lost by that."""
     server.make(FORM)
     schema = FORM.data_schema
     left = [table for table in schema.tables if table.name not in ("interests", "covers")]
@@ -1298,7 +1299,11 @@ def test_what_the_history_could_not_keep_whole_is_refused_until_it_can_be_read(
             answer = _answer(amend(book, bound, **dearer), "change", "Worth more")
             amend(book, bound, **dearer, answer=answer)
 
+        def given() -> set[str]:
+            return {"interests", "covers"} & book.held("A-1", 1)["rows"].keys()
+
         kept = "SELECT changes FROM haute_activity WHERE action IN ('undone', 'amended')"
+        assert given() == {"covers"}
         if server.backend == "sqlserver":
             hidden = "may not see every table of the schema dbo. Ask .* grant it VIEW DEFINITION"
             with pytest.raises(QuoteStoreError, match=hidden):
@@ -1310,6 +1315,7 @@ def test_what_the_history_could_not_keep_whole_is_refused_until_it_can_be_read(
         assert book.get("A-1", 1) == bound and server.read(kept) == []
 
         server.run(f"GRANT SELECT ON interests TO {sign_in.username}")
+        assert given() == {"interests", "covers"}
         done()
 
     [(text_kept,)] = server.read(kept)

@@ -1876,10 +1876,14 @@ def test_an_app_on_a_database_without_its_forms_tables_starts_with_its_quotes_cl
         assert (quotes["open"], quotes["error_code"]) == (False, "quote_store_mismatch")
         assert "the table quote_details is missing" in quotes["differences"]
         page = Page(app)
+        given = {"reference": "quote_reference", "keys": {}, "rows": {}, "previous": None}
+        drawn = {"form_revision": page.revision, "release": page.release}
         for refused in (
             app.get("/api/app/quotes", headers=ANA),
             page.create(),
             page.price(VALUES),
+            app.get("/api/app/quotes/Q-1/1/held", headers=ANA),
+            app.post("/api/app/held/price", json={**drawn, "held": given}, headers=ANA),
         ):
             assert refused.status_code == 503, refused.text
             assert refused.json()["detail"]["error_code"] == "quote_store_mismatch"

@@ -111,6 +111,8 @@ from haute.schemas import (
     WorkbenchAppEditing,
     WorkbenchAppEditingResponse,
     WorkbenchAppEntryVersion,
+    WorkbenchAppHeldPriceRequest,
+    WorkbenchAppHeldQuote,
     WorkbenchAppPeopleResponse,
     WorkbenchAppPoliciesResponse,
     WorkbenchAppPolicyArchive,
@@ -121,7 +123,7 @@ from haute.schemas import (
     WorkbenchAppPolicyResponse,
     WorkbenchAppPolicyRow,
     WorkbenchAppPolicyStep,
-    WorkbenchAppPreviousVersion,
+    WorkbenchAppPriceResponse,
     WorkbenchAppQuote,
     WorkbenchAppQuoteActivityEntry,
     WorkbenchAppQuoteActivityResponse,
@@ -159,6 +161,16 @@ PRICE_TOLERANCE = 1e-9
 #: Prices a quote's values through the release's pipeline, with the version of the policy it
 #: changes as a request holds it (None for a new quote), or raises an HTTP error saying why not.
 Pricer = Callable[[WorkbenchValues, Mapping[str, Any] | None], Awaitable[Pricing]]
+
+
+def price_answer(pricing: Pricing) -> WorkbenchAppPriceResponse:
+    """A pricing as the app's price routes answer it."""
+    return WorkbenchAppPriceResponse(
+        tables=pricing.tables,
+        request=pricing.request,
+        rows_held=pricing.rows_held,
+        charge=pricing.charge,
+    )
 
 
 def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
@@ -454,12 +466,15 @@ def _drawn_for(
     app: QuoteApp,
     body: WorkbenchAppQuoteCreateRequest
     | WorkbenchAppQuoteSaveRequest
-    | WorkbenchAppQuoteAmendRequest,
+    | WorkbenchAppQuoteAmendRequest
+    | WorkbenchAppHeldPriceRequest,
+    to: str = "save",
 ) -> None:
-    """Refuse (409) a write from a page drawn for another release or other sheets."""
+    """Refuse (409) what is asked *to* be done from a page drawn for another release or other
+    sheets."""
     if body.form_revision != app.form_revision or body.release != app.release_id:
         raise ConflictError(
-            "This page was drawn for another release of the app: reload it to save on this one."
+            f"This page was drawn for another release of the app: reload it to {to} on this one."
         )
 
 
@@ -1075,15 +1090,24 @@ def quote_router(app: QuoteApp) -> APIRouter:
             derived=[_related(quote) for quote in done.derived],
         )
 
-    @router.get("/quotes/{reference}/{option}/previous", response_model=WorkbenchAppPreviousVersion)
-    async def previous(reference: str, option: int) -> WorkbenchAppPreviousVersion:
-        """The version of the policy an MTA or a cancellation changes, as a request holds it, for
-        an app whose store does not keep it to price the quote from: no page reads it, as a
-        browser would round its largest whole numbers."""
-        section = await _call(
-            app, lambda book: book.previous(reference, option), (reference, option)
-        )
-        return WorkbenchAppPreviousVersion(**section)
+    @router.get("/quotes/{reference}/{option}/held", response_model=WorkbenchAppHeldQuote)
+    async def held(reference: str, option: int) -> WorkbenchAppHeldQuote:
+        """All the store's database holds of the quote, for another app, whose store keeps none of
+        it, to price it from (:meth:`QuoteBook.held`): the impact report reads it, and no page."""
+        given = await _call(app, lambda book: book.held(reference, option), (reference, option))
+        return WorkbenchAppHeldQuote(**given)
+
+    @router.post("/held/price", response_model=WorkbenchAppPriceResponse)
+    async def price_held(http: Request) -> WorkbenchAppPriceResponse:
+        """A quote as an app's database holds it, priced as this app would open it from there
+        (:meth:`QuoteBook.opens`), by nothing priced before: the impact report asks it of two apps
+        and compares them."""
+        body = await app_body(http, WorkbenchAppHeldPriceRequest, operation="workbench_app_price")
+        _drawn_for(app, body, "price")
+        given = body.held.model_dump(mode="json")
+        # Nothing is priced that could not be saved: a closed store prices no quote.
+        values, previous = await _call(app, lambda book: book.opens(given))
+        return price_answer(await app.price(values, previous))
 
     @router.post("/quotes/{reference}/{option}/edit", response_model=WorkbenchAppEditingResponse)
     async def take_editing(

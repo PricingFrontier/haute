@@ -37,7 +37,6 @@ from haute._workbench_tables import (
     input_tables,
     rows_held,
     sample_quote,
-    version_as_held,
     workbench_tables,
 )
 from haute._workbench_versions import UnplacedRowsError, opening_cells, sample_request
@@ -228,33 +227,14 @@ def test_a_whole_number_a_browser_cannot_hold_comes_back_as_itself(number: int) 
 
 @pytest.mark.parametrize(("table", "held"), [("fleet", "Leith"), ("voyages", [7])])
 def test_what_is_no_row_of_a_version_is_carried_as_it_is(table: str, held: Any) -> None:
-    """From the form's own file, which a person can write, and from another app: whoever prices
-    a change of it is told, by the Workbench Input, when it reads the row."""
+    """From the form's own file, which a person can write: whoever prices a change of it is told,
+    by the Workbench Input, when it reads the row."""
     previous = copy.deepcopy(PREVIOUS)
     previous["inputs"][table] = held
-    spec = tables_form(TABLES, SAMPLE, previous=previous)
 
-    for carried in (sample_request(spec)["haute_previous"], version_as_held(spec, previous)):
-        assert carried["inputs"][table] == held
+    carried = sample_request(tables_form(TABLES, SAMPLE, previous=previous))["haute_previous"]
 
-
-@pytest.mark.parametrize(
-    ("held", "read"), [("12", 12), (12.0, 12), (12.5, 12.5)], ids=["text", "whole", "not whole"]
-)
-def test_every_version_another_app_gives_is_read_by_the_types_of_this_forms_columns(
-    held: Any, read: Any
-) -> None:
-    """The one changed, and each of its term's that an MTA dated before another is priced on. What
-    is no whole number is left for the Workbench Input to refuse."""
-    older = copy.deepcopy(PREVIOUS)
-    older["inputs"]["voyages"][0]["days"] = held
-    first = {"option": 1, "from": "2026-01-01", "overridden": False, "inputs": older["inputs"]}
-    previous = {**older, "versions": [first]}
-
-    version = version_as_held(tables_form(TABLES, SAMPLE), previous)
-
-    days = [each["inputs"]["voyages"][0]["days"] for each in (version, *version["versions"])]
-    assert [repr(each) for each in days] == [repr(read)] * 2
+    assert carried["inputs"][table] == held
 
 
 # ── The form and its folder ───────────────────────────────────────────────

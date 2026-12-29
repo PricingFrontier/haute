@@ -3,12 +3,12 @@
 Before production is approved, the workbench's CI prices a sample of the quotes production
 keeps on both apps, the release staging runs and the release production runs, and compares
 the answers on the output fields the two releases share, for whoever approves production. It
-changes nothing: production's quotes are listed and opened, and each one's values, with the
-version of the policy a change is made of, are priced through the apps' own routes (a pricing
-saves nothing), what each charges compared with its tables, signed in as the CI service principal
-``haute app rollout`` signs in as. Staging is given a quote as its own form would open it from
-production's store (:class:`_Opening`). A price that moves never fails the run; staging failing on
-a quote production prices does, once the report is written.
+changes nothing: production's quotes are listed and read, and each is priced through the apps' own
+routes (a pricing saves nothing), what each charges compared with its tables, signed in as the CI
+service principal ``haute app rollout`` signs in as. Each app is given a quote as production's
+database holds it, with the version of the policy a change is made of, and opens it by its own form,
+as staging's would once production's store is its own. A price that moves never fails the run;
+staging failing on a quote production prices does, once the report is written.
 
 The apps are reached through :class:`AppReader`, which
 :class:`~haute._workbench_rollout.AzureContainerApps` implements, and their routes through
@@ -36,18 +36,6 @@ from haute._workbench_compare import (
     shared_fields,
 )
 from haute._workbench_config import WorkbenchError
-from haute._workbench_form import (
-    QUOTE_DETAILS_NAME,
-    TRANSACTION_TYPE,
-    RawIndex,
-    SchemaColumn,
-    SchemaTable,
-    entry_details,
-    entry_type,
-    raw_index,
-    raw_reference,
-    raw_tables,
-)
 from haute._workbench_rollout import (
     CLOCK,
     RECORD_TAGS,
@@ -57,7 +45,6 @@ from haute._workbench_rollout import (
     HttpAnswer,
     Post,
 )
-from haute._workbench_tables import RowGapsError, numbered_places
 from haute._workbench_transaction import FEE_CHARGED, PREMIUM_CHARGED, TOTAL_CHARGED
 
 #: The whole run, every request and wait included.
@@ -241,6 +228,10 @@ class _StoppedError(WorkbenchError):
     """An app that stopped answering as the impact needs, mid-run."""
 
 
+class _NoBaselineError(Exception):
+    """Nothing of production's to compare the release with, and why."""
+
+
 class _OutOfTimeError(Exception):
     """The run's deadline passed before a request or a wait."""
 
@@ -417,20 +408,12 @@ def _checked(side: Side, answer: HttpAnswer) -> HttpAnswer:
     return answer
 
 
-def _priced(
-    side: Side, values: Any, previous: Mapping[str, Any] | None, send: Post, budget: _Budget
-) -> HttpAnswer:
-    """*values* priced on *side*'s app, with the *previous* version of the policy they change,
-    None for a new quote's."""
-    body = json.dumps(
-        {
-            "form_revision": side.form_revision,
-            "release": side.release,
-            "values": values,
-            **({} if previous is None else {"previous": previous}),
-        }
-    ).encode("utf-8")
-    return _checked(side, budget.ask(lambda: send(side.url("/api/app/price"), side.signed(), body)))
+def _priced(side: Side, held: Mapping[str, Any], send: Post, budget: _Budget) -> HttpAnswer:
+    """A quote, all production's database *held* of it, priced on *side*'s app."""
+    drawn = {"form_revision": side.form_revision, "release": side.release}
+    body = json.dumps({**drawn, "held": held}).encode("utf-8")
+    url = side.url("/api/app/held/price")
+    return _checked(side, budget.ask(lambda: send(url, side.signed(), body)))
 
 
 def _tables(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
@@ -449,127 +432,17 @@ def _tables(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
 
 def _charge(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
     """What a pricing says the quote charges, by the ``transaction_details`` column each amount
-    is kept in; nothing from an app of a release that prices without saying it."""
+    is kept in; a 200 that does not say stops the run, as one without its tables does."""
     charge = _body(answer).get("charge")
-    if charge is None:
-        return {}
-    premium, fee = (
-        charge.get(name) if isinstance(charge, Mapping) else None for name in ("premium", "fee")
-    )
-    if not isinstance(premium, Mapping) or not isinstance(fee, Mapping):
-        raise _StoppedError(f"{side.environment}'s app answered a pricing without its charges.")
-    return {
-        PREMIUM_CHARGED: premium.get("charged"),
-        FEE_CHARGED: fee.get("charged"),
-        TOTAL_CHARGED: charge.get("total"),
-    }
-
-
-@dataclass(frozen=True, slots=True)
-class _Key:
-    """What the rows of a table are known by, in production's form (*was*) and in staging's
-    (*now*): a many-row table's index, or the quote's reference in ``quote_details``."""
-
-    was: RawIndex
-    now: RawIndex
-
-    def named(self, row: Any) -> Any:
-        """*row* with what it is known by under the name staging's form has for it, whatever other
-        column production has under that name: a table's key is renamed for its index, and no
-        other takes it by name (``haute._quote_store._compare``)."""
-        was, now = self.was.name, self.now.name
-        if was == now or not isinstance(row, Mapping) or was not in row:
-            return row
-        others = {name: value for name, value in row.items() if name not in (was, now)}
-        return {now: row[was], **others}
-
-    def on_sheet(self, table: str, rows: list[Any]) -> list[Any]:
-        """*rows*, the sheet of *table* on production, as staging's sheet has them: each under what
-        production knows it by, its line's number where that is its index. :class:`RowGapsError`
-        where they are further apart than a numbered sheet takes."""
-        if self.was.kind == self.now.kind:
-            return rows
-        name = self.now.name
-        if self.was.kind == "numbered":
-            return [{**row, name: str(line)} for line, row in enumerate(rows, 1) if row]
-        if self.now.kind != "numbered":
-            return rows
-        index = SchemaColumn(name=name, index="numbered")
-        numbered = SchemaTable(name=table, rows="many", inputs=[index])
-        places = numbered_places(numbered, index, [row.get(name) for row in rows])
-        return [{} if place is None else rows[place] for place in places]
-
-
-@dataclass(frozen=True, slots=True)
-class _Opening:
-    """How staging's form opens what production's app holds of a quote. Each app builds its
-    request by its own form, so a row sent as production knows it, by a column staging names
-    otherwise or an index that gets its values otherwise there, would be another row of the quote
-    or none: staging's own store hands its form each row under what it was kept by."""
-
-    keys: Mapping[str, _Key]
-
-    @classmethod
-    def between(cls, was: Mapping[str, Any], now: Mapping[str, Any]) -> _Opening:
-        """From production's form document to staging's, by each table of both whose rows they know
-        by a column."""
-        before, after = raw_tables(was), raw_tables(now)
-        reference = (RawIndex(raw_reference(each), "typed", "str") for each in (before, after))
-        keys = {QUOTE_DETAILS_NAME: _Key(*reference)}
-        held = {each.get("name"): each for each in before if isinstance(each, Mapping)}
-        for table in after:
-            if not isinstance(table, Mapping) or table.get("name") not in held:
-                continue
-            old, new = raw_index(held[table["name"]]), raw_index(table)
-            if old is not None and new is not None:
-                keys[table["name"]] = _Key(old, new)
-        return cls(keys)
-
-    def inputs(self, held: Mapping[str, Any]) -> dict[str, Any]:
-        """*held*, what a quote holds by table, as staging's form names what its rows are known
-        by: all it takes of a version, whose rows its app puts on their lines itself."""
-        named = dict(held)
-        for table, key in self.keys.items():
-            rows = held.get(table)
-            if rows is not None:
-                many = isinstance(rows, list)
-                named[table] = [key.named(row) for row in rows] if many else key.named(rows)
-        return named
-
-    def sheets(self, values: Mapping[str, Any]) -> dict[str, Any]:
-        """*values*, a quote's sheets on production, as staging's sheets open it
-        (:meth:`_Key.on_sheet`)."""
-        opened = self.inputs(values)
-        for table, key in self.keys.items():
-            rows = opened.get(table)
-            if isinstance(rows, list) and all(isinstance(row, Mapping) for row in rows):
-                opened[table] = key.on_sheet(table, rows)
-        return opened
-
-    def version(self, previous: Mapping[str, Any]) -> dict[str, Any]:
-        """*previous*, the version a change is of as production's app gave it: its own inputs and,
-        for an MTA dated before others, those of every version of its term, each of which staging
-        prices."""
-
-        def opened(version: Any) -> dict[str, Any]:
-            held = version.get("inputs") if isinstance(version, Mapping) else None
-            if not isinstance(held, Mapping):
-                raise _StoppedError(
-                    "prod's app answered the version of a policy a quote changes without its "
-                    "inputs."
-                )
-            return {**version, "inputs": self.inputs(held)}
-
-        whole = opened(previous)
-        versions = whole.get("versions")
-        if not isinstance(versions, list):
-            return whole
-        return {**whole, "versions": [opened(each) for each in versions]}
-
-
-def _changes(values: Mapping[str, Any]) -> bool:
-    """Whether a quote whose *values* these are is an MTA or a cancellation."""
-    return entry_type(entry_details(values).get(TRANSACTION_TYPE)) != "quote"
+    if isinstance(charge, Mapping):
+        premium, fee = charge.get("premium"), charge.get("fee")
+        if isinstance(premium, Mapping) and isinstance(fee, Mapping):
+            return {
+                PREMIUM_CHARGED: premium.get("charged"),
+                FEE_CHARGED: fee.get("charged"),
+                TOTAL_CHARGED: charge.get("total"),
+            }
+    raise _StoppedError(f"{side.environment}'s app answered a pricing without its charges.")
 
 
 def _quote(
@@ -578,48 +451,32 @@ def _quote(
     baseline: Side,
     candidate: Side,
     fields: SharedFields,
-    opening: _Opening,
     get: Fetch,
     send: Post,
     budget: _Budget,
 ) -> QuoteImpact:
-    """One quote opened on production, priced on both apps and compared."""
-    path = "/api/app/quotes/{}/{}".format(urllib.parse.quote(reference, safe=""), option)
-    opened = _checked(baseline, budget.ask(lambda: get(baseline.url(path), baseline.signed())))
-    if opened.status == 404:
+    """One quote as production's database holds it, priced on both apps and compared."""
+    path = "/api/app/quotes/{}/{}/held".format(urllib.parse.quote(reference, safe=""), option)
+    given = _checked(baseline, budget.ask(lambda: get(baseline.url(path), baseline.signed())))
+    if given.status == 404:
+        _gives_quotes(given)
         return QuoteImpact(reference, option, "not_compared", reason="gone since it was listed")
-    if opened.status != 200:
+    if given.status != 200:
         return QuoteImpact(
-            reference, option, "baseline_failed", reason=_quote_reason(opened, baseline)
+            reference, option, "baseline_failed", reason=_quote_reason(given, baseline)
         )
-    values = _body(opened).get("values")
-    if not isinstance(values, Mapping):
-        raise _StoppedError("prod's app answered a quote it opened without its values.")
-    previous = None
-    if _changes(values):
-        # Staging's store holds none of production's quotes: both are given what it changes.
-        url = baseline.url(f"{path}/previous")
-        given = _checked(baseline, budget.ask(lambda: get(url, baseline.signed())))
-        if given.status != 200:
-            return QuoteImpact(
-                reference, option, "baseline_failed", reason=_quote_reason(given, baseline)
-            )
-        previous = _body(given)
-    before = _priced(baseline, values, previous, send, budget)
+    held = _body(given)
+    if not isinstance(held.get("rows"), Mapping):
+        raise _StoppedError("prod's app answered a quote without its rows.")
+    before = _priced(baseline, held, send, budget)
     if before.status != 200:
         return QuoteImpact(
             reference, option, "baseline_failed", reason=_quote_reason(before, baseline)
         )
     # Production's answer is held to its shape before staging is asked: whatever staging
     # answers, a malformed baseline stops the run.
-    baseline_tables = _tables(baseline, before)
-    version = None if previous is None else opening.version(previous)
-    try:
-        sheets = opening.sheets(values)
-    except RowGapsError as exc:
-        # Staging's app does not open it either.
-        return QuoteImpact(reference, option, "refused", reason=str(exc).rstrip("."))
-    after = _priced(candidate, sheets, version, send, budget)
+    baseline_tables, baseline_charge = _tables(baseline, before), _charge(baseline, before)
+    after = _priced(candidate, held, send, budget)
     if after.status == 422:
         return QuoteImpact(reference, option, "refused", reason=_quote_reason(after, candidate))
     if after.status != 200:
@@ -629,12 +486,23 @@ def _quote(
     )
     if compared.why is not None:
         return QuoteImpact(reference, option, "no_longer_compares", reason=compared.why)
-    moves = (
-        *compared.moves,
-        *compare_charges(_charge(baseline, before), _charge(candidate, after)),
-    )
+    moves = (*compared.moves, *compare_charges(baseline_charge, _charge(candidate, after)))
     outcome: Outcome = "moved" if moves else "unchanged"
     return QuoteImpact(reference, option, outcome, moves=moves)
+
+
+def _gives_quotes(answer: HttpAnswer) -> None:
+    """Told from production's 404 *answer* for a quote whether its app gives them: one that holds no
+    such quote does. The app of a release built with an earlier Haute has no such address, and says
+    so; any other 404 is not the app's."""
+    detail = _body(answer).get("detail")
+    if isinstance(detail, Mapping) and detail.get("error_code") == "quote_not_found":
+        return
+    if isinstance(detail, str) and detail.startswith("No such route"):
+        raise _NoBaselineError(
+            "production's app was built with an earlier Haute, which gives no quote to compare"
+        )
+    raise _StoppedError(f"prod's app answered {_reason(answer)}.")
 
 
 def _post_pricing(url: str, headers: Mapping[str, str], body: bytes) -> HttpAnswer:
@@ -704,6 +572,8 @@ def impact(
     send = _post_pricing if send is None else send
     try:
         _measure(run, baseline, candidate, say, get, send, budget)
+    except _NoBaselineError as error:
+        run.verdict, run.why = "no_baseline", str(error)
     except _OutOfTimeError:
         if run.verdict == "compared" and run.listed_all:
             run.timed_out = True
@@ -737,9 +607,7 @@ def _measure(
     run.candidate = Released("staging", staging.release, staging.commit)
     say(f"  ✓ staging runs release {staging.release}")
     if RELEASE_TAG not in production_state.tag_names:
-        run.verdict = "no_baseline"
-        run.why = "production records no release: it has never been rolled out"
-        return
+        raise _NoBaselineError("production records no release: it has never been rolled out")
     if production_state.recorded is None:
         raise ImpactError(
             "prod's app records its release incompletely: haute app rollout sets its "
@@ -757,13 +625,10 @@ def _measure(
     _listed(production, run.sample, get, budget, run.listed)
     run.listed_all = True
     if not run.listed:
-        run.verdict = "no_baseline"
-        run.why = "production holds no final, bound or actioned quote"
-        return
+        raise _NoBaselineError("production holds no final, bound or actioned quote")
     say(f"  ✓ {len(run.listed)} of prod's final, bound and actioned quotes listed")
-    opening = _Opening.between(production.form, staging.form)
     for reference, option in run.listed:
-        quote = _quote(reference, option, production, staging, fields, opening, get, send, budget)
+        quote = _quote(reference, option, production, staging, fields, get, send, budget)
         run.quotes.append(quote)
     priced = sum(1 for quote in run.quotes if quote.outcome in _PRICED_ON_BOTH)
     say(f"  ✓ {priced} quotes priced on both apps")

@@ -39,6 +39,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from typing import Any, Literal, NoReturn, get_args
 
 from sqlalchemy import (
@@ -67,10 +68,16 @@ from haute._quote_store._amend_check import (
     checked,
 )
 from haute._quote_store._catalogue import read_columns
+from haute._quote_store._held import (
+    DroppedTable,
+    all_held,
+    dropped_tables,
+    held_by_forms,
+    opened_by,
+)
 from haute._quote_store._history import (
     EntryStep,
     KeptPremium,
-    all_held,
     kept_charge,
     policy_steps,
     read_by_date,
@@ -95,12 +102,12 @@ from haute._quote_store._rows import (
     cells,
     in_sheet_order,
     input_rows,
+    opened,
     output_rows,
     rendered_outputs,
     sheet_numbered,
     version_inputs,
     with_charges,
-    with_hidden_defaults,
     with_outputs,
 )
 from haute._quote_store._schema import (
@@ -699,8 +706,8 @@ def as_version(values: Values, held: Values, reference: str) -> Values:
     """What a cancellation holds of *values*, and an MTA starts with: its own
     ``transaction_details``, the project's columns among them, and everything else as *held*, the
     version it changes, holds it. An MTA made of what that version opens as would start with each
-    default a sheet it hid shows once it shows (:func:`with_hidden_defaults`), which the policy
-    does not hold, and be charged for it."""
+    default a sheet it hid shows once it shows (:func:`._rows.with_hidden_defaults`), which the
+    policy does not hold, and be charged for it."""
     typed = details_of(values, reference)
     own = {name: typed.get(name) for name in CHANGE_DETAILS}
     return with_details(
@@ -978,7 +985,8 @@ class QuoteBook:
                     if values is None
                     else entry_details(quote_request(self._form, values))
                 )
-                held = self._version_held(connection, quote.kind, source, quote.term, said)
+                inputs = self._inputs_of(connection, source.reference)
+                held = self._version_held(connection, quote.kind, source, quote.term, said, inputs)
                 # The version read is its term's last, so a write of any since says so here.
                 if self._get(connection, reference, option).out_of_date is None:
                     return held
@@ -987,6 +995,61 @@ class QuoteBook:
             "open it again."
         )
 
+    def held(self, reference: str, option: int) -> dict[str, Any]:
+        """All the database holds of the quote, whatever this app's form shows of it, for another
+        app, whose store keeps none of it, to open by its own (:func:`._held.opened_by`): its
+        ``rows`` by table (:func:`._held.held_by_forms`), those of a table the form has dropped
+        among them where the app may read it; what the database calls the quote's ``reference``,
+        and in ``keys`` the rows of each many-row table by; and as ``previous`` the version of the
+        policy an MTA or a cancellation changes, as :meth:`previous` gives it but for each version's
+        inputs, which are its rows. It is read again, :data:`READS` times at most, when it changed
+        while it was read."""
+        for _ in range(READS):
+            with self._engine.begin() as connection:
+                quote = self._get(connection, reference, option)
+                dropped = dropped_tables(connection, self._schema, every=False)
+                rows = partial(self._held_by_forms, connection, dropped)
+                previous, source = None, quote.source
+                if quote.kind != "quote" and source is not None:
+                    _refuse_out_of_date(quote)
+                    of = partial(rows, source.reference)
+                    previous = self._version_held(
+                        connection, quote.kind, source, quote.term, quote.details, of
+                    )
+                held = {
+                    "reference": self._reference,
+                    "keys": {
+                        **{each.found.name: each.key for each in dropped if each.key},
+                        **{each.form.name: each.index for each in self._schema.tables if each.many},
+                    },
+                    "rows": rows(reference, option),
+                    "previous": previous,
+                }
+                if self._get(connection, reference, option) == quote:
+                    return held
+        raise QuoteStoreError(
+            f"{identity_label(reference, option)} kept changing while it was read: open it again."
+        )
+
+    def opens(self, held: Mapping[str, Any]) -> tuple[Values, dict[str, Any] | None]:
+        """What the sheets of this app's form hold of a quote another app's store *held*
+        (:meth:`held`), and the version of the policy it changes, None for one that changes none:
+        as this app would open them once that store's database had its form's tables."""
+        return opened_by(self._form, held, self._engine.dialect.name)
+
+    def _held_by_forms(
+        self, connection: Connection, dropped: Sequence[DroppedTable], reference: str, option: int
+    ) -> dict[str, Any]:
+        """All the quote holds that another app's form can have, its rows of the tables *dropped*
+        from this one's among them (:func:`._held.held_by_forms`)."""
+        rows = self._rows(connection, reference, option)
+        return held_by_forms(connection, self._schema, (reference, option), rows, dropped)
+
+    def _inputs_of(self, connection: Connection, reference: str) -> Callable[[int], dict[str, Any]]:
+        """By its option, the inputs of a version of *reference* as a request holds them
+        (:func:`version_inputs`), as *connection* reads it."""
+        return lambda option: version_inputs(self._form, self._rows(connection, reference, option))
+
     def _version_held(
         self,
         connection: Connection,
@@ -994,16 +1057,17 @@ class QuoteBook:
         source: Source,
         term: int,
         details: Mapping[str, Any],
+        inputs: Callable[[int], dict[str, Any]],
     ) -> dict[str, Any]:
         """The version of the policy that *source* names, an entry of *term*, as the request of a
         change of it, *kind*, whose details are *details*, holds it under ``haute_previous``
-        (:class:`haute._workbench_form.ChangedVersion`): its inputs, and what each entry of the
-        term charged up to it, so all of it is the same once that change, or one after it, is
-        actioned; and for an MTA dated before one of those, each version of the policy."""
-        rows = self._rows(connection, source.reference, source.option)
+        (:class:`haute._workbench_form.ChangedVersion`): its *inputs*, given by its option, and what
+        each entry of the term charged up to it, so all of it is the same once that change, or one
+        after it, is actioned; and for an MTA dated before one of those, each version of the
+        policy."""
         made = self._made_entries(connection, source, term)
         held: dict[str, Any] = {
-            "inputs": version_inputs(self._form, rows),
+            "inputs": inputs(source.option),
             "charges": self._term_charges(connection, source.reference, made),
         }
         if dated_before(kind, details, (entry.effective for entry in made)):
@@ -1014,9 +1078,7 @@ class QuoteBook:
                     "overridden": entry.overridden,
                     "inputs": held["inputs"]
                     if entry.option == source.option
-                    else version_inputs(
-                        self._form, self._rows(connection, source.reference, entry.option)
-                    ),
+                    else inputs(entry.option),
                 }
                 for entry in made
             ]
@@ -1127,7 +1189,8 @@ class QuoteBook:
             return entry_request(self._form, written, None)
         assert source is not None
         details = entry_details(quote_request(self._form, written))
-        previous = self._version_held(connection, kind, source, term, details)
+        inputs = self._inputs_of(connection, source.reference)
+        previous = self._version_held(connection, kind, source, term, details, inputs)
         return entry_request(self._form, written, previous)
 
     def _worked(
@@ -1150,8 +1213,7 @@ class QuoteBook:
         """The quote with what it holds, as *connection* reads it."""
         quote = self._get(connection, reference, option)
         rows = self._rows(connection, reference, option)
-        held, dropped = cells(self._form, rows, self._schema.kept, keyed=keyed)
-        values = with_hidden_defaults(self._form, held, rows)
+        values, dropped = opened(self._form, rows, self._schema.kept, keyed=keyed)
         rows = sheet_numbered(self._form, rows)
         outputs = rendered_outputs(self._form, rows) if quote.priced else None
         charge = self._last_charge(connection, reference, option)
@@ -1370,9 +1432,11 @@ class QuoteBook:
         )
 
     def _whole(self, connection: Connection, reference: str, option: int) -> dict[str, Any]:
-        """All the quote holds, as the history keeps it (:func:`._history.all_held`)."""
+        """All the quote holds, as the history keeps it (:func:`._held.all_held`): refused where
+        some of it may not be read, as the write it is kept before would leave that kept nowhere."""
+        dropped = dropped_tables(connection, self._schema)
         rows = self._rows(connection, reference, option)
-        return all_held(connection, self._schema, reference, option, rows)
+        return {"held": all_held(connection, self._schema, (reference, option), rows, dropped)}
 
     def _rows(self, connection: Connection, reference: str, option: int) -> dict[str, Rows]:
         """Every form table's rows of the quote, by table name, in the columns this store reads
@@ -1385,8 +1449,6 @@ class QuoteBook:
             query = select(table).where(
                 table.c[self._reference] == reference, table.c.quote_option == option
             )
-            if stored.index is not None:
-                query = query.order_by(table.c[stored.index])
             held = [dict(row._mapping) for row in connection.execute(query)]
             rows[stored.form.name] = in_sheet_order(stored.form, held)
         return rows
@@ -3364,7 +3426,7 @@ def _refuse_out_of_date(quote: AppQuote) -> None:
 
 def _changes_kept(kept: str | None) -> dict[str, Any]:
     """What an amendment changed, kept and failed, as the history *kept* them; nothing of all
-    the quote held (:func:`._history.all_held`), which is for whoever reads the database."""
+    the quote held (:func:`._held.all_held`), which is for whoever reads the database."""
     held = {} if kept is None else json.loads(kept)
     return {name: held[name] for name in ("changes", "kept", "fails", "problem") if name in held}
 

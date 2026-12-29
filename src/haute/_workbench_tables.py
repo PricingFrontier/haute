@@ -862,60 +862,11 @@ def version_in_request(spec: FormSpec, previous: PreviousVersion) -> dict[str, A
             for name, value in row.items()
         }
 
-    return {
-        **previous.model_dump(mode="json", by_alias=True),
-        "inputs": _by_row(previous.inputs, read),
-    }
-
-
-def version_as_held(spec: FormSpec, previous: Mapping[str, Any]) -> dict[str, Any]:
-    """*previous*, the version of a policy another app keeps, as a request of *spec* holds it:
-    each value of its inputs in a column that is another type in this form read as a cell
-    holding it is (:func:`sheet_cell`, :func:`_typed`), so the text ``3`` in one made a number
-    since is 3. What does not read as its column's type is left for the Workbench Input to
-    refuse."""
-    columns = {
-        table.name: {column.name: column for column in table.inputs}
-        for table in spec.data_schema.tables
-    }
-
-    def read(table: str, row: Any) -> Any:
-        if not isinstance(row, dict):
-            return row
-        held = columns.get(table, {})
-        return {
-            name: _as_column(held[name], value) if name in held else value
-            for name, value in row.items()
-        }
-
-    return {
-        **previous,
-        "inputs": _by_row(previous["inputs"], read),
-        "versions": [
-            {**version, "inputs": _by_row(version["inputs"], read)}
-            for version in previous.get("versions", [])
-        ],
-    }
-
-
-def _by_row(inputs: Mapping[str, Any], read: Callable[[str, Any], Any]) -> dict[str, Any]:
-    """*inputs*, tables by name as a request holds them, each row as *read* reads it."""
-    return {
+    inputs = {
         name: [read(name, row) for row in part] if isinstance(part, list) else read(name, part)
-        for name, part in inputs.items()
+        for name, part in previous.inputs.items()
     }
-
-
-def _as_column(column: SchemaColumn, value: Any) -> Any:
-    """*value* as *column* holds it when a cell of another type held it; one that fits the
-    column already, exactly as it is."""
-    if value is None or isinstance(value, bool):
-        return value
-    if column.type == "str":
-        return value if isinstance(value, str) else sheet_cell(column, value)
-    if isinstance(value, float) and column.type == "int" and value.is_integer():
-        return int(value)
-    return _typed(column.type, value) if isinstance(value, str) else value
+    return {**previous.model_dump(mode="json", by_alias=True), "inputs": inputs}
 
 
 def _quoted(

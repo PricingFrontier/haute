@@ -87,7 +87,6 @@ from haute._workbench_tables import (
     priced_tables,
     quote_request,
     rows_held,
-    version_as_held,
 )
 from haute._workbench_transaction import RatesBasis
 from haute._workbench_versions import entry_request
@@ -1153,7 +1152,7 @@ def create_app(
             charge=worked.answer,
         )
 
-    from haute._workbench_app_quotes import QuoteApp, change_priced, quote_router
+    from haute._workbench_app_quotes import QuoteApp, change_priced, price_answer, quote_router
 
     quote_app = QuoteApp(
         release_id=release.id,
@@ -1193,21 +1192,14 @@ def create_app(
         values = body.values
         previous: Mapping[str, Any] | None = None
         if body.previous is not None:
-            previous = version_as_held(form, body.previous.model_dump(mode="json"))
+            previous = body.previous.model_dump(mode="json")
         if body.entry is not None:
             named = body.entry
             values, previous = await change_priced(
                 quote_app, named.reference, named.option, values, http.state.principal
             )
-        # One given the version it changes is asked of two apps, to compare them, and shown to none.
-        pricing = await price_values(
-            values, previous, shown=body.previous is None, compare=body.entry is not None
-        )
-        return WorkbenchAppPriceResponse(
-            tables=pricing.tables,
-            request=pricing.request,
-            rows_held=pricing.rows_held,
-            charge=pricing.charge,
+        return price_answer(
+            await price_values(values, previous, shown=True, compare=body.entry is not None)
         )
 
     reach: Callable[[str], Source] = (

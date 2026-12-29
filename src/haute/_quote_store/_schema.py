@@ -325,7 +325,7 @@ def store_schema(form: FormSpec, *, sql_schema: str | None = None) -> StoreSchem
 
 #: The SQL type each kind a kept column can be of is written as (``_catalogue.kind_of``): the
 #: kinds of the types Haute gives a form's columns.
-_KEPT_TYPES: dict[str, Callable[[], TypeEngine[Any]]] = {
+KEPT_TYPES: dict[str, Callable[[], TypeEngine[Any]]] = {
     "boolean": Boolean,
     "integer": BigInteger,
     "float": _double,
@@ -355,10 +355,10 @@ def with_kept_columns(
         carried = tuple(
             (column.name, column.kind)
             for column in held.get(stored.table.name, ())
-            if column.kind in _KEPT_TYPES and column.name not in stored.table.columns
+            if column.kind in KEPT_TYPES and column.name not in stored.table.columns
         )
         for name, kind in carried:
-            stored.table.append_column(Column(name, _KEPT_TYPES[kind](), nullable=True))
+            stored.table.append_column(Column(name, KEPT_TYPES[kind](), nullable=True))
         if carried:
             kept[stored.form.name] = carried
     return dataclasses.replace(schema, kept=kept, held=held)

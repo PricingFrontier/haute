@@ -5,10 +5,9 @@ two real apps serving releases of different forms."""
 from __future__ import annotations
 
 import json
-import sqlite3
 import urllib.parse
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -78,17 +77,32 @@ def _refused(status: int, detail: Any = None, retry_after: str | None = None) ->
     return HttpAnswer(status, body, retry_after=retry_after)
 
 
+#: The route an app prices a quote at as production's database holds it.
+PRICE = "/api/app/held/price"
+
+
+def _given(rows: dict[str, Any]) -> dict[str, Any]:
+    """A quote of *rows* as an app gives one that changes no policy."""
+    return {"reference": "quote_reference", "keys": {}, "rows": rows, "previous": None}
+
+
+def _answered(premium: float) -> HttpAnswer:
+    """A pricing at *premium* of a quote that charges nothing yet."""
+    nothing = {"premium": {"charged": None}, "fee": {"charged": None}, "total": None}
+    return _ok({"tables": {"pricing_output": [{"premium": premium}]}, "charge": nothing})
+
+
 @dataclass
 class FakeApp:
     """A hosted app as the impact reaches it: its release, its form, the final quotes it
-    lists newest first, each quote's values, and how it prices values."""
+    lists newest first, each quote's rows, and how it prices them."""
 
     release: str
     form: dict[str, Any] = field(default_factory=lambda: _form(PRICING))
     form_revision: str = ""
     quotes: list[tuple[str, int]] = field(default_factory=list)
-    values: dict[tuple[str, int], Any] = field(default_factory=dict)
-    #: Values to the answer's tables; the default prices half the exposure.
+    rows: dict[tuple[str, int], Any] = field(default_factory=dict)
+    #: Rows to the answer's tables; the default prices half the exposure.
     pricing: Callable[[Any], HttpAnswer] | None = None
     #: Answers queued per path, taken before the app's own.
     queued: dict[str, list[HttpAnswer]] = field(default_factory=dict)
@@ -126,24 +140,25 @@ class FakeApp:
                 }
             )
         if route.startswith("/api/app/quotes/"):
-            _, _, _, _, reference, option = route.split("/")
+            _, _, _, _, reference, option, held = route.split("/")
+            assert held == "held"
             key = (urllib.parse.unquote(reference), int(option))
-            if key not in self.values:
-                return _refused(404, {"message": "no such quote"})
-            return _ok({"values": self.values[key]})
-        if route == "/api/app/price":
+            if key not in self.rows:
+                return _refused(404, {"message": "no such quote", "error_code": "quote_not_found"})
+            return _ok(_given(self.rows[key]))
+        if route == PRICE:
             assert method == "POST"
             if body["release"] != self.release or body["form_revision"] != self.form_revision:
                 return _refused(409, "This page was drawn for another release of the app")
+            rows = body["held"]["rows"]
             if self.pricing is not None:
-                return self.pricing(body["values"])
-            exposure = body["values"]["policy_details"][0]["exposure"]
-            return _ok({"tables": {"pricing_output": [{"premium": exposure / 2}]}, "request": {}})
+                return self.pricing(rows)
+            return _answered(rows["policy_details"][0]["exposure"] / 2)
         raise AssertionError(f"unexpected request {method} {path}")
 
     def priced(self) -> list[Any]:
-        """The values each pricing request carried, in order."""
-        return [body["values"] for method, _, body in self.asked if method == "POST"]
+        """The quote each pricing request carried, in order."""
+        return [body["held"] for method, _, body in self.asked if method == "POST"]
 
 
 @dataclass
@@ -224,7 +239,7 @@ class FakeClock:
         self.t += seconds
 
 
-def _values(exposure: float) -> dict[str, Any]:
+def _rows(exposure: float) -> dict[str, Any]:
     return {"policy_details": [{"exposure": exposure}], "quote_details": [{"insured": "Acme Ltd"}]}
 
 
@@ -235,17 +250,11 @@ def _apps(count: int = 2, **staging: Any) -> Apps:
     prod = FakeApp(
         "p1",
         quotes=quotes,
-        values={quote: _values(1000.0 * n) for n, quote in enumerate(quotes, 1)},
+        rows={quote: _rows(1000.0 * n) for n, quote in enumerate(quotes, 1)},
     )
     staging.setdefault(
         "pricing",
-        lambda values: _ok(
-            {
-                "tables": {
-                    "pricing_output": [{"premium": values["policy_details"][0]["exposure"] / 4}]
-                }
-            }
-        ),
+        lambda rows: _answered(rows["policy_details"][0]["exposure"] / 4),
     )
     return Apps(prod, FakeApp("s1", **staging))
 
@@ -364,12 +373,12 @@ def test_the_sample_is_productions_quotes_past_draft_listed_across_pages_and_cut
     assert report.quotes[0].label == "Q-000001/1"
 
 
-def test_each_app_prices_the_values_unchanged_with_its_own_release() -> None:
+def test_each_app_is_given_the_quote_as_production_holds_it_with_its_own_release() -> None:
     apps = _apps(count=1)
 
     report = _run(apps)
 
-    assert apps.prod.priced() == apps.staging.priced() == [_values(1000.0)]
+    assert apps.prod.priced() == apps.staging.priced() == [_given(_rows(1000.0))]
     for app in (apps.prod, apps.staging):
         [body] = [body for method, _, body in app.asked if method == "POST"]
         assert (body["release"], body["form_revision"]) == (app.release, app.form_revision)
@@ -378,7 +387,7 @@ def test_each_app_prices_the_values_unchanged_with_its_own_release() -> None:
 
 def test_a_busy_app_is_asked_again_after_a_capped_wait() -> None:
     apps = _apps(count=1)
-    apps.staging.queued["/api/app/price"] = [_refused(503, "busy", retry_after="60")]
+    apps.staging.queued[PRICE] = [_refused(503, "busy", retry_after="60")]
     clock = FakeClock()
 
     report = _run(apps, clock=clock)
@@ -521,7 +530,7 @@ def test_the_runs_deadline_passing_as_an_app_starts_stops_it_as_out_of_time() ->
 
 def test_an_app_still_busy_after_its_tries_stops_the_run() -> None:
     apps = _apps(count=2)
-    apps.staging.queued["/api/app/price"] = [_refused(503, "busy")] * impacts.BUSY_TRIES
+    apps.staging.queued[PRICE] = [_refused(503, "busy")] * impacts.BUSY_TRIES
     clock = FakeClock()
 
     report = _run(apps, clock=clock)
@@ -543,18 +552,17 @@ def test_an_app_still_busy_after_its_tries_stops_the_run() -> None:
     ],
     ids=["no-answer", "sign-in-refused", "release-changed", "sign-in-redirect", "busy"],
 )
-@pytest.mark.parametrize("route", ["/api/app/quotes/Q-000002/1", "/api/app/price"])
+@pytest.mark.parametrize("route", ["/api/app/quotes/Q-000002/1/held", PRICE])
 def test_production_failing_mid_run_stops_the_run_and_the_report_is_written(
     answer: HttpAnswer, said: str, route: str
 ) -> None:
     apps = _apps(count=3)
     # A busy answer stops the run only once it is still busy after its tries.
     failing = [answer] * (impacts.BUSY_TRIES if answer.status == 503 else 1)
-    if route == "/api/app/price":
+    if route == PRICE:
         # The first quote's pricing answers; the second's fails.
-        first = apps.prod.answer(
-            "POST", route, {"release": "p1", "form_revision": "rev-p1", "values": _values(1.0)}
-        )
+        drawn = {"release": "p1", "form_revision": "rev-p1"}
+        first = apps.prod.answer("POST", route, {**drawn, "held": _given(_rows(1.0))})
         apps.prod.asked.clear()
         apps.prod.queued[route] = [first, *failing]
     else:
@@ -606,49 +614,40 @@ def test_a_page_of_quotes_in_an_unknown_shape_stops_the_run(page: dict[str, Any]
 
 
 @pytest.mark.parametrize(
-    "answer",
+    ("answer", "lacks"),
     [
-        HttpAnswer(200, b"<html>signed out</html>"),
-        _ok({"request": {}}),
-        _ok({"tables": []}),
-        _ok({"tables": {"pricing_output": "500"}}),
-        _ok({"tables": {"pricing_output": [500.0]}}),
+        (HttpAnswer(200, b"<html>signed out</html>"), "tables"),
+        (_ok({"request": {}}), "tables"),
+        (_ok({"tables": []}), "tables"),
+        (_ok({"tables": {"pricing_output": "500"}}), "tables"),
+        (_ok({"tables": {"pricing_output": [500.0]}}), "tables"),
+        (_ok({"tables": {}}), "charges"),
+        (_ok({"tables": {}, "charge": {"premium": {"charged": None}}}), "charges"),
     ],
-    ids=["not-json", "no-tables", "tables-a-list", "rows-text", "row-not-a-row"],
+    ids=[
+        "not-json",
+        "no-tables",
+        "tables-a-list",
+        "rows-text",
+        "row-not-a-row",
+        "no-charge",
+        "no-fee",
+    ],
 )
 @pytest.mark.parametrize("which", ["prod", "staging"])
-def test_a_pricing_answered_without_its_tables_stops_the_run(
-    answer: HttpAnswer, which: str
+def test_a_pricing_answered_without_its_tables_or_its_charges_stops_the_run(
+    answer: HttpAnswer, lacks: str, which: str
 ) -> None:
     apps = _apps(count=2)
-    getattr(apps, which).queued["/api/app/price"] = [answer]
+    getattr(apps, which).queued[PRICE] = [answer]
 
     report = _run(apps)
 
     assert (report.verdict, report.passed) == ("stopped", False)
-    assert report.why == f"{which}'s app answered a pricing without its tables."
+    assert report.why == f"{which}'s app answered a pricing without its {lacks}."
     assert [quote.outcome for quote in report.quotes] == ["not_compared"] * 2
-
-
-@pytest.mark.parametrize(
-    "version",
-    [{"charges": []}, {"inputs": []}, {"inputs": {}, "versions": [{"option": 1}]}],
-    ids=["none", "a-list", "one-of-its-term"],
-)
-def test_a_version_a_change_is_of_answered_without_its_inputs_stops_the_run(
-    version: dict[str, Any],
-) -> None:
-    apps = _apps(count=1)
-    [(reference, option)] = apps.prod.quotes
-    apps.prod.values[reference, option]["transaction_details"] = [{"transaction_type": "mta"}]
-    apps.prod.queued[f"/api/app/quotes/{reference}/{option}/previous"] = [_ok(version)]
-
-    report = _run(apps)
-
-    assert (report.verdict, report.passed) == ("stopped", False)
-    said = "prod's app answered the version of a policy a quote changes without its inputs."
-    assert report.why == said
-    assert apps.staging.priced() == []
+    if which == "prod":
+        assert apps.staging.priced() == []
 
 
 @pytest.mark.parametrize(
@@ -658,8 +657,8 @@ def test_a_malformed_production_pricing_stops_the_run_before_staging_is_asked(
     staged: HttpAnswer,
 ) -> None:
     apps = _apps(count=1)
-    apps.prod.queued["/api/app/price"] = [_ok({})]
-    apps.staging.queued["/api/app/price"] = [staged]
+    apps.prod.queued[PRICE] = [_ok({})]
+    apps.staging.queued[PRICE] = [staged]
 
     report = _run(apps)
 
@@ -668,15 +667,25 @@ def test_a_malformed_production_pricing_stops_the_run_before_staging_is_asked(
     assert apps.staging.priced() == []
 
 
-def test_a_quote_opened_without_its_values_stops_the_run() -> None:
+@pytest.mark.parametrize("answer", [_ok({"quote": {}}), _ok({"rows": []})], ids=["none", "a-list"])
+def test_a_quote_given_without_its_rows_stops_the_run(answer: HttpAnswer) -> None:
     apps = _apps(count=1)
-    apps.prod.queued["/api/app/quotes/Q-000001/1"] = [_ok({"quote": {}})]
+    apps.prod.queued["/api/app/quotes/Q-000001/1/held"] = [answer]
 
     report = _run(apps)
 
-    assert report.verdict == "stopped"
-    assert report.why == "prod's app answered a quote it opened without its values."
+    assert (report.verdict, report.passed) == ("stopped", False)
+    assert report.why == "prod's app answered a quote without its rows."
     assert apps.prod.priced() == []
+
+
+def test_a_404_that_is_not_the_apps_stops_the_run() -> None:
+    apps = _apps(count=2)
+    apps.prod.queued["/api/app/quotes/Q-000001/1/held"] = [HttpAnswer(404, b"<html>stopped</html>")]
+
+    report = _run(apps)
+
+    assert (report.verdict, report.why) == ("stopped", "prod's app answered HTTP 404.")
 
 
 def test_a_release_answered_without_its_id_stops_the_run() -> None:
@@ -707,7 +716,7 @@ DISTINCTIVE = "ZEBRA-CROSSING-9931"
 def test_each_quote_outcome_is_named_and_a_staging_failure_fails_the_run() -> None:
     apps = _apps(count=5)
     refusal = _refused(422, f"exposure: {DISTINCTIVE!r} is not a number")
-    apps.prod.values.pop(("Q-000005", 1))
+    apps.prod.rows.pop(("Q-000005", 1))
 
     def failed(incident: str) -> HttpAnswer:
         # As the app answers a pipeline failing on a quote: a fixed sentence and its incident.
@@ -716,14 +725,14 @@ def test_each_quote_outcome_is_named_and_a_staging_failure_fails_the_run() -> No
             500, {"error_code": "pricing_failed", "message": message, "incident": incident}
         )
 
-    apps.prod.queued["/api/app/price"] = [
-        _ok({"tables": {"pricing_output": [{"premium": 500.0}]}}),
+    apps.prod.queued[PRICE] = [
+        _answered(500.0),
         failed("0123456789ab"),
-        _ok({"tables": {"pricing_output": [{"premium": 1500.0}]}}),
-        _ok({"tables": {"pricing_output": [{"premium": 2000.0}]}}),
+        _answered(1500.0),
+        _answered(2000.0),
     ]
-    apps.staging.queued["/api/app/price"] = [
-        _ok({"tables": {"pricing_output": [{"premium": 500.0}]}}),
+    apps.staging.queued[PRICE] = [
+        _answered(500.0),
         refusal,
         failed("ba9876543210"),
     ]
@@ -767,12 +776,12 @@ def test_time_running_out_during_a_request_leaves_the_rest_not_compared() -> Non
     staged = apps.staging.pricing
     assert staged is not None
 
-    def slow(values: Any) -> HttpAnswer:
+    def slow(rows: Any) -> HttpAnswer:
         clock.t += 350
-        return staged(values)
+        return staged(rows)
 
     apps.staging.pricing = slow
-    apps.staging.queued["/api/app/price"] = [_refused(500, "boom")]
+    apps.staging.queued[PRICE] = [_refused(500, "boom")]
 
     report = _run(apps, clock=clock)
 
@@ -792,11 +801,11 @@ def test_a_wait_that_would_pass_the_deadline_is_not_taken() -> None:
     apps = _apps(count=2)
     clock = FakeClock()
     clock.t = 0.0
-    apps.staging.queued["/api/app/price"] = [_refused(503, "busy", retry_after="10")]
+    apps.staging.queued[PRICE] = [_refused(503, "busy", retry_after="10")]
 
-    def late(values: Any) -> HttpAnswer:
+    def late(rows: Any) -> HttpAnswer:
         clock.t = IMPACT_TIMEOUT_SECONDS - 5
-        return _ok({"tables": {"pricing_output": [{"premium": 1.0}]}})
+        return _answered(1.0)
 
     apps.prod.pricing = late
 
@@ -1053,7 +1062,7 @@ def test_the_cli_fails_after_writing_the_report_when_staging_fails_a_quote(
     from haute.cli import cli
 
     apps = _apps(count=2)
-    apps.staging.queued["/api/app/price"] = [_refused(500, "boom")]
+    apps.staging.queued[PRICE] = [_refused(500, "boom")]
     _serve(monkeypatch, apps)
 
     result = runner.invoke(cli, ["app", "impact"])
@@ -1185,48 +1194,66 @@ def test_a_change_moves_nothing_on_a_release_that_only_names_its_reference_other
     assert found == {f"Q-000001/{option}": ("unchanged", None, ()) for option in (1, 2, 3, 4)}
 
 
-#: The index of the policy's gear on production and on staging, each its name, how it gets its
-#: values and its type.
+#: The index of the policy's gear on the release a quote was saved on, on production's now and on
+#: staging's: each its name, how it gets its values and its type.
 INDEXES = {
-    "typed to numbered": (("line", "typed", "int"), ("line", "numbered", "int")),
-    "typed text to numbered": (("line", "typed", "str"), ("line", "numbered", "str")),
-    "values to typed": (("line", "values", "str"), ("line", "typed", "str")),
-    "numbered to typed": (("line", "numbered", "int"), ("line", "typed", "int")),
-    "numbered to values": (("line", "numbered", "str"), ("line", "values", "str")),
-    "numbered, renamed": (("line", "numbered", "int"), ("item_no", "numbered", "int")),
-    "typed, renamed": (("line", "typed", "str"), ("item_no", "typed", "str")),
-    "values, renamed": (("line", "values", "str"), ("item_no", "values", "str")),
-    "typed to numbered, renamed": (("line", "typed", "int"), ("item_no", "numbered", "int")),
+    "numbered by staging's": (
+        ("line", "typed", "str"),
+        ("line", "typed", "str"),
+        ("line", "numbered", "str"),
+    ),
+    "numbered since it was saved": (
+        ("line", "typed", "str"),
+        ("line", "numbered", "str"),
+        ("line", "numbered", "str"),
+    ),
+    "numbered since, and renamed by staging's": (
+        ("line", "typed", "int"),
+        ("line", "numbered", "int"),
+        ("item_no", "numbered", "int"),
+    ),
+    "numbered since, and by name again": (
+        ("line", "typed", "str"),
+        ("line", "numbered", "str"),
+        ("line", "typed", "str"),
+    ),
+    # Which production's form allows two of, so its app prices the quote without the third, and no
+    # change of the policy, where staging's reads all three.
+    "one of values since, and by name again": (
+        ("line", "typed", "str"),
+        ("line", "values", "str"),
+        ("line", "typed", "str"),
+    ),
 }
 
 
-@pytest.mark.parametrize(("was", "now"), INDEXES.values(), ids=INDEXES)
-def test_staging_prices_a_quote_as_its_form_opens_it_whatever_becomes_of_an_index(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    was: tuple[str, str, str],
-    now: tuple[str, str, str],
+@pytest.mark.parametrize("releases", INDEXES.values(), ids=INDEXES)
+def test_staging_prices_a_quote_as_production_would_once_it_has_its_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, releases: tuple[tuple[str, str, str], ...]
 ) -> None:
-    """A pipeline can price a row by what it is known by, so the report says what staging would
-    charge once production's store is its own, an MTA that changed none of it charging nothing."""
-    from tests._workbench_impact_apps import SIGNED_IN, STAGING, TwoApps, client_of
+    """The pipeline prices a row by what it is known by. An MTA that changes none of the gear
+    charges nothing on either, however the policy was kept."""
+    from tests._workbench_impact_apps import STAGING, TwoApps
 
+    saved, now, then = (_geared(*each) for each in releases)
+    then = replace(then, amounts=f"{then.amounts}  # another release than production's")
     answered: list[dict[str, Any]] = []
-    with TwoApps(tmp_path, monkeypatch, production=_geared(*was), staging=_geared(*now)) as apps:
-        rows = [{}, {"worth": "10"}, {}, {"worth": "100"}, {"worth": "7"}]
-        if was[1] != "numbered":
-            named = ["2", "4", "5" if was[2] == "int" else "Leeds"]
-            rows = [{"line": name, **row} for name, row in zip(named, filter(None, rows))]
-        apps.final_quote("Q-1", vehicles="3", note="", bound=True, gear=rows)
-        apps.actioned_change("Q-1", 1, "2027-06-01")
-        apps.actioned_change("Q-1", 2, "2027-02-01")
-        apps.cancelled("Q-1", 3)
+    with TwoApps(tmp_path, monkeypatch, production=saved, staging=then) as apps:
 
         def send(url: str, headers: Any, body: bytes) -> HttpAnswer:
             answer = apps.send(url, headers, body)
             if STAGING in url:
                 answered.append(json.loads(answer.body))
             return answer
+
+        named = ["4", "2", "5" if releases[0][2] == "int" else "Hull"]
+        worth = ({"worth": "10"}, {"worth": "100"}, {"worth": "7"})
+        gear = [{"line": name, **row} for name, row in zip(named, worth, strict=True)]
+        apps.final_quote("Q-1", vehicles="3", note="", bound=True, gear=gear)
+        apps.actioned_change("Q-1", 1, "2027-06-01")
+        apps.actioned_change("Q-1", 2, "2027-02-01")
+        apps.cancelled("Q-1", 3)
+        apps.release(now)
 
         report = impact(
             apps.prod_host,
@@ -1236,26 +1263,18 @@ def test_staging_prices_a_quote_as_its_form_opens_it_whatever_becomes_of_an_inde
             get=apps.get,
             send=send,
         )
-    # Production's store, its key renamed as the script a schema's change comes with does.
-    with sqlite3.connect(tmp_path / "prod.sqlite") as store:
-        if was[0] != now[0]:
-            store.execute(f"ALTER TABLE gear RENAME COLUMN {was[0]} TO {now[0]}")
-    reopened = []
-    with client_of(tmp_path / "staging", tmp_path / "prod.sqlite") as app:
-        release = app.get("/api/app/release", headers=SIGNED_IN).json()
-        for quote in report.quotes:
-            opened = app.get(f"/api/app/quotes/Q-1/{quote.option}", headers=SIGNED_IN).json()
-            body = {"form_revision": release["form_revision"], "release": release["id"]}
-            if quote.option > 1:
-                body["entry"] = {"reference": "Q-1", "option": quote.option}
-            body["values"] = opened["values"]
-            reopened.append(app.post("/api/app/price", json=body, headers=SIGNED_IN).json())
+
+        apps.release(then)
+        compared = [
+            quote.option for quote in report.quotes if quote.outcome in ("moved", "unchanged")
+        ]
+        reopened = [apps.shown("Q-1", option) for option in compared]
 
     assert [quote.option for quote in report.quotes] == [4, 3, 2, 1]
-    refund, *charged = [answer["charge"]["premium"]["charged"] for answer in answered]
-    assert [refund, *charged] == [answer["charge"]["premium"]["charged"] for answer in reopened]
-    assert charged[:2] == [0.0, 0.0]
-    assert refund < 0
+    assert compared == ([1] if releases[1][1] == "values" else [4, 3, 2, 1])
+    of_each = [answer["charge"]["premium"]["charged"] for answer in answered]
+    assert of_each == [answer["charge"]["premium"]["charged"] for answer in reopened]
+    assert of_each[-3:-1] == [0.0, 0.0][: len(of_each) - 1]
     assert [answer["tables"] for answer in answered] == [answer["tables"] for answer in reopened]
 
 
@@ -1267,7 +1286,7 @@ def _geared(name: str, kind: str, type_: str) -> Any:
     index: dict[str, Any] = {**column(name, type_), "index": kind}
     if kind == "values":
         source = {"file": "lines.csv", "column": "line"}
-        index |= {"options": ["Leeds", "5", "4", "2"], "options_source": source}
+        index |= {"options": ["5", "4", "2"], "options_source": source}
     policy = [column("state"), column("exposure", "float"), column("vehicles"), column("note")]
     gear = {"name": "gear", "rows": "many", "inputs": [index, column("worth", "float")]}
     known = f"pl.col('{name}').cast(pl.String).cast(pl.Float64, strict=False).fill_null(40.0)"
@@ -1278,7 +1297,31 @@ def _geared(name: str, kind: str, type_: str) -> Any:
     return Release(form_of(policy, [column("premium", "float")], gear), PROD_CODE, amounts)
 
 
-def test_a_quote_staging_could_not_open_for_its_rows_is_refused_saying_so(
+def test_production_built_with_an_earlier_haute_gives_no_quote_to_compare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its app has no such address, which is not a quote gone since it was listed."""
+    from tests._workbench_impact_apps import TwoApps
+
+    with TwoApps(tmp_path, monkeypatch) as apps:
+        apps.final_quote("Q-1", vehicles="3", note="")
+
+        report = impact(
+            apps.prod_host,
+            apps.staging_host,
+            sample=10,
+            say=lambda _: None,
+            get=lambda url, headers: apps.get(url.replace("/held", "/unknown"), headers),
+            send=lambda *_: pytest.fail("a quote was priced"),
+        )
+
+    assert (report.verdict, report.passed) == ("no_baseline", True)
+    why = "production's app was built with an earlier Haute, which gives no quote to compare"
+    assert report.why == why
+    assert f"No baseline: {why}. Nothing was compared" in render_report(report)
+
+
+def test_a_quote_staging_could_not_open_for_its_rows_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from tests._workbench_impact_apps import TwoApps
@@ -1298,10 +1341,8 @@ def test_a_quote_staging_could_not_open_for_its_rows_is_refused_saying_so(
         )
 
     [quote] = report.quotes
-    assert (quote.outcome, quote.reason) == (
-        "refused",
-        "gear.line would create 10,001 empty rows in its numbered grid (limit 10,000)",
-    )
+    said = "HTTP 422: the release refuses the quote's values"
+    assert (quote.outcome, quote.reason) == ("refused", said)
     assert report.passed
 
 

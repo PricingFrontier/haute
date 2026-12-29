@@ -30,7 +30,7 @@ Once staging is rolled out, the same run compares it with production on quotes y
 - each quote whose prices moved, with production's value, staging's and the change. A many-row table's rows are matched by the table's index in each release, even when the index has been renamed. If the index is of another kind (**Numbered**, **Typed** or **A row for each value**) or another type in the new release, the rows can't be matched, and the report lists the quote among those that no longer compare;
 - the quotes that no longer compare, those the new release refuses, and those production couldn't price.
 
-Staging prices each quote as it would open it from production's database, so the report shows what production would charge after the release. If you make a table's index **Numbered** in the release, for example, each row goes on the line its old value says, and a row whose value isn't a number goes after them.
+Staging prices each quote as it would open it from production's database once the release's script has run there, so the report shows what production would charge after the release. If you make a table's index **Numbered** in the release, for example, each row goes on the line its old value says, and a row whose value isn't a number goes after them. A field you rename is a new, empty one, as in the script, so staging prices every quote with it empty.
 
 When the pipeline fails on a quote, the app tells the underwriter that it failed and gives an incident id, never the error itself, which can name files and settings. The report names that incident and the app whose log holds what failed, so you can find it there.
 
@@ -40,7 +40,7 @@ When the pipeline fails on a quote, the app tells the underwriter that it failed
 - The run fails when staging fails on a quote production prices.
 - The run fails when an app can't be reached. An app Azure has scaled to nothing is given five minutes to start.
 
-Before production's first release there is nothing to compare against, and the report says so.
+The report says when there is nothing to compare with: before production's first release, while production holds no final or bound quote, or when production's app was built with an older version of Haute that can't hand its quotes over.
 
 The report names quotes by reference and option and holds output values, never what was typed, but anyone who can read the repository's runs can read it.
 

@@ -311,7 +311,7 @@ Out of scope:
   workbook. Each step is printed; one that fails, a quote that cannot be put on the sheets
   among them, fails the command after them all, and a quote that cannot be marked final
   is said and left unexported. An MTA's or a cancellation's test quote is priced and charged from
-  the version it holds under `haute_previous`, as the impact report's are (below), and nothing of
+  the version it holds under `haute_previous`, and nothing of
   it is saved: the app makes one only from a policy it keeps. A project with no test quotes opens its store and saves
   nothing. Nothing of a hosted environment is reached.
 - **Rolling the hosted app out.** `haute app rollout ENVIRONMENT` rolls the Container App
@@ -460,46 +460,58 @@ Out of scope:
   validate job. A production app whose record is incomplete (one or two of `haute-image`,
   `haute-release` and `haute-commit`, which the rollout sets together) stops the run. When
   staging and production run the same release the report says so and nothing is priced; when
-  production lists no final, bound or actioned quote there is no baseline either.
+  production lists no final, bound or actioned quote there is no baseline either, nor when
+  production's app was built with a Haute from before an app gave a quote as its database holds it
+  (below): there is one again once a release built with a later Haute is rolled out to it.
 
   The sample is production's final, bound and actioned quotes together, archived ones left
   out, newest saved first: 100 by default, `--sample N` from 1 to 1,000. Drafts, and changes
   at quote, are left out, as a half-typed quote says nothing of a release. The list is asked
   for the three stages with `final` last: production may run a Haute from before Bind, whose
-  list takes one stage and reads the last named. Each quote is opened on production for its
-  values, by table and column name as production's form reads them, and those values are sent
-  to production's price route as they are and then to staging's, one request at a time, each with
-  that app's own release and form revision. Staging is sent them as its own form would open the quote
-  from production's store once it is released there, so the report says what production would then
-  charge. A store hands a form each row of a many-row table under what the row was kept by, whatever
-  the table's index is now called and however it gets its values: so where the two forms name an
-  index differently, its values go under staging's name; where staging has made it Numbered, each row
-  goes on the line its value says, one with no number after them all; and where staging has made a
-  Numbered one Typed or a row for each value, each goes under its line's number. Sent as production's
-  sheets have them, a row would be another row of the quote on staging, or none, and an MTA would be
-  charged for the difference. One whose rows are further apart than a numbered sheet takes, which
-  staging's app would not open, is named as refused, saying so. Staging's store holds none of production's
-  quotes, so the version an MTA or a cancellation changes is read from production too
-  (`GET /api/app/quotes/{reference}/{option}/previous`) and sent beside the values to both
-  (`previous`), its whole numbers exact however large. What the change charges is compared too
-  (What each entry charges, below). Each app reads the values,
-  and that version beside them, through its own form as it reads any
-  quote's values: a value in a column it does not know is left out, and a column it adds
-  holds nothing typed, read as the form reads a blank (an unticked box in a filled row is
-  false, say). A 503 is sent again after its `Retry-After`, five seconds without
+  list takes one stage and reads the last named.
+
+  Each quote is read from production as its database holds it
+  (`GET /api/app/quotes/{reference}/{option}/held`), and never as production's sheets show it: a
+  quote can have been saved many releases ago, and its sheets leave out what was taken off the form
+  since, or show by its line a row that was kept by a name. That is every row it has in each table
+  that keeps quotes, one the form has dropped among them, each value under its column; what the
+  database calls a quote's reference, and each many-row table's rows by; and for an MTA or a
+  cancellation the version of the policy it changes, held so too, with what its term was charged and,
+  for an MTA dated before others, every version of the term. It is sent as it came to production's
+  app and then to staging's to price (`POST /api/app/held/price`), one request at a time, each with
+  that app's own release and form revision, and each app opens it by its own form, as production's
+  own store would once it had that form. The SQL the workbench writes for a release names the
+  reference and an index as the new form does and converts a column whose type changes, and it leaves
+  all the rest as it is. So a row keeps what it was kept by however its index gets its values now, a
+  column the release brings back holds what it did, one it drops is left out, and one it adds holds
+  nothing typed, read as the form reads a blank (an unticked box in a filled row is false, say). The
+  report therefore says what production would charge for each quote after the release. What a change
+  charges is compared too (What each entry charges, below).
+
+  - A quote staging's form cannot open is named as refused: one whose rows are further apart than a
+    numbered sheet takes, one holding a value its column's new type does not take, or one with rows in a
+    table that holds one row a quote on one side and many on the other, which no SQL Haute writes
+    changes.
+  - Production gives neither the store's own columns of a quote, such as who saved it, nor a column of
+    a kind Haute never writes, nor a table its form has dropped and its sign-in may not read.
+  - A column a release renames, paired in Compare, reads as one dropped and one added: neither form
+    says it was renamed.
+
+  A 503 is sent again after its `Retry-After`, five seconds without
   one and ten at most, three tries in all.
 
   An answer that says an app, rather than a quote, is failing stops the run, which fails: no
   answer within the request's bound, 401, 403 or a redirect (the sign-in refused, or the
   host sending the request to its sign-in), 409 (the app now runs
   another release than the one the run read) or 503 after its three tries (still busy, or its
-  quotes closed), from production or from staging, while listing, opening or pricing; so does
-  a quotes page production does not answer with 200, and a 200 that is not the route's
-  answer (a release without its id, a page of quotes without its list, a quote opened
-  without its values, a pricing without its tables), which never reads as values left
+  quotes closed), from production or from staging, while listing, reading or pricing; so does
+  a quotes page production does not answer with 200, a 404 for a quote that is not its app's own
+  answer, and a 200 that is not the route's
+  answer (a release without its id, a page of quotes without its list, a quote without its rows,
+  a pricing without its tables or what it charges), which never reads as values left
   empty. The quotes listed before a run stops are reported, not compared. Any other
   answer is the quote's. A quote
-  production cannot open (other than gone, 404, which is not compared) or price is left out
+  production cannot give (other than gone, 404, which is not compared) or price is left out
   of the comparison, counted. A quote production prices and staging answers 422 is named as
   refused by the release (its Workbench Input refuses the values: a text in a column the
   release makes a number, say); one staging answers any other way (500, its pipeline failing
@@ -743,11 +755,9 @@ Out of scope:
   in its head, the New quote window's
   field is labelled so, and the search box, the Create alternative tip and the refusals of a
   keyed reference say it in place of "reference"; a quote's address, the routes and their
-  `reference` field are unchanged. `haute app impact` prices production's values on both
-  releases, each app building its request by its own form: where the two forms name the
-  reference differently, or a many-row table's index, the values sent to staging hold it under
-  staging's name, and so does every version of the policy sent beside them, its value
-  and the option unchanged, and the comparison, like a test quote's, leaves each form's
+  `reference` field are unchanged. `haute app impact` gives each app a quote with what production's
+  database calls the reference and each many-row table's index, and each opens it under its own
+  form's names; the comparison, like a test quote's, leaves each form's
   identity out by that form's own name, so a release that only renames the reference
   prices every sampled quote on both and reports none moved.
 
@@ -2779,12 +2789,9 @@ Out of scope:
   reference and option), and is refused for any other quote and for one out of date: the
   server prices the values as a save of it would keep them, with the version it changes read
   from the store, as a save prices it, so what is shown and what is saved rest on the same
-  rows. The page is never sent that version and never sends it. A caller whose quotes this
-  app does not keep, as the impact report's, gives it instead (`previous`, as a request's
-  `haute_previous` holds it), never both; it is priced and not kept. A value of it that is not
-  of its column's type in this app's form is read as a cell of the sheets holding it would be,
-  so the text `3` in a column a release makes a number is 3, as it is in the quote's own
-  values and will be in the project's table once its column is changed. A page drawn for another
+  rows. The page is never sent that version and never sends it. `haute app test` prices a test
+  quote, which the app does not keep, and gives the version it holds instead (`previous`, as a
+  request's `haute_previous` holds it), never both; it is priced and not kept. A page drawn for another
   revision or another release is refused (409), so a page loaded from an earlier release
   reloads rather than price on a newer contract or model, a release that changed the
   model alone included: the page says it was drawn for an earlier release and offers
@@ -2911,8 +2918,9 @@ Out of scope:
   fits), save it (`POST /api/app/quotes/{reference}/{option}/save`), assign, note, archive,
   restore, mark final, reopen, bind, action and undo it (`.../assignee`, `note`, `archive`,
   `restore`, `final`, `reopen`, `bind`, `action` and `undo`, each answering with the quote as
-  it left it), read its activity (`.../activity`), the version of the policy it changes
-  (`.../previous`, for the impact report) and the people quotes are with
+  it left it), read its activity (`.../activity`), all the database holds of it
+  (`.../held`, for the impact report, which has an app price one so held,
+  `POST /api/app/held/price`) and the people quotes are with
   (`GET /api/app/people`). A creation, a save, a bind, an action and an undo each carry an
   operation key, and one repeated with its key is answered first, before anything else is checked;
   then a creation and a save each name the sheets' revision and the release they were
@@ -5033,7 +5041,7 @@ A save goes by none of that, nor by what another pricing works out while it runs
 and everything its charge is worked out from, on the rates chosen, as a pipeline may read more than its
 request: what day it is, or a file its own code opens. A premium priced before such a rate moved, taken from
 one priced after, would charge the insured for the rate moving. What is shown until then can be ten minutes
-behind, and the save says so where it moved. Nor does a pricing that is given the version it changes go by
+behind, and the save says so where it moved. Nor does the price of a quote as a database holds it go by
 any of it: `haute app impact` gives two apps one, and the one may have priced that policy minutes before and
 the other never.
 
@@ -5336,7 +5344,7 @@ change goes through it, so all of them charge alike:
 | A test quote | Its `input` holds `haute_previous`, and its `expected` a `haute_charge` of any of `premium_charged`, `fee_charged` and `total_charged`, each compared as any number is, within its tolerance. A cancellation's `expected` holds that alone |
 | `haute app test`, and the test-quote run of a workbench project's CI | Price a change as above |
 | `haute deploy`, `haute smoke` and `haute impact`, which send test quotes to an endpoint | Leave out an MTA or a cancellation, saying how many: "2 test quotes are MTAs or cancellations, which the endpoint does not price: left out". A new quote's expected outputs are compared without `haute_charge`. A folder holding nothing else is refused as an empty one is |
-| The impact report on saved quotes | Compares the charges too, but those of a production app of a release that answers none |
+| The impact report on saved quotes | Compares the charges too |
 
 *In the editor*, a Workbench Input on a sample that is a change gives the sample's own details, with
 what the change is and its `rating_date`, and nothing of the version before. A cancellation's sample previews at the full term, as a

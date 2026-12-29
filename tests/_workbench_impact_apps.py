@@ -27,6 +27,7 @@ from haute.deploy._utils import shipped_graph
 from tests._project import use_project
 from tests._store_servers import Target
 from tests._workbench_helpers import with_amounts
+from tests.test_quote_store_compare import exported
 
 #: The hosted environment each release declares, whose store its app opens.
 TEST = "test"
@@ -213,8 +214,8 @@ class Release:
 
 class TwoApps:
     """Production's app and staging's, each of its *Release*, entered as a context;
-    ``final_quote`` saves a final quote on production through its routes, and
-    ``actioned_change`` an MTA of a bound one."""
+    ``final_quote`` saves a final quote on production through its routes, ``actioned_change`` an
+    MTA of a bound one, and ``release`` gives production another release."""
 
     def __init__(
         self,
@@ -232,6 +233,8 @@ class TwoApps:
         }
         self._monkeypatch = monkeypatch
         self._root = current_project().root
+        #: The releases production has had since its first.
+        self._made = 0
         self.prod_host = Host(PROD)
         self.staging_host = Host(STAGING)
 
@@ -254,6 +257,18 @@ class TwoApps:
         self.staging.__exit__(kind, error, trace)
         self.prod.__exit__(kind, error, trace)
         use_project(self._root)
+
+    def release(self, served: Release) -> None:
+        """Production given the release *served*: its store's tables brought to its form by the
+        script the Workbench exports, and its app started again."""
+        self.prod.__exit__(None, None, None)
+        store = self._tmp / "prod.sqlite"
+        target, form = Target("sqlite", store_url(store)), FormSpec.model_validate(served.form)
+        target.script(exported(target, form))
+        self._made += 1
+        directory = self._tmp / f"prod-{self._made}"
+        written_release(directory, served.form, served.code, served.amounts)
+        self.prod = client_of(directory, store).__enter__()
 
     def _drawn(self) -> dict[str, Any]:
         release = self.prod.get("/api/app/release", headers=SIGNED_IN).json()
@@ -330,12 +345,14 @@ class TwoApps:
         entry = {"effective_date": effective, "rates_basis": "Inception"}
         self._actioned(reference, option, "mta", entry, float(exposure) / 2, exposure=exposure)
 
-    def shown(self, reference: str, option: int) -> None:
+    def shown(self, reference: str, option: int) -> dict[str, Any]:
         """The quote *reference*/*option* priced on production as a page that opens it shows it."""
         address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}/{option}"
-        values = self.prod.get(address, headers=SIGNED_IN).json()["values"]
-        entry = {"reference": reference, "option": option}
-        self._sent("/api/app/price", {"values": values, "entry": entry, **self._drawn()})
+        opened = self.prod.get(address, headers=SIGNED_IN).json()
+        body: dict[str, Any] = {"values": opened["values"], **self._drawn()}
+        if opened["quote"]["source_reference"] is not None:
+            body["entry"] = {"reference": reference, "option": option}
+        return self._sent("/api/app/price", body)
 
     def cancelled(self, reference: str, option: int) -> None:
         """A cancellation of the version *reference*/*option* of a policy, with a fee, saved on
