@@ -29,18 +29,26 @@ FORM = "rating/workbench"
 PIPELINE_SOURCE = 'import haute\n\npipeline = haute.Pipeline("x")\n'
 
 
+def database_docs(page: str) -> str:
+    """The docs' *page* on the quotes' database, by its file's name, as written."""
+    folder = Path(__file__).parents[1] / "docs/workbench-deployment/database"
+    return (folder / f"{page}.md").read_text(encoding="utf-8")
+
+
 def reading_quotes() -> str:
     """The docs' page on reading the quotes a database holds, as written."""
-    page = Path(__file__).parents[1] / "docs/workbench-deployment/database/reading-quotes.md"
-    return page.read_text(encoding="utf-8")
+    return database_docs("reading-quotes")
 
 
-def documented_sql(heading: str, backend: str = "sqlserver") -> list[str]:
-    """Each query under *heading* of the docs' page on reading quotes, as printed, with *backend*'s
-    own way to read JSON, and to begin a query that follows its own rows, put where the page says
-    they go."""
-    [section] = re.findall(rf"^## {re.escape(heading)}\n(.*?)^## ", reading_quotes(), re.M | re.S)
-    queries = re.findall(r"```sql\n(.*?);\n```", section, re.S)
+def documented_sql(
+    heading: str, backend: str = "sqlserver", page: str = "reading-quotes"
+) -> list[str]:
+    """Each statement under *heading* of the docs' *page* on the quotes' database, as printed, with
+    *backend*'s own way to read JSON, and to begin a query that follows its own rows, put where the
+    page says they go."""
+    under = rf"^## {re.escape(heading)}\n(.*?)^## "
+    [section] = re.findall(under, database_docs(page), re.M | re.S)
+    queries = re.findall(r"^ *```sql\n(.*?);\n *```", section, re.M | re.S)
     named = {"postgresql": "PostgreSQL", "sqlite": "SQLite"}.get(backend)
     if named is not None:
         for read in re.findall(rf"^\| \*\*{named}\*\* \| `(.*)` \|$", section, re.M):

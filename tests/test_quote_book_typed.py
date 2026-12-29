@@ -7,6 +7,7 @@ or no longer has of that; and one typed on changes that alone."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from itertools import permutations
 from typing import Any
@@ -14,13 +15,13 @@ from typing import Any
 import pytest
 
 import tests.test_quote_book_order as made_in
-from haute._quote_store import QuoteNotReadyError
+from haute._quote_store import QuoteNotReadyError, Source
 from haute._workbench_form import FormSpec
 from haute._workbench_input import read_quote
 from haute._workbench_tables import pipeline_tables
 from tests._store_servers import Target
-from tests._workbench_helpers import on_sheets, tables_form
-from tests.test_quote_book import column, sql
+from tests._workbench_helpers import documented_sql, on_sheets, tables_form
+from tests.test_quote_book import column, make, sql
 from tests.test_quote_book import store as store
 from tests.test_quote_book_changes import action
 from tests.test_quote_book_order import (
@@ -519,23 +520,43 @@ def test_an_old_version_whose_lines_are_far_apart_leaves_an_mta_dated_before_it_
     assert policy.charged[-1] == 0.0
 
 
-def test_what_an_index_held_copied_into_a_field_leaves_every_line_something(
+def test_the_docs_sql_keeps_what_an_index_held_before_it_is_numbered(
     sold: Seller, store: Target
 ) -> None:
-    """As the docs have it done before the index is numbered (Making an index Numbered), or for a
-    policy an MTA of was refused."""
-    called = column("called")
-    before, gear, after = LEFT_NOTHING["a name in the index before it was numbered"]
+    """Making an index Numbered: the names copied just before the release, and after it those of a
+    policy sold between the two, by its option, as its renewal saved since holds none."""
+    names = {"vessels": "gear", "vessel_name": "called", "vessel": "line", "ABC-1": "A-2"}
+    copied, missed, copied_for_one = (
+        re.sub("vessels|vessel_name|vessel|ABC-1", lambda name: names[name[0]], statement)
+        for statement in documented_sql("Making an index Numbered", page="changes")
+    )
+    _, gear, _ = LEFT_NOTHING["a name in the index before it was numbered"]
+    fields = [ITEM, column("called")]
+    before = _form([LIMIT], fields, line="str", index="typed")
     policy = sold(before, {"policy": FIVE, "gear": gear})
-    policy.released(_form([LIMIT], [ITEM, called], line="str"))
-    with pytest.raises(QuoteNotReadyError, match="gear row 2"):
-        policy.changed(Mta(INCEPTION.isoformat(), _nothing))
+    store.run(copied)
+    with _opened(store) as book:
+        between = bound(book, "A-2")
+    policy.released(_form([LIMIT], fields, line="str"))
+    mta = Mta(INCEPTION.isoformat(), _nothing)
+    with _opened(store) as book:
+        source = Source("A-2", 1, "renewal", continues=True)
+        renewal = make(book, None, source=source, values=_values(book, between))
+        made_in.saved(book, renewal, _values(book, renewal))
+        with pytest.raises(QuoteNotReadyError, match="^A-2/1 holds gear row 2"):
+            at_quote(book, between, mta)
 
-    store.run("UPDATE gear SET called = line WHERE called IS NULL AND quote_reference = 'A-1'")
-    policy.changed(Mta(INCEPTION.isoformat(), _nothing))
+    waiting = [("A-2", 1, "1"), ("A-2", 1, "Leeds"), ("A-2", 2, "1")]
+    assert sorted(tuple(row) for row in sql(store, missed)) == waiting
+    store.run(copied_for_one)
 
-    assert policy.held(2)["gear"] == [("1", "Winch", "1"), ("2", None, "Leeds")]
-    assert policy.charged[1:] == [0.0]
+    assert policy.held(2, "A-2")["gear"] == [("1", "Winch", None)]
+    policy.changed(mta)
+    with _opened(store) as book:
+        action(book, at_quote(book, between, mta))
+    for option, reference in ((2, "A-1"), (3, "A-2")):
+        assert policy.held(option, reference)["gear"] == [("1", "Winch", "1"), ("2", None, "Leeds")]
+        assert charges(store, reference)[option - 1] == 0.0
 
 
 @pytest.mark.parametrize("covered", [True, False], ids=["hides", "shows"])

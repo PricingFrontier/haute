@@ -56,9 +56,24 @@ A **Typed** index, or one that gives **A row for each value**, holds a value on 
     UPDATE vessels SET vessel_name = vessel WHERE vessel_name IS NULL;
     ```
 
-If you don't, a row that held only a name has nothing left to show, and [no MTA of a policy with such a row](../../building-the-workbench/underwriter-app.md#saving-a-quote) can be made. The same goes for a field you make an output, where it was all that was typed in a row.
+3. The app takes quotes until the new release is out, so some can be saved after you copied the names. Once the release is out, look for them:
 
-If an MTA has already been refused, the names are still in the database, as a row keeps its key until its quote is saved again. Add the field, then run the same line for that policy alone, adding `AND quote_reference = 'ABC-1'`.
+    ```sql
+    SELECT quote_reference, quote_option, vessel FROM vessels WHERE vessel_name IS NULL;
+    ```
+
+    A quote with names under **vessel** is one of them. Copy its names across, by its reference and its option:
+
+    ```sql
+    UPDATE vessels SET vessel_name = vessel
+    WHERE vessel_name IS NULL AND quote_reference = 'ABC-1' AND quote_option = 1;
+    ```
+
+    A quote with 1, 2, 3 there was saved on the new release and has no names to copy, so leave it as it is. Look at each option by itself: a policy can hold names and its renewal numbers. If the index held numbers of your own, not names, **saved_at** in `quote_details` tells you which quotes were saved before the release.
+
+If you don't copy them, a row that held only a name has nothing left to show, and [no MTA of a policy with such a row](../../building-the-workbench/underwriter-app.md#saving-a-quote) can be made. The same goes for a field you make an output, where it was all that was typed in a row.
+
+If an MTA has already been refused for it, the names are still in the database, as a row keeps what its index held until its quote is saved again. Add the field, then do step 3 for the option the app names.
 
 ## Changing an environment's tables
 
