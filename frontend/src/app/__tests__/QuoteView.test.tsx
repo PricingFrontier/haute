@@ -660,12 +660,12 @@ describe("QuoteView", () => {
     ])
   })
 
-  it("names the rows of the quote the sheets have no place for", async () => {
-    vi.mocked(openAppQuote).mockResolvedValue(answer({}, { dropped: ["equipment row 2 (Crane)"] }))
+  it("names the rows of the quote the sheets have no place for, and those they show nothing of", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({}, { dropped: ["equipment row 2 (Crane)"], unshown: ["items row 3 (Leeds)"] }))
     await opened()
 
     const notice = screen.getByTestId("notice-dropped")
-    expect(notice).toHaveTextContent("No place on the current sheets for: equipment row 2 (Crane).")
+    expect(notice).toHaveTextContent("No place on the current sheets for: equipment row 2 (Crane), items row 3 (Leeds).")
     fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }))
     expect(screen.queryByTestId("notice-dropped")).toBeNull()
   })

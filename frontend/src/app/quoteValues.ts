@@ -204,6 +204,9 @@ export function appDetails(form: FormSpec, details: WorkbenchAppQuote["details"]
   return { [QUOTE_DETAILS_NAME]: [row] }
 }
 
+/** Each row of the quote `answer` holds that has no place on the current sheets, `table row N (value)`: its value no longer allowed, or nothing of it shown. */
+export const withoutPlace = ({ dropped, unshown }: WorkbenchAppQuoteResponse): string[] => [...dropped, ...unshown]
+
 /** A quote as the app's routes answer it, by what its last save priced it at and worked out that it charges. */
 export type SavedQuote = Pick<WorkbenchAppQuoteResponse, "values" | "tables" | "request" | "rows_held" | "charge">
 

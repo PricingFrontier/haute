@@ -529,7 +529,7 @@ Out of scope:
   answer is the quote's. A quote
   production cannot give (other than gone, 404, which is not compared) or price is left out
   of the comparison, counted. A quote production prices and staging answers 422 is named as
-  refused by the release (an MTA with a row the release's form leaves nothing of, say, or rows
+  refused by the release (an MTA of a policy with a row the release no longer allows, say, or rows
   further apart than a numbered sheet takes), but for one staging does not open, above, which is
   not compared; one staging answers any other way (500, its pipeline failing
   on it; 504, too long; 507, too much memory; 413, too large) is named as failed, and fails
@@ -2286,9 +2286,7 @@ Out of scope:
   another type or a table made many rows, does not rewrite it: it is what was priced, so one
   that no longer fits is refused naming the spot until Reset. So is one holding a row whose
   value its table's index no longer allows, naming the row, which the change would read as
-  taken off, wherever the pipeline runs on the sample and as a test quote is saved from it, and
-  an MTA of one holding a row the form leaves nothing of (*An MTA is its policy and what is typed
-  on it*, below); a
+  taken off, wherever the pipeline runs on the sample and as a test quote is saved from it; a
   value allowed since gives a cancellation no row, as its version has none, and is a row of an
   MTA once something is typed in it (*An MTA is its policy and what is typed on it*, below). An
   Export in Preview is of the
@@ -3239,7 +3237,9 @@ Out of scope:
   take effect on, or the inception date where the cancellation is from it, the reason required, one of
   its list where it has one, and the fee left
   empty or within its range. The rest is the version's, as the window was filled from it;
-  one holding a row with no place on the current sheets makes none, naming it. Renew's asks
+  one holding a row whose value is no longer allowed makes none, naming it, and nothing is said of
+  a row a release leaves nothing of (*An MTA is its policy and what is typed on it*, below), which
+  the windows of an alternative and a renewal name too, as what they make is without it. Renew's asks
   first which reference the renewal goes under, Continue `ABC-1`, its source's, or New
   reference, with neither picked, and Create waits for one: continued, it is the next option
   of its source's reference, in the term after its source's, and the reference takes no
@@ -4163,8 +4163,7 @@ Out of scope:
   names the `content_version` of the version its window was filled from. It is refused when that
   version is no longer the current one; when its `content_version` is another by then, to be
   opened again, as the underwriter was looking at other contents; when it holds a row the form no
-  longer allows, naming the row, which would read as taken off the policy: one of a value its index
-  no longer allows, or, of an MTA, one the form leaves nothing of (below). While it does, a
+  longer allows, naming the row, which would read as taken off the policy, and while it does a
   change of it made already is neither priced nor saved and an MTA of it given no alternative; and
   when what was keyed of what it is or charges fails a check, naming each. The version is its
   source, with the relation `mta` or `cancellation`, from which its `transaction_type` is
@@ -4219,14 +4218,16 @@ Out of scope:
     off. There too, a row on which nothing typed shows any more, where something did, is no row, as
     on a quote: a line put on in its place is a new one, and so is that line once something else is
     typed on it, unless it still holds something hidden.
-  - A row the form leaves nothing of is refused an MTA. A Numbered table's row is told from a blank
-    line by what is typed in it. Where all of that was its index, before that was numbered, or a field
-    made an output since, the sheets show a blank line, and the pipeline would price the policy
-    without the row, on both sides of what the MTA charges, though nobody took it off. So the MTA is
-    refused as one of a version with a value its index no longer allows is, naming the row. A
-    cancellation is made: it gives back what was charged. A row that held only a field since taken off
-    the form is kept, for the value the store still has, and is priced on neither side, as a line that
-    shows nothing is on a quote.
+  - A row a release leaves nothing of is on neither side of what the MTA charges. A Numbered table's
+    row is told from a blank line by what is typed in it. Where all of that was its index, before that
+    was numbered, or a field made an output or taken off the form since, the sheets show a blank line,
+    which nothing prices. That is the release's doing and no part of the change, so the MTA is made and
+    charged as one of a policy sold with that line left blank, and says nothing of it (decided
+    2026-12-29). The quote that holds the row names it as it opens, but for one that held only a field
+    since taken off the form, which a save keeps for the value the store still has. A row left with
+    only an unticked box is a blank line of a quote's sheets too, which say nothing of the box, so the
+    quote names it, and a save or a renewal leaves it out; an MTA's sheets say of each box that it is
+    unticked, so there it is a row still, on both sides.
 
   So an MTA with nothing typed on it charges nothing, one saved as it opens is as it was, and the
   same MTAs come to one total in whatever order they are made, but where one types on what another
@@ -4522,7 +4523,10 @@ Out of scope:
   silently renumbers saved records, or changes stored data on a refused open or save. A
   value comes back as its value,
   so `£1,000` comes back as `1000`, which its column's format shows. A preset row whose
-  value is no longer allowed is named as dropped. The Quotes page's list reads
+  value is no longer allowed is named as having no place on the sheets, and so is a row of a
+  numbered table that they show nothing of, a release having taken from it all that was typed in
+  it (*An MTA is its policy and what is typed on it*, above): by its number, and by the name it is
+  still stored under where its index held one, `locations row 2 (Leeds)`. The Quotes page's list reads
   `quote_details` alone, each row's leading entry, status and entries in progress worked out
   in the database as it is read and kept in no column, since nothing writes a row on the day
   a renewal or a cancellation takes effect; it is grouped by reference there, and answered a
@@ -5191,7 +5195,7 @@ out, saying why, and the underwriter types it.
 |---|---|
 | An MTA changed a row that could be one of several, left one with less than half of what it held, or may have both moved and changed one | "which rows of equipment an MTA changed cannot be told apart" |
 | The rows of a Numbered table could have been in more than one order, which come to different premiums or are too many to price | "the order of the rows of equipment is not known" |
-| The policy held a row the form no longer allows, or leaves nothing of | "the policy held perils row 2 (War) before, which the form no longer allows" |
+| The policy held a row the form no longer allows | "the policy held perils row 2 (War) before, which the form no longer allows" |
 | A version's rows are further apart than a sheet takes, as one saved before its index was numbered can hold them | "equipment.item_no would create 10,001 empty rows in its numbered grid (limit 10,000)" |
 | A later MTA cannot be priced again | "ABC-1/2: " and why |
 | No time is left to price a later MTA again, there being so many | "ABC-1/2: it took too long" |

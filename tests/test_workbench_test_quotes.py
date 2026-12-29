@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from haute import _workbench_params
 from haute import _workbench_test_quotes as test_quotes
 from haute._project_context import current_project
 from haute._workbench_app import TestQuotesFailedError, build_release, resolve_release
@@ -140,20 +141,25 @@ YEAR = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
 MTA = {"transaction_type": "mta", "effective_date": "2026-07-01", "rates_basis": "Inception"}
 
 
-def _gear(index: str) -> dict[str, Any]:
-    line = {"name": "line", "type": "str", "index": index}
+def _gear(index: str, **values: Any) -> dict[str, Any]:
+    line = {"name": "line", "type": "str", "index": index, **values}
     return {"name": "gear", "rows": "many", "inputs": [line, {"name": "worth", "type": "float"}]}
 
 
-def _mta_of_gear(project: Path, index: str, *held: dict[str, Any]) -> None:
-    """The project's form with gear's lines *index*, its sample an MTA with nothing typed on it of a
-    policy that holds the lines *held*."""
+def _mta_of_gear(project: Path, index: str, *held: dict[str, Any], **values: Any) -> None:
+    """The project's form with gear's lines *index*, of the *values* it allows where it is one of
+    them, its sample an MTA with nothing typed on it of a policy that holds the lines *held*."""
     policy = {"policy": {"state": "NY", "limit": 1000}, "gear": [*held]}
     cells = {name: "" if value is None else str(value) for name, value in policy["policy"].items()}
-    gear = [{name: str(value) for name, value in line.items()} for line in held]
+    allowed = values.get("options", [line["line"] for line in held])
+    gear = [
+        {name: str(value) for name, value in line.items()}
+        for line in held
+        if line["line"] in allowed
+    ]
     _sheets(
         project,
-        [*FORM_TABLES, _gear(index)],
+        [*FORM_TABLES, _gear(index, **values)],
         {"policy": [cells], "gear": gear, "quote_details": [YEAR], "transaction_details": [MTA]},
         previous={
             "inputs": {**policy, "quote_details": YEAR},
@@ -165,18 +171,40 @@ def _mta_of_gear(project: Path, index: str, *held: dict[str, Any]) -> None:
 
 
 def test_a_change_that_cannot_be_made_of_its_version_is_not_kept_and_says_why(
-    project: Path,
+    project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mta_of_gear(project, "numbered", {"line": "Leeds"})
+    held = {"line": "Leeds", "worth": 10.0}
+    # The params files are in the pipeline's own folder, which one at the project's root has not.
+    monkeypatch.setattr(_workbench_params, "pipeline_files_folder", lambda _: "motor/files")
+    source = {"file": "lines.csv", "column": "line"}
+    params = project / "motor" / "files" / "params"
+    params.mkdir(parents=True)
+    (params / source["file"]).write_text("line\nHull\n", encoding="utf-8")
+    _mta_of_gear(project, "values", held, options=["Hull"], options_source=source)
 
     saved = _save(client())
 
     assert saved.status_code == 422
     assert saved.json()["detail"] == (
-        "The quote cannot be kept: the version it changes holds gear row 1, which the form no "
-        "longer allows, so the change would take that off the policy."
+        "The quote cannot be kept: the version it changes holds gear row 1 (Leeds), which the form "
+        "no longer allows, so the change would take that off the policy."
     )
     assert not _file(project).exists()
+
+
+def test_a_change_of_a_version_with_a_row_the_form_leaves_nothing_of_is_kept_without_it(
+    project: Path,
+) -> None:
+    """The name was all that was typed of the row before its index was numbered."""
+    _mta_of_gear(project, "numbered", {"line": "Hull", "worth": 10.0}, {"line": "Leeds"})
+
+    saved = _save(client())
+
+    assert saved.status_code == 200, saved.text
+    [row] = _rows(project)
+    of_the_policy = row["input"]["haute_previous"]["inputs"]["gear"]
+    assert (of_the_policy, row["input"]["gear"]) == ([{"line": "1", "worth": 10.0}],) * 2
+    assert _run(client()).json()["outcome"] == "unchanged"
 
 
 def test_a_saved_quote_is_one_file_in_deploys_shape_captured_on_the_ledger(

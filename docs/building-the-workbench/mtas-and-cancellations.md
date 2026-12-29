@@ -218,7 +218,7 @@ Its line in the app says **Could not be worked out**, with the reason, and the c
 | "ABC-1/2: it took too long" | The MTA is dated before more MTAs than Haute had time to price again | Type the premium under **Override**, with a reason |
 | "which rows of vessels an MTA changed cannot be told apart" | The MTA is dated before another, and Haute can't tell which rows of a **Numbered** table one of them changed, so it doesn't know what the policy covered that day | Type the premium under **Override**, with a reason |
 | "the order of the rows of vessels is not known" | The MTA is dated before another. One took rows off a **Numbered** table and the other put rows in the same place. Your pipeline prices them differently by which was above which, or there are too many ways round to price | Type the premium under **Override**, with a reason |
-| "the policy held perils row 2 (War) before, which the form no longer allows" | The MTA is dated before another, and on that day the policy held a value your schema has dropped since, or a row it has nothing left to show of | Type the premium under **Override**, with a reason |
+| "the policy held perils row 2 (War) before, which the form no longer allows" | The MTA is dated before another, and on that day the policy held a value your schema has dropped since | Type the premium under **Override**, with a reason |
 | "The pipeline gave it no value" | The pipeline left **full_term_premium** empty for the MTA itself | Correct the details, or the pipeline, and price it again. An override doesn't stand in for it |
 
 ## What the underwriter is warned of

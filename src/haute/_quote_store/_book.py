@@ -108,6 +108,7 @@ from haute._quote_store._rows import (
     output_rows,
     rendered_outputs,
     sheet_numbered,
+    unshown_rows,
     version_inputs,
     with_charges,
     with_outputs,
@@ -477,14 +478,15 @@ class OpenQuote:
     """A quote with what it holds, read together: its *rows* as the store holds them, by table
     name, but each of a numbered table under its number on the sheet, its values as on the sheets,
     its output tables as the pricing rendered them, their rows numbered so too (None while
-    unpriced), each row that no longer fits the sheets, and what its last save worked out that it
-    charges, None when that was nothing."""
+    unpriced), each row that no longer fits the sheets, each they show nothing of, and what its
+    last save worked out that it charges, None when that was nothing."""
 
     quote: AppQuote
     rows: Mapping[str, Rows]
     values: Values
     outputs: PricedTables | None
     dropped: list[str]
+    unshown: list[str]
     charge: EntryCharge | None
 
 
@@ -1206,10 +1208,11 @@ class QuoteBook:
         quote = self._get(connection, reference, option)
         rows = self._rows(connection, reference, option)
         values, dropped = opened(self._form, rows, self._schema.kept, keyed=keyed)
+        unshown = unshown_rows(self._form, rows, values)
         rows = sheet_numbered(self._form, rows)
         outputs = rendered_outputs(self._form, rows) if quote.priced else None
         charge = self._last_charge(connection, reference, option)
-        return OpenQuote(quote, rows, values, outputs, dropped, charge)
+        return OpenQuote(quote, rows, values, outputs, dropped, unshown, charge)
 
     def _last_charge(
         self, connection: Connection, reference: str, option: int
@@ -2312,7 +2315,7 @@ class QuoteBook:
         """Refuse a change, *kind*, of *version* while that, whose stored rows are *rows*, holds one
         the form no longer allows (:func:`haute._workbench_tables.unplaced_rows`): the change's own
         is on no sheet, so it would be priced, and kept, without it."""
-        unplaced = unplaced_rows(self._form, version_inputs(self._form, rows), kind)
+        unplaced = unplaced_rows(self._form, version_inputs(self._form, rows))
         if unplaced:
             raise QuoteNotReadyError(
                 f"{version} holds {', '.join(unplaced)}, which the form no longer allows: "

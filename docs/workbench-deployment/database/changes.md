@@ -62,7 +62,7 @@ A **Typed** index, or one that gives **A row for each value**, holds a value on 
 
 On the sheets, a row whose index held a number goes on that line, and the others go below those, in the order of their names.
 
-**If you number an index without keeping its names**, a row that held only a name has nothing left to show, and [no MTA of a policy with such a row](../../building-the-workbench/underwriter-app.md#saving-a-quote) can be made. The app names the option and the row. The row still has its name in the database, so add the field, release it, and copy the names that the option's rows have:
+**If you number an index without keeping its names**, a row that held only a name has nothing left to show, so the next save, or a renewal, leaves it out. The app [names such rows](../../building-the-workbench/underwriter-app.md#saving-a-quote) as a quote opens, with the name each held. Until the quote is saved again, the row still has its name in the database. So add the field, release it, and copy the names that the quote's rows have:
 
 ```sql
 UPDATE vessels SET vessel_name = vessel

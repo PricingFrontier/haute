@@ -31839,6 +31839,13 @@
           "default": null,
           "title": "Tables"
         },
+        "unshown": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unshown",
+          "type": "array"
+        },
         "values": {
           "additionalProperties": {
             "items": {
@@ -31867,6 +31874,7 @@
         "request",
         "rows_held",
         "dropped",
+        "unshown",
         "charge",
         "moved",
         "leaves"
@@ -32229,7 +32237,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteResponse": {
-      "description": "A quote with what it holds: its values as on the release's sheets, its output tables\nas the pricing rendered them (null while unpriced), the request its values price as, the rows\nit holds of each table with both inputs and outputs, and each row that no longer fits the\nsheets, ``table row N (value)``. ``charge`` is what its last save worked out that it charges,\nnull when that was nothing. ``moved`` says a save's prices or charges, made again on the\nserver, are not the ones the page showed.",
+      "description": "A quote with what it holds: its values as on the release's sheets, its output tables\nas the pricing rendered them (null while unpriced), the request its values price as, the rows\nit holds of each table with both inputs and outputs, each row whose value the sheets no longer\nallow, ``dropped``, and each they show nothing of, ``unshown``, both ``table row N (value)``.\n``charge`` is what its last save worked out that it charges, null when that was nothing.\n``moved`` says a save's prices or charges, made again on the server, are not the ones the page\nshowed.",
       "properties": {
         "charge": {
           "anyOf": [
@@ -32289,6 +32297,13 @@
           "default": null,
           "title": "Tables"
         },
+        "unshown": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unshown",
+          "type": "array"
+        },
         "values": {
           "additionalProperties": {
             "items": {
@@ -32317,6 +32332,7 @@
         "request",
         "rows_held",
         "dropped",
+        "unshown",
         "charge",
         "moved"
       ],

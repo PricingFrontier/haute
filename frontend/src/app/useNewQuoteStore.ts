@@ -50,6 +50,7 @@ import {
   releaseMoved,
   valuesKey,
   withoutAppDetails,
+  withoutPlace,
   type KeptCreation,
   type Values,
 } from "./quoteValues"
@@ -90,7 +91,7 @@ export interface NewQuoteWindow {
   renews: boolean
   /** Why a renewal cannot continue its source's reference; null while it can. */
   continueBlock: string | null
-  /** Each row of its source that has no place on the current sheets, `table row N (value)`. */
+  /** Each row of its source that has no place on the current sheets, `table row N (value)`; of a change's, those alone that stop it. */
   dropped: string[]
   /** Why the last Create was refused or found no answer, or why the window could not be filled. */
   error: string | null
@@ -415,8 +416,9 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
       set({ shown: { ...shown, reference: underSource(source) ? reference : "", status: "loading" } })
       // Its values on the current sheets, without the details the app set for it.
       await answer(belongsTo, openAppQuote(reference, option), {
-        ok: ({ quote, values: held, dropped }) => {
-          const values = withoutAppDetails(held as Values, heldReference())
+        ok: (read) => {
+          const { quote } = read
+          const values = withoutAppDetails(read.values as Values, heldReference())
           // An alternative of an MTA is another, holding what it holds; a change says what it is afresh.
           const kind = change ?? (relation === "alternative" ? quoteKind(quote) : "quote")
           const base = relation === "renewal" ? asRenewal(values) : values
@@ -429,7 +431,8 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             base,
             details: typedDetails(base),
             transaction: change === null ? typedTransaction(base, kind) : change === "mta" ? { [ENTRY_DETAILS.rates_basis]: STARTING_RATES } : startingTransaction(useAppStore.getState().form, change),
-            dropped,
+            // A row the sheets show nothing of is priced on neither side of a change, which so says nothing of it.
+            dropped: change === null ? withoutPlace(read) : read.dropped,
           })
         },
         failed: (error) => update({ status: "failed", error: appErrorMessage(error) }),

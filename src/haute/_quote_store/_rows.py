@@ -43,12 +43,11 @@ from haute._workbench_tables import (
     RowGapsError,
     WorkbenchTable,
     check_row_gaps,
-    holds_dropped,
     holds_output,
     index_order,
     index_values,
     input_tables,
-    line_blank,
+    line_numbers,
     numbered_places,
     numbered_value,
     output_tables,
@@ -459,19 +458,12 @@ def version_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
     among them, with no default filled in and nothing hidden left out; a date is its ISO text and
     a whole number itself, however large. But a numbered table's are under their numbers on the
     sheet (:func:`sheet_numbered`), as the change's own are: under the key one was stored by before
-    its index was numbered, the pipeline would price the policy as another than the change of it.
-    One that holds only what was typed in columns taken off the form is none of them: a save
-    keeps it for that (:func:`_carries_kept`), and nothing says that it was ever priced."""
+    its index was numbered, the pipeline would price the policy as another than the change of it."""
     rows = sheet_numbered(form, rows)
-    schema = {table.name: table for table in form.data_schema.tables}
     inputs: dict[str, Any] = {}
     for table in pipeline_tables(form):
         names = [column.name for column in request_columns(table)]
-        held = [
-            {name: _sent(row.get(name)) for name in names}
-            for row in rows.get(table.name, [])
-            if not (line_blank(of := schema[table.name], row) and holds_dropped(of, row))
-        ]
+        held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
         inputs[table.name] = (held[0] if held else {}) if table.one_row else held
     return inputs
 
@@ -685,6 +677,25 @@ def opened(
     it says), with the defaults of what they hide (:func:`with_hidden_defaults`)."""
     values, dropped = cells(form, rows, kept, keyed=keyed)
     return with_hidden_defaults(form, values, rows), dropped
+
+
+def unshown_rows(form: FormSpec, rows: Mapping[str, Rows], values: Values) -> list[str]:
+    """Each of a quote's stored *rows* that the sheets show nothing of, *values* being what they
+    open with: the row of a numbered table that is a blank line there, which a save leaves out. The
+    store is given no blank line, so all that was typed in it was its index, before that was
+    numbered, or in columns made outputs since. Named ``table row N``, with what it was known by
+    where that is not its number."""
+    unshown: list[str] = []
+    for table in form.data_schema.tables:
+        index, held = table.index, rows.get(table.name, [])
+        if not table.has_inputs or index is None or index.index != "numbered":
+            continue
+        keys = [row.get(index.name) for row in held]
+        for key, number in zip(keys, line_numbers(index, keys), strict=True):
+            if not values[table.name][number - 1].keys() - {ROW_KEY}:
+                known = "" if key == numbered_value(index, number) else f" ({key})"
+                unshown.append(f"{table.name} row {number}{known}")
+    return unshown
 
 
 def _stored(rows: Mapping[str, Rows], table: str, column: str) -> Any:

@@ -652,6 +652,11 @@ are cheaper before the first policy is bound.
 - *Expired policies.* One past its expiry date still reads **Bound**.
 - *A quote opened under the wrong reference.* It is archived and typed again. A draft's reference
   could be changed instead, or a **Duplicate** button could save the typing.
+- *Names as an index is made Numbered.* A row that held only its name is left with nothing to show, so
+  a save or a renewal leaves it out, unless the names were first copied to a field of their own. Haute
+  could keep such a row, or carry the names over itself.
+- *A value taken off an index's list.* A policy that holds it can be neither changed nor cancelled
+  until a release allows the value again. The cancellation could be let through.
 - *Names in the Actions menu.* **Undo bind** and **Undo action** could be one **Undo**, and
   **Action** could be **Action change**.
 - *The Quotes page.* Its column titles could be white, as on the policy's page. With 10,000 policies

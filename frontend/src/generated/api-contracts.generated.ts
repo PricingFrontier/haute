@@ -7062,10 +7062,11 @@ export interface WorkbenchAppEntryVersion {
 /**
  * A quote with what it holds: its values as on the release's sheets, its output tables
  * as the pricing rendered them (null while unpriced), the request its values price as, the rows
- * it holds of each table with both inputs and outputs, and each row that no longer fits the
- * sheets, ``table row N (value)``. ``charge`` is what its last save worked out that it charges,
- * null when that was nothing. ``moved`` says a save's prices or charges, made again on the
- * server, are not the ones the page showed.
+ * it holds of each table with both inputs and outputs, each row whose value the sheets no longer
+ * allow, ``dropped``, and each they show nothing of, ``unshown``, both ``table row N (value)``.
+ * ``charge`` is what its last save worked out that it charges, null when that was nothing.
+ * ``moved`` says a save's prices or charges, made again on the server, are not the ones the page
+ * showed.
  */
 export interface WorkbenchAppQuoteResponse {
   charge: EntryCharge | null;
@@ -7083,6 +7084,7 @@ export interface WorkbenchAppQuoteResponse {
       [k: string]: unknown;
     }[];
   } | null;
+  unshown: string[];
   values: {
     [k: string]: {
       [k: string]: string | boolean;
@@ -7164,6 +7166,7 @@ export interface WorkbenchAppQuoteAmending {
       [k: string]: unknown;
     }[];
   } | null;
+  unshown: string[];
   values: {
     [k: string]: {
       [k: string]: string | boolean;

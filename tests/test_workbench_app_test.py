@@ -173,14 +173,15 @@ def test_a_test_quote_kept_by_names_runs_on_its_lines_once_they_are_numbered(
 ) -> None:
     """As a quote the app keeps does: the names are left off, which is said and fails nothing."""
     line = {"name": "row_number", "type": "str", "index": "numbered"}
-    items = form_table("items", line, ("item_id", "str"), ("value", "float"), many=True, index=None)
+    table = form_table("items", line, ("item_id", "str"), ("value", "float"), many=True, index=None)
     spec = _sheets(
-        project, tables=[each if each["name"] != "items" else items for each in PROJECT_TABLES]
+        project, tables=[each if each["name"] != "items" else table for each in PROJECT_TABLES]
     )
     fleet, change = _request(spec), _changing(spec)
     for request in (fleet, change, change["haute_previous"]["inputs"]):
-        rows = [{"row_number": "Ferry", "value": 10.0}, {"row_number": "Tug", "value": 30.0}]
-        request["items"] = rows
+        # The third held nothing but its name, so nothing prices it any more.
+        items = [{"row_number": "Ferry", "value": 10.0}, {"row_number": "Tug", "value": 30.0}]
+        request["items"] = [*items, {"row_number": "Barge"}]
     change["haute_previous"]["inputs"]["policy"] = change["policy"]
     charged: list[Any] = []
     sent = _workbench_app_test.post
@@ -196,7 +197,8 @@ def test_a_test_quote_kept_by_names_runs_on_its_lines_once_they_are_numbered(
     report = _run(project, spec, [("Mid-term", change), ("Fleet", fleet)])
 
     assert report.failed == []
-    names = "items[1].row_number, items[2].row_number left off, as those rows go by their line"
+    named = ", ".join(f"items[{at}].row_number" for at in (1, 2, 3))
+    names = f"{named} left off, as those rows go by their line"
     assert report.notes == [f"Mid-term: {names}", f"Fleet: {names}"]
     assert "Mid-term: priced on the version it changes" in report.passed
     assert "Fleet: marked final" in report.passed

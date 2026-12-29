@@ -173,6 +173,19 @@ describe("amending the open quote", () => {
     expect(kept()).toBeNull()
   })
 
+  it("names each row the sheets have no place for or show nothing of, as they open and as they are once it is made", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(bound())
+    vi.mocked(openToAmend).mockResolvedValue({ ...amending(), dropped: ["equipment row 2 (Hoist)"], unshown: ["items row 2 (Leeds)"] })
+    await store().openQuote("Q-000001", 1, "edit")
+    await store().startAmending()
+    expect(store().dropped).toEqual(["equipment row 2 (Hoist)", "items row 2 (Leeds)"])
+
+    vi.mocked(amendAppQuote).mockResolvedValue({ opened: { ...bound({ ...BOUND, version: 4 }), unshown: ["items row 2 (Leeds)"] }, check: null })
+    preview().setCell("policy", 0, "state", "CA")
+    await store().applyAmendment()
+    expect(store().dropped).toEqual(["items row 2 (Leeds)"])
+  })
+
   it("sends nothing while nothing is changed", async () => {
     await started()
     expect(await store().applyAmendment()).toBeNull()

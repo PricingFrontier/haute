@@ -73,6 +73,7 @@ import {
   valuesKey,
   withAppDetails,
   withHiddenCells,
+  withoutPlace,
   writeDraft,
   writeKept,
   writeSuperseded,
@@ -416,7 +417,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     // priced again as it opens, as an unpriced one is.
     const ownPrice = readOnly || answer.quote.priced_release === release?.id
     useWorkbenchPreviewStore.getState().open(values, ownPrice ? savedPrice(form, values, answer) : null, readOnly)
-    set({ quote: answer.quote, base: answer.quote.version, ...holding(answer), dropped: answer.dropped })
+    set({ quote: answer.quote, base: answer.quote.version, ...holding(answer), dropped: withoutPlace(answer) })
   }
 
   /**
@@ -611,7 +612,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
           ...holding(opened),
           amending: { leaves: opened.leaves, agreed },
           offered: kept === undefined ? state.offered : null,
-          dropped: [...opened.dropped, ...back.dropped],
+          dropped: [...withoutPlace(opened), ...back.dropped],
         }))
         keepAmendment()
       },
@@ -648,7 +649,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       offered: null,
       unanswered: null,
       conflict: null,
-      dropped: opened.dropped,
+      dropped: withoutPlace(opened),
       activity: null,
     })
     if (get().historyOpen) void get().loadActivity()
@@ -804,7 +805,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       conflict: null,
       error: null,
       refusal: null,
-      dropped: answer.dropped,
+      dropped: withoutPlace(answer),
       pending: null,
       recovered: null,
       activity: null,

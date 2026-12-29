@@ -1059,13 +1059,11 @@ def preset_rows(
     ]
 
 
-def unplaced_problem(
-    spec: FormSpec, inputs: Mapping[str, Any], kind: TransactionType
-) -> str | None:
-    """Why a change, *kind*, typed on *spec*'s sheets cannot be priced from a version holding
-    *inputs*: a row no sheet has a place for (:func:`unplaced_rows`), so the change is without it
-    and would read as taking it off the policy. None when every row has its place."""
-    unplaced = unplaced_rows(spec, inputs, kind)
+def unplaced_problem(spec: FormSpec, inputs: Mapping[str, Any]) -> str | None:
+    """Why a change typed on *spec*'s sheets cannot be priced from a version holding *inputs*: a
+    row no sheet has a place for (:func:`unplaced_rows`), so the change is without it and would
+    read as taking it off the policy. None when every row has its place."""
+    unplaced = unplaced_rows(spec, inputs)
     if not unplaced:
         return None
     return (
@@ -1074,14 +1072,11 @@ def unplaced_problem(
     )
 
 
-def unplaced_rows(spec: FormSpec, inputs: Mapping[str, Any], kind: TransactionType) -> list[str]:
-    """The rows of a version holding *inputs* that *spec*'s sheets have no place for, so a change
-    of it, *kind*, would be without them: each whose index of values holds one the form no longer
-    allows, named ``table row N (value)``; and, of an MTA, each the form leaves nothing of
-    (:func:`emptied_rows`), as the pipeline would price the policy without it. A cancellation is
-    charged by what was paid, and such a row says nothing on it. What is no row, or holds no index,
-    is left for the Workbench Input to refuse."""
-    unplaced = emptied_rows(spec, inputs) if kind == "mta" else []
+def unplaced_rows(spec: FormSpec, inputs: Mapping[str, Any]) -> list[str]:
+    """The rows of a version holding *inputs* that *spec*'s sheets have no place for: each whose
+    index of values holds one the form no longer allows, named ``table row N (value)``. What is no
+    row, or holds no index, is left for the Workbench Input to refuse."""
+    unplaced: list[str] = []
     for table in spec.data_schema.tables:
         rows, index = inputs.get(table.name), table.index
         if index is None or index.index != "values" or not isinstance(rows, list):
@@ -1092,42 +1087,6 @@ def unplaced_rows(spec: FormSpec, inputs: Mapping[str, Any], kind: TransactionTy
             if isinstance(value, str | int) and value not in allowed:
                 unplaced.append(f"{table.name} row {number} ({value})")
     return unplaced
-
-
-def emptied_rows(spec: FormSpec, inputs: Mapping[str, Any]) -> list[str]:
-    """The rows of a version holding *inputs* that *spec* leaves nothing of, named ``table row N``:
-    each of a numbered table that its sheets have a blank line for (:func:`line_blank`). A version
-    is saved with none, so all that was typed in one was in its index, before that was numbered, or
-    in columns made outputs since. One that still holds what was typed in a column taken off the
-    form (:func:`holds_dropped`) is none of them: it is kept for that, and is priced no more."""
-    emptied: list[str] = []
-    for table in spec.data_schema.tables:
-        rows, index = inputs.get(table.name), table.index
-        if index is None or index.index != "numbered" or not isinstance(rows, list):
-            continue
-        held = [row if isinstance(row, Mapping) else {} for row in rows]
-        numbers = line_numbers(index, [row.get(index.name) for row in held])
-        emptied.extend(
-            f"{table.name} row {number}"
-            for number, row in zip(numbers, held, strict=True)
-            if row and line_blank(table, row) and not holds_dropped(table, row)
-        )
-    return emptied
-
-
-def line_blank(table: SchemaTable, row: Mapping[str, Any]) -> bool:
-    """Whether *row*, one of a *table*'s, is a blank line of its sheet: one of a numbered table that
-    holds nothing an underwriter types in it."""
-    index = table.index
-    if index is None or index.index != "numbered":
-        return False
-    return all(row.get(column.name) is None for column in table.typed_inputs)
-
-
-def holds_dropped(table: SchemaTable, row: Mapping[str, Any]) -> bool:
-    """Whether *row* holds a value under a name that *table* has no column of."""
-    names = {column.name for column in table.columns}
-    return any(value is not None for name, value in row.items() if name not in names)
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,6 +19,7 @@ from haute._quote_store import AmendmentAnswer, QuoteBook, QuoteNotReadyError, S
 from haute._workbench_form import FormSpec
 from haute._workbench_input import read_quote
 from haute._workbench_tables import pipeline_tables
+from haute._workbench_versions import entry_request
 from tests._store_servers import Target
 from tests._workbench_helpers import documented_sql, on_sheets, tables_form
 from tests.test_quote_book import ANA, column, make, op, sql
@@ -455,77 +456,169 @@ def test_a_line_kept_for_a_column_the_form_has_lost_is_counted_and_not_priced(
     policy.changed(Mta(INCEPTION.isoformat(), _nothing), Mta(INCEPTION.isoformat(), _nothing))
 
     with _opened(store) as book:
-        held = book.previous("A-1", 2)["inputs"]["gear"]
-    assert held == [{"line": "1", "item": "Winch"}, {"line": "3", "item": "Pump"}]
+        opens = book.read("A-1", 2)
+        request = entry_request(made_in.FORM, opens.values, book.previous("A-1", 2))
+    priced = [{"line": "1", "item": "Winch"}, {"line": "3", "item": "Pump"}]
+    assert request["gear"] == request["haute_previous"]["inputs"]["gear"] == priced
+    # Its line is no blank one, as a save keeps what it holds.
+    assert opens.unshown == []
     kept = [("1", "Winch", None), ("2", None, 9.0), ("3", "Pump", None)]
     assert policy.held(2)["gear"] == kept
     assert policy.charged[1:] == [0.0, 0.0]
 
 
-#: A policy's gear, sold on a form, and that of a release since that leaves nothing of its second
-#: line: by what was typed there.
-LEFT_NOTHING: dict[str, tuple[FormSpec, list[dict[str, Any]], FormSpec]] = {
+#: A policy's gear, sold on a form; the form of a release since that leaves nothing of its second
+#: line, by what was typed there; and what the app calls that line as the policy opens.
+LEFT_NOTHING: dict[str, tuple[FormSpec, list[dict[str, Any]], FormSpec, str]] = {
     "a name in the index before it was numbered": (
         _form([LIMIT], [ITEM], line="str", index="typed"),
-        [{"line": "1", "item": "Winch"}, {"line": "Leeds"}],
+        [
+            {"line": "Bristol", "item": "Winch"},
+            {"line": "Leeds"},
+            {"line": "York", "item": "Pump"},
+        ],
         _form([LIMIT], [ITEM], line="str"),
+        "gear row 2 (Leeds)",
     ),
     "a number in it": (
         _form([LIMIT], [ITEM], index="typed"),
-        [{"line": "1", "item": "Winch"}, {"line": "2"}],
+        [{"line": "1", "item": "Winch"}, {"line": "2"}, {"line": "3", "item": "Pump"}],
         _form([LIMIT], [ITEM]),
+        "gear row 2",
     ),
     "a field made an output since": (
         _form([LIMIT], [ITEM, WORTH]),
-        [{"item": "Winch"}, {"worth": "9"}],
+        [{"item": "Winch"}, {"worth": "9"}, {"item": "Pump"}],
         _form([LIMIT], [ITEM], priced=[WORTH]),
+        "gear row 2",
     ),
 }
 
 
+#: What is left of it: the lines above and below that one, where they were, as the index holds them.
+LEFT_WITH = [("1", "Winch"), ("3", "Pump")], [(1, "Winch"), (3, "Pump")]
+
+
 @pytest.mark.parametrize("what", LEFT_NOTHING)
-def test_an_mta_of_a_policy_with_a_line_the_form_leaves_nothing_of_is_refused(
+def test_a_line_a_release_leaves_nothing_of_is_named_as_the_quote_opens_and_stops_no_change(
     sold: Seller, store: Target, what: str
 ) -> None:
-    """The pipeline would price the policy without that line, which nobody took off: so it is
-    named, as the MTA is made, and as one made before the release is saved. A cancellation, which
-    gives back what was paid, is made."""
-    before, gear, after = LEFT_NOTHING[what]
+    """The policy, and an MTA made of it before the release, which is saved as any other. A
+    renewal is without the line, and a cancellation gives back what was paid."""
+    before, gear, after, named = LEFT_NOTHING[what]
     policy = sold(before, {"policy": FIVE, "gear": gear})
     with _opened(store) as book:
         waiting = at_quote(book, policy.stands, Mta(INCEPTION.isoformat(), _nothing))
+        assert book.read("A-1", 1).unshown == []
     policy.released(after)
-    refused = r"^A-1/1 holds gear row 2, which the form no longer allows: an MTA of it would take "
 
-    with pytest.raises(QuoteNotReadyError, match=refused):
-        policy.changed(Mta(INCEPTION.isoformat(), _nothing))
     with _opened(store) as book:
-        with pytest.raises(QuoteNotReadyError, match=refused):
-            made_in.saved(book, waiting, _values(book, waiting))
+        for option in (1, 2):
+            opens = book.read("A-1", option)
+            assert (opens.dropped, opens.unshown) == ([], [named])
+        assert book.amending("A-1", 1).opened.unshown == [named]
+        made_in.saved(book, waiting, _values(book, waiting))
+        source = Source("A-1", 1, "renewal", continues=True)
+        renewal = make(book, None, source=source, values=_values(book, policy.stands))
+        for option in (2, renewal.option):
+            assert [row[:2] for row in policy.held(option)["gear"]] in LEFT_WITH
+            assert book.read("A-1", option).unshown == []
         details = {"effective_date": INCEPTION.isoformat(), "cancellation_reason": "Sold"}
         cancelled = _changed(book, policy.stands, "cancellation", details)
         action(book, made_in.saved(book, cancelled, _values(book, cancelled)))
 
-    paid, waits, refund = policy.charged
+    paid, waits, _, refund = policy.charged
     assert (waits, refund) == (0.0, -paid)
 
 
-@pytest.mark.parametrize("what", LEFT_NOTHING)
-def test_a_line_the_form_leaves_nothing_of_taken_off_since_leaves_an_mta_dated_before_to_be_typed(
-    sold: Seller, store: Target, what: str
-) -> None:
-    """The policy it changes holds none, so it is made; but on its own day the policy did."""
-    before, gear, after = LEFT_NOTHING[what]
-    policy = sold(before, {"policy": FIVE, "gear": gear})
-    policy.changed(Mta("2027-09-01", _off(1)))
-    policy.released(after)
+def _on_the_second_line(sheets: Sheets) -> None:
+    sheets["gear"][1] = {**sheets["gear"][1], "item": "Crane"}
 
+
+@pytest.fixture
+def lines_apart(monkeypatch: pytest.MonkeyPatch, priced_apart: None) -> None:
+    """Each line dearer the further down its sheet it is, by its number."""
+    rated = made_in.rated
+
+    def by_line(request: Mapping[str, Any]) -> dict[str, Any]:
+        answer = rated(request)
+        lines = (str(row["line"]) for row in request.get("gear") or ())
+        down = sum(int(line) for line in lines if line.isdigit())
+        answer["transaction_details"]["full_term_premium"] += 13.0 * down
+        return answer
+
+    monkeypatch.setattr(made_in, "rated", by_line)
+
+
+@pytest.mark.parametrize("backdated", [False, True], ids=["first", "dated before one since"])
+@pytest.mark.parametrize(
+    "edit",
+    [_nothing, _set("policy", {}, limit="10"), _on_the_second_line, _off(0), _off(-1)],
+    ids=["nothing", "the limit", "the second line", "the one above it off", "the last line off"],
+)
+@pytest.mark.parametrize("what", LEFT_NOTHING)
+def test_an_mta_of_a_policy_with_a_line_a_release_leaves_nothing_of_is_as_of_one_without_it(
+    sold: Seller,
+    lines_apart: None,
+    store: Target,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+    edit: Edit,
+    backdated: bool,
+) -> None:
+    """One sold with that line of its sheet left blank. Nothing prices the line any more, so it is
+    on neither side of what the MTA charges: nor of one dated before another, made before the
+    release, that took it off."""
+    before, gear, after, _ = LEFT_NOTHING[what]
+    policy = sold(before, {"policy": FIVE, "gear": gear})
+    if backdated:
+        policy.changed(Mta("2027-09-01", _off(1)))
+    policy.released(after)
+    monkeypatch.setitem(made_in.POLICY, "gear", [{"item": "Winch"}, {}, {"item": "Pump"}])
     with _opened(store) as book:
-        at_quote(book, policy.stands, Mta("2027-06-01", _nothing))
-        charge = book.read("A-1", 3).charge
-    assert charge is not None and charge.premium.charged is None
-    held = "the policy held gear row 2 before, which the form no longer allows"
-    assert charge.premium.why == held
+        never = bound(book, "A-2")
+
+    def comes_to() -> tuple[Any, ...]:
+        with _opened(store) as book:
+            quote = at_quote(book, policy.stands, Mta("2027-06-01", edit))
+            charge = book.read(quote.reference, quote.option).charge
+        assert charge is not None
+        return policy.held(quote.option, quote.reference), charge.premium, charge.changed
+
+    held, premium, changed = comes_to()
+    policy.stands = never
+    if backdated:
+        # A row that was known by a number goes by it, so the one below that line stayed on its own.
+        policy.changed(Mta("2027-09-01", _nothing if what == "a number in it" else _off(1)))
+
+    assert comes_to() == (held, premium, changed)
+    assert (premium.charged == 0.0) == (edit is _nothing)
+
+
+def test_a_line_left_with_an_unticked_box_alone_is_named_and_is_a_line_of_an_mta_still(
+    sold: Seller, store: Target
+) -> None:
+    """A quote's sheets say nothing of a box left unticked, so that line is a blank one of theirs,
+    which a save and a renewal leave out. An MTA's say it of each box, so the line is on both sides
+    of what it charges."""
+    gear = [{"line": "Bristol", "item": "Winch"}, {"line": "Leeds"}]
+    typed = _form([LIMIT], [ITEM, HIRED], line="str", index="typed")
+    policy = sold(typed, {"policy": FIVE, "gear": gear})
+    policy.released(_form([LIMIT], [ITEM, HIRED], line="str"))
+    with _opened(store) as book:
+        assert book.read("A-1", 1).unshown == ["gear row 2 (Leeds)"]
+
+    policy.changed(Mta(INCEPTION.isoformat(), _set("policy", {}, limit="10")))
+
+    assert [(line, item) for line, item, _ in policy.held(2)["gear"]] == [
+        ("1", "Winch"),
+        ("2", None),
+    ]
+    with _opened(store) as book:
+        assert book.read("A-1", 2).unshown == []
+    # 1,000 for the policy and 50 for its row, then for each line 50, its box unticked 200, and its
+    # item 7 or, on the second, 100 for holding none: all dearer by five in the hundred.
+    assert policy.charged[1:] == [round((1_050 + 257 + 350) * 0.05, 2)]
 
 
 def test_an_old_version_whose_lines_are_far_apart_leaves_an_mta_dated_before_it_to_be_typed(
@@ -619,11 +712,11 @@ def test_the_docs_order_keeps_the_names_of_an_index_made_numbered(
     assert policy.charged[-1] == 0.0
 
 
-def test_the_docs_sql_gives_back_the_name_an_mta_is_refused_for(
+def test_the_docs_sql_gives_back_the_name_a_line_is_left_blank_for(
     sold: Seller, released: Released, store: Target
 ) -> None:
     """Making an index Numbered without keeping its names: a row that held nothing else has its
-    own still, whatever an amendment since has put beside it."""
+    own still, whatever an amendment since has put beside it, and the app names it."""
     _, copy_named = _numbering_sql()
     typed, numbered = {"line": "str", "index": "typed"}, {"line": "str"}
     policy = sold(_form([LIMIT], [ITEM], **typed), {"policy": FIVE, "gear": NAMED})
@@ -632,15 +725,17 @@ def test_the_docs_sql_gives_back_the_name_an_mta_is_refused_for(
     with _opened(store) as book:
         _amended(book, policy.stands, lambda sheets: sheets["gear"].append({"item": "Crane"}))
         policy.stands = book.get("A-1", 1)
-        with pytest.raises(QuoteNotReadyError, match="^A-1/1 holds gear row 4"):
-            at_quote(book, policy.stands, nothing)
+        assert book.read("A-1", 1).unshown == ["gear row 4 (Leeds)"]
 
     released(_form([LIMIT], [ITEM, column("called")], **numbered))
     store.run(copy_named)
 
     held = [("1", "Winch", None), ("3", "Crane", None), ("Leeds", None, "Leeds")]
     assert sorted(policy.held(1)["gear"]) == held
+    with _opened(store) as book:
+        assert book.read("A-1", 1).unshown == []
     policy.changed(nothing)
+    assert policy.held(2)["gear"][-1] == ("4", None, "Leeds")
     assert policy.charged[-1] == 0.0
 
 

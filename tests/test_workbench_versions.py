@@ -663,39 +663,34 @@ def test_a_change_and_the_version_it_is_priced_against_are_on_the_same_lines(
     assert held == [{"line": key, "item": item} for key, item in UNDER_OTHER_KEYS.items()]
 
 
-#: A row of a policy that the sheets of the form have no place for, as an MTA is refused saying.
-WITHOUT_A_PLACE = {
-    "a value no longer allowed": ("perils", {"peril": "War", "worth": 9.0}, "perils row 2 (War)"),
-    "a line nothing is left on": ("gear", {"line": 4, "item": None}, "gear row 4"),
-}
-
-
-@pytest.mark.parametrize("what", WITHOUT_A_PLACE)
-def test_a_change_that_would_be_made_without_a_row_of_its_policy_is_refused(what: str) -> None:
-    """A cancellation, which nothing prices, is not for a line that nothing is left on."""
-    table, row, named = WITHOUT_A_PLACE[what]
-    kept = {"perils": {"peril": "Fire"}, "gear": {"line": 1, "item": "Saw"}}[table]
-    previous = {"inputs": {table: [kept, row]}, "charges": []}
+@pytest.mark.parametrize("entry", [ENTRY, CANCELLED], ids=["mta", "cancellation"])
+def test_a_change_that_would_be_made_without_a_row_of_its_policy_is_refused(entry: Sheets) -> None:
+    """One of a value the form no longer allows, which no sheet has a row for."""
+    perils = [{"peril": "Fire"}, {"peril": "War", "worth": 9.0}]
 
     with pytest.raises(UnplacedRowsError) as refused:
-        entry_request(FLEET, ENTRY, previous)
+        entry_request(FLEET, entry, {"inputs": {"perils": perils}, "charges": []})
     assert refused.value.problem == (
-        f"the version it changes holds {named}, which the form no longer allows, so the change "
-        "would take that off the policy"
+        "the version it changes holds perils row 2 (War), which the form no longer allows, so the "
+        "change would take that off the policy"
     )
     assert str(refused.value) == f"The change cannot be priced: {refused.value.problem}."
-    if table == "perils":
-        with pytest.raises(UnplacedRowsError):
-            entry_request(FLEET, CANCELLED, previous)
-    else:
-        assert [each["line"] for each in entry_request(FLEET, CANCELLED, previous)["gear"]] == [1]
 
 
-def test_a_row_kept_for_a_column_taken_off_the_form_is_on_neither_side_of_a_change() -> None:
+@pytest.mark.parametrize("entry", [ENTRY, CANCELLED], ids=["mta", "cancellation"])
+@pytest.mark.parametrize(
+    "row",
+    [{"line": 3, "master": "Hope"}, {"line": 3, "item": None}, {"line": "Leeds"}],
+    ids=["a column taken off the form", "a column made an output", "an index numbered since"],
+)
+def test_a_row_the_form_leaves_nothing_of_is_on_neither_side_of_a_change(
+    row: dict[str, Any], entry: Sheets
+) -> None:
+    """By where all that was typed in it was."""
     saw = {"line": 1, "item": "Saw", "hired": False, "spare": False}
-    previous = {"inputs": {"gear": [saw, {"line": 3, "master": "Hope"}]}, "charges": []}
+    previous = {"inputs": {"gear": [saw, row]}, "charges": []}
 
-    request = entry_request(FLEET, {**opened(FLEET, {"gear": [saw]}), **ENTRY}, previous)
+    request = entry_request(FLEET, {**opened(FLEET, {"gear": [saw]}), **entry}, previous)
 
     assert request["gear"] == request["haute_previous"]["inputs"]["gear"] == [saw]
 
@@ -1100,7 +1095,7 @@ def test_a_row_the_form_no_longer_allows_is_said_where_the_policy_would_hold_it(
     assert [row["peril"] for row in rebuilt(versions, 1)["perils"]] == ["Fire"]
 
 
-def test_a_row_the_form_leaves_nothing_of_is_said_where_the_policy_would_hold_it() -> None:
+def test_a_row_the_form_leaves_nothing_of_is_no_row_of_the_policy() -> None:
     """As one all of whose values were typed in a column that is an output since is."""
 
     def voyages(*ports: str | None) -> dict[str, Any]:
@@ -1110,12 +1105,8 @@ def test_a_row_the_form_leaves_nothing_of_is_said_where_the_policy_would_hold_it
     # The first MTA took it off, and the second put another on.
     versions = [voyages("Leith", None), voyages("Leith"), voyages("Leith", "Oslo")]
 
-    with pytest.raises(UnknownPolicyError) as raised:
-        rebuilt(versions, 2)
-    assert str(raised.value) == (
-        "the policy held voyages row 2 before, which the form no longer allows"
-    )
     assert [row["port"] for row in rebuilt(versions, 1)["voyages"]] == ["Leith"]
+    assert [row["port"] for row in rebuilt(versions, 2)["voyages"]] == ["Leith", "Oslo"]
 
 
 def test_rows_past_what_can_be_weighed_are_matched_in_order_and_unsure(

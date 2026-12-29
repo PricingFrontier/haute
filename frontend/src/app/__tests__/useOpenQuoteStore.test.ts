@@ -113,9 +113,13 @@ describe("useOpenQuoteStore", () => {
     await store().openQuote("Q-000009", 1, "edit")
     expect(store()).toMatchObject({ status: "error", loadError: "The app keeps no quote Q-000009/1." })
 
-    vi.mocked(openAppQuote).mockResolvedValueOnce(answer({}, { dropped: ["equipment row 2 (Crane)"] }))
+    vi.mocked(openAppQuote).mockResolvedValueOnce(answer({}, { dropped: ["equipment row 2 (Crane)"], unshown: ["items row 3 (Leeds)"] }))
     await store().openQuote("Q-000001", 1, "edit")
-    expect(store().dropped).toEqual(["equipment row 2 (Crane)"])
+    expect(store().dropped).toEqual(["equipment row 2 (Crane)", "items row 3 (Leeds)"])
+    // What is saved is what the sheets hold, so without them.
+    vi.mocked(saveAppQuote).mockResolvedValue(answer({ version: 2 }))
+    await store().save()
+    expect(store().dropped).toEqual([])
   })
 
   it("saves a quote priced when the sheets show a price for the values as they are, still the quote opened on them", async () => {

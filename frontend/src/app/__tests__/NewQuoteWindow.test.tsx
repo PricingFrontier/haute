@@ -343,6 +343,26 @@ describe("NewQuoteWindow", () => {
       expect(create()).toBeEnabled()
     })
 
+    it("makes a change of a policy holding a row the sheets show nothing of, saying nothing of it, and names it for an alternative", async () => {
+      const values = { policy: [{ state: "NY" }], quote_details: [HELD], transaction_details: [{ transaction_type: "quote" }] }
+      vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", content_version: 3, version: 7 }, { values, unshown: ["items row 2 (Leeds)"] }))
+      vi.mocked(createAppQuote).mockResolvedValue(made({ reference: "ABC-1", option: 2, relation: "mta" }))
+      shown()
+      await open("alternative")
+      expect(screen.getByTestId("new-quote-dropped")).toHaveTextContent("No place on the current sheets for: items row 2 (Leeds).")
+      act(() => store().close())
+
+      await open("cancellation")
+      expect(windowShown()).not.toHaveTextContent("Leeds")
+      act(() => store().close())
+
+      await open("mta")
+      key("Effective date", "2026-08-08")
+      expect(windowShown()).not.toHaveTextContent("Leeds")
+      fireEvent.click(create())
+      await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
+    })
+
     it("offers back a kept MTA as the window it was", async () => {
       policy()
       vi.mocked(createAppQuote).mockRejectedValue(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))

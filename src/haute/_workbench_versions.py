@@ -57,7 +57,6 @@ from haute._workbench_lines import Sheet, Sheets, TooManyReadingsError, few
 from haute._workbench_tables import (
     RowGapsError,
     cell_said,
-    emptied_rows,
     holds_typed,
     index_number,
     index_order,
@@ -74,7 +73,7 @@ from haute._workbench_tables import (
     unplaced_rows,
     version_in_request,
 )
-from haute._workbench_transaction import TRANSACTION_NAME, TransactionType
+from haute._workbench_transaction import TRANSACTION_NAME
 from haute._workbench_visibility import visibility
 
 #: A row's cells as the sheets hold them, by column name.
@@ -108,7 +107,7 @@ def entry_request(
     kind = entry_type(entry_details(values).get(TRANSACTION_TYPE))
     if kind is None or kind == "quote":
         return {**quote_request(form, values), PREVIOUS_KEY: previous}
-    policy = _policy(form, kind, previous["inputs"])
+    policy = _policy(form, previous["inputs"])
     if kind == "mta":
         request, _ = mta_rows(form, values, policy)
     else:
@@ -129,13 +128,13 @@ class UnplacedRowsError(WorkbenchInputError):
         self.problem = problem
 
 
-def _policy(form: FormSpec, kind: TransactionType, inputs: Mapping[str, Any]) -> dict[str, Any]:
-    """The version of a policy holding *inputs*, as a change of it, *kind*, is made from it and is
-    priced against it: its rows (:func:`haute._workbench_differences.rows_alone`), every one on its
+def _policy(form: FormSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
+    """The version of a policy holding *inputs*, as a change of it is made from it and is priced
+    against it: its rows (:func:`haute._workbench_differences.rows_alone`), every one on its
     line of the sheet as those of the change are
     (:func:`haute._workbench_differences.on_its_lines`), and :class:`UnplacedRowsError` where one
     has no place on it."""
-    unplaced = unplaced_problem(form, inputs, kind)
+    unplaced = unplaced_problem(form, inputs)
     if unplaced is not None:
         raise UnplacedRowsError(unplaced)
     return rows_alone(form, on_its_lines(form, inputs))
@@ -496,8 +495,6 @@ class Versions:
             )
             for table in tables
         ]
-        #: By each version, the rows of it the form leaves nothing of, on whose lines nothing is.
-        self._emptied = [emptied_rows(form, each) for each in inputs]
 
     def readings(self, made: Collection[int]) -> list[dict[str, Any]]:
         """The policy's inputs, by table, with the MTAs whose versions are at *made* and no
@@ -527,9 +524,7 @@ class Versions:
             several = [name for name, each in zip(names, sent, strict=True) if each[1:]]
             raise UnknownPolicyError(unordered(several)) from None
         readings = [dict(zip(names, way, strict=True)) for way in ways]
-        # Nothing on their lines says which of those it would hold: each in a version it is made of.
-        emptied = (row for number in (at, *places[at:]) for row in self._emptied[number])
-        unplaced = [*unplaced_rows(self._form, readings[0], "mta"), *dict.fromkeys(emptied)]
+        unplaced = unplaced_rows(self._form, readings[0])
         if unplaced:
             raise UnknownPolicyError(
                 f"the policy held {', '.join(unplaced)} before, which the form no longer allows"

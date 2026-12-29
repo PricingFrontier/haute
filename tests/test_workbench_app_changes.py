@@ -1134,6 +1134,47 @@ def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_p
         assert refused[-1].status_code == 422
 
 
+def _insuring(index: str) -> dict[str, Any]:
+    """The form with rows of items, each known by its *index*."""
+    item = {**column("item"), "index": index}
+    items = {"name": "items", "rows": "many", "inputs": [item, column("sum_insured", "int")]}
+    return form_of(POLICY_COLUMNS, PREMIUM, items)
+
+
+def test_a_row_a_release_leaves_nothing_of_is_named_as_its_quote_opens_and_stops_no_mta(
+    tmp_path: Path,
+) -> None:
+    """All that was typed in it was its index, numbered since. Another app that is given all of the
+    MTA, as the impact report gives staging production's, prices it too."""
+    held = [{"item": "Hull", "sum_insured": "1"}, {"item": "Leeds"}]
+    store = tmp_path / "store.sqlite"
+    before = written_release(tmp_path / "before", _insuring("typed"), CODE)
+    with client_of(before, store) as client:
+        page = Page(client)
+        values = {**VALUES, "items": held}
+        made = _ok(page.create(values=values))["quote"]
+        saved = _ok(page.save(made, values=values, shown=shown(500.0, fee=20.0)))
+        assert (saved["dropped"], saved["unshown"]) == ([], [])
+        final = _ok(page.change(saved["quote"], "final"))["quote"]
+        bound = _ok(page.change(final, "bind", operation=page.key()))["quote"]
+
+    after = written_release(tmp_path / "after", _insuring("numbered"), CODE)
+    with client_of(after, store) as client:
+        page, sent = Page(client), page
+        page.operations = sent.operations
+        opened = _ok(client.get(address(bound), headers=ANA))
+        assert (opened["dropped"], opened["unshown"]) == ([], ["items row 2 (Leeds)"])
+        assert opened["values"]["items"] == [{"sum_insured": "1"}, {}]
+
+        sheets = {**changed(), "items": opened["values"]["items"]}
+        mta = _ok(_change(page, bound, sheets, "mta"))["quote"]
+        charge = charging(premium=round(300 * LEFT, 2))
+        assert _charged(_ok(_price(page, sheets, entry=_entry(mta)))) == charge
+        kept = _ok(page.save(mta, values=sheets, shown=shown(800.0)))
+        assert (_charged(kept), kept["unshown"]) == (charge, [])
+        assert _charged(_ok(_price_held(page, _held(page, mta)))) == charge
+
+
 def test_an_mtas_import_reads_what_its_policy_holds_of_a_field_a_release_since_hides(
     tmp_path: Path,
 ) -> None:

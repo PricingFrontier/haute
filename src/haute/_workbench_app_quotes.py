@@ -637,6 +637,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
             request=to_json_safe(quote_request(app.form, opened.values)),
             rows_held=rows_held(app.form, opened.rows),
             dropped=opened.dropped,
+            unshown=opened.unshown,
             charge=opened.charge,
             moved=saved is not None
             and (
