@@ -3560,7 +3560,7 @@ no longer has; and `InputSource` in
   two MTAs of it, one dated before the other, and its cancellation, sold on a form that has since lost or
   hidden some of it, and then given it back; sold on each kind of index, Text and Integer, and given
   by every kind to every kind; its index renamed, and numbered as it is, and its table dropped and brought
-  back; each type of column made another, and what does not convert left for the pipeline's input to refuse; a table of one row a quote made
+  back; its rows in one order in whatever order a database gives them; each type of column made another, and what does not convert left for the pipeline's input to refuse; a table of one row a quote made
   one of many, and the reverse, refused; nothing given that the store keeps for itself, nor of a column
   of a kind it never writes; and one that moves on while it is read, read again.
 - `tests/test_quote_policies.py`, on the same engines, covers what is under one reference: a

@@ -8,6 +8,7 @@ that form by the script the Workbench exports."""
 
 from __future__ import annotations
 
+import itertools
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -18,7 +19,7 @@ import pytest
 import tests.test_quote_book_order as made_in
 from haute._quote_store import QuoteBook, QuoteStoreError
 from haute._quote_store._held import opened_by
-from haute._quote_store._rows import KEPT_KEY
+from haute._quote_store._rows import KEPT_KEY, in_sheet_order
 from haute._quote_store._schema import STORE_COLUMN_NAMES
 from haute._workbench_form import ChangedVersion, FormSpec
 from haute.schemas import WorkbenchAppHeldQuote
@@ -197,6 +198,23 @@ def test_a_quote_is_given_with_its_rows_whatever_they_are_kept_under(
     released(then)
 
     assert _opened_otherwise(store, given) == []
+
+
+#: Each kind of index's order of rows kept under these.
+IN_ORDER = {
+    "typed": ["10", "2", "Bristol", "Leeds", "bristol"],
+    "numbered": ["2", "10", "Bristol", "Leeds", "bristol"],
+    "values": ["10", "2", "Bristol", "Leeds", "bristol"],
+}
+
+
+@pytest.mark.parametrize("kind", IN_ORDER)
+def test_rows_are_in_one_order_whatever_order_a_database_gives_them_in(kind: str) -> None:
+    # Each sorts text by its own rules: some put a small letter before its capital.
+    gear = next(table for table in _geared(kind).data_schema.tables if table.name == "gear")
+
+    for given in itertools.permutations({"line": name} for name in IN_ORDER[kind]):
+        assert [row["line"] for row in in_sheet_order(gear, [*given])] == IN_ORDER[kind]
 
 
 def test_many_rows_where_a_form_has_one_and_one_where_it_has_many_are_refused(
