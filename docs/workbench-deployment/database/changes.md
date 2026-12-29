@@ -10,7 +10,7 @@ Who looks after the databases differs from company to company. This page assumes
 | Renamed a field | Adds a new, empty column. The old column and its values stay | As for a new field. Moving the values across is manual work in SQL |
 | Changed a field's type | Converts the column, each value as it stands | The script first, then the release straight away: quotes are closed in between ([Changing a field's type](#changing-a-fields-type)) |
 | Renamed a many-row table's index | Renames the key column, keeping its values and the key | The release first, then the script, as for the quote's reference: quotes are closed in between ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
-| Changed how an index gets its values | Has nothing to do | The release alone. Before you make an index **Numbered**, keep the values it holds ([Making an index Numbered](#making-an-index-numbered)) |
+| Changed how an index gets its values | Has nothing to do | The release alone. An index you make **Numbered** has an order of its own, which keeps the values it held ([Making an index Numbered](#making-an-index-numbered)) |
 | Upgraded Haute to a version with new columns or a new table of its own | Adds them, the columns allowing blanks | As for a new field, with the script **Export SQL** writes for each environment |
 | Renamed the quote's reference | Renames it in every table and in `haute_activity` | The release first, then the script ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
 
@@ -47,33 +47,29 @@ The release could go first instead, as for a rename, and quotes would be closed 
 
 ## Making an index Numbered
 
-A **Typed** index, or one that gives **A row for each value**, holds a value on each row, such as a vessel's name. Once you make it **Numbered**, the sheets show 1, 2, 3 in its place and nobody sees the names again. So keep them first:
+A **Typed** index, or one that gives **A row for each value**, holds a value on each row, such as a vessel's name. Once you make it **Numbered**, the sheets show 1, 2, 3 in its place and nobody sees the names again. To keep them, give them a field of their own, and rename the index in the same release. The new name closes each environment's quotes while you copy the names across, so none can be saved without them.
 
-1. Add a field for them to the table, such as **vessel_name**, and put it on the sheets. Release it as any [new field](#a-new-field-without-closed-quotes).
-2. Make the index **Numbered**. Just before you release that to an environment, copy the names across in its database:
-
-    ```sql
-    UPDATE vessels SET vessel_name = vessel WHERE vessel_name IS NULL;
-    ```
-
-3. The app takes quotes until the new release is out, so some can be saved after you copied the names. Once the release is out, look for them:
+1. In **Schema**, add a field for the names to the table, such as **vessel_name**, and put it on the sheets. Export the script and run it on every environment's database, as for any [new field](#a-new-field-without-closed-quotes). Then copy the names in each:
 
     ```sql
-    SELECT quote_reference, quote_option, vessel FROM vessels WHERE vessel_name IS NULL;
+    UPDATE vessels SET vessel_name = vessel;
     ```
 
-    A quote with names under **vessel** is one of them. Copy its names across, by its reference and its option:
+    You copy them again in step 3, for the quotes saved in between. Copying them now as well lets the [impact report](../releasing.md#the-impact-report) price production's quotes with their names.
 
-    ```sql
-    UPDATE vessels SET vessel_name = vessel
-    WHERE vessel_name IS NULL AND quote_reference = 'ABC-1' AND quote_option = 1;
-    ```
+2. Make the index **Numbered** and rename it, to **vessel_no** for example. Leave its type as it is, because it still holds the names of the quotes already saved. Export the script again, which now renames the index, and keep the file. Then commit, push and merge as usual.
+3. Once the release is out in an environment, its quotes close, and the rollout's run fails naming the difference, with the release left running ([Rolling out](../releasing.md#rolling-out)). On that environment's database, run the `UPDATE` from step 1 again, then the script from step 2 straight away. The app opens its quotes within ten seconds, each row with its name. Then run the failed stage again.
 
-    A quote with 1, 2, 3 there was saved on the new release and has no names to copy, so leave it as it is. Look at each option by itself: a policy can hold names and its renewal numbers. If the index held numbers of your own, not names, **saved_at** in `quote_details` tells you which quotes were saved before the release.
+On the sheets, a row whose index held a number goes on that line, and the others go below those, in the order of their names.
 
-If you don't copy them, a row that held only a name has nothing left to show, and [no MTA of a policy with such a row](../../building-the-workbench/underwriter-app.md#saving-a-quote) can be made. The same goes for a field you make an output, where it was all that was typed in a row.
+**If you number an index without keeping its names**, a row that held only a name has nothing left to show, and [no MTA of a policy with such a row](../../building-the-workbench/underwriter-app.md#saving-a-quote) can be made. The app names the option and the row. The row still has its name in the database, so add the field, release it, and copy the names that the option's rows have:
 
-If an MTA has already been refused for it, the names are still in the database, as a row keeps what its index held until its quote is saved again. Add the field, then do step 3 for the option the app names.
+```sql
+UPDATE vessels SET vessel_name = vessel
+WHERE quote_reference = 'ABC-1' AND quote_option = 1 AND vessel IN ('Bristol', 'Leeds');
+```
+
+The same goes for a field you make an output, where it was all that was typed in a row.
 
 ## Changing an environment's tables
 

@@ -44,7 +44,7 @@ def check(
     held: PricedRows | None = None,
     after: int = 12,
 ) -> AmendmentCheck:
-    work = Amended([{**CHANGE, "after": after}], [], {}, keeps)
+    work = Amended([{**CHANGE, "after": after}], [], [], {}, keeps)
     return checked(FORM, "M-1/1", final, work, dropped, held or priced(), amended, stored)
 
 

@@ -15,13 +15,13 @@ from typing import Any
 import pytest
 
 import tests.test_quote_book_order as made_in
-from haute._quote_store import QuoteNotReadyError, Source
+from haute._quote_store import AmendmentAnswer, QuoteBook, QuoteNotReadyError, Source
 from haute._workbench_form import FormSpec
 from haute._workbench_input import read_quote
 from haute._workbench_tables import pipeline_tables
 from tests._store_servers import Target
 from tests._workbench_helpers import documented_sql, on_sheets, tables_form
-from tests.test_quote_book import column, make, sql
+from tests.test_quote_book import ANA, column, make, op, sql
 from tests.test_quote_book import store as store
 from tests.test_quote_book_changes import action
 from tests.test_quote_book_order import (
@@ -37,6 +37,7 @@ from tests.test_quote_book_order import (
     bound,
     charges,
 )
+from tests.test_quote_store_compare import exported
 
 LIMIT, COVER = column("limit", "float"), column("cover", "bool")
 ITEM, WORTH, HIRED = column("item"), column("worth", "float"), column("hired", "bool")
@@ -54,14 +55,15 @@ def _form(
     line: str = "int",
     index: str = "numbered",
     priced: Sequence[Mapping[str, Any]] = (),
+    known_by: str = "line",
     **shown: Mapping[str, Any],
 ) -> FormSpec:
     """A form of the columns of its tables, *policy* and *deck* of one row and the lines of gear
-    of the kind *index* in the type *line*, *priced* being their outputs, all but those on its
-    sheet, each of *shown* while its condition holds."""
+    *known_by* an index of the kind *index* in the type *line*, *priced* being their outputs, all
+    but those on its sheet, each of *shown* while its condition holds."""
     tables: list[dict[str, Any]] = [{"name": "policy", "rows": "one", "inputs": [*policy]}]
     if gear:
-        key = column("line", line, index=index)
+        key = column(known_by, line, index=index)
         lines = {"inputs": [key, *gear], "outputs": [*priced]}
         tables.append({"name": "gear", "rows": "many", **lines})
     if perils:
@@ -193,11 +195,23 @@ def _values(book: Any, quote: Any) -> Sheets:
 
 
 Seller = Callable[[FormSpec, Sheets], Sold]
+Released = Callable[[FormSpec], None]
 
 
 @pytest.fixture
 def sold(store: Target, monkeypatch: pytest.MonkeyPatch, priced_apart: None) -> Seller:
     return lambda form, typed: Sold(store, monkeypatch, form, typed)
+
+
+@pytest.fixture
+def released(store: Target, monkeypatch: pytest.MonkeyPatch) -> Released:
+    """A form released on the store, once the script its export writes has run there."""
+
+    def to(form: FormSpec) -> None:
+        store.script(exported(store, form))
+        monkeypatch.setattr(made_in, "FORM", form)
+
+    return to
 
 
 FIVE = [{"limit": "5"}]
@@ -538,43 +552,96 @@ def test_an_old_version_whose_lines_are_far_apart_leaves_an_mta_dated_before_it_
     assert policy.charged[-1] == 0.0
 
 
-def test_the_docs_sql_keeps_what_an_index_held_before_it_is_numbered(
-    sold: Seller, store: Target
-) -> None:
-    """Making an index Numbered: the names copied just before the release, and after it those of a
-    policy sold between the two, by its option, as its renewal saved since holds none."""
-    names = {"vessels": "gear", "vessel_name": "called", "vessel": "line", "ABC-1": "A-2"}
-    copied, missed, copied_for_one = (
+#: The gear of a policy sold while each line was known by a name, one by nothing else.
+NAMED = [{"line": "Bristol", "item": "Winch"}, {"line": "Leeds"}]
+
+
+def _numbering_sql() -> list[str]:
+    """The docs' statements for an index made Numbered, in the names of the gear here."""
+    names = {"vessels": "gear", "vessel_name": "called", "vessel": "line", "ABC-1": "A-1"}
+    return [
         re.sub("vessels|vessel_name|vessel|ABC-1", lambda name: names[name[0]], statement)
         for statement in documented_sql("Making an index Numbered", page="changes")
-    )
-    _, gear, _ = LEFT_NOTHING["a name in the index before it was numbered"]
-    fields = [ITEM, column("called")]
-    before = _form([LIMIT], fields, line="str", index="typed")
-    policy = sold(before, {"policy": FIVE, "gear": gear})
-    store.run(copied)
+    ]
+
+
+def _amended(book: QuoteBook, quote: Any, edit: Edit) -> None:
+    """*quote* amended by *edit* of the sheets it opens on, keeping the price it has."""
+    sheets = book.amending(quote.reference, quote.option).opened.values
+    edit(sheets)
+    over = {"values": sheets, "version": quote.version, "actor": ANA, "at": book.now()}
+    changes = book.amendment(quote.reference, quote.option, **over).work.changes
+    sent = {**over, "operation": op(), "changes": changes, "amended": "None", "stored": "None"}
+    asked = book.amend(quote.reference, quote.option, **sent)
+    answer = AmendmentAnswer(asked.confirm, "keep", "Agreed")
+    book.amend(quote.reference, quote.option, **sent, answer=answer)
+
+
+def test_the_docs_order_keeps_the_names_of_an_index_made_numbered(
+    sold: Seller, released: Released, store: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Making an index Numbered: its names copied into a field of their own, and again once the
+    release has closed the quotes, for those saved since; then the script that opens them."""
+    copy_names, _ = _numbering_sql()
+    typed, called = {"line": "str", "index": "typed"}, column("called")
+    policy = sold(_form([LIMIT], [ITEM], **typed), {"policy": FIVE, "gear": NAMED})
+    store.script(exported(store, _form([LIMIT], [ITEM, called], **typed)))
+    store.run(copy_names)
+    # The app runs the release before until the next is out, and takes quotes.
     with _opened(store) as book:
-        between = bound(book, "A-2")
-    policy.released(_form([LIMIT], fields, line="str"))
-    mta = Mta(INCEPTION.isoformat(), _nothing)
-    with _opened(store) as book:
-        source = Source("A-2", 1, "renewal", continues=True)
-        renewal = make(book, None, source=source, values=_values(book, between))
+        sheets, source = _values(book, policy.stands), Source("A-1", 1, "renewal", continues=True)
+        draft = made_in.saved(book, make(book, "A-2", values=sheets), sheets)
+        renewal = make(book, None, source=source, values=sheets)
         made_in.saved(book, renewal, _values(book, renewal))
-        with pytest.raises(QuoteNotReadyError, match="^A-2/1 holds gear row 2"):
-            at_quote(book, between, mta)
+        _amended(book, policy.stands, lambda sheets: sheets["gear"].append({"line": "Hull"}))
 
-    waiting = [("A-2", 1, "1"), ("A-2", 1, "Leeds"), ("A-2", 2, "1")]
-    assert sorted(tuple(row) for row in sql(store, missed)) == waiting
-    store.run(copied_for_one)
+    release = _form([LIMIT], [ITEM, called], line="str", known_by="line_no")
+    with monkeypatch.context() as out:
+        out.setattr(made_in, "FORM", release)
+        with _opened(store) as book:
+            assert "gear.line_no" in str(book.mismatch("quote"))
+    store.run(copy_names)
+    released(release)
 
-    assert policy.held(2, "A-2")["gear"] == [("1", "Winch", None)]
-    policy.changed(mta)
+    names = {("A-1", 1): ["Bristol", "Hull", "Leeds"]}
     with _opened(store) as book:
-        action(book, at_quote(book, between, mta))
-    for option, reference in ((2, "A-1"), (3, "A-2")):
-        assert policy.held(option, reference)["gear"] == [("1", "Winch", "1"), ("2", None, "Leeds")]
-        assert charges(store, reference)[option - 1] == 0.0
+        assert book.mismatch("quote") is None
+        for of in (("A-1", 1), ("A-1", 2), ("A-2", 1)):
+            gear = book.read(*of).values["gear"]
+            assert [row["called"] for row in gear] == names.get(of, ["Bristol", "Leeds"])
+        # Saved again, each is known by its line and has its name still.
+        draft = book.get(draft.reference, draft.option)
+        made_in.saved(book, draft, _values(book, draft))
+        policy.stands = book.get("A-1", 1)
+    assert policy.held(1, "A-2")["gear"] == [("1", "Winch", "Bristol"), ("2", None, "Leeds")]
+
+    policy.changed(Mta(INCEPTION.isoformat(), _nothing))
+    assert policy.charged[-1] == 0.0
+
+
+def test_the_docs_sql_gives_back_the_name_an_mta_is_refused_for(
+    sold: Seller, released: Released, store: Target
+) -> None:
+    """Making an index Numbered without keeping its names: a row that held nothing else has its
+    own still, whatever an amendment since has put beside it."""
+    _, copy_named = _numbering_sql()
+    typed, numbered = {"line": "str", "index": "typed"}, {"line": "str"}
+    policy = sold(_form([LIMIT], [ITEM], **typed), {"policy": FIVE, "gear": NAMED})
+    released(_form([LIMIT], [ITEM], **numbered))
+    nothing = Mta(INCEPTION.isoformat(), _nothing)
+    with _opened(store) as book:
+        _amended(book, policy.stands, lambda sheets: sheets["gear"].append({"item": "Crane"}))
+        policy.stands = book.get("A-1", 1)
+        with pytest.raises(QuoteNotReadyError, match="^A-1/1 holds gear row 4"):
+            at_quote(book, policy.stands, nothing)
+
+    released(_form([LIMIT], [ITEM, column("called")], **numbered))
+    store.run(copy_named)
+
+    held = [("1", "Winch", None), ("3", "Crane", None), ("Leeds", None, "Leeds")]
+    assert sorted(policy.held(1)["gear"]) == held
+    policy.changed(nothing)
+    assert policy.charged[-1] == 0.0
 
 
 @pytest.mark.parametrize("covered", [True, False], ids=["hides", "shows"])

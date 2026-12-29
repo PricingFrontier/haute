@@ -4365,7 +4365,11 @@ Out of scope:
 
   *What it writes*, in one transaction that finds the entry at the version opened and still one
   that takes an amendment, is what the way it is made says, above. A row of a numbered index moves up as
-  one above it is taken off, which is no change and is not listed. With it go
+  one above it is taken off, which is no change and is not listed. A quote saved before its index was
+  numbered opens with the rows it had then below any known by their lines, so once an amendment adds,
+  takes off or moves a row of that table, each takes its line's number, and what it was known by goes
+  into the history; until then each keeps that, and so does one left showing nothing, which holds
+  nothing else. With it go
   `modified_date`, `modified_by` and `haute_version`, and an activity row, `amended`, holding
   the reason where one was given, for a new price the release that priced it and what it charges as
   a save's row holds them, and as JSON text in `changes` each cell

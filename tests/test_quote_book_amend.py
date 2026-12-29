@@ -12,7 +12,7 @@ environment names, as tests/test_quote_book.py's do."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, timedelta
 from typing import Any
 
@@ -391,6 +391,91 @@ def test_rows_are_told_by_the_row_they_were(
         ]
         again = sheets(book, done.quote)
         assert [row.get("name") for row in again["interests"]] == ["Lessor", None, "Broker", "Port"]
+
+
+@pytest.fixture
+def unnumbered(book: QuoteBook, store: Target) -> Any:
+    """A bound quote saved before its interests were numbered, which are Bank, Lessor and Broker,
+    each known by a number of the project's own that says no line."""
+    quote = bound(book)
+    store.run("UPDATE interests SET place = place - 100")
+    return quote
+
+
+def _interests(book: QuoteBook, quote: Any) -> list[Any]:
+    return [row.get("name") for row in sheets(book, quote)["interests"]]
+
+
+PLACES = "SELECT place, name FROM interests ORDER BY place"
+#: What an amendment does to those, by what is then on each line.
+REARRANGED: dict[str, tuple[Callable[[list[dict[str, Any]]], Any], list[str | None]]] = {
+    "one added": (
+        lambda rows: rows.append({"name": "Port"}),
+        ["Bank", "Lessor", "Broker", "Port"],
+    ),
+    "one added above": (
+        lambda rows: rows.insert(1, {"name": "Port"}),
+        ["Bank", "Port", "Lessor", "Broker"],
+    ),
+    "one taken off": (lambda rows: rows.pop(1), ["Bank", "Broker"]),
+    "one left blank": (lambda rows: rows[1].update(name="", since=""), ["Bank", None, "Broker"]),
+}
+
+
+@pytest.mark.parametrize("how", REARRANGED)
+@pytest.mark.parametrize("rates", [{}, DEARER_RATES], ids=["priced again", "price kept"])
+def test_rows_saved_before_they_were_numbered_open_where_an_amendment_leaves_them(
+    book: QuoteBook, store: Target, unnumbered: Any, how: str, rates: dict[str, Any]
+) -> None:
+    """Beside a row known by its line, one still known by what its index held opens below it: so
+    each is known by its line once one is added, taken off or moved, and the history keeps what it
+    was."""
+    values = sheets(book, unnumbered)
+    rearrange, left = REARRANGED[how]
+    rearrange(values["interests"])
+
+    amended = amend(book, unnumbered, values, **rates).quote
+
+    assert _interests(book, amended) == left
+    lines = {name: at for at, name in enumerate(left, 1) if name}
+    assert sql(store, PLACES) == [(at, name) for name, at in lines.items()]
+    said = remembered(store)
+    known = {"Bank": -99, "Lessor": -98, "Broker": -96}
+    if rates:
+        numbered = [row for row in of(said["changes"], "interests") if row[1] == "place"]
+        assert numbered == [
+            (str(was), "place", was, lines[name]) for name, was in known.items() if name in lines
+        ]
+    else:
+        assert [row["place"] for row in said["held"]["interests"]] == [*known.values()]
+
+
+def test_rows_saved_before_they_were_numbered_keep_what_they_are_known_by_in_their_places(
+    book: QuoteBook, store: Target, unnumbered: Any
+) -> None:
+    values = sheets(book, unnumbered)
+    values["interests"][1]["name"] = "Lender"
+
+    amended = amend(book, unnumbered, values, **DEARER_RATES).quote
+
+    assert _interests(book, amended) == ["Bank", "Lender", "Broker"]
+    assert sql(store, PLACES) == [(-99, "Bank"), (-98, "Lender"), (-96, "Broker")]
+    said = of(remembered(store)["changes"], "interests")
+    assert said == [("-98", "name", "Lessor", "Lender")]
+
+
+def test_a_row_showing_nothing_keeps_what_it_is_known_by_where_others_are_rearranged(
+    book: QuoteBook, store: Target, unnumbered: Any
+) -> None:
+    """It is all the row holds, for the project to keep by SQL, and no line shows it."""
+    store.run("UPDATE interests SET name = NULL, since = NULL WHERE place = -98")
+    values = sheets(book, unnumbered)
+    values["interests"].append({"name": "Port"})
+
+    amended = amend(book, unnumbered, values, **DEARER_RATES).quote
+
+    assert sql(store, PLACES) == [(-98, None), (1, "Bank"), (3, "Broker"), (4, "Port")]
+    assert _interests(book, amended) == ["Bank", None, "Broker", "Port", None]
 
 
 def test_the_row_of_a_value_allowed_since_is_added_once_something_is_typed_in_it(

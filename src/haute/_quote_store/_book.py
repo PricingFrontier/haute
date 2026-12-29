@@ -2779,6 +2779,7 @@ class QuoteBook:
                 done_to = list(asked.work.changes)
                 was: dict[str, Any] = {}
                 if way == "keep":
+                    done_to += asked.work.numbered
                     self._write_changes(connection, quote, version, asked.work, stamped)
                 else:
                     assert isinstance(new, PricedRows) and isinstance(amended, PricedOutputs)

@@ -28,25 +28,23 @@ from tests.test_quote_book import column
 from tests.test_quote_book import store as store
 from tests.test_quote_book_changes import action
 from tests.test_quote_book_order import Mta, _changed, _held, _nothing, _opened, bound, saved
-from tests.test_quote_book_typed import FIVE, ITEM, LIMIT, SINCE, WORTH, Seller, priced_apart, sold
-from tests.test_quote_store_compare import exported
+from tests.test_quote_book_typed import (
+    FIVE,
+    ITEM,
+    LIMIT,
+    SINCE,
+    WORTH,
+    Seller,
+    priced_apart,
+    released,
+    sold,
+)
 
 #: A policy, two MTAs of it, the second dated before the first, and its cancellation.
 OPTIONS = (1, 2, 3, 4)
 MTAS = Mta("2027-06-01", _nothing), Mta("2027-03-01", _nothing)
 
 Given = dict[tuple[str, int], dict[str, Any]]
-
-
-@pytest.fixture
-def released(store: Target, monkeypatch: pytest.MonkeyPatch) -> Callable[[FormSpec], None]:
-    """A form released on the store, once the script its export writes has run there."""
-
-    def to(form: FormSpec) -> None:
-        store.script(exported(store, form))
-        monkeypatch.setattr(made_in, "FORM", form)
-
-    return to
 
 
 @pytest.fixture

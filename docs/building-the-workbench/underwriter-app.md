@@ -153,7 +153,7 @@ The quote is priced as you enter it, as Preview prices the sample, with no **Pri
 
 A quote opens on the sheets of the release the app is running, whichever release it was saved on. In a table with [a row for each value](schema.md#a-row-for-each-value), a row whose value the running release no longer allows is left off the sheets, and the app names it as having no place on them. While a policy holds such a row, no MTA or cancellation of it can be made, priced or saved, since each would take the row off the policy: release the pipeline with the value allowed again first.
 
-An MTA is refused in the same way when the running release leaves a row of a **Numbered** table with nothing to show. That happens when all the row held was its index, before you made it **Numbered**, or a field you have since made an output. The policy can still be cancelled. To avoid it, [keep what the index held](../workbench-deployment/database/changes.md#making-an-index-numbered) before you release the change.
+An MTA is refused in the same way when the running release leaves a row of a **Numbered** table with nothing to show. That happens when all the row held was its index, before you made it **Numbered**, or a field you have since made an output. The policy can still be cancelled. To avoid it, [keep what the index held](../workbench-deployment/database/changes.md#making-an-index-numbered) as you release the change.
 
 ### Binding a quote
 

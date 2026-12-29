@@ -46,7 +46,7 @@ from haute._workbench_form import (
     managed_details,
     renewal_details,
 )
-from haute._workbench_tables import numbered_value, preset_rows
+from haute._workbench_tables import index_number, numbered_value, preset_rows
 from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
 from haute._workbench_visibility import visibility
 
@@ -76,11 +76,14 @@ class TableWrites:
 class Amended:
     """An amendment worked out: its *changes* as the history keeps them, in the form's order;
     each cell it leaves out that holds a value, which a quote written whole is *cleared* of, a
-    change too; what each table's *writes* are where the quote keeps the price it has; and whether
-    it *keeps* each priced row, so that price is still of the rows it would be left with."""
+    change too; what each table's *writes* are where the quote keeps the price it has, and each row
+    those leave *numbered*, known by its line and no more by what its index held before it was
+    numbered, a change too; and whether it *keeps* each priced row, so that price is still of the
+    rows it would be left with."""
 
     changes: list[Change]
     cleared: list[Change]
+    numbered: list[Change]
     writes: dict[str, TableWrites]
     keeps: bool
 
@@ -135,7 +138,7 @@ def amended(
         for table in form.data_schema.tables
         if table.has_inputs
     )
-    return Amended(comparison.changes, comparison.cleared, writes, keeps)
+    return Amended(comparison.changes, comparison.cleared, comparison.numbered, writes, keeps)
 
 
 def _details(form: FormSpec, renews: bool, opened: Values, values: Values) -> dict[str, Any]:
@@ -200,6 +203,7 @@ class _Comparison:
     cancelled: bool
     changes: list[Change] = field(default_factory=list)
     cleared: list[Change] = field(default_factory=list)
+    numbered: list[Change] = field(default_factory=list)
     broken: dict[tuple[CheckKind, str, str], list[str]] = field(default_factory=dict)
 
     def one_row(
@@ -249,6 +253,10 @@ class _Comparison:
                 filled[place] = on_sheet[key][1]
         rows = sorted(filled.items())
         stands = _matched(index, rows, sheet, on_sheet)
+        in_place = len(rows) == len(on_sheet) and all(
+            key is not None and on_sheet[key][0] == place
+            for (place, _), key in zip(rows, stands, strict=True)
+        )
         written = TableWrites()
         moved: list[tuple[Any, Any]] = []
         for (place, row), key in zip(rows, stands, strict=True):
@@ -259,14 +267,19 @@ class _Comparison:
                 self._add(table, index, row)
                 written.added.append(row)
                 continue
-            was_at, stored = on_sheet[key]
+            _, stored = on_sheet[key]
             sent, was = sheet[place - 1], opened[key]
             old = stored[index.name]
             new = old
             if index.index == "numbered":
-                # A row that kept its place keeps its key, one saved before the index was
-                # numbered too.
-                new = old if place == was_at else numbered_value(index, place)
+                # One still known by what the index held before it was numbered opens below those
+                # known by their lines: so it is known by its own once the table's rows are not
+                # those it had, each in its place. One that shows nothing holds that alone.
+                named = index_number(old) is None
+                if not in_place and not (named and row is stored):
+                    new = numbered_value(index, place)
+                    if named:
+                        self.numbered.append(_change(table, key, index, old, new))
             elif _entered(sent.get(index.name)) != _entered(was.get(index.name)):
                 new = row[index.name]
                 if new != old:
