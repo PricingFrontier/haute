@@ -656,8 +656,10 @@ def test_a_change_and_the_version_it_is_priced_against_are_on_the_same_lines(
     lines = [(row["line"], row["item"]) for row in request["gear"]]
     assert lines == [(2, "Leith"), (12, "Kiel"), (13, "Hull"), (14, "Oslo")]
     assert [(row["line"], row["item"]) for row in changed["inputs"]["gear"]] == lines
-    # All else of the version is as it was given, and so is what the caller holds.
-    assert changed == {**previous, "inputs": {**policy, "gear": changed["inputs"]["gear"]}}
+    # And so is each version of its term. All else is as it was given, and so is what the caller
+    # holds.
+    lined = {"inputs": {**policy, "gear": changed["inputs"]["gear"]}}
+    assert changed == {**previous, **lined, "versions": [lined]}
     assert held == [{"line": key, "item": item} for key, item in UNDER_OTHER_KEYS.items()]
 
 

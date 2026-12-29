@@ -254,8 +254,9 @@ class _Merge:
         own, doubted = self._own(held, put=last and bool(put))
         # A blank line put in below the last row could be one gone from there before.
         blank = {line for line, name in put if name is None} if last and step.below else ()
-        for some, others in itertools.product(_some(own, doubted), _some(put, blank)):
-            yield from _interleaved(some, others)
+        for some in _some(own, doubted):
+            for others in _some(put, blank):
+                yield from _interleaved(some, others)
 
     def _on(self, line: Line) -> Name | None:
         """The row on *line*, one of the MTA's sheet, that the policy then holds."""
@@ -334,13 +335,17 @@ def _same_lines(were: Sequence[bool], come: Sequence[bool]) -> bool | None:
 
 
 def _some(lines: _Part, doubted: Collection[Line]) -> Iterator[_Part]:
-    """*lines* with any number of those *doubted* that are next to each other."""
-    runs: list[list[_Part]] = []
-    for doubt, run in itertools.groupby(lines, lambda line: line[0] in doubted):
-        part = tuple(run)
-        runs.append([part[:count] for count in range(len(part) + 1)] if doubt else [part])
-    for way in itertools.product(*runs):
-        yield tuple(itertools.chain(*way))
+    """*lines* with any number of those *doubted* that are next to each other: each way made as it
+    is asked for, as there can be far more of them than are ever read."""
+    runs = [
+        (doubt, tuple(run))
+        for doubt, run in itertools.groupby(lines, lambda line: line[0] in doubted)
+    ]
+    kept = (range(len(run) + 1) if doubt else (len(run),) for doubt, run in runs)
+    for counts in itertools.product(*kept):
+        yield tuple(
+            itertools.chain(*(run[:count] for (_, run), count in zip(runs, counts, strict=True)))
+        )
 
 
 def _interleaved(held: _Part, put: _Part) -> Iterator[_Part]:

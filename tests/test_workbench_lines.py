@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import itertools
 import random
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from haute import _workbench_lines
 from haute._workbench_lines import MAX_READINGS
 from haute._workbench_versions import UnknownPolicyError, Versions
 from tests._property_budget import pr_budget
@@ -172,6 +173,24 @@ def test_a_policy_that_can_be_read_in_too_many_ways_is_not_known() -> None:
     assert str(raised.value) == NOT_KNOWN
     # Made on the version it was, there is no more than one.
     assert readings("A B C D I E | A E | A F G H E", 1, 2) == ["A F G H E"]
+
+
+def test_no_more_ways_are_made_than_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Of 60 rows with a blank line between each two, all but the first are taken off and one is put
+    in below that: each of those 59 lines can be there or not, in more ways than could be held."""
+    made, real = itertools.count(1), _workbench_lines._some
+
+    def counted(*given: Any) -> Iterator[Any]:
+        for way in real(*given):
+            assert next(made) < 1_000, "ways are made that are not read"
+            yield way
+
+    monkeypatch.setattr(_workbench_lines, "_some", counted)
+    rows = " . ".join(f"B{days}" for days in range(60))
+
+    with pytest.raises(UnknownPolicyError) as raised:
+        readings(f"{rows} | B0 | B0 Z", 2)
+    assert str(raised.value) == NOT_KNOWN
 
 
 # ── Against policies whose every line is known ──────────────────────────────

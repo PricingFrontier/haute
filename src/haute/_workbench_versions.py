@@ -39,6 +39,7 @@ from haute._workbench_differences import (
     held_text,
     matched,
     on_its_lines,
+    rows_alone,
 )
 from haute._workbench_form import (
     PREVIOUS_KEY,
@@ -58,6 +59,7 @@ from haute._workbench_tables import (
     cell_said,
     emptied_rows,
     holds_typed,
+    index_number,
     index_order,
     key_text,
     numbered_places,
@@ -99,7 +101,8 @@ def entry_request(
     them (:func:`mta_rows`), and a cancellation's its policy (:func:`_cancelled`).
 
     A change is priced against that version, so the one policy is both the change's and what the
-    request says it changes (:func:`_policy`): :class:`UnplacedRowsError` where it cannot be."""
+    request says it changes (:func:`_policy`): :class:`UnplacedRowsError` where it cannot be. Every
+    version of the term, which one dated before others is priced on, is on its lines as that is."""
     if previous is None:
         return quote_request(form, values)
     kind = entry_type(entry_details(values).get(TRANSACTION_TYPE))
@@ -110,7 +113,10 @@ def entry_request(
         request, _ = mta_rows(form, values, policy)
     else:
         request = _cancelled(form, values, policy)
-    return {**request, PREVIOUS_KEY: {**previous, "inputs": policy}}
+    held = {**previous, "inputs": policy}
+    if made := previous.get("versions"):
+        held["versions"] = [{**each, "inputs": on_its_lines(form, each["inputs"])} for each in made]
+    return {**request, PREVIOUS_KEY: held}
 
 
 class UnplacedRowsError(WorkbenchInputError):
@@ -125,13 +131,14 @@ class UnplacedRowsError(WorkbenchInputError):
 
 def _policy(form: FormSpec, kind: TransactionType, inputs: Mapping[str, Any]) -> dict[str, Any]:
     """The version of a policy holding *inputs*, as a change of it, *kind*, is made from it and is
-    priced against it: every row on its line of the sheet, as those of the change are
+    priced against it: its rows (:func:`haute._workbench_differences.rows_alone`), every one on its
+    line of the sheet as those of the change are
     (:func:`haute._workbench_differences.on_its_lines`), and :class:`UnplacedRowsError` where one
     has no place on it."""
     unplaced = unplaced_problem(form, inputs, kind)
     if unplaced is not None:
         raise UnplacedRowsError(unplaced)
-    return on_its_lines(form, inputs)
+    return rows_alone(form, on_its_lines(form, inputs))
 
 
 def sample_request(spec: FormSpec) -> dict[str, Any]:
@@ -475,7 +482,7 @@ class Versions:
 
     def __init__(self, form: FormSpec, inputs: Sequence[Mapping[str, Any]]) -> None:
         self._form = form
-        tables = _policy_tables(form)
+        tables = [_as_kept(table, inputs) for table in _policy_tables(form)]
         versions = [
             {table.name: table.compared.rows_in(each) for table in tables} for each in inputs
         ]
@@ -566,6 +573,22 @@ class Versions:
             for followed, (_, sheets), rows in zip(self._tables, held, after, strict=True)
         ]
         return _Policy(after, lines, now)
+
+
+def _as_kept(table: _PolicyTable, versions: Iterable[Mapping[str, Any]]) -> _PolicyTable:
+    """*table* as what holds *versions* knows its rows: a numbered one's by their lines, as every
+    request made on the form does (:func:`entry_request`). But one kept from before its index was
+    numbered, as a test quote is, is priced as it was kept: it holds them by the names they had."""
+    index, compared = table.schema.index, table.compared
+    if index is None or not compared.numbered:
+        return table
+    keys = [row.get(index.name) for each in versions for row in compared.rows_in(each)]
+    if all(index_number(key) is not None for key in keys):
+        return table
+    named = index.model_copy(update={"index": "typed"})
+    inputs = [named if column is index else column for column in table.schema.inputs]
+    schema = table.schema.model_copy(update={"inputs": inputs})
+    return replace(table, compared=replace(compared, numbered=False), schema=schema)
 
 
 def unordered(tables: Iterable[str]) -> str:

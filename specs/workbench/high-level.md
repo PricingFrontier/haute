@@ -4208,10 +4208,13 @@ Out of scope:
   (Following a row).
   The policy is read by its lines too: a row stored under another key than its number on the sheet,
   as one saved before its index was numbered is, is given to the pipeline under that number, as the
-  row of the MTA is. Both are read so as the MTA is made of its sheets, and are priced as its request
-  then holds them: a row numbered on one side alone would be charged for as a change. The request the sheets themselves send, which holds the box as unticked and the
-  blank row, is what a price answers with, whose rows are the sheets' own, so each output lines up
-  with its row.
+  row of the MTA is. Both are read so as the MTA is made of its sheets, and so is every version of
+  the term where it is dated before another, and all are priced as its request
+  then holds them: a row numbered on one side alone would be charged for as a change. A request kept
+  from before the table was numbered, as a test quote is, holds its rows by the keys they had, and is
+  priced by those on every day of its term. The request the sheets themselves send, which holds the
+  box as unticked and the blank row, is what a price answers with, whose rows are the sheets' own, so
+  each output lines up with its row.
   Preview's answers with what it priced beside it, which its Export writes and which a further
   change of the sample is made from, and with that in the cells such a change opens with, so the page
   puts them on the sheets and works out none.

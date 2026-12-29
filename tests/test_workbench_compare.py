@@ -93,6 +93,21 @@ def test_shared_fields_are_those_both_releases_name_with_the_same_rows() -> None
     assert fields.reshaped == ("one_to_many", "many_to_one")
 
 
+def test_an_index_an_earlier_haute_flagged_numbered_its_rows() -> None:
+    flagged = _table("layers", ["cost"], rows="many", index="layer", type_="int")
+    flagged["outputs"][0]["index"] = True
+    [numbered, typed] = [
+        _table("layers", ["cost"], rows="many", index="layer", kind=kind, type_="int")
+        for kind in ("numbered", "typed")
+    ]
+
+    [same] = shared_fields(_form(flagged), _form(numbered)).tables
+    [other] = shared_fields(_form(flagged), _form(typed)).tables
+
+    assert (same.numbered, same.unmatched) == (True, None)
+    assert other.unmatched is not None
+
+
 def test_a_reshaped_table_is_listed_once_and_never_compared() -> None:
     fields = shared_fields(
         _form(_table("covers", ["price"], rows="many", index="cover")),

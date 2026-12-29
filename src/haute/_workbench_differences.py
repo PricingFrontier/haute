@@ -145,16 +145,23 @@ def compared_tables(form: FormSpec, *, leaving: Collection[str] = frozenset()) -
 
 
 def on_its_lines(form: FormSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
-    """*inputs*, a version's, as what a change of it is made from: each row of a numbered table
-    under the number of its line on the sheet (:func:`haute._workbench_tables.rows_numbered`), and
-    none that is no row (:meth:`Compared.rows_in`)."""
-    indexes = {table.name: table.index for table in form.data_schema.tables}
+    """*inputs*, a version's, with each row of a numbered table under the number of its line on the
+    sheet (:func:`haute._workbench_tables.rows_numbered`), as those of a change of it are."""
+    held = dict(inputs)
+    for table in form.data_schema.tables:
+        rows, index = inputs.get(table.name), table.index
+        if index is not None and index.index == "numbered" and _all_rows(rows):
+            held[table.name] = rows_numbered(index, rows)
+    return held
+
+
+def rows_alone(form: FormSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
+    """*inputs*, a version's, but for what is no row of a numbered table (:meth:`Compared.rows_in`),
+    which nothing prices."""
     held = dict(inputs)
     for table in compared_tables(form):
-        rows, index = inputs.get(table.name), indexes[table.name]
-        if index is None or not table.numbered or not _all_rows(rows):
-            continue
-        held[table.name] = table.rows_in({table.name: rows_numbered(index, rows)})
+        if table.numbered and _all_rows(inputs.get(table.name)):
+            held[table.name] = table.rows_in(inputs)
     return held
 
 

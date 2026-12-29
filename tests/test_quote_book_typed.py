@@ -496,6 +496,24 @@ def test_an_mta_of_a_policy_with_a_line_the_form_leaves_nothing_of_is_refused(
     assert (waits, refund) == (0.0, -paid)
 
 
+@pytest.mark.parametrize("what", LEFT_NOTHING)
+def test_a_line_the_form_leaves_nothing_of_taken_off_since_leaves_an_mta_dated_before_to_be_typed(
+    sold: Seller, store: Target, what: str
+) -> None:
+    """The policy it changes holds none, so it is made; but on its own day the policy did."""
+    before, gear, after = LEFT_NOTHING[what]
+    policy = sold(before, {"policy": FIVE, "gear": gear})
+    policy.changed(Mta("2027-09-01", _off(1)))
+    policy.released(after)
+
+    with _opened(store) as book:
+        at_quote(book, policy.stands, Mta("2027-06-01", _nothing))
+        charge = book.read("A-1", 3).charge
+    assert charge is not None and charge.premium.charged is None
+    held = "the policy held gear row 2 before, which the form no longer allows"
+    assert charge.premium.why == held
+
+
 def test_an_old_version_whose_lines_are_far_apart_leaves_an_mta_dated_before_it_to_be_typed(
     sold: Seller, store: Target
 ) -> None:
