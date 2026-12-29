@@ -168,6 +168,8 @@ The instances here were one rule broken in many places. An MTA's sheets show par
 
 An answer is a view as well. A price leaves out each row the pipeline gave nothing, and the fix for the checks took a row missing from the answer for one never priced, so an MTA still passed on the rows it should have failed on.
 
+So is a request that was kept. Where the record is compared with another, as an MTA is priced against its policy, both are read off the form together, where the request is made, and whatever takes the request takes both as they are. One of these fixes read the policy again where a request is *priced*: a test quote kept before a release had one side of it on the new form and one on the old, and was charged for the difference, while the canvas, which makes the request and never prices it that way, went without the refusal that had moved there too.
+
 **Rule.** One function says what the record holds. Whatever writes, changes, prices, trims, checks or looks something up goes by it, and is given that, not the screen, so it has nothing to choose between. The screen is read only for what is its own: whether anything is typed, and which line an output belongs on.
 
 **Ladder: ② for the server, ④ for the browser** — `tests/test_workbench_sheets_by_hand.py` fails code that reads an entry off its sheets outside `src/haute/_workbench_versions.py`, apart from a reasoned list. The browser is answered what was priced, which rows of it were, and the cells a change opens with, so it works out none of them; one place reads what the sheets sent, to line the outputs up (`linedUpOutputs` in `frontend/src/utils/workbenchForm.ts`), and nothing stops a second.

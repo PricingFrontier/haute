@@ -495,6 +495,30 @@ def test_an_mta_of_a_policy_with_a_line_the_form_leaves_nothing_of_is_refused(
     assert (waits, refund) == (0.0, -paid)
 
 
+def test_an_old_version_whose_lines_are_far_apart_leaves_an_mta_dated_before_it_to_be_typed(
+    sold: Seller, store: Target
+) -> None:
+    """Its keys were codes, before the index was numbered. No sheet takes them now, so the policy
+    of its day is not rebuilt; but it is no version the MTA is made of, so that is saved."""
+    form = _form([LIMIT], [ITEM], index="typed")
+    gear = [{"line": "1", "item": "Winch"}, {"line": "10003", "item": "Pump"}]
+    policy = sold(form, {"policy": FIVE, "gear": gear})
+    policy.changed(Mta("2027-09-01", _off(1)))
+    policy.released(_form([LIMIT], [ITEM]))
+
+    with _opened(store) as book:
+        quote = at_quote(book, policy.stands, Mta("2027-06-01", _nothing))
+        charge = book.read("A-1", 3).charge
+        assert charge is not None and charge.premium.charged is None
+        assert charge.premium.why is not None
+        assert charge.premium.why.startswith("gear.line would create 10,001 empty rows")
+
+        sheets = _values(book, quote)
+        sheets["transaction_details"][0] |= {"premium_override": "0", "override_reason": "None due"}
+        assert action(book, made_in.saved(book, quote, sheets)).stage == "actioned"
+    assert policy.charged[-1] == 0.0
+
+
 def test_what_an_index_held_copied_into_a_field_leaves_every_line_something(
     sold: Seller, store: Target
 ) -> None:
@@ -581,6 +605,57 @@ def test_a_line_priced_by_its_number_is_charged_the_same_whichever_mta_is_made_f
 
     in_date_order, backdated = came_to
     assert backdated == in_date_order
+
+
+def _pump_off(sheets: Sheets) -> None:
+    sheets["gear"] = [row for row in sheets["gear"] if row.get("item") != "Pump"]
+
+
+#: A line put in from March where the pump is, which another MTA takes off from September.
+CRANE_IN = Mta("2027-03-01", lambda sheets: sheets["gear"].insert(1, {"item": "Crane"}))
+PUMP_OFF = Mta("2027-09-01", _pump_off)
+WHERE_NOT_KNOWN = "the order of the rows of gear is not known"
+
+
+def test_a_line_put_in_where_a_later_mta_took_one_off_is_charged_wherever_it_is(
+    sold: Seller, store: Target
+) -> None:
+    """Made after it, nothing says whether the crane was above the pump: priced either way, the
+    policy costs the same."""
+    gear = [{"item": item, "worth": worth} for item, worth in WORTHS.items()]
+    policy = sold(_form([LIMIT], [ITEM, WORTH]), {"policy": FIVE, "gear": gear})
+    with _opened(store) as book:
+        other = bound(book, "A-2")
+
+    policy.changed(CRANE_IN, PUMP_OFF)
+    in_date_order = policy.held(3), policy.premiums, round(sum(charges(store)), 2)
+    policy.stands = other
+    policy.changed(PUMP_OFF, CRANE_IN)
+    backdated = policy.held(3, "A-2"), policy.premiums, round(sum(charges(store, "A-2")), 2)
+
+    assert backdated == in_date_order
+
+
+def test_a_line_put_in_where_a_later_mta_took_one_off_is_typed_where_its_number_is_priced(
+    sold: Seller, priced_by_line: None, store: Target
+) -> None:
+    """Above the pump the policy cost one premium from March, and below it another."""
+    gear = [{"item": item, "worth": worth} for item, worth in WORTHS.items()]
+    policy = sold(_form([LIMIT], [ITEM, WORTH]), {"policy": FIVE, "gear": gear})
+    policy.changed(PUMP_OFF)
+
+    with _opened(store) as book:
+        quote = at_quote(book, policy.stands, CRANE_IN)
+        charge = book.read("A-1", 3).charge
+        assert charge is not None
+        assert (charge.premium.charged, charge.premium.why) == (None, WHERE_NOT_KNOWN)
+        with pytest.raises(QuoteNotReadyError):
+            action(book, quote)
+
+        sheets = _values(book, quote)
+        sheets["transaction_details"][0] |= {"premium_override": "9", "override_reason": "Agreed"}
+        assert action(book, made_in.saved(book, quote, sheets)).stage == "actioned"
+    assert policy.charged[-1] == 9.0
 
 
 #: Two MTAs, what each types showing or making more only together: the form, and what each types.

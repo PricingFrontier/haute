@@ -292,8 +292,9 @@ class WorkbenchTablesResponse(BaseModel):
     """The workbench's tables, as the pipeline holds them, as its form defines them now.
 
     ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while building,
-    as the pipeline is sent it: ``{}`` for none; ``response_tables`` are the tables a priced
-    quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
+    as the pipeline is sent it: ``{}`` for none, and why alone, under ``haute_refused``, for one
+    that cannot be priced; ``response_tables`` are the tables a priced quote fills in, in the same
+    shape, which a Workbench Output fills: ``[]`` for none.
     """
 
     tables: list[WorkbenchTable]

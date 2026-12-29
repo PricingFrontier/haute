@@ -44,9 +44,14 @@ from tests.test_workbench_routes import LEDGER, capture, form, git, init_repo
 FOLDER = Path("tests") / "quotes"
 
 
-def _sheets(project: Path, tables: list[dict[str, Any]] = FORM_TABLES, sample: Any = None) -> None:
+def _sheets(
+    project: Path,
+    tables: list[dict[str, Any]] = FORM_TABLES,
+    sample: Any = None,
+    previous: Any = None,
+) -> None:
     """The project's form folder holding *tables* and *sample* (the priced sample unless
-    given)."""
+    given), with the version it changes, *previous*, when it is an MTA."""
     import shutil
 
     spec = FormSpec.model_validate(
@@ -55,6 +60,7 @@ def _sheets(project: Path, tables: list[dict[str, Any]] = FORM_TABLES, sample: A
             "name": "motor",
             "schema": {"tables": tables},
             "sample": FORM_SAMPLE if sample is None else sample,
+            "previous": previous,
         }
     )
     folder = project / "workbench"
@@ -130,24 +136,45 @@ def _run(http: TestClient, name: str = "Fleet") -> Any:
 # ── Saving ────────────────────────────────────────────────────────────────
 
 
-def test_a_sample_that_makes_no_request_is_not_kept_and_says_why(
-    project: Path, monkeypatch: pytest.MonkeyPatch
+YEAR = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
+MTA = {"transaction_type": "mta", "effective_date": "2026-07-01", "rates_basis": "Inception"}
+
+
+def _gear(index: str) -> dict[str, Any]:
+    line = {"name": "line", "type": "str", "index": index}
+    return {"name": "gear", "rows": "many", "inputs": [line, {"name": "worth", "type": "float"}]}
+
+
+def _mta_of_gear(project: Path, index: str, *held: dict[str, Any]) -> None:
+    """The project's form with gear's lines *index*, its sample an MTA with nothing typed on it of a
+    policy that holds the lines *held*."""
+    policy = {"policy": {"state": "NY", "limit": 1000}, "gear": [*held]}
+    cells = {name: "" if value is None else str(value) for name, value in policy["policy"].items()}
+    gear = [{name: str(value) for name, value in line.items()} for line in held]
+    _sheets(
+        project,
+        [*FORM_TABLES, _gear(index)],
+        {"policy": [cells], "gear": gear, "quote_details": [YEAR], "transaction_details": [MTA]},
+        previous={
+            "inputs": {**policy, "quote_details": YEAR},
+            "charges": [
+                {"option": 1, "from": "2026-01-01", "premium_charged": 400.0, "fee_charged": 0.0}
+            ],
+        },
+    )
+
+
+def test_a_change_that_cannot_be_made_of_its_version_is_not_kept_and_says_why(
+    project: Path,
 ) -> None:
-    """As one changing a version with a row the form no longer allows is
-    (tests/test_workbench_previous.py)."""
+    _mta_of_gear(project, "numbered", {"line": "Leeds"})
 
-    from haute._workbench_tables import WorkbenchTablesError
-    from haute.routes import workbench as routes
-
-    def refused(form: FormSpec) -> dict[str, Any]:
-        raise WorkbenchTablesError("the version it changes holds covers row 1 (Fire)")
-
-    monkeypatch.setattr(routes, "effective_request", refused)
     saved = _save(client())
 
     assert saved.status_code == 422
     assert saved.json()["detail"] == (
-        "The quote cannot be kept: the version it changes holds covers row 1 (Fire)."
+        "The quote cannot be kept: the version it changes holds gear row 1, which the form no "
+        "longer allows, so the change would take that off the policy."
     )
     assert not _file(project).exists()
 
@@ -462,6 +489,31 @@ def test_what_a_quote_charges_is_kept_and_one_that_moved_or_is_gone_is_named(
     (project / FOLDER / "Fleet.json").write_text(json.dumps([row]), encoding="utf-8")
     alone = _run(http).json()
     assert (alone["moves"], alone["removed"]) == ([], ["transaction_details.levy_charged"])
+
+
+def test_a_kept_mta_is_replayed_as_it_was_kept_whatever_a_release_since_numbers(
+    project: Path,
+) -> None:
+    """Both sides of it hold the policy's line under the name it had then, so nothing typed on it
+    still charges nothing on a pipeline that prices a line by its number."""
+    down = "pl.col('line').cast(pl.Int64, strict=False).fill_null(40)"
+    code = (
+        f"df = gear_input.select(full_term_premium=({down} * pl.col('worth')).sum(), "
+        "fee=pl.lit(0.0))"
+    )
+    graph = with_amounts(_priced(), "workbench_input", "gear_input", code=code)
+    _write(graph, project, "main")
+    _mta_of_gear(project, "typed", {"line": "Leeds", "worth": 10.0})
+    http = client()
+    kept = _save(http)
+    assert kept.status_code == 200, kept.text
+    [row] = _rows(project)
+    assert row["expected"]["transaction_details"][0]["full_term_premium"] == 400.0
+    assert row["expected"]["haute_charge"]["total_charged"] == 0.0
+
+    _mta_of_gear(project, "numbered", {"line": "Leeds", "worth": 10.0})
+
+    assert (_run(http).json()["outcome"], _rows(project)) == ("unchanged", [row])
 
 
 def test_a_change_dated_a_day_it_cannot_take_effect_on_fails_saying_so(project: Path) -> None:

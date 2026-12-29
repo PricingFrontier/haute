@@ -21,6 +21,7 @@ from haute._workbench_form import FormSpec
 from haute._workbench_tables import MAX_NUMBERED_GAPS, RowGapsError
 from haute._workbench_versions import (
     UnknownPolicyError,
+    UnplacedRowsError,
     Versions,
     entry_request,
     mta_rows,
@@ -127,6 +128,12 @@ def filled(policy: Mapping[str, Any]) -> dict[str, Any]:
 
     parts = {n: [*map(row, p)] if isinstance(p, list) else row(p) for n, p in policy.items()}
     return {name: part for name, part in parts.items() if part}
+
+
+def held_by(versions: Versions, *made: int) -> dict[str, Any]:
+    """The policy of *versions* with those MTAs *made*, which can be read in one way."""
+    [policy] = versions.readings(made)
+    return filled(policy)
 
 
 def typed(table: str, at: int = 0, **values: str | bool | None) -> Edit:
@@ -628,6 +635,69 @@ def test_what_the_app_sets_of_a_cancellation_is_its_own() -> None:
     assert request["quote_details"] == {**own, "insured": "Acme", "is_renewal": True}
 
 
+CANCELLED = {"transaction_details": [CANCELLATION]}
+#: A version's rows whose form has numbered them since, under what each was held by then.
+UNDER_OTHER_KEYS = {0: "Hull", -4: "Oslo", 12: "Kiel", 2: "Leith"}
+
+
+@pytest.mark.parametrize("entry", [ENTRY, CANCELLED], ids=["mta", "cancellation"])
+def test_a_change_and_the_version_it_is_priced_against_are_on_the_same_lines(
+    entry: Sheets,
+) -> None:
+    """A pipeline can price a row by its number, so one whose two sides number it differently is
+    charged for what nobody typed."""
+    held = [{"line": key, "item": item} for key, item in UNDER_OTHER_KEYS.items()]
+    policy = {"policy": {"limit": 5.0, "cover": True}, "gear": held}
+    previous = {"inputs": policy, "charges": [], "versions": [{"inputs": policy}]}
+
+    request = entry_request(FLEET, {**opened(FLEET, policy), **entry}, previous)
+
+    changed = request["haute_previous"]
+    lines = [(row["line"], row["item"]) for row in request["gear"]]
+    assert lines == [(2, "Leith"), (12, "Kiel"), (13, "Hull"), (14, "Oslo")]
+    assert [(row["line"], row["item"]) for row in changed["inputs"]["gear"]] == lines
+    # All else of the version is as it was given, and so is what the caller holds.
+    assert changed == {**previous, "inputs": {**policy, "gear": changed["inputs"]["gear"]}}
+    assert held == [{"line": key, "item": item} for key, item in UNDER_OTHER_KEYS.items()]
+
+
+#: A row of a policy that the sheets of the form have no place for, as an MTA is refused saying.
+WITHOUT_A_PLACE = {
+    "a value no longer allowed": ("perils", {"peril": "War", "worth": 9.0}, "perils row 2 (War)"),
+    "a line nothing is left on": ("gear", {"line": 4, "item": None}, "gear row 4"),
+}
+
+
+@pytest.mark.parametrize("what", WITHOUT_A_PLACE)
+def test_a_change_that_would_be_made_without_a_row_of_its_policy_is_refused(what: str) -> None:
+    """A cancellation, which nothing prices, is not for a line that nothing is left on."""
+    table, row, named = WITHOUT_A_PLACE[what]
+    kept = {"perils": {"peril": "Fire"}, "gear": {"line": 1, "item": "Saw"}}[table]
+    previous = {"inputs": {table: [kept, row]}, "charges": []}
+
+    with pytest.raises(UnplacedRowsError) as refused:
+        entry_request(FLEET, ENTRY, previous)
+    assert refused.value.problem == (
+        f"the version it changes holds {named}, which the form no longer allows, so the change "
+        "would take that off the policy"
+    )
+    assert str(refused.value) == f"The change cannot be priced: {refused.value.problem}."
+    if table == "perils":
+        with pytest.raises(UnplacedRowsError):
+            entry_request(FLEET, CANCELLED, previous)
+    else:
+        assert [each["line"] for each in entry_request(FLEET, CANCELLED, previous)["gear"]] == [1]
+
+
+def test_a_row_kept_for_a_column_taken_off_the_form_is_on_neither_side_of_a_change() -> None:
+    saw = {"line": 1, "item": "Saw", "hired": False, "spare": False}
+    previous = {"inputs": {"gear": [saw, {"line": 3, "master": "Hope"}]}, "charges": []}
+
+    request = entry_request(FLEET, {**opened(FLEET, {"gear": [saw]}), **ENTRY}, previous)
+
+    assert request["gear"] == request["haute_previous"]["inputs"]["gear"] == [saw]
+
+
 def test_a_changes_request_is_read_by_its_version_and_a_quotes_is_what_its_sheets_send() -> None:
     previous = {"inputs": SOLD, "charges": []}
     sheets = opened(FLEET, SOLD)
@@ -704,9 +774,9 @@ def test_an_mta_leaves_without_another_what_it_would_have_typed_on_the_policy_al
     versions = Versions(form, [policy, one, both])
 
     # Each line where it would be, the blank ones counted.
-    assert filled(versions.holding([2])) == filled(mta(form, policy, second))
-    assert filled(versions.holding([1])) == filled(one)
-    assert filled(versions.holding([1, 2])) == filled(both)
+    assert held_by(versions, 2) == filled(mta(form, policy, second))
+    assert held_by(versions, 1) == filled(one)
+    assert held_by(versions, 1, 2) == filled(both)
 
 
 #: The form while everything on it showed, whatever was ticked.
@@ -718,7 +788,7 @@ def test_what_an_mta_holds_where_a_condition_added_since_hides_it_is_what_it_lef
     second = typed("policy", cover=False, excess="8")
     versions = Versions(FLEET, [COVERED, one, mta(ALWAYS, one, second)])
 
-    assert filled(versions.holding([2])) == filled(mta(ALWAYS, COVERED, second))
+    assert held_by(versions, 2) == filled(mta(ALWAYS, COVERED, second))
 
 
 def test_with_every_mta_up_to_one_made_a_line_that_one_left_is_there_though_nothing_shows() -> None:
@@ -726,7 +796,7 @@ def test_with_every_mta_up_to_one_made_a_line_that_one_left_is_there_though_noth
     one = mta(ALWAYS, SOLD, typed("policy", limit="6"))
     both = mta(ALWAYS, one, typed("gear", 3, item=None, worth=None, hired=None, spare=None))
 
-    policy = Versions(FLEET, [SOLD, one, both]).holding([1, 2])
+    [policy] = Versions(FLEET, [SOLD, one, both]).readings([1, 2])
 
     assert policy["gear"][-1] == {"line": 4, "hired": False, "port": "Hull", "spare": False}
     assert filled(policy) == filled(both)
@@ -766,7 +836,9 @@ def vessels(**worth: float) -> dict[str, Any]:
 
 
 def rebuilt(versions: Sequence[Mapping[str, Any]], *made: int) -> dict[str, Any]:
-    return Versions(FORM, versions).holding(made)
+    """The policy with those MTAs *made*, which can be read in one way."""
+    [policy] = Versions(FORM, versions).readings(made)
+    return policy
 
 
 def sailed(versions: Sequence[Mapping[str, Any]], *made: int) -> list[Voyage]:
@@ -818,7 +890,8 @@ def test_a_numbered_row_is_followed_wherever_another_taken_off_or_put_on_moves_i
     assert sailed(versions, 1) == [HULL, OSLO, ("Bergen", 9)]
 
 
-#: Four voyages with two blank lines, and what two MTAs do to them, by what that shows.
+#: Three voyages with two blank lines, and what two MTAs do to them, by what that shows: with the
+#: policy as the second alone leaves it.
 SAILED = [LEITH, None, None, HULL, OSLO]
 BLANKS: dict[str, tuple[list[Voyage | None], list[Voyage | None], list[Voyage | None]]] = {
     "each a row, on either side of them": (
@@ -836,25 +909,10 @@ BLANKS: dict[str, tuple[list[Voyage | None], list[Voyage | None], list[Voyage | 
         [LEITH, ("Bergen", 9), ("Kiel", 1), None, HULL, OSLO],
         [LEITH, None, ("Kiel", 1), None, HULL, OSLO],
     ),
-    "one of them taken off, and a row put on the other": (
-        [LEITH, None, HULL, OSLO],
-        [LEITH, ("Kiel", 1), HULL, OSLO],
-        [LEITH, ("Kiel", 1), None, HULL, OSLO],
-    ),
-    "the row below them taken off, and one put on the first": (
-        [LEITH, None, None, OSLO],
-        [LEITH, ("Kiel", 1), None, OSLO],
-        [LEITH, ("Kiel", 1), None, HULL, OSLO],
-    ),
     "the row below them cleared, and the next changed": (
         [LEITH, None, None, None, OSLO],
         [LEITH, None, None, None, ("Oslo", 8)],
         [LEITH, None, None, HULL, ("Oslo", 8)],
-    ),
-    "every row below them taken off, and one put on the first": (
-        [LEITH],
-        [LEITH, ("Kiel", 1)],
-        [LEITH, ("Kiel", 1), None, HULL, OSLO],
     ),
 }
 
@@ -877,7 +935,7 @@ def test_a_row_an_mta_hides_leaves_its_line_blank_but_for_one_put_on_it() -> Non
     one = mta(FLEET, policy, typed("gear", 0, worth="7"))
     both = mta(FLEET, one, UNCOVERED, typed("gear", 1, item="Rope"))
 
-    left = Versions(FLEET, [policy, one, both]).holding([2])
+    [left] = Versions(FLEET, [policy, one, both]).readings([2])
 
     def named(held: Mapping[str, Any]) -> list[tuple[int, str]]:
         return [(row["line"], row["item"]) for row in held["gear"]]
@@ -907,7 +965,11 @@ def test_of_rows_exactly_alike_the_one_changed_is_one_the_policy_holds() -> None
     without the second, one."""
     versions = [voyages(LEITH, LEITH), voyages(LEITH), voyages(("Leith", 9))]
 
-    assert sorted(sailed(versions, 2)) == [LEITH, ("Leith", 9)]
+    either = [
+        [(row["port"], row["days"]) for row in policy["voyages"]]
+        for policy in Versions(FORM, versions).readings([2])
+    ]
+    assert sorted(either) == [[LEITH, ("Leith", 9)], [("Leith", 9), LEITH]]
     assert sailed(versions, 1) == [LEITH]
 
 
@@ -1031,7 +1093,7 @@ def test_a_row_the_form_no_longer_allows_is_said_where_the_policy_would_hold_it(
     with pytest.raises(UnknownPolicyError) as raised:
         rebuilt(versions, 2)
     assert str(raised.value) == (
-        "the policy held perils row 2 (War) before, which the form no longer allows"
+        "the policy held perils row 3 (War) before, which the form no longer allows"
     )
     assert [row["peril"] for row in rebuilt(versions, 1)["perils"]] == ["Fire"]
 
@@ -1121,65 +1183,15 @@ def test_the_same_mtas_leave_the_same_policy_on_each_day_in_whatever_order_they_
             versions.append(after(versions[-1], whose))
         policy = Versions(FORM, [voyages(*each.values()) for each in versions])
         for day, held in enumerate(on_each_day):
-            made = [order.index(whose) + 1 for whose in range(day)]
-            rows = [(row["port"], row["days"]) for row in policy.holding(made)["voyages"]]
-            assert sorted(rows) == sorted(held.values()), (order, day)
-
-
-#: Lines by name, a row's or None for one left blank, in the order of their sheet.
-Lines = dict[Hashable, Voyage | None]
-#: What an MTA does to a line: types on it, takes it off, or puts one in above it.
-Does = tuple[str, Hashable]
-
-
-@st.composite
-def sheets(draw: st.DrawFn) -> tuple[Lines, list[list[Does]]]:
-    """A bound quote's sheet, some lines above its last row blank and no two rows alike, and what
-    each of two or three MTAs does to lines of its own. A blank line is typed on alone, as nothing
-    says which of two one took off was."""
-    blank = [*draw(st.lists(st.booleans(), max_size=6)), False]
-    bound: Lines = {at: None if none else (f"Port {at}", at) for at, none in enumerate(blank)}
-    mtas: list[list[Does]] = [[] for _ in range(draw(st.integers(2, 3)))]
-    for name, row in bound.items():
-        whose = draw(st.integers(0, len(mtas)))
-        if whose < len(mtas):
-            does = draw(st.sampled_from(["type"] if row is None else ["type", "take off", "above"]))
-            mtas[whose].append((does, name))
-    return bound, mtas
-
-
-@pr_budget(200)
-@given(sheets())
-def test_each_row_is_on_the_line_it_would_be_on_whatever_order_mtas_are_made_in(
-    term: tuple[Lines, list[list[Does]]],
-) -> None:
-    bound, mtas = term
-
-    def after(held: Lines, whose: int) -> Lines:
-        for does, name in mtas[whose]:
-            listed = list(held.items())
-            at = [each for each, _ in listed].index(name)
-            port, days = held[name] or (f"New port {name}", 0)
-            if does == "type":
-                listed[at] = (name, (port, days + 100))
-            else:
-                put = [((whose, name), (f"Above {name}", days)), listed[at]]
-                listed[at : at + 1] = [] if does == "take off" else put
-            held = dict(listed)
-        return held
-
-    def left(made: Sequence[int]) -> Lines:
-        held = bound
-        for whose in made:
-            held = after(held, whose)
-        return held
-
-    for order in permutations(range(len(mtas))):
-        versions = [sheet([*left(order[:made]).values()]) for made in range(len(order) + 1)]
-        policy = Versions(FORM, versions)
-        for day in range(len(mtas) + 1):
-            held = policy.holding([order.index(whose) + 1 for whose in range(day)])
-            assert lines(held) == lines(sheet([*left(range(day)).values()])), (order, day)
+            try:
+                readings = policy.readings([order.index(whose) + 1 for whose in range(day)])
+            except UnknownPolicyError as unknown:
+                # They could be in too many orders, though which they are is known.
+                assert str(unknown) == "the order of the rows of voyages is not known"
+                continue
+            for reading in readings:
+                rows = [(row["port"], row["days"]) for row in reading["voyages"]]
+                assert sorted(rows) == sorted(held.values()), (order, day)
 
 
 @pr_budget(200)

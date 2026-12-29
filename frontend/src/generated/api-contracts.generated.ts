@@ -3373,7 +3373,8 @@ export interface WorkbenchInputConfig {
     [k: string]: string;
   };
   /**
-   * The form's sample quote, given to the node where it runs; never stored in its config file.
+   * The form's sample quote, or why it cannot be priced, given to the node where it runs; never
+   * stored in its config file.
    */
   sample?: {
     [k: string]: unknown;
@@ -5821,8 +5822,9 @@ export interface WorkbenchStatusResponse {
  * The workbench's tables, as the pipeline holds them, as its form defines them now.
  *
  * ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while building,
- * as the pipeline is sent it: ``{}`` for none; ``response_tables`` are the tables a priced
- * quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
+ * as the pipeline is sent it: ``{}`` for none, and why alone, under ``haute_refused``, for one
+ * that cannot be priced; ``response_tables`` are the tables a priced quote fills in, in the same
+ * shape, which a Workbench Output fills: ``[]`` for none.
  */
 export interface WorkbenchTablesResponse {
   response_tables: WorkbenchTable[];

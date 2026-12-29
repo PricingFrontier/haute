@@ -21,7 +21,7 @@ import { readTypedNumber, readTypedWhole } from "./typedNumbers"
 /** The workbench's tables and sample quote from one fetch, numbered so that only the newest counts. */
 export interface WorkbenchTables {
   tables: readonly WorkbenchTable[]
-  /** One quote as a request holds it: `{}` for none. */
+  /** One quote as a request holds it, or why it cannot be priced: `{}` for none. */
   sample: Readonly<Record<string, unknown>>
   /** The tables a priced quote fills in, which a Workbench Output fills: `[]` for none. */
   responseTables: readonly WorkbenchTable[]

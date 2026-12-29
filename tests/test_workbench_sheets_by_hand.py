@@ -21,8 +21,10 @@ from tests._source_files import REPO_ROOT, source_files
 
 pytestmark = pytest.mark.meta
 
-#: What reads a request off a quote's sheets.
-_READERS = frozenset({"quote_request", "quote_request_rows", "sample_quote"})
+#: What reads a request off a quote's sheets; and what reads an MTA's off them and its policy, which
+#: it takes as it comes: the one the MTA is priced against, each row on its line of the sheet and
+#: none without a place there.
+_READERS = frozenset({"quote_request", "quote_request_rows", "sample_quote", "mta_rows"})
 _DEFINED_IN = "src/haute/_workbench_tables.py"
 _THE_RULE = "src/haute/_workbench_versions.py"
 
@@ -37,7 +39,8 @@ _READ_FROM_THE_SHEETS: dict[str, str] = {
     "src/haute/_quote_store/_book.py::QuoteBook._request": _ITS_DETAILS,
     "src/haute/_quote_store/_book.py::QuoteBook.previous": _ITS_DETAILS,
     "src/haute/_quote_store/_rows.py::input_rows": (
-        "the rows of a quote, those of an MTA given its policy being the rule's (mta_rows)"
+        "the rows of a quote; and of an MTA, those of the policy its request holds, or of the one "
+        "it is made of, which QuoteBook._refuse_unplaced has looked at"
     ),
     "src/haute/_quote_store/_rows.py::sheet_places": "an amendment's, which is of quotes alone",
     "src/haute/_workbench_app.py::create_app.typed_request": (
@@ -85,7 +88,8 @@ def _repository_reads() -> set[str]:
 def test_only_the_rule_reads_an_entry_off_its_sheets() -> None:
     unexplained = sorted(_repository_reads() - set(_READ_FROM_THE_SHEETS))
     assert not unexplained, (
-        "An MTA holds more than its sheets send: what an entry holds is "
+        "An MTA holds more than its sheets send, and is priced against its policy: what an entry "
+        "holds is "
         "haute._workbench_versions.entry_request's, or sample_request's in Preview. A place that "
         "reads the sheets for what is theirs goes on _READ_FROM_THE_SHEETS with its reason: "
         f"{unexplained}"

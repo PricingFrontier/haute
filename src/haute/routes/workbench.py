@@ -82,6 +82,7 @@ from haute._workbench_test_quotes import (
     test_quote_file,
     too_large,
 )
+from haute._workbench_versions import UnplacedRowsError
 from haute.errors import (
     ConflictError,
     HauteError,
@@ -766,8 +767,8 @@ async def save_test_quote(body: WorkbenchTestQuoteSaveRequest) -> WorkbenchTestQ
             )
         try:
             request = effective_request(release.form)
-        except WorkbenchTablesError as exc:
-            raise _RefusedError(422, f"The quote cannot be kept: {exc}.") from None
+        except UnplacedRowsError as exc:
+            raise _RefusedError(422, f"The quote cannot be kept: {exc.problem}.") from None
         if not request:
             raise _RefusedError(422, "Type the quote first.")
         large = too_large(request)

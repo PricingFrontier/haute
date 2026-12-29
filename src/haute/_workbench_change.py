@@ -59,7 +59,7 @@ from haute._workbench_charge import (
     summed,
 )
 from haute._workbench_checks import in_period, period_text
-from haute._workbench_differences import ChangedInput, changed_inputs, on_its_lines
+from haute._workbench_differences import ChangedInput, changed_inputs
 from haute._workbench_form import (
     CHANGE_NAMES,
     PREVIOUS_KEY,
@@ -79,7 +79,7 @@ from haute._workbench_form import (
     typed_on,
 )
 from haute._workbench_input import WorkbenchInputError, rating_date_problem, read_values
-from haute._workbench_tables import holds_output, input_tables, unplaced_problem
+from haute._workbench_tables import holds_output, input_tables
 from haute._workbench_transaction import (
     CHARGE_NAMES,
     EFFECTIVE_RATES,
@@ -95,7 +95,7 @@ from haute._workbench_transaction import (
     TransactionType,
     unread_on,
 )
-from haute._workbench_versions import UnknownPolicyError, Versions
+from haute._workbench_versions import UnknownPolicyError, Versions, unordered
 
 #: Prices one request, as a deployed one is priced, and answers its typed document.
 Price = Callable[[Mapping[str, Any]], Mapping[str, Any]]
@@ -197,7 +197,7 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     details: Mapping[str, Any] = entry_details(request)
     # Anything that is none of the three is the Workbench Input's to refuse.
     kind = entry_type(details.get(TRANSACTION_TYPE)) or "quote"
-    version = _version_of(form, kind, request.get(PREVIOUS_KEY))
+    version = _version_of(kind, request.get(PREVIOUS_KEY))
     if version is not None:
         # Every change takes these from the version it changes.
         held = entry_details(version.inputs)
@@ -251,8 +251,10 @@ def entry_of(form: FormSpec, request: Mapping[str, Any]) -> Entry:
     )
 
 
-def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> ChangedVersion | None:
-    """The version an entry of *kind* changes, read from *given*, what its request holds."""
+def _version_of(kind: TransactionType, given: Any) -> ChangedVersion | None:
+    """The version an entry of *kind* changes, read from *given*, what its request holds, with its
+    inputs as they are there: whoever made the request made both sides of the change alike
+    (:func:`haute._workbench_versions.entry_request`), and so they are priced."""
     said = f"{TRANSACTION_NAME}.{TRANSACTION_TYPE}"
     if kind == "quote":
         if given is not None:
@@ -274,15 +276,11 @@ def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> ChangedVer
         )
         raise WorkbenchInputError(f"{PREVIOUS_KEY}{spot}: {first['msg']}") from None
     # As they were given: the model holds a number a browser would round as its text.
-    inputs = given["inputs"]
-    version = version.model_copy(update={"inputs": on_its_lines(form, inputs)})
+    version = version.model_copy(update={"inputs": given["inputs"]})
     for name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME):
         held = version.inputs.get(name)
         if held is not None and not isinstance(held, Mapping):
             raise WorkbenchInputError(f"{PREVIOUS_KEY}.inputs.{name} is not an object")
-    unplaced = unplaced_problem(form, inputs, kind)
-    if unplaced is not None:
-        raise WorkbenchInputError(f"The change cannot be priced: {unplaced}.")
     return version
 
 
@@ -552,11 +550,29 @@ class _Term:
             if (day, other) < (self._days[place], place) and other != leaving
         }
         try:
-            sides = [self._policy.holding(made) for made in (before, before | {place})]
+            sides = [self._policy.readings(made) for made in (before, before | {place})]
         except UnknownPolicyError as exc:
             unknown = FullTerm(failed=str(exc))
             return Change(unknown, unknown)
-        return Change(*(self._pricer.full_term(entry.over(side)) for side in sides))
+        return Change(*(self._full_term(entry, side) for side in sides))
+
+    def _full_term(self, entry: Entry, readings: Sequence[Mapping[str, Any]]) -> FullTerm:
+        """What a policy prices at as *entry* is priced, *readings* being each order its rows can
+        be in: the premium that all of them come to, and none where they come to more than one, as
+        nothing says which it is."""
+        first, *others = readings
+        premium = self._pricer.full_term(entry.over(first))
+        for policy in others:
+            if premium.failed is not None:
+                break
+            priced = self._pricer.full_term(entry.over(policy))
+            if priced.failed is None and priced != premium:
+                moved = [
+                    name for name in first if any(each[name] != first[name] for each in others)
+                ]
+                priced = FullTerm(failed=unordered(moved))
+            premium = priced
+        return premium
 
 
 def filled_on(kind: TransactionType, document: Mapping[str, Any]) -> Mapping[str, Any]:

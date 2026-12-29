@@ -123,7 +123,8 @@ class WorkbenchInputConfig(NodeConfigBase, total=False):
     tables: list[dict[str, Any]]
     """The form's input tables, given to the node where it runs; never stored in its config file."""
     sample: dict[str, Any]
-    """The form's sample quote, given to the node where it runs; never stored in its config file."""
+    """The form's sample quote, or why it cannot be priced, given to the node where it runs; never
+    stored in its config file."""
 
 
 @closed

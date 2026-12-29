@@ -1002,7 +1002,9 @@ Out of scope:
   `<table>_output`, a frame label, a column's
   name a frame column's, no name twice) and a breach answers the structured 422 of a public
   contract error; the sample is served unchecked, since a sample that does not fit fails the
-  previews that read it and never stops the tables updating.
+  previews that read it and never stops the tables updating. One that is a change its version
+  cannot have made to it (An MTA or a cancellation in Preview, below) is served as why, for
+  whatever runs the pipeline on it to be refused saying so.
 - **Params files.** `GET /api/workbench/params` with a `file` answers the header of that
   CSV in the pipeline folder's `files/params/` and, given a `column`, the column's
   distinct values: each as written, every value text, read as UTF-8 or else
@@ -2672,7 +2674,9 @@ Out of scope:
     the one opened, after asking.
   - **Run.** Run prices every test quote, or those ticked, one at a time, showing how far
     it has come and able to be stopped, each from its stored request (never rebuilt from
-    the sheets), and compares each answer with its `expected` on the outputs of the
+    the sheets, so an MTA's two sides are both as they were kept, and it is charged for
+    nothing that only the form has changed since), and compares each answer with its
+    `expected` on the outputs of the
     form as saved: a one-row table column by column, one answering more than one row
     no longer comparing; a many-row table's rows matched by
     its index's value (The form, above), a row only one side holds named as added or
@@ -4187,12 +4191,14 @@ Out of scope:
   So an MTA with nothing typed on it charges nothing, one saved as it opens is as it was, and the
   same MTAs come to one total in whatever order they are made, but where one types on what another
   types on, hides what another types on or shows, or leaves nothing of a row another types on or
-  shows a box of. Nor need they where the pipeline prices a row of a Numbered table by its number and
-  one puts on, takes off or clears a line beside one that another takes off or clears: what each
-  line holds is known, and not which of the two was above the other.
+  shows a box of. Where both put a row in the same place of a Numbered table, which is above is what
+  the MTA made second says, as it is typed with the other in view. Where one put a row in and another
+  took one off there, nothing says which was above, and the premium is the same either way or is typed
+  (Following a row).
   The policy is read by its lines too: a row stored under another key than its number on the sheet,
   as one saved before its index was numbered is, is given to the pipeline under that number, as the
-  row of the MTA is. The request the sheets themselves send, which holds the box as unticked and the
+  row of the MTA is. Both are read so as the MTA is made of its sheets, and are priced as its request
+  then holds them: a row numbered on one side alone would be charged for as a change. The request the sheets themselves send, which holds the box as unticked and the
   blank row, is what a price answers with, whose rows are the sheets' own, so each output lines up
   with its row.
   Preview's answers with what it priced beside it, which its Export writes and which a further
@@ -5106,24 +5112,46 @@ it was taken for, and more than one of them does. Two that are closer still to e
 that takes one row off and changes another is charged as any other, unless what the second became is as close
 to the first. A change to a row that is not
 on the policy yet is left out until it is. Each policy rebuilt is priced as it is.
-A Numbered table is followed as the lines of its sheet, the blank ones among them, so each row of a policy
-rebuilt has the number of the line it would be on. A line left blank stays where it is, a row put on it takes
-its place, a row taken off takes its line with it, and one an MTA hides leaves its line blank. Counted afresh
-instead, a row below a blank line would have another number on a day than in every version that holds it, and
-a pipeline that prices it by that would charge by the order the MTAs were made in.
+
+A row of a Numbered table is numbered by its line of the sheet, the blank ones among them, and a pipeline can
+price it by that, so a policy rebuilt needs its lines in their order too. Counted afresh instead, a row below a
+blank line would have another number on a day than in every version that holds it. So what each MTA did to the
+lines of its own sheet is laid on the policy's as two edits of one text are put together: between two lines that
+both sheets have, what only one of them changed is as that one left it.
+
+Where both changed what is between the same two lines, nothing says how theirs were ordered. Of three voyages,
+one MTA takes off the second and another, dated before it and made after it, puts one in there. The policy
+between their dates holds all four, and the new voyage was above the second or below it. No order is chosen: the
+policy is priced in each that its lines could have been in. Where all of those come to one premium, as they do
+unless the pipeline prices a row by its number or by the rows beside it, that is the premium. Where they do not,
+or there are more than 24, none is worked out. Three rows taken off where two are put in could be in 10 orders,
+and four where three are in 35.
+
+- **Every order, not two.** The highest and the lowest a row could be can come to one premium while a place
+  between them comes to another, so two orders that agree say nothing of the rest.
+- **Priced first, not typed at once.** Asking for the premium wherever two MTAs changed one place would need no
+  orders at all. But one MTA taking the last row off and another putting one on the end is ordinary, and few
+  pipelines price a row by its number.
+- **What no version shows is taken as not done.** A saved sheet opens without the blank lines below its last
+  row. So nothing tells of a blank line an MTA put in below its last row, or in place of another blank one or of
+  a row it took off, nor of a row it both typed and cleared. And rows that hold exactly the same stand for each
+  other.
+
 Haute never guesses a premium: where one of these matters to the policy on a date it is needed for, none is worked
 out, saying why, and the underwriter types it.
 
 | What stops it | Said |
 |---|---|
 | An MTA changed a row that could be one of several, left one with less than half of what it held, or may have both moved and changed one | "which rows of equipment an MTA changed cannot be told apart" |
+| The rows of a Numbered table could have been in more than one order, which come to different premiums or are too many to price | "the order of the rows of equipment is not known" |
 | The policy held a row the form no longer allows, or leaves nothing of | "the policy held perils row 2 (War) before, which the form no longer allows" |
-| A version's rows are further apart than a sheet takes, which only a request written by hand holds | "equipment.item_no would create 10,001 empty rows in its numbered grid (limit 10,000)" |
+| A version's rows are further apart than a sheet takes, as one saved before its index was numbered can hold them | "equipment.item_no would create 10,001 empty rows in its numbered grid (limit 10,000)" |
 | A later MTA cannot be priced again | "ABC-1/2: " and why |
 | No time is left to price a later MTA again, there being so many | "ABC-1/2: it took too long" |
 
 *Its pricings.* Beside **new**, two for its own day and four for each later MTA's, and no **old**, as it is
-not charged from the policy as it now stands. The other rates take two more: what a later MTA charges does
+not charged from the policy as it now stands; each of those is one for every order the policy's lines could be
+in. The other rates take two more: what a later MTA charges does
 not go by them. After an edit half of those are known, being the policy without the MTA. Once one of them
 cannot be priced no later MTA is priced after it, as the premium then cannot be worked out. Where that was
 one of the two for its own day, the other rates price the later MTAs themselves, so their total is never

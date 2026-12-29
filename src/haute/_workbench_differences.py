@@ -22,9 +22,8 @@ from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
 from haute._workbench_tables import (
     input_tables,
     key_text,
-    line_numbers,
-    numbered_value,
     request_columns,
+    rows_numbered,
 )
 from haute._workbench_transaction import TRANSACTION_NAME
 
@@ -146,21 +145,16 @@ def compared_tables(form: FormSpec, *, leaving: Collection[str] = frozenset()) -
 
 
 def on_its_lines(form: FormSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
-    """*inputs*, a version's, as what an MTA of it changes: each row of a numbered table under the
-    number of its line on the sheet (:func:`haute._workbench_tables.line_numbers`), whatever it was
-    held under before its index was numbered, and none that is no row (:meth:`Compared.rows_in`)."""
+    """*inputs*, a version's, as what a change of it is made from: each row of a numbered table
+    under the number of its line on the sheet (:func:`haute._workbench_tables.rows_numbered`), and
+    none that is no row (:meth:`Compared.rows_in`)."""
     indexes = {table.name: table.index for table in form.data_schema.tables}
     held = dict(inputs)
     for table in compared_tables(form):
         rows, index = inputs.get(table.name), indexes[table.name]
         if index is None or not table.numbered or not _all_rows(rows):
             continue
-        numbers = line_numbers(index, [row.get(index.name) for row in rows])
-        on_lines = [
-            {**row, index.name: numbered_value(index, number)}
-            for row, number in zip(rows, numbers, strict=True)
-        ]
-        held[table.name] = table.rows_in({table.name: on_lines})
+        held[table.name] = table.rows_in({table.name: rows_numbered(index, rows)})
     return held
 
 

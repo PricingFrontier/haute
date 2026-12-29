@@ -38,6 +38,7 @@ from haute._workbench_form import (
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
+    REFUSED_KEY,
     STORE_NAME_LENGTH,
     TRANSACTION_TYPE,
     ColumnType,
@@ -381,15 +382,20 @@ class WorkbenchTables:
     """What ``GET /api/workbench/tables`` serves, as the form defines it now."""
 
     tables: tuple[WorkbenchTable, ...]
+    #: As a request holds it, or why it cannot be priced, alone under ``REFUSED_KEY``.
     sample: dict[str, Any]
     response_tables: tuple[WorkbenchTable, ...]
 
 
 def workbench_tables(spec: FormSpec) -> WorkbenchTables:
     # Imported here: an MTA is read with the tables of this module.
-    from haute._workbench_versions import sample_request
+    from haute._workbench_versions import UnplacedRowsError, sample_request
 
-    sample = sample_request(spec)
+    try:
+        sample = sample_request(spec)
+    except UnplacedRowsError as exc:
+        # The tables are as they are: a run of the pipeline is refused, as it reads the sample.
+        sample = {REFUSED_KEY: f"The workbench's sample cannot be priced: {exc.problem}."}
     # What is typed of its charges is Haute's to read, as the version it changes is.
     sample.pop(PREVIOUS_KEY, None)
     said = {n: v for n, v in sample.pop(TRANSACTION_NAME, {}).items() if n not in CHARGE_NAMES}
@@ -616,6 +622,18 @@ def line_numbers(index: SchemaColumn, values: Sequence[Any]) -> list[int]:
     for number, place in enumerate(after, max(taken, default=0) + 1):
         numbers[place] = number
     return numbers
+
+
+def rows_numbered(index: SchemaColumn, rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """*rows*, all a quote holds in a table numbered by its *index*, each under the number of its
+    line on the sheet (:func:`line_numbers`), whatever it was held under before the index was
+    numbered, and in the order of those. The sheet itself is not laid out, so rows further apart
+    than one takes are numbered as any others."""
+    numbers = line_numbers(index, [row.get(index.name) for row in rows])
+    return [
+        {**rows[place], index.name: numbered_value(index, number)}
+        for number, place in sorted((number, place) for place, number in enumerate(numbers))
+    ]
 
 
 def numbered_places(

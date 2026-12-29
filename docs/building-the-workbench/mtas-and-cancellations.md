@@ -169,7 +169,9 @@ The choice reaches your pipeline as **rating_date** in `transaction_details`. It
 
 An MTA can take effect before one already made. Say the insured tells you in October of a change from June, and the policy has already had an MTA from September. The underwriter types the change on the policy as it now stands, and nothing already made is changed.
 
-Haute charges what brings the policy to the premium it would have if the MTAs had been made in the order of their dates. So the policy costs the same whichever was made first, and refunds the same if it is cancelled, unless the MTAs change the same thing: a box both type in, one that one of them hides and the other fills or shows, or a row that one empties and the other fills. If your pipeline prices a row of a **Numbered** table by its number, that includes neighbouring rows that one takes off and the other adds or takes off.
+Haute charges what brings the policy to the premium it would have if the MTAs had been made in the order of their dates. So the policy costs the same whichever was made first, and refunds the same if it is cancelled, unless the MTAs change the same thing: a box both type in, one that one of them hides and the other fills or shows, or a row that one empties and the other fills.
+
+Where one took a row off a **Numbered** table and the other puts one in the same place, nothing says which was above the other. Haute prices the policy each way round. If your pipeline doesn't price a row by its number or its neighbours, those agree. If they don't, the app asks the underwriter for the premium.
 
 For example, a policy for 2027 costs 10,000. An MTA from 1 September adds a tug, which takes the full-term premium to 15,000, and charges 1,671.23. The next raises the limit from 1 June, which makes the whole policy 10% dearer. The app sets out what it charges like this:
 
@@ -215,6 +217,7 @@ Its line in the app says **Could not be worked out**, with the reason, and the c
 | "ABC-1/2: " and an error from your pipeline | The MTA is [dated before](#mtas-made-out-of-order) that one, which can't be priced again | Type the premium under **Override**, with a reason |
 | "ABC-1/2: it took too long" | The MTA is dated before more MTAs than Haute had time to price again | Type the premium under **Override**, with a reason |
 | "which rows of vessels an MTA changed cannot be told apart" | The MTA is dated before another, and Haute can't tell which rows of a **Numbered** table one of them changed, so it doesn't know what the policy covered that day | Type the premium under **Override**, with a reason |
+| "the order of the rows of vessels is not known" | The MTA is dated before another. One took rows off a **Numbered** table and the other put rows in the same place. Your pipeline prices them differently by which was above which, or there are too many ways round to price | Type the premium under **Override**, with a reason |
 | "the policy held perils row 2 (War) before, which the form no longer allows" | The MTA is dated before another, and on that day the policy held a value your schema has dropped since, or a row it has nothing left to show of | Type the premium under **Override**, with a reason |
 | "The pipeline gave it no value" | The pipeline left **full_term_premium** empty for the MTA itself | Correct the details, or the pipeline, and price it again. An override doesn't stand in for it |
 

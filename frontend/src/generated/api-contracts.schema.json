@@ -33151,7 +33151,7 @@
         },
         "sample": {
           "additionalProperties": true,
-          "description": "The form's sample quote, given to the node where it runs; never stored in its config file.",
+          "description": "The form's sample quote, or why it cannot be priced, given to the node where it runs; never\nstored in its config file.",
           "title": "Sample",
           "type": "object"
         },
@@ -33917,7 +33917,7 @@
       "type": "object"
     },
     "WorkbenchTablesResponse": {
-      "description": "The workbench's tables, as the pipeline holds them, as its form defines them now.\n\n``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while building,\nas the pipeline is sent it: ``{}`` for none; ``response_tables`` are the tables a priced\nquote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.",
+      "description": "The workbench's tables, as the pipeline holds them, as its form defines them now.\n\n``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while building,\nas the pipeline is sent it: ``{}`` for none, and why alone, under ``haute_refused``, for one\nthat cannot be priced; ``response_tables`` are the tables a priced quote fills in, in the same\nshape, which a Workbench Output fills: ``[]`` for none.",
       "properties": {
         "response_tables": {
           "items": {

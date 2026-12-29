@@ -31,6 +31,7 @@ from haute._workbench_form import (
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
+    REFUSED_KEY,
     TRANSACTION_TYPE,
     TRANSACTION_TYPES,
     entry_details,
@@ -359,13 +360,16 @@ def workbench_table_frames(
     sample is read whole, every port and every column whatever *port_columns* asks for, and
     only then cut to it, so every reader finds the same misfit. The sample is priced under
     the stand-in identity (:func:`with_stand_in`). One that is an MTA or a cancellation is
-    priced for the full term on its own details, as every quote is.
+    priced for the full term on its own details, as every quote is; one that cannot be made of the
+    version it changes comes as why it cannot (``REFUSED_KEY``), and is refused saying so.
     """
     tables = workbench_input_tables(config)
     sample = config.get("sample")
     if sample is None or sample == {}:
         quote: object = null_quote(tables)
     elif isinstance(sample, dict):
+        if REFUSED_KEY in sample:
+            raise WorkbenchInputError(sample[REFUSED_KEY])
         quote = with_stand_in(tables, sample)
     else:
         quote = sample

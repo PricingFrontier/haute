@@ -40,7 +40,7 @@ from haute._workbench_tables import (
     version_as_held,
     workbench_tables,
 )
-from haute._workbench_versions import opening_cells, sample_request
+from haute._workbench_versions import UnplacedRowsError, opening_cells, sample_request
 from haute.deploy._config import DeployConfig, resolve_config
 from haute.deploy._utils import shipped_graph
 from haute.routes._error_handlers import install_failure_answers
@@ -201,19 +201,24 @@ def test_a_cancellations_test_quote_opens_holding_what_its_version_does() -> Non
 
 
 def test_a_sample_changing_a_version_with_a_row_the_form_no_longer_allows_is_not_priced() -> None:
-    """Its sheets have no place for the row, so it would be priced as if it took it off."""
+    """Its sheets have no place for the row, so it would be priced as if it took it off: nor is it
+    on the canvas, which has its tables all the same."""
     held = test_quotes.effective_request(_cancelled("Fire", "Flood", "Theft"))
     assert len(held["haute_previous"]["inputs"]["covers"]) == 3
     now = _cancelled("Flood")
+    problem = (
+        "the version it changes holds covers row 1 (Fire), covers row 3 (Theft), which the form no "
+        "longer allows, so the change would take that off the policy"
+    )
 
-    with pytest.raises(
-        WorkbenchInputError,
-        match=re.escape(
-            "the version it changes holds covers row 1 (Fire), covers row 3 (Theft), which "
-            "the form no longer allows, so the change would take that off the policy"
-        ),
-    ):
-        entry_of(now, test_quotes.effective_request(now))
+    with pytest.raises(UnplacedRowsError, match=re.escape(problem)):
+        test_quotes.effective_request(now)
+
+    tables = workbench_tables(now)
+    assert [table.name for table in tables.tables] == [table.name for table in input_tables(now)]
+    with pytest.raises(WorkbenchInputError) as refused:
+        workbench_table_frames(given_config(NodeType.WORKBENCH_INPUT, {}, tables))
+    assert str(refused.value) == f"The workbench's sample cannot be priced: {problem}."
 
 
 @pytest.mark.parametrize("number", [2**53, -(2**53), 2**63 - 1, -(2**63) + 1])

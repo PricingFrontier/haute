@@ -57,6 +57,7 @@ from haute._workbench_tables import (
     priced_tables,
     quote_request_rows,
     request_columns,
+    rows_numbered,
     sheet_cell,
     starting_value,
     typed_index_problems,
@@ -622,18 +623,13 @@ def sheet_rows(table: SchemaTable, held: Rows) -> tuple[list[dict[str, Any] | No
 
 def sheet_numbered(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Rows]:
     """A quote's stored *rows*, by table name, with each of a numbered table under its number on the
-    sheet (:func:`sheet_rows`): one saved before its index was numbered is stored under another
-    key, which nothing on the sheets is known by."""
+    sheet (:func:`haute._workbench_tables.rows_numbered`): one saved before its index was numbered
+    is stored under another key, which nothing on the sheets is known by."""
     numbered = dict(rows)
     for table in form.data_schema.tables:
         index = table.index
         if table.has_inputs and index is not None and index.index == "numbered":
-            placed, _ = sheet_rows(table, rows.get(table.name, []))
-            numbered[table.name] = [
-                {**row, index.name: numbered_value(index, number)}
-                for number, row in enumerate(placed, 1)
-                if row is not None
-            ]
+            numbered[table.name] = rows_numbered(index, rows.get(table.name, []))
     return numbered
 
 

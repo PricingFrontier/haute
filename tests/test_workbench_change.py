@@ -289,18 +289,30 @@ class TestWhatIsAsked:
         assert old["voyages"] == previous["inputs"]["voyages"]
         assert "perils" not in old
 
-    def test_a_version_held_under_other_keys_is_priced_by_the_lines_of_its_sheet(self) -> None:
-        """As the MTA's own rows are: one in Preview, or that another app holds, whose index is
-        numbered since."""
-        previous = version(FERRY)
-        ports = {0: "Hull", -4: "Oslo", 2: "Leith"}
-        previous["inputs"]["voyages"] = [{"voyage": key, "port": p} for key, p in ports.items()]
+    def test_both_sides_of_a_change_are_priced_as_its_request_holds_them(self) -> None:
+        """One made before a release changed the form, as a test quote is kept: with rows under
+        other keys than their lines, one of a value no longer allowed, and one with nothing on it
+        that the form has now. Nothing was typed on it, so it charges nothing still."""
+        voyages = [{"voyage": key, "port": port} for key, port in ((-4, "Hull"), (2, "Oslo"))]
+        held = {"voyages": [*voyages, {"voyage": 0}], "perils": [{"peril": "War", "excess": 1.0}]}
+        previous = version(FERRY, TUG)
+        previous["inputs"].update(held)
+        priced: list[Mapping[str, Any]] = []
 
-        held = entry_of(FORM, mta(FERRY, previous=previous)).version
+        def by_number(request: Mapping[str, Any]) -> dict[str, Any]:
+            priced.append({name: request[name] for name in held})
+            answered = rated(request)
+            numbers = sum(voyage["voyage"] for voyage in request["voyages"])
+            answered["transaction_details"]["full_term_premium"] += 100 * numbers
+            return answered
 
-        assert held is not None
-        lines = {row["voyage"]: row["port"] for row in held.inputs["voyages"]}
-        assert lines == {2: "Leith", 3: "Hull", 4: "Oslo"}
+        answer = worked(
+            mta(FERRY, TUG, previous=previous, **held), by_number, compared=False
+        ).answer
+
+        assert shown(answer.premium) == (11800, 11800, 0, 0)
+        # One request, so it is priced once.
+        assert priced == [held]
 
     def test_a_column_the_project_adds_to_an_entry_is_that_entrys_and_charges_nothing_by_itself(
         self,
@@ -767,6 +779,41 @@ class TestAnMtaDatedBeforeAnother:
         assert (answer.premium.charged, answer.premium.why) == (None, why)
         assert answer.total is None
 
+    def test_a_row_put_on_where_the_later_one_took_one_off_is_priced_above_it_and_below(
+        self,
+    ) -> None:
+        """Nothing says which it was, so its premium is known only where both come to one."""
+
+        def voyages(*rows: tuple[str, int]) -> list[dict[str, Any]]:
+            return [{"voyage": n, "port": p, "days": d} for n, (p, d) in enumerate(rows, 1)]
+
+        request = before_another()
+        bound, second = (each["inputs"] for each in request["haute_previous"]["versions"])
+        bound["voyages"] = voyages(("Leith", 3), ("Hull", 5), ("Kiel", 7))
+        second["voyages"] = voyages(("Leith", 3), ("Kiel", 7))
+        request["voyages"] = voyages(("Leith", 3), ("Oslo", 4), ("Kiel", 7))
+        orders: list[list[str]] = []
+
+        def priced(request: Mapping[str, Any]) -> dict[str, Any]:
+            orders.append([voyage["port"] for voyage in request["voyages"]])
+            return dearer(request)
+
+        def by_number(request: Mapping[str, Any]) -> dict[str, Any]:
+            answered = dearer(request)
+            days = sum(voyage["voyage"] * voyage["days"] for voyage in request["voyages"])
+            answered["transaction_details"]["full_term_premium"] += days
+            return answered
+
+        answer = worked(request, priced, compared=False).answer
+        assert (answer.premium.why, answer.total is None) == (None, False)
+        # Each at the rates of either MTA: from the day of the first it is the policy both change.
+        above, below = ["Leith", "Oslo", "Hull", "Kiel"], ["Leith", "Hull", "Oslo", "Kiel"]
+        assert (orders.count(above), orders.count(below)) == (2, 2)
+
+        answer = worked(request, by_number, compared=False).answer
+        why = "the order of the rows of voyages is not known"
+        assert (answer.premium.charged, answer.premium.why) == (None, why)
+
     def test_rows_further_apart_than_a_sheet_takes_leave_the_premium_typed(self) -> None:
         request = before_another()
         for held in request["haute_previous"]["versions"]:
@@ -1205,27 +1252,6 @@ class TestWhatIsRefused:
     ) -> None:
         with pytest.raises(WorkbenchInputError, match=refusal):
             entry_of(FORM, {**mta(FERRY), **change})
-
-    def test_a_version_holding_a_row_the_form_no_longer_allows_is_refused(self) -> None:
-        previous = version(FERRY)
-        previous["inputs"]["perils"] = [{"peril": "War", "excess": 1}]
-        with pytest.raises(WorkbenchInputError, match=r"perils row 1 \(War\)"):
-            entry_of(FORM, mta(FERRY, previous=previous))
-
-    def test_a_version_with_a_row_the_form_leaves_nothing_of_is_refused_an_mta(self) -> None:
-        """But neither a cancellation, which prices nothing, nor one whose row still holds what was
-        typed in a column taken off the form, which is priced on neither side."""
-        previous = version(FERRY)
-        hull = {"voyage": 1, "port": "Hull"}
-        previous["inputs"]["voyages"] = [hull, {"voyage": 3, "port": None}]
-        with pytest.raises(WorkbenchInputError, match="holds voyages row 3, which the form no"):
-            entry_of(FORM, mta(FERRY, previous=previous))
-        assert entry_of(FORM, {**cancellation([BOUND]), "haute_previous": previous}).version
-
-        previous["inputs"]["voyages"] = [hull, {"voyage": 3, "master": "Hope"}]
-        changed = entry_of(FORM, mta(FERRY, previous=previous)).version
-        assert changed is not None
-        assert changed.inputs["voyages"] == [hull]
 
     def test_another_days_rates_than_it_is_priced_at_are_refused_naming_both(self) -> None:
         request = mta(FERRY)

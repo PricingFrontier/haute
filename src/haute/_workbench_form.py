@@ -1221,6 +1221,9 @@ class Theme(_Strict):
 PREVIOUS_KEY = "haute_previous"
 #: The key what a quote charges is under in a test quote's answer, beside its tables.
 CHARGE_KEY = "haute_charge"
+#: What a sample that cannot be priced holds as a Workbench Input is given it, and nothing else: why
+#: it cannot, for whatever runs the pipeline on it to say.
+REFUSED_KEY = "haute_refused"
 
 
 def _iso_day(value: object) -> object:
