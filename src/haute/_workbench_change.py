@@ -59,7 +59,7 @@ from haute._workbench_charge import (
     summed,
 )
 from haute._workbench_checks import in_period, period_text
-from haute._workbench_differences import ChangedInput, changed_inputs, without_blank_rows
+from haute._workbench_differences import ChangedInput, changed_inputs, on_its_lines
 from haute._workbench_form import (
     CHANGE_NAMES,
     PREVIOUS_KEY,
@@ -274,12 +274,13 @@ def _version_of(form: FormSpec, kind: TransactionType, given: Any) -> ChangedVer
         )
         raise WorkbenchInputError(f"{PREVIOUS_KEY}{spot}: {first['msg']}") from None
     # As they were given: the model holds a number a browser would round as its text.
-    version = version.model_copy(update={"inputs": without_blank_rows(form, given["inputs"])})
+    inputs = given["inputs"]
+    version = version.model_copy(update={"inputs": on_its_lines(form, inputs)})
     for name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME):
         held = version.inputs.get(name)
         if held is not None and not isinstance(held, Mapping):
             raise WorkbenchInputError(f"{PREVIOUS_KEY}.inputs.{name} is not an object")
-    unplaced = unplaced_problem(form, version.inputs)
+    unplaced = unplaced_problem(form, inputs, kind)
     if unplaced is not None:
         raise WorkbenchInputError(f"The change cannot be priced: {unplaced}.")
     return version

@@ -52,6 +52,7 @@ from haute._workbench_form import (
 from haute._workbench_tables import (
     RowGapsError,
     cell_said,
+    emptied_rows,
     holds_typed,
     key_text,
     numbered_places,
@@ -448,6 +449,8 @@ class Versions:
             )
             for table in tables
         ]
+        #: By each version, the rows of it the form leaves nothing of, on whose lines nothing is.
+        self._emptied = [emptied_rows(form, each) for each in inputs]
 
     def holding(self, made: Collection[int]) -> dict[str, Any]:
         """The policy's inputs, by table, with the MTAs whose versions are at *made* and no
@@ -464,7 +467,9 @@ class Versions:
             followed.table.name: followed.sent(of)
             for followed, of in zip(self._tables, rows, strict=True)
         }
-        unplaced = unplaced_rows(self._form, held)
+        # Nothing on their lines says which of those it would hold: each in a version it is made of.
+        emptied = (row for number in (at, *places[at:]) for row in self._emptied[number])
+        unplaced = [*unplaced_rows(self._form, held, "mta"), *dict.fromkeys(emptied)]
         if unplaced:
             raise UnknownPolicyError(
                 f"the policy held {', '.join(unplaced)} before, which the form no longer allows"

@@ -2246,7 +2246,9 @@ Out of scope:
   another type or a table made many rows, does not rewrite it: it is what was priced, so one
   that no longer fits is refused naming the spot until Reset. So is one holding a row whose
   value its table's index no longer allows, naming the row, which the change would read as
-  taken off, wherever the pipeline runs on the sample and as a test quote is saved from it; a
+  taken off, wherever the pipeline runs on the sample and as a test quote is saved from it, and
+  an MTA of one holding a row the form leaves nothing of (*An MTA is its policy and what is typed
+  on it*, below); a
   value allowed since gives a cancellation no row, as its version has none, and is a row of an
   MTA once something is typed in it (*An MTA is its policy and what is typed on it*, below). An
   Export in Preview is of the
@@ -4117,7 +4119,8 @@ Out of scope:
   names the `content_version` of the version its window was filled from. It is refused when that
   version is no longer the current one; when its `content_version` is another by then, to be
   opened again, as the underwriter was looking at other contents; when it holds a row the form no
-  longer allows, naming the row, which would read as taken off the policy, and while it does a
+  longer allows, naming the row, which would read as taken off the policy: one of a value its index
+  no longer allows, or, of an MTA, one the form leaves nothing of (below). While it does, a
   change of it made already is neither priced nor saved and an MTA of it given no alternative; and
   when what was keyed of what it is or charges fails a check, naming each. The version is its
   source, with the relation `mta` or `cancellation`, from which its `transaction_type` is
@@ -4172,6 +4175,14 @@ Out of scope:
     off. There too, a row on which nothing typed shows any more, where something did, is no row, as
     on a quote: a line put on in its place is a new one, and so is that line once something else is
     typed on it, unless it still holds something hidden.
+  - A row the form leaves nothing of is refused an MTA. A Numbered table's row is told from a blank
+    line by what is typed in it. Where all of that was its index, before that was numbered, or a field
+    made an output since, the sheets show a blank line, and the pipeline would price the policy
+    without the row, on both sides of what the MTA charges, though nobody took it off. So the MTA is
+    refused as one of a version with a value its index no longer allows is, naming the row. A
+    cancellation is made: it gives back what was charged. A row that held only a field since taken off
+    the form is kept, for the value the store still has, and is priced on neither side, as a line that
+    shows nothing is on a quote.
 
   So an MTA with nothing typed on it charges nothing, one saved as it opens is as it was, and the
   same MTAs come to one total in whatever order they are made, but where one types on what another
@@ -5106,7 +5117,7 @@ out, saying why, and the underwriter types it.
 | What stops it | Said |
 |---|---|
 | An MTA changed a row that could be one of several, left one with less than half of what it held, or may have both moved and changed one | "which rows of equipment an MTA changed cannot be told apart" |
-| The policy held a row the form no longer allows | "the policy held perils row 2 (War) before, which the form no longer allows" |
+| The policy held a row the form no longer allows, or leaves nothing of | "the policy held perils row 2 (War) before, which the form no longer allows" |
 | A version's rows are further apart than a sheet takes, which only a request written by hand holds | "equipment.item_no would create 10,001 empty rows in its numbered grid (limit 10,000)" |
 | A later MTA cannot be priced again | "ABC-1/2: " and why |
 | No time is left to price a later MTA again, there being so many | "ABC-1/2: it took too long" |

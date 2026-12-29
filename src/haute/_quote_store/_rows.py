@@ -43,10 +43,12 @@ from haute._workbench_tables import (
     RowGapsError,
     WorkbenchTable,
     check_row_gaps,
+    holds_dropped,
     holds_output,
     index_order,
     index_values,
     input_tables,
+    line_blank,
     numbered_places,
     numbered_value,
     output_tables,
@@ -456,12 +458,19 @@ def version_inputs(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, Any]:
     among them, with no default filled in and nothing hidden left out; a date is its ISO text and
     a whole number itself, however large. But a numbered table's are under their numbers on the
     sheet (:func:`sheet_numbered`), as the change's own are: under the key one was stored by before
-    its index was numbered, the pipeline would price the policy as another than the change of it."""
+    its index was numbered, the pipeline would price the policy as another than the change of it.
+    One that holds only what was typed in columns taken off the form is none of them: a save
+    keeps it for that (:func:`_carries_kept`), and nothing says that it was ever priced."""
     rows = sheet_numbered(form, rows)
+    schema = {table.name: table for table in form.data_schema.tables}
     inputs: dict[str, Any] = {}
     for table in pipeline_tables(form):
         names = [column.name for column in request_columns(table)]
-        held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
+        held = [
+            {name: _sent(row.get(name)) for name in names}
+            for row in rows.get(table.name, [])
+            if not (line_blank(of := schema[table.name], row) and holds_dropped(of, row))
+        ]
         inputs[table.name] = (held[0] if held else {}) if table.one_row else held
     return inputs
 

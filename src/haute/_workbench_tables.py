@@ -598,24 +598,39 @@ def check_row_gaps(table: SchemaTable, index: SchemaColumn, numbers: Collection[
         )
 
 
+def line_numbers(index: SchemaColumn, values: Sequence[Any]) -> list[int]:
+    """The number on its sheet of each of a quote's rows in a table numbered by its *index*,
+    *values* being what each has there: that, or, for one that has no row's number
+    (:func:`index_number`) or has another row's, as one saved before the index was numbered can
+    (``"01"`` or ``"Leeds"``), the next after every row that has one."""
+    numbers = [0] * len(values)
+    taken: set[int] = set()
+    after: list[int] = []
+    for place in index_order(index, values):
+        number = index_number(values[place])
+        if number is None or number in taken:
+            after.append(place)
+        else:
+            taken.add(number)
+            numbers[place] = number
+    for number, place in enumerate(after, max(taken, default=0) + 1):
+        numbers[place] = number
+    return numbers
+
+
 def numbered_places(
     table: SchemaTable, index: SchemaColumn, values: Sequence[Any]
 ) -> list[int | None]:
     """A quote's rows as the sheet of a *table* numbered by its *index* holds them, *values* being
-    what each has there: for each row of the sheet the place in *values* of the one numbered so,
-    None for one left empty; then each that has no row's number (:func:`index_number`), or has
-    another row's, as one saved before the index was numbered can (``"01"`` or ``"Leeds"``).
-    :class:`RowGapsError` where they are further apart than a sheet takes."""
-    placed: dict[int, int] = {}
-    after: list[int] = []
-    for place in index_order(index, values):
-        number = index_number(values[place])
-        if number is None or number in placed:
-            after.append(place)
-        else:
-            placed[number] = place
-    check_row_gaps(table, index, placed.keys())
-    return [*map(placed.get, range(1, max(placed, default=0) + 1)), *after]
+    what each has there: for each row of the sheet the place in *values* of the one on it
+    (:func:`line_numbers`), None for one left empty. :class:`RowGapsError` where they are further
+    apart than a sheet takes."""
+    numbers = line_numbers(index, values)
+    check_row_gaps(table, index, numbers)
+    places: list[int | None] = [None] * max(numbers, default=0)
+    for place, number in enumerate(numbers):
+        places[number - 1] = place
+    return places
 
 
 def rows_held(form: FormSpec, held: Mapping[str, Any]) -> dict[str, list[Any]]:
@@ -1075,11 +1090,13 @@ def preset_rows(
     ]
 
 
-def unplaced_problem(spec: FormSpec, inputs: Mapping[str, Any]) -> str | None:
-    """Why a change typed on *spec*'s sheets cannot be priced from a version holding *inputs*: a
-    row no sheet has a place for (:func:`unplaced_rows`), so the change is without it and would
-    read as taking it off the policy. None when every row has its place."""
-    unplaced = unplaced_rows(spec, inputs)
+def unplaced_problem(
+    spec: FormSpec, inputs: Mapping[str, Any], kind: TransactionType
+) -> str | None:
+    """Why a change, *kind*, typed on *spec*'s sheets cannot be priced from a version holding
+    *inputs*: a row no sheet has a place for (:func:`unplaced_rows`), so the change is without it
+    and would read as taking it off the policy. None when every row has its place."""
+    unplaced = unplaced_rows(spec, inputs, kind)
     if not unplaced:
         return None
     return (
@@ -1088,11 +1105,14 @@ def unplaced_problem(spec: FormSpec, inputs: Mapping[str, Any]) -> str | None:
     )
 
 
-def unplaced_rows(spec: FormSpec, inputs: Mapping[str, Any]) -> list[str]:
-    """The rows of a version holding *inputs* that *spec*'s sheets have no place for: each whose
-    index of values holds one the form no longer allows, named ``table row N (value)``. What is no
-    row, or holds no index, is left for the Workbench Input to refuse."""
-    unplaced: list[str] = []
+def unplaced_rows(spec: FormSpec, inputs: Mapping[str, Any], kind: TransactionType) -> list[str]:
+    """The rows of a version holding *inputs* that *spec*'s sheets have no place for, so a change
+    of it, *kind*, would be without them: each whose index of values holds one the form no longer
+    allows, named ``table row N (value)``; and, of an MTA, each the form leaves nothing of
+    (:func:`emptied_rows`), as the pipeline would price the policy without it. A cancellation is
+    charged by what was paid, and such a row says nothing on it. What is no row, or holds no index,
+    is left for the Workbench Input to refuse."""
+    unplaced = emptied_rows(spec, inputs) if kind == "mta" else []
     for table in spec.data_schema.tables:
         rows, index = inputs.get(table.name), table.index
         if index is None or index.index != "values" or not isinstance(rows, list):
@@ -1103,6 +1123,42 @@ def unplaced_rows(spec: FormSpec, inputs: Mapping[str, Any]) -> list[str]:
             if isinstance(value, str | int) and value not in allowed:
                 unplaced.append(f"{table.name} row {number} ({value})")
     return unplaced
+
+
+def emptied_rows(spec: FormSpec, inputs: Mapping[str, Any]) -> list[str]:
+    """The rows of a version holding *inputs* that *spec* leaves nothing of, named ``table row N``:
+    each of a numbered table that its sheets have a blank line for (:func:`line_blank`). A version
+    is saved with none, so all that was typed in one was in its index, before that was numbered, or
+    in columns made outputs since. One that still holds what was typed in a column taken off the
+    form (:func:`holds_dropped`) is none of them: it is kept for that, and is priced no more."""
+    emptied: list[str] = []
+    for table in spec.data_schema.tables:
+        rows, index = inputs.get(table.name), table.index
+        if index is None or index.index != "numbered" or not isinstance(rows, list):
+            continue
+        held = [row if isinstance(row, Mapping) else {} for row in rows]
+        numbers = line_numbers(index, [row.get(index.name) for row in held])
+        emptied.extend(
+            f"{table.name} row {number}"
+            for number, row in zip(numbers, held, strict=True)
+            if row and line_blank(table, row) and not holds_dropped(table, row)
+        )
+    return emptied
+
+
+def line_blank(table: SchemaTable, row: Mapping[str, Any]) -> bool:
+    """Whether *row*, one of a *table*'s, is a blank line of its sheet: one of a numbered table that
+    holds nothing an underwriter types in it."""
+    index = table.index
+    if index is None or index.index != "numbered":
+        return False
+    return all(row.get(column.name) is None for column in table.typed_inputs)
+
+
+def holds_dropped(table: SchemaTable, row: Mapping[str, Any]) -> bool:
+    """Whether *row* holds a value under a name that *table* has no column of."""
+    names = {column.name for column in table.columns}
+    return any(value is not None for name, value in row.items() if name not in names)
 
 
 @dataclass(frozen=True, slots=True)

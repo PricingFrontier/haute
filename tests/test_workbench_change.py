@@ -289,6 +289,19 @@ class TestWhatIsAsked:
         assert old["voyages"] == previous["inputs"]["voyages"]
         assert "perils" not in old
 
+    def test_a_version_held_under_other_keys_is_priced_by_the_lines_of_its_sheet(self) -> None:
+        """As the MTA's own rows are: one in Preview, or that another app holds, whose index is
+        numbered since."""
+        previous = version(FERRY)
+        ports = {0: "Hull", -4: "Oslo", 2: "Leith"}
+        previous["inputs"]["voyages"] = [{"voyage": key, "port": p} for key, p in ports.items()]
+
+        held = entry_of(FORM, mta(FERRY, previous=previous)).version
+
+        assert held is not None
+        lines = {row["voyage"]: row["port"] for row in held.inputs["voyages"]}
+        assert lines == {2: "Leith", 3: "Hull", 4: "Oslo"}
+
     def test_a_column_the_project_adds_to_an_entry_is_that_entrys_and_charges_nothing_by_itself(
         self,
     ) -> None:
@@ -1198,6 +1211,21 @@ class TestWhatIsRefused:
         previous["inputs"]["perils"] = [{"peril": "War", "excess": 1}]
         with pytest.raises(WorkbenchInputError, match=r"perils row 1 \(War\)"):
             entry_of(FORM, mta(FERRY, previous=previous))
+
+    def test_a_version_with_a_row_the_form_leaves_nothing_of_is_refused_an_mta(self) -> None:
+        """But neither a cancellation, which prices nothing, nor one whose row still holds what was
+        typed in a column taken off the form, which is priced on neither side."""
+        previous = version(FERRY)
+        hull = {"voyage": 1, "port": "Hull"}
+        previous["inputs"]["voyages"] = [hull, {"voyage": 3, "port": None}]
+        with pytest.raises(WorkbenchInputError, match="holds voyages row 3, which the form no"):
+            entry_of(FORM, mta(FERRY, previous=previous))
+        assert entry_of(FORM, {**cancellation([BOUND]), "haute_previous": previous}).version
+
+        previous["inputs"]["voyages"] = [hull, {"voyage": 3, "master": "Hope"}]
+        changed = entry_of(FORM, mta(FERRY, previous=previous)).version
+        assert changed is not None
+        assert changed.inputs["voyages"] == [hull]
 
     def test_another_days_rates_than_it_is_priced_at_are_refused_naming_both(self) -> None:
         request = mta(FERRY)

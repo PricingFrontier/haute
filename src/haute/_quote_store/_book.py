@@ -170,7 +170,7 @@ from haute._workbench_form import (
     typed_on,
     untyped_inputs,
 )
-from haute._workbench_tables import quote_request, starting_value
+from haute._workbench_tables import quote_request, starting_value, unplaced_rows
 from haute._workbench_transaction import (
     ENTRY_NAMES,
     FEE,
@@ -924,9 +924,11 @@ class QuoteBook:
         version it cancels does. Refused for a change of a version holding a row the form no
         longer allows, as making one is."""
         if quote.kind != "quote":
-            assert quote.source is not None
+            source = quote.source
+            assert source is not None
             with self._engine.connect() as connection:
-                self._refuse_unplaced(connection, quote.kind, quote.source)
+                rows = self._rows(connection, source.reference, source.option)
+            self._refuse_unplaced(source.label, quote.kind, rows)
         if quote.kind == "cancellation":
             held = self.read(quote.reference, quote.option).values
             values = as_version(values, held, self._reference)
@@ -2199,7 +2201,7 @@ class QuoteBook:
             _refuse_out_of_date(quote)
             assert quote.source is not None
             rows = self._rows(connection, quote.source.reference, quote.source.option)
-            _refuse_dropped(quote.source.label, "mta", cells(self._form, rows)[1])
+            self._refuse_unplaced(quote.source.label, "mta", rows)
             policy = version_inputs(self._form, rows)
             return _Made(
                 "mta", quote.source, quote.term, _renews(quote), version=quote, policy=policy
@@ -2245,19 +2247,23 @@ class QuoteBook:
                 "it as it stands."
             )
         rows = self._rows(connection, quote.reference, quote.option)
-        held, dropped = cells(self._form, rows, self._schema.kept, whole=True)
-        _refuse_dropped(quote.label, kind, dropped)
+        self._refuse_unplaced(quote.label, kind, rows)
+        held, _ = cells(self._form, rows, self._schema.kept, whole=True)
         policy = version_inputs(self._form, rows) if kind == "mta" else None
         return _Made(kind, source, quote.term, _renews(quote), quote, held, policy)
 
     def _refuse_unplaced(
-        self, connection: Connection, kind: TransactionType, source: Source
+        self, version: str, kind: TransactionType, rows: Mapping[str, Rows]
     ) -> None:
-        """Refuse a change, *kind*, of the version *source* names while that holds a row the form
-        no longer allows: the change's own is on no sheet, so it would be priced, and kept,
-        without it."""
-        _, dropped = cells(self._form, self._rows(connection, source.reference, source.option))
-        _refuse_dropped(source.label, kind, dropped)
+        """Refuse a change, *kind*, of *version* while that, whose stored rows are *rows*, holds one
+        the form no longer allows (:func:`haute._workbench_tables.unplaced_rows`): the change's own
+        is on no sheet, so it would be priced, and kept, without it."""
+        unplaced = unplaced_rows(self._form, version_inputs(self._form, rows), kind)
+        if unplaced:
+            raise QuoteNotReadyError(
+                f"{version} holds {', '.join(unplaced)}, which the form no longer allows: "
+                f"{CHANGE_NAMES[kind]} of it would take that off the policy."
+            )
 
     def _refuse_not_current(self, quote: AppQuote, instead: str) -> None:
         """Refuse what only the current version of a term takes, once *quote*'s has one that is
@@ -3354,16 +3360,6 @@ def _refuse_out_of_date(quote: AppQuote) -> None:
     since."""
     if quote.out_of_date is not None:
         raise QuoteOutOfDateError(f"{quote.label} is out of date: {quote.out_of_date}.")
-
-
-def _refuse_dropped(version: str, kind: TransactionType, dropped: Sequence[str]) -> None:
-    """Refuse a change, *kind*, of *version* while that holds *dropped*, rows the form no longer
-    allows."""
-    if dropped:
-        raise QuoteNotReadyError(
-            f"{version} holds {', '.join(dropped)}, which the form no longer allows: "
-            f"{CHANGE_NAMES[kind]} of it would take that off the policy."
-        )
 
 
 def _changes_kept(kept: str | None) -> dict[str, Any]:

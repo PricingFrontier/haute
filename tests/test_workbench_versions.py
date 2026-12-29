@@ -1036,6 +1036,24 @@ def test_a_row_the_form_no_longer_allows_is_said_where_the_policy_would_hold_it(
     assert [row["peril"] for row in rebuilt(versions, 1)["perils"]] == ["Fire"]
 
 
+def test_a_row_the_form_leaves_nothing_of_is_said_where_the_policy_would_hold_it() -> None:
+    """As one all of whose values were typed in a column that is an output since is."""
+
+    def voyages(*ports: str | None) -> dict[str, Any]:
+        rows = enumerate(ports, 1)
+        return {"voyages": [{"voyage": at, "port": port} for at, port in rows]}
+
+    # The first MTA took it off, and the second put another on.
+    versions = [voyages("Leith", None), voyages("Leith"), voyages("Leith", "Oslo")]
+
+    with pytest.raises(UnknownPolicyError) as raised:
+        rebuilt(versions, 2)
+    assert str(raised.value) == (
+        "the policy held voyages row 2 before, which the form no longer allows"
+    )
+    assert [row["port"] for row in rebuilt(versions, 1)["voyages"]] == ["Leith"]
+
+
 def test_rows_past_what_can_be_weighed_are_matched_in_order_and_unsure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -10,6 +10,7 @@ Who looks after the databases differs from company to company. This page assumes
 | Renamed a field | Adds a new, empty column. The old column and its values stay | As for a new field. Moving the values across is manual work in SQL |
 | Changed a field's type | Converts the column, each value as it stands | The script first, then the release straight away: quotes are closed in between ([Changing a field's type](#changing-a-fields-type)) |
 | Renamed a many-row table's index | Renames the key column, keeping its values and the key | The release first, then the script, as for the quote's reference: quotes are closed in between ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
+| Changed how an index gets its values | Has nothing to do | The release alone. Before you make an index **Numbered**, keep the values it holds ([Making an index Numbered](#making-an-index-numbered)) |
 | Upgraded Haute to a version with new columns or a new table of its own | Adds them, the columns allowing blanks | As for a new field, with the script **Export SQL** writes for each environment |
 | Renamed the quote's reference | Renames it in every table and in `haute_activity` | The release first, then the script ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
 
@@ -43,6 +44,21 @@ Run the script first, then roll the release out straight away, one environment a
 On `dev`, run the script when you make the change, so `haute app serve` opens your quotes. On staging, run it just before you merge. On production, run it just before you start the production rollout.
 
 The release could go first instead, as for a rename, and quotes would be closed for less time. But a script that then stopped on a value would leave them closed until the value was put right.
+
+## Making an index Numbered
+
+A **Typed** index, or one that gives **A row for each value**, holds a value on each row, such as a vessel's name. Once you make it **Numbered**, the sheets show 1, 2, 3 in its place and nobody sees the names again. So keep them first:
+
+1. Add a field for them to the table, such as **vessel_name**, and put it on the sheets. Release it as any [new field](#a-new-field-without-closed-quotes).
+2. Make the index **Numbered**. Just before you release that to an environment, copy the names across in its database:
+
+    ```sql
+    UPDATE vessels SET vessel_name = vessel WHERE vessel_name IS NULL;
+    ```
+
+If you don't, a row that held only a name has nothing left to show, and [no MTA of a policy with such a row](../../building-the-workbench/underwriter-app.md#saving-a-quote) can be made. The same goes for a field you make an output, where it was all that was typed in a row.
+
+If an MTA has already been refused, the names are still in the database, as a row keeps its key until its quote is saved again. Add the field, then run the same line for that policy alone, adding `AND quote_reference = 'ABC-1'`.
 
 ## Changing an environment's tables
 

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 import tests.test_quote_book_order as made_in
+from haute._quote_store import QuoteNotReadyError
 from haute._workbench_form import FormSpec
 from haute._workbench_input import read_quote
 from haute._workbench_tables import pipeline_tables
@@ -27,6 +28,7 @@ from tests.test_quote_book_order import (
     Edit,
     Mta,
     Sheets,
+    _changed,
     _nothing,
     _opened,
     _set,
@@ -50,15 +52,17 @@ def _form(
     deck: Sequence[Mapping[str, Any]] = (),
     line: str = "int",
     index: str = "numbered",
+    priced: Sequence[Mapping[str, Any]] = (),
     **shown: Mapping[str, Any],
 ) -> FormSpec:
     """A form of the columns of its tables, *policy* and *deck* of one row and the lines of gear
-    of the kind *index* in the type *line*, all on its sheet, each of *shown* while its condition
-    holds."""
+    of the kind *index* in the type *line*, *priced* being their outputs, all but those on its
+    sheet, each of *shown* while its condition holds."""
     tables: list[dict[str, Any]] = [{"name": "policy", "rows": "one", "inputs": [*policy]}]
     if gear:
         key = column("line", line, index=index)
-        tables.append({"name": "gear", "rows": "many", "inputs": [key, *gear]})
+        lines = {"inputs": [key, *gear], "outputs": [*priced]}
+        tables.append({"name": "gear", "rows": "many", **lines})
     if perils:
         source = {"file": "perils.csv", "column": "peril"}
         peril = column("peril", options=["Fire", "Storm"], index="values", options_source=source)
@@ -416,6 +420,98 @@ def test_a_policy_sold_before_its_lines_were_numbered_is_changed_as_one_sold_sin
     assert before == after
     if what == "nothing":
         assert before[1] == [0.0]
+
+
+def test_a_line_kept_for_a_column_the_form_has_lost_is_counted_and_not_priced(
+    sold: Seller, store: Target
+) -> None:
+    """It is blank on the sheets, so the policy is priced without it, as the MTA is: but the line
+    below it is where it is on both."""
+    gear = [
+        {"line": "1", "item": "Winch"},
+        {"line": "2", "worth": "9"},
+        {"line": "Leeds", "item": "Pump"},
+    ]
+    policy = sold(
+        _form([LIMIT], [ITEM, WORTH], line="str", index="typed"), {"policy": FIVE, "gear": gear}
+    )
+    policy.released(_form([LIMIT], [ITEM], line="str"))
+
+    policy.changed(Mta(INCEPTION.isoformat(), _nothing), Mta(INCEPTION.isoformat(), _nothing))
+
+    with _opened(store) as book:
+        held = book.previous("A-1", 2)["inputs"]["gear"]
+    assert held == [{"line": "1", "item": "Winch"}, {"line": "3", "item": "Pump"}]
+    kept = [("1", "Winch", None), ("2", None, 9.0), ("3", "Pump", None)]
+    assert policy.held(2)["gear"] == kept
+    assert policy.charged[1:] == [0.0, 0.0]
+
+
+#: A policy's gear, sold on a form, and that of a release since that leaves nothing of its second
+#: line: by what was typed there.
+LEFT_NOTHING: dict[str, tuple[FormSpec, list[dict[str, Any]], FormSpec]] = {
+    "a name in the index before it was numbered": (
+        _form([LIMIT], [ITEM], line="str", index="typed"),
+        [{"line": "1", "item": "Winch"}, {"line": "Leeds"}],
+        _form([LIMIT], [ITEM], line="str"),
+    ),
+    "a number in it": (
+        _form([LIMIT], [ITEM], index="typed"),
+        [{"line": "1", "item": "Winch"}, {"line": "2"}],
+        _form([LIMIT], [ITEM]),
+    ),
+    "a field made an output since": (
+        _form([LIMIT], [ITEM, WORTH]),
+        [{"item": "Winch"}, {"worth": "9"}],
+        _form([LIMIT], [ITEM], priced=[WORTH]),
+    ),
+}
+
+
+@pytest.mark.parametrize("what", LEFT_NOTHING)
+def test_an_mta_of_a_policy_with_a_line_the_form_leaves_nothing_of_is_refused(
+    sold: Seller, store: Target, what: str
+) -> None:
+    """The pipeline would price the policy without that line, which nobody took off: so it is
+    named, as the MTA is made, and as one made before the release is saved. A cancellation, which
+    gives back what was paid, is made."""
+    before, gear, after = LEFT_NOTHING[what]
+    policy = sold(before, {"policy": FIVE, "gear": gear})
+    with _opened(store) as book:
+        waiting = at_quote(book, policy.stands, Mta(INCEPTION.isoformat(), _nothing))
+    policy.released(after)
+    refused = r"^A-1/1 holds gear row 2, which the form no longer allows: an MTA of it would take "
+
+    with pytest.raises(QuoteNotReadyError, match=refused):
+        policy.changed(Mta(INCEPTION.isoformat(), _nothing))
+    with _opened(store) as book:
+        with pytest.raises(QuoteNotReadyError, match=refused):
+            made_in.saved(book, waiting, _values(book, waiting))
+        details = {"effective_date": INCEPTION.isoformat(), "cancellation_reason": "Sold"}
+        cancelled = _changed(book, policy.stands, "cancellation", details)
+        action(book, made_in.saved(book, cancelled, _values(book, cancelled)))
+
+    paid, waits, refund = policy.charged
+    assert (waits, refund) == (0.0, -paid)
+
+
+def test_what_an_index_held_copied_into_a_field_leaves_every_line_something(
+    sold: Seller, store: Target
+) -> None:
+    """As the docs have it done before the index is numbered (Making an index Numbered), or for a
+    policy an MTA of was refused."""
+    called = column("called")
+    before, gear, after = LEFT_NOTHING["a name in the index before it was numbered"]
+    policy = sold(before, {"policy": FIVE, "gear": gear})
+    policy.released(_form([LIMIT], [ITEM, called], line="str"))
+    with pytest.raises(QuoteNotReadyError, match="gear row 2"):
+        policy.changed(Mta(INCEPTION.isoformat(), _nothing))
+
+    store.run("UPDATE gear SET called = line WHERE called IS NULL AND quote_reference = 'A-1'")
+    policy.changed(Mta(INCEPTION.isoformat(), _nothing))
+
+    assert policy.held(2)["gear"] == [("1", "Winch", "1"), ("2", None, "Leeds")]
+    assert policy.charged[1:] == [0.0]
 
 
 @pytest.mark.parametrize("covered", [True, False], ids=["hides", "shows"])
