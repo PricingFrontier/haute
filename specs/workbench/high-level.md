@@ -5144,9 +5144,9 @@ and four where three are in 35.
   orders at all. But one MTA taking the last row off and another putting one on the end is ordinary, and few
   pipelines price a row by its number.
 - **What no version shows is taken as not done.** A saved sheet opens without the blank lines below its last
-  row. So nothing tells of a blank line an MTA put in below its last row, or in place of another blank one or of
-  a row it took off, nor of a row it both typed and cleared. And rows that hold exactly the same stand for each
-  other.
+  row, so nothing tells of one an MTA put in there. Nor does anything tell of a line it put in where it took one
+  off, either of them blank: that is read as the one line filled or cleared, which looks the same. Nor of a row it
+  both typed and cleared. And rows that hold exactly the same stand for each other.
 
 Haute never guesses a premium: where one of these matters to the policy on a date it is needed for, none is worked
 out, saying why, and the underwriter types it.

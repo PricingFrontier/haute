@@ -15,8 +15,8 @@ Nor does a sheet show the blank lines below its last row. So whether those of th
 there are left, and whether a row put in there since is on one of them, can be read either way too.
 
 These are all the ways there are, but for what an MTA's own sheet does not show it did: a blank line
-put in below its last row, or in place of another blank one or of a row it took off; and a row it
-both put on and took off.
+put in below its last row; a line put in where it took one off, either of them blank, as one line
+filled or cleared looks the same; and a row it both put on and took off.
 """
 
 from __future__ import annotations

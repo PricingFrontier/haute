@@ -334,7 +334,7 @@ class Term:
     def _shows(self, found: _Lines, left: _Lines) -> bool:
         """Whether the sheet of the last MTA shows what it did to its lines, which were as it
         *found* them and are as it *left* them. It does not where a blank line is put in below the
-        last row, nor in place of another blank one or of a row it took off."""
+        last row, nor where a line is put in for one taken off there, either of them blank."""
         was, now = (
             [(line, lines[line]) for line in self._order if line in lines]
             for lines in (found, left)
