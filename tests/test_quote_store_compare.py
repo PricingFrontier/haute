@@ -1188,6 +1188,23 @@ def test_a_numbered_index_whose_column_holds_values_moves_no_key(target: Target)
     assert not answered_by(comparison, additions)
 
 
+def test_a_day_is_made_no_index_of_whole_numbers(target: Target) -> None:
+    def held(index: str, *others: dict[str, Any]) -> FormSpec:
+        keyed = {**column(index, "int"), "index": "typed"}
+        return form(table("vehicles", keyed, *others, rows="many"))
+
+    made_from_sql(target, held("row_number", column("bought", "date")))
+    quote(target, held("row_number"), "A-1")
+    release = held("bought", column("row_number", "int"))
+
+    # No engine converts it, so a script that did would stop whatever the table held: the index's
+    # rename stays refused, saying what to do, and the script runs.
+    assert compared(target, release).plan.refusals
+    script = exported(target, release)
+    assert "bought" not in script
+    target.script(script)
+
+
 def test_a_tables_rows_are_read_from_its_key(target: Target) -> None:
     # Keyed by the identity alone, the database's table is one row a quote; by one more
     # column, many, whatever that column is named.

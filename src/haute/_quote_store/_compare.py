@@ -44,6 +44,7 @@ from haute._quote_store._migrate import (
     Plan,
     Step,
     held,
+    never_converts,
     plan,
     retype_superseded,
 )
@@ -501,10 +502,10 @@ def _key_step(
     table``); else, the key column of the index's type and comparison, it is renamed for the
     index (``rename key``). A key column of another type with no column of the index's name
     stays as it was, the index added beside it with its note. A column of the index's name
-    but for its case is left alone, as an addition would be, and so is one of a *numbered*
-    index holding values, or not counted: that store never wrote a numbered index, so its
-    column is empty, and values held there, a swap of two columns' names, would be taken
-    for the rows' numbers."""
+    but for its case is left alone, as an addition would be, and so is one no engine turns into
+    the index's type (:func:`never_converts`), and one of a *numbered* index holding values, or
+    not counted: that store never wrote a numbered index, so its column is empty, and values
+    held there, a swap of two columns' names, would be taken for the rows' numbers."""
     index = next((column for column in table["columns"] if column["index"]), None)
     keyed = [name for name in found.primary_key if name not in identity]
     if index is None or len(keyed) != 1 or keyed[0] == index["name"]:
@@ -523,8 +524,9 @@ def _key_step(
         quotes=found.quotes if found.quotes is not None and found.quotes >= 0 else None,
     )
     if held is not None:
-        empty = held.quotes == 0
-        return step if held.name == name and (empty or not numbered) else None
+        if held.name != name or never_converts(held.kind, index["type"]):
+            return None
+        return step if held.quotes == 0 or not numbered else None
     differs = {
         each.kind
         for each in comparison.differences
