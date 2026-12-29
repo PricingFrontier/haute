@@ -2938,7 +2938,9 @@ Out of scope:
   `restore`, `final`, `reopen`, `bind`, `action` and `undo`, each answering with the quote as
   it left it), read its activity (`.../activity`), all the database holds of it
   (`.../held`, for the impact report, which has an app price one so held,
-  `POST /api/app/held/price`) and the people quotes are with
+  `POST /api/app/held/price`; anyone signed in may ask for it, as they may open the quote, and it
+  gives that quote's rows alone, in a table the form does not have only where the table holds a
+  quote's reference and option and the app's sign-in may read it) and the people quotes are with
   (`GET /api/app/people`). A creation, a save, a bind, an action and an undo each carry an
   operation key, and one repeated with its key is answered first, before anything else is checked;
   then a creation and a save each name the sheets' revision and the release they were
