@@ -150,7 +150,7 @@ Taking a column out of the table takes its texts with it.
 
 Which rows are written depends on the table:
 
-- A table of many rows writes the rows the quote has, each output beside the inputs of its row. A table with a row for each value writes every value's row.
+- A table of many rows writes the rows the quote has, each output beside the inputs of its row. In a table with a row for each value, a quote has one for every value allowed when it was saved. An MTA has none for a value allowed since its policy was sold, unless something was typed in it.
 - A one-row table writes its one row.
 
 A quote can have any number of rows, so a table takes up its columns from its top row to the foot of the sheet. Put anything else above it, beside it, or on another sheet.

@@ -28,6 +28,8 @@ Every row holds the quote's reference (**quote_reference**, or the name your sch
 | **Typed** | The row's value: what the underwriter typed, or in a table of outputs alone what pricing returned |
 | **A row for each value** | The value that the row is for |
 
+Changing an index to **Numbered** leaves the rows already saved as they are: each keeps what was typed in it until its quote is saved again. The app shows and exports those rows by their place on the sheet, so a key read from the database can differ from the one on the screen.
+
 ## Example queries
 
 Say which quotes you mean in every query. The tables hold drafts, offers, policies and archived quotes alike, and an MTA holds the whole policy again, so a sum over every row counts the same cover more than once. A reference can be [used again](../../building-the-workbench/underwriter-app.md#new-quote) once its quotes are archived, so an archived quote may be for a different insured from the one now under that reference.

@@ -856,7 +856,7 @@ Out of scope:
   The sample holds, by table
   name, rows keyed by column name, each an input's value as typed: text or a tick. The blank form, which
   `haute init --workbench` writes, is one sheet 1280 wide holding one section 560 tall,
-  Haute's `quote_details` table alone and no sample.
+  Haute's own tables alone, `quote_details` and `transaction_details`, and no sample.
 - **The form folder.** The form is kept in the pipeline folder's `workbench/`, as files a
   reviewer reads:
   - `form.json`, the index: `version` (3, the folder's format, which fixes what each file
@@ -2442,8 +2442,8 @@ Out of scope:
   each of its table's rows in the quote, its columns in turn rightward, each value as a
   cell holds it: a one-row table's one row; an input table's rows as the quote holds them,
   those anything is typed in or was priced of, in their order, or, for a table with a row for each
-  value, every value's row in the values' order, and of an MTA or a cancellation those of its policy
-  among them, each output that of the
+  value, one for every value allowed when it was saved, in the values' order; of an MTA or a
+  cancellation those of its policy, and of an MTA any typed in since; each output that of the
   priced row of the same index; a table of outputs alone its priced rows in their order. A many-row table with no rows writes its header alone. A block whose rows would
   run past row 1,048,576 is refused, naming it. While its Values are Raw, a number is
   written as it is in Excel's General format, with no currency sign, grouping or fixed
