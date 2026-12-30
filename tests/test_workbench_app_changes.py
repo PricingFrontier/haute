@@ -1097,7 +1097,7 @@ def _covering(*covers: str) -> dict[str, Any]:
     return form_of(POLICY_COLUMNS, PREMIUM, others)
 
 
-def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_priced_on_it(
+def test_removed_preset_refuses_an_mta_but_keeps_the_whole_policy_for_cancellation(
     tmp_path: Path,
 ) -> None:
     """By the app that keeps it, or by another given all of it, as the impact report gives
@@ -1116,8 +1116,18 @@ def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_p
         priced = _ok(_price(page, sheets, entry=_entry(mta)))
         assert _charged(priced) == charging(premium=round(300 * LEFT, 2))
         held_by_the_app = _held(page, mta)
+        cancel = changed(cancellation_reason="Sold")
+        earlier = _ok(_change(page, bound, cancel, "cancellation"))
+        snapshot = _held(page, earlier["quote"])
 
-    after = written_release(tmp_path / "after", _covering("fire"), CODE)
+    block = {
+        "table": "covers",
+        "columns": ["cover", "sum_insured"],
+        "cell": "A1",
+        "sheet": "Slip",
+        "header": "none",
+    }
+    after = written_release(tmp_path / "after", _exporting(_covering("fire"), blocks=[block]), CODE)
     with client_of(after, store) as client:
         page, sent = Page(client), page
         page.operations = sent.operations
@@ -1132,6 +1142,27 @@ def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_p
             assert "covers row 2 (theft), which the form no longer allows" in answer.text
         # Which the impact report counts as refused by the release, not failed.
         assert refused[-1].status_code == 422
+
+        refund = charging(premium=-round(500 * LEFT, 2))
+        assert _charged(earlier) == _charged(_ok(_price_held(page, snapshot))) == refund
+        current = _ok(_change(page, bound, cancel, "cancellation"))
+        for opened in (earlier, current):
+            quote = opened["quote"]
+            priced = _ok(_price(page, cancel, entry=_entry(quote)))
+            saved = _ok(page.save(quote, values={**cancel, "covers": []}, shown=None))
+            assert _charged(priced) == _charged(saved) == refund
+            # The grid can only show fire. The persisted and exported policy still has both.
+            assert [row["cover"] for row in priced["request"]["covers"]] == ["fire"]
+            stored = _held(page, saved["quote"])["rows"]["covers"]
+            assert [(row["cover"], row["sum_insured"]) for row in stored] == [
+                ("fire", 1),
+                ("theft", 2),
+            ]
+            reopened = _ok(client.get(address(saved["quote"]), headers=ANA))
+            done = _ok(page.change(reopened["quote"], "action", operation=page.key()))["quote"]
+            assert list(_exported(page, done)["Slip"].values) == [("fire", 1), ("theft", 2)]
+            back = _ok(page.change(done, "undo", operation=page.key(), reason="Kept"))
+            assert back["quote"]["stage"] == "quote"
 
 
 def _insuring(index: str) -> dict[str, Any]:

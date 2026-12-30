@@ -423,7 +423,7 @@ describe("QuoteView", () => {
 
     it("undoes no version a change at quote rests on, naming it, once the policy is read", async () => {
       const locked = { locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" }
-      vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([appQuote({ reference: "ABC-1", stage: "bound", ...locked }), changeQuote()]))
+      vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([appQuote({ reference: "ABC-1", stage: "bound", ...locked, blocked_actions: { "undo bind": "Archive ABC-1/2 first" } }), changeQuote()]))
       vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", ...locked }))
       await opened({ ...MTA, option: 1 })
 
@@ -433,13 +433,16 @@ describe("QuoteView", () => {
     })
 
     it("undoes no version a later one stands on, naming it", async () => {
-      vi.mocked(openAppQuote).mockResolvedValue(held(changeQuote({ stage: "actioned", current_option: 3, locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" })))
+      vi.mocked(openAppQuote).mockResolvedValue(held(changeQuote({ stage: "actioned", current_option: 3, blocked_actions: { "undo action": "ABC-1/3 is actioned" }, locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" })))
       const later = await opened(MTA)
       expect(screen.getByRole("button", { name: "Undo action" })).toBeDisabled()
       expect(screen.getByRole("button", { name: "Undo action" })).toHaveAttribute("title", "ABC-1/3 is actioned")
       later.unmount()
 
-      vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", current_option: 2, locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" }))
+      vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", current_option: 2, blocked_actions: { "undo bind": "ABC-1/2 is actioned" }, locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" }))
+      vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([appQuote({
+        reference: "ABC-1", stage: "bound", current_option: 2, blocked_actions: { "undo bind": "ABC-1/2 is actioned" },
+      })]))
       await opened({ ...MTA, option: 1 })
       expect(screen.getByRole("button", { name: "Undo bind" })).toHaveAttribute("title", "ABC-1/2 is actioned")
     })
@@ -451,7 +454,7 @@ describe("QuoteView", () => {
     expect(screen.queryByRole("button", { name: "Bind" })).toBeNull()
     view.unmount()
 
-    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", bound_option: 2 }))
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", bound_option: 2, blocked_actions: { bind: "Q-000001/2 is bound already" } }))
     const beside = await opened()
     expect(screen.getByRole("button", { name: "Bind" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Bind" })).toHaveAttribute("title", "Q-000001/2 is bound already")
@@ -568,7 +571,7 @@ describe("QuoteView", () => {
   })
 
   it("does not mark final a quote unpriced or priced on an earlier release, saying why", async () => {
-    vi.mocked(openAppQuote).mockResolvedValueOnce(answer({ priced_release: "rel-0" })).mockResolvedValueOnce(answer({ priced_release: null }))
+    vi.mocked(openAppQuote).mockResolvedValueOnce(answer({ priced_release: "rel-0", blocked_actions: { final: "Saved on an earlier release: save it again first" } })).mockResolvedValueOnce(answer({ priced_release: null, blocked_actions: { final: "The quote has no price yet" } }))
     const view = await opened()
 
     const final = screen.getByRole("button", { name: "Mark final" })

@@ -49,8 +49,6 @@ from haute._quote_store._store import make_engine
 from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target, backends, configured, database
 
-pytestmark = pytest.mark.every_case_on_store_servers
-
 ENVIRONMENT = "dev"
 #: The quote's identity in a form that renames nothing.
 IDENTITY = ("quote_reference", "quote_option")

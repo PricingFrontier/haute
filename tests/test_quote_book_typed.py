@@ -403,7 +403,15 @@ def test_a_line_sql_sorts_before_those_above_it_is_the_policys_own(
     [("str", {"0": 2, "1": 1, "Leeds": 3}), ("int", {"0": 3, "1": 1, "-3": 2})],
     ids=["str", "int"],
 )
-@pytest.mark.parametrize("what", ["two out of order", "a line off", "a worth", "nothing"])
+@pytest.mark.parametrize(
+    "what",
+    [
+        "two out of order",
+        pytest.param("a line off", marks=pytest.mark.repeats_sqlite),
+        pytest.param("a worth", marks=pytest.mark.repeats_sqlite),
+        "nothing",
+    ],
+)
 def test_a_policy_sold_before_its_lines_were_numbered_is_changed_as_one_sold_since(
     sold: Seller,
     priced_by_line: None,
@@ -526,7 +534,6 @@ LEFT_NOTHING: dict[str, tuple[FormSpec, list[dict[str, Any]], FormSpec, str]] = 
 LEFT_WITH = [("1", "Winch"), ("3", "Pump")], [(1, "Winch"), (3, "Pump")]
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("what", LEFT_NOTHING)
 def test_a_line_a_release_leaves_nothing_of_is_named_as_the_quote_opens_and_stops_no_change(
     sold: Seller, store: Target, what: str
@@ -581,7 +588,14 @@ def lines_apart(monkeypatch: pytest.MonkeyPatch, priced_apart: None) -> None:
 @pytest.mark.parametrize("backdated", [True, False], ids=["dated before one since", "first"])
 @pytest.mark.parametrize(
     "edit",
-    [_on_the_second_line, _off(0), _off(-1), _set("policy", {}, limit="10"), _nothing],
+    [
+        # Exercise every stored shape and both date orders on each server. Only the edit varies.
+        _on_the_second_line,
+        pytest.param(_off(0), marks=pytest.mark.repeats_sqlite),
+        pytest.param(_off(-1), marks=pytest.mark.repeats_sqlite),
+        pytest.param(_set("policy", {}, limit="10"), marks=pytest.mark.repeats_sqlite),
+        pytest.param(_nothing, marks=pytest.mark.repeats_sqlite),
+    ],
     ids=["the second line", "the one above it off", "the last line off", "the limit", "nothing"],
 )
 @pytest.mark.parametrize("what", LEFT_NOTHING)

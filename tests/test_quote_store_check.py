@@ -84,8 +84,6 @@ from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_own_tables
 from haute.schemas import WorkbenchCatalogueTable
 from tests._store_servers import HOSTED, Target, backends, configured, database
 
-pytestmark = pytest.mark.every_case_on_store_servers
-
 BACKENDS = ("sqlite", "postgresql", "sqlserver")
 
 

@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 from structlog.testing import capture_logs
 
-from haute import _workbench_app_quotes, _workbench_app_store
+from haute import _workbench_app, _workbench_app_quotes, _workbench_app_store
 from haute._project_context import context_thread, current_project
 from haute._quote_store import (
     QuoteBook,
@@ -849,7 +849,7 @@ def test_a_save_repeated_after_a_colleague_saved_is_superseded_naming_both(
     def written_again(*_: Any, **__: Any) -> Any:
         raise AssertionError("a save repeated with its key is neither priced nor written again")
 
-    monkeypatch.setattr(QuoteBook, "save", written_again)
+    monkeypatch.setattr(QuoteBook, "commit_save", written_again)
     # Repeated from a page drawn for another release: the key is answered first.
     again = page.client.post(
         f"{address(quote)}/save", json={**body, "release": "another"}, headers=ANA
@@ -1007,8 +1007,17 @@ def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> 
         assert {key: policy["entries"][0][key] for key in bound} == {
             # Who marked it final is read as a quote is opened.
             **bound,
+            "blocked_actions": {
+                **bound["blocked_actions"],
+                "undo bind": (
+                    f"{reference}/2 is of the next term: "
+                    f"archive {reference}/2 before undoing {reference}/1."
+                ),
+            },
             **{"final_by": None, "final_at": None},
         }
+        reopened = page.client.get(address(bound), headers=ANA).json()["quote"]
+        assert reopened["blocked_actions"] == policy["entries"][0]["blocked_actions"]
         # Every step of each, the first a draft as it was last saved and the last as it stands.
         steps, [beside] = (each["steps"] for each in policy["entries"])
         assert [(step["stage"], step["action"]) for step in steps] == [
@@ -1305,6 +1314,15 @@ def test_a_quote_is_closed_and_listed_by_its_outcome_through_the_routes(
     quote = answered.json()["quote"]
     assert quote == opened
     assert (quote["stage"], quote["closed_by"]) == (outcome, "jo@example.com")
+    why = quote["blocked_actions"]
+    other = "declined" if outcome == "not_taken_up" else "not_taken_up"
+    assert (
+        why["bind"]
+        == why["final"]
+        == why[other]
+        == f"{quote['label']} is {outcome.replace('_', ' ')}: reopen it first"
+    )
+    assert "reopen it instead" in why["amend"]
     assert (quote["closed_reason"], quote["closed_at"] is None) == ("Went elsewhere", False)
     assert (entry["action"], entry["reason"]) == (outcome, "Went elsewhere")
     assert [(row["reference"], row["status"]) for row in listed["policies"]] == [
@@ -1422,6 +1440,65 @@ def test_mark_final_needs_a_price_of_the_release_running(
         in (refused.json()["detail"]["message"])
     )
     assert page.change(priced, "final").json()["quote"]["stage"] == "final"
+
+
+@pytest.mark.parametrize("table", ["policy_details", "pricing_output", "quote_details"])
+def test_the_first_save_after_a_compatible_column_is_added(
+    page: Page, path: Path, table: str
+) -> None:
+    quote = page.create().json()["quote"]
+    sql(path, f"ALTER TABLE {table} ADD COLUMN extra REAL")
+    values = {**VALUES}
+    if table == "policy_details":
+        # A newer page may already have put the new column in the kept field.
+        values[table] = [{**VALUES[table][0], "$kept": '{"extra": 42}'}]
+
+    saved = page.save(quote, values=values)
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["quote"]["version"] == 2
+    assert sql(path, f"SELECT extra FROM {table}") == [
+        (42.0 if table == "policy_details" else None,)
+    ]
+
+
+@pytest.mark.parametrize("new_column", [False, True], ids=["same-tables", "added-column"])
+def test_a_store_reopened_during_pricing_saves_once_with_the_current_columns(
+    release_dir: Path, url: str, path: Path, monkeypatch: pytest.MonkeyPatch, new_column: bool
+) -> None:
+    gate: _workbench_app_store.StoreGate | None = None
+
+    def remember_gate(opener: Any) -> _workbench_app_store.StoreGate:
+        nonlocal gate
+        gate = _workbench_app_store.StoreGate(opener)
+        return gate
+
+    monkeypatch.setattr(_workbench_app, "StoreGate", remember_gate)
+    score = _workbench_app.score_graph
+    prices = 0
+
+    def while_pricing(**kwargs: Any) -> Any:
+        nonlocal prices
+        prices += 1
+        if new_column:
+            # Stale rows would omit the new column and silently insert the SQL default.
+            sql(path, "ALTER TABLE policy_details ADD COLUMN extra REAL DEFAULT 17")
+        else:
+            assert gate is not None and gate.recheck() is None
+        return score(**kwargs)
+
+    with TestClient(create_app(release_dir, store=StoreLocation(TEST, url))) as client:
+        page = Page(client)
+        quote = page.create().json()["quote"]
+        monkeypatch.setattr(_workbench_app, "score_graph", while_pricing)
+        saved = page.save(quote)
+
+        assert saved.status_code == 200, saved.text
+        assert prices == 1
+        assert saved.json()["quote"]["version"] == 2
+        assert sql(path, "SELECT premium FROM pricing_output") == [(500.0,)]
+        if new_column:
+            assert sql(path, "SELECT extra FROM policy_details") == [(None,)]
 
 
 def test_an_app_opened_before_a_column_was_added_keeps_that_columns_values_on_a_save(
@@ -2094,7 +2171,7 @@ def test_a_connection_lost_during_a_save_is_answered_503_and_the_retry_lands_onc
 ) -> None:
     quote = page.create().json()["quote"]
     body = page.body(quote)
-    saving = QuoteBook.save
+    saving = QuoteBook.commit_save
 
     def lost(*_args: Any, **_kwargs: Any) -> Any:
         raise OperationalError(
@@ -2104,7 +2181,7 @@ def test_a_connection_lost_during_a_save_is_answered_503_and_the_retry_lands_onc
             connection_invalidated=True,
         )
 
-    monkeypatch.setattr(QuoteBook, "save", lost)
+    monkeypatch.setattr(QuoteBook, "commit_save", lost)
     answered = page.client.post(f"{address(quote)}/save", json=body, headers=ANA)
 
     assert answered.status_code == 503, answered.text
@@ -2112,7 +2189,7 @@ def test_a_connection_lost_during_a_save_is_answered_503_and_the_retry_lands_onc
         "The connection to the quote store's database was lost part-way through, so nothing "
         "was saved. Send it again."
     )
-    monkeypatch.setattr(QuoteBook, "save", saving)
+    monkeypatch.setattr(QuoteBook, "commit_save", saving)
     retried = page.client.post(f"{address(quote)}/save", json=body, headers=ANA)
     assert retried.status_code == 200, retried.text
     assert retried.json()["quote"]["version"] == quote["version"] + 1
@@ -2125,7 +2202,7 @@ def test_a_save_the_database_ends_for_another_is_run_again_and_lands_once(
     from mssql_python.exceptions import OperationalError as DriverOperationalError
 
     quote = page.create().json()["quote"]
-    saving, ended = QuoteBook.save, [1]
+    saving, ended = QuoteBook.commit_save, [1]
 
     def save(book: QuoteBook, *args: Any, **kwargs: Any) -> Any:
         if ended:
@@ -2140,7 +2217,7 @@ def test_a_save_the_database_ends_for_another_is_run_again_and_lands_once(
             )
         return saving(book, *args, **kwargs)
 
-    monkeypatch.setattr(QuoteBook, "save", save)
+    monkeypatch.setattr(QuoteBook, "commit_save", save)
     saved = page.client.post(f"{address(quote)}/save", json=page.body(quote), headers=ANA)
 
     assert saved.status_code == 200, saved.text
@@ -2216,6 +2293,11 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
             made = client.post("/api/app/quotes", json=body, headers=editor)
             refused = client.post("/api/app/quotes", json=body, headers=reader)
             quote = made.json()["quote"]
+            as_reader = client.get(address(quote), headers=reader).json()["quote"]
+            page = client.get("/api/app/policies/Q-000001", headers=reader).json()
+            assert page["entries"][0]["blocked_actions"] == as_reader["blocked_actions"]
+            assert "edit role" in as_reader["blocked_actions"]["duplicate"]
+            assert "duplicate" not in quote["blocked_actions"]
             # Every route that writes refuses a reader, each by its own check.
             writes = {
                 "save": {**body, "operation": "operation-000002", "version": 1, "shown": None},

@@ -12,9 +12,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import type { ReactNode } from "react"
-import type { ShowWhen, WorkbenchAppQuote } from "../../api/types"
+import type { ShowWhen } from "../../api/types"
 import { importAppRows } from "../../api/app"
-import { charging } from "../../app/__tests__/fixtures"
+import { appQuote, charging } from "../../app/__tests__/fixtures"
 import { quoteExporter } from "../../app/useOpenQuoteStore"
 import useQuestionStore from "../../stores/useQuestionStore"
 import useToastStore from "../../stores/useToastStore"
@@ -2029,7 +2029,7 @@ describe("WidgetBody", () => {
       const fetch = vi.fn(async () => new Response("PK", { status: 200, headers: { "Content-Disposition": 'attachment; filename="Acme Q-1.xlsx"' } }))
       vi.stubGlobal("fetch", fetch)
       act(() => useWorkbenchViewStore.setState({ underwriterApp: true }))
-      const final = { reference: "Q 1", option: 2, stage: "final", version: 7 } as WorkbenchAppQuote
+      const final = appQuote({ reference: "Q 1", option: 2, stage: "final", version: 7 })
       act(() => useWorkbenchPreviewStore.getState().setExporter(quoteExporter(final, false)))
       const { rerender } = render(body("w_out", "quote"))
 
@@ -2042,7 +2042,8 @@ describe("WidgetBody", () => {
       expect(url).toBe("/api/app/quotes/Q%201/2/export")
       expect(JSON.parse(init.body as string)).toEqual({ component: "w_out", version: 7 })
       // A draft is exported nowhere.
-      act(() => useWorkbenchPreviewStore.getState().setExporter(quoteExporter({ ...final, stage: "draft" }, false)))
+      const draft = appQuote({ ...final, stage: "draft", blocked_actions: { export: "Mark it final first" } })
+      act(() => useWorkbenchPreviewStore.getState().setExporter(quoteExporter(draft, false)))
       rerender(body("w_out", "quote"))
       expect(slip()).toBeDisabled()
     })

@@ -4,7 +4,7 @@ MTAs made and not the others (specs/workbench, *An MTA is its policy and what is
 A policy holds more than the sheets of an MTA of it show: a box it holds nothing in looks like one
 it holds unticked, a row of it can show nothing, and what a condition hides is not there to be seen.
 So what an MTA holds is never read off its sheets alone. It is what the version of the policy it
-changes holds, but for what is typed on them (:func:`mta_rows`): with nothing typed it is its
+changes holds, but for what is typed on them (:func:`_mta_rows`): with nothing typed it is its
 policy, whatever has been shown, hidden or taken from the form since that was sold. A cancellation,
 on whose sheets nothing of the policy is typed, holds the version it changes and no other
 (:func:`_cancelled`). Everything that prices, compares, keeps or writes a change reads it so
@@ -56,6 +56,7 @@ from haute._workbench_input import WorkbenchInputError
 from haute._workbench_lines import Sheet, Sheets, TooManyReadingsError, few
 from haute._workbench_tables import (
     RowGapsError,
+    _quoted,
     cell_said,
     holds_typed,
     index_number,
@@ -64,8 +65,6 @@ from haute._workbench_tables import (
     numbered_places,
     numbered_value,
     preset_rows,
-    quote_request,
-    quote_request_rows,
     sample_quote,
     sheet_values,
     typed_cell,
@@ -97,25 +96,54 @@ def entry_request(
     """The request that prices an entry whose sheets hold *values*, a change's with the version it
     changes, *previous* as a request holds it, under :data:`PREVIOUS_KEY`: what they send
     (:func:`haute._workbench_tables.quote_request`), but an MTA's its policy with what is typed on
-    them (:func:`mta_rows`), and a cancellation's its policy (:func:`_cancelled`).
+    them (:func:`_mta_rows`), and a cancellation's its policy (:func:`_cancelled`).
 
     A change is priced against that version, so the one policy is both the change's and what the
     request says it changes (:func:`_policy`): :class:`UnplacedRowsError` where it cannot be. Every
     version of the term, which one dated before others is priced on, is on its lines as that is."""
-    if previous is None:
-        return quote_request(form, values)
+    entry = entry_rows(form, values, previous)
+    return entry.request if previous is not None or entry.typed else {}
+
+
+@dataclass(frozen=True, slots=True)
+class EntryRows:
+    """The typed request, sheet positions, and whether the user entered anything."""
+
+    request: dict[str, Any]
+    numbers: dict[str, list[int]]
+    typed: bool
+
+
+def entry_rows(
+    form: FormSpec,
+    values: Mapping[str, Any],
+    previous: Mapping[str, Any] | Callable[[Mapping[str, Any]], Mapping[str, Any]] | None,
+    *,
+    carried: Callable[[_Cells], bool] | None = None,
+    untyped: Collection[tuple[str, str]] = frozenset(),
+) -> EntryRows:
+    """Read the sheets once. A store can look up history using the typed effective date."""
+    priced = form.model_copy(update={"sample": dict(values)})
+    request, numbers, typed = _quoted(
+        priced, visibility(priced, priced.sample).left_out, untyped, carried
+    )
+    if callable(previous):
+        previous = previous(entry_details(request))
     kind = entry_type(entry_details(values).get(TRANSACTION_TYPE))
-    if kind is None or kind == "quote":
-        return {**quote_request(form, values), PREVIOUS_KEY: previous}
-    policy = _policy(form, previous["inputs"])
+    if previous is None or kind is None or kind == "quote":
+        if previous is not None:
+            request[PREVIOUS_KEY] = previous
+        return EntryRows(request, numbers, typed)
+    policy = _policy(form, previous["inputs"], editable=kind == "mta")
     if kind == "mta":
-        request, _ = mta_rows(form, values, policy)
+        _mta_rows(form, values, policy, request, numbers, carried)
     else:
-        request = _cancelled(form, values, policy)
+        _cancelled(form, request, policy)
+        numbers = {}
     held = {**previous, "inputs": policy}
     if made := previous.get("versions"):
         held["versions"] = [{**each, "inputs": on_its_lines(form, each["inputs"])} for each in made]
-    return {**request, PREVIOUS_KEY: held}
+    return EntryRows({**request, PREVIOUS_KEY: held}, numbers, typed)
 
 
 class UnplacedRowsError(WorkbenchInputError):
@@ -128,13 +156,13 @@ class UnplacedRowsError(WorkbenchInputError):
         self.problem = problem
 
 
-def _policy(form: FormSpec, inputs: Mapping[str, Any]) -> dict[str, Any]:
+def _policy(form: FormSpec, inputs: Mapping[str, Any], *, editable: bool) -> dict[str, Any]:
     """The version of a policy holding *inputs*, as a change of it is made from it and is priced
     against it: its rows (:func:`haute._workbench_differences.rows_alone`), every one on its
     line of the sheet as those of the change are
     (:func:`haute._workbench_differences.on_its_lines`), and :class:`UnplacedRowsError` where one
-    has no place on it."""
-    unplaced = unplaced_problem(form, inputs)
+    has no place on an editable sheet. Cancellations retain even those rows."""
+    unplaced = unplaced_problem(form, inputs) if editable else None
     if unplaced is not None:
         raise UnplacedRowsError(unplaced)
     return rows_alone(form, on_its_lines(form, inputs))
@@ -165,23 +193,15 @@ def opening_cells(form: FormSpec, version: Mapping[str, Any]) -> dict[str, list[
     return {name: rows for name, rows in held.items() if rows}
 
 
-def mta_rows(
+def _mta_rows(
     form: FormSpec,
     values: Mapping[str, Any],
     policy: Mapping[str, Any],
-    *,
-    carried: Callable[[_Cells], bool] | None = None,
-) -> tuple[dict[str, Any], dict[str, list[int]]]:
-    """The request of an MTA whose sheets hold *values*, of the version of a policy whose inputs
-    are *policy* as a request holds them, and each many-row table's rows' numbers on the sheet: as
-    :func:`haute._workbench_tables.quote_request_rows` gives a quote's, with a row *carried* says
-    holds something the sheets do not show.
-
-    Each row of the policy that is still on the sheets is as the policy holds it but for what is
-    typed on it (:meth:`_PolicyTable.with_typed`). Any other is one the MTA adds, as on a quote;
-    but the row the sheets give a value the policy has none for is none until something is typed
-    in it. What the app sets of an entry, and all of ``transaction_details``, is the MTA's own."""
-    request, numbers = quote_request_rows(form, values, carried=carried)
+    request: dict[str, Any],
+    numbers: dict[str, list[int]],
+    carried: Callable[[_Cells], bool] | None,
+) -> None:
+    """Apply edits to the policy, retaining hidden fields and numbering each line as saved."""
     tables = _policy_tables(form)
     held = {table.name: table.compared.rows_in(policy) for table in tables}
     sheets = _untyped(form, held)
@@ -200,17 +220,10 @@ def mta_rows(
         rows = typing.sheet_rows(lines, as_sent, carried)
         if rows:
             request[name], numbers[name] = list(rows.values()), list(rows)
-    return request, numbers
 
 
-def _cancelled(
-    form: FormSpec, values: Mapping[str, Any], policy: Mapping[str, Any]
-) -> dict[str, Any]:
-    """The request of a cancellation whose sheets hold *values*, of the version of a policy whose
-    inputs are *policy* as a request holds them: all of that, whatever they show, as nothing on
-    them but the cancellation itself is typed. What the app sets of an entry, and all of
-    ``transaction_details``, is the cancellation's own."""
-    request = quote_request(form, values)
+def _cancelled(form: FormSpec, request: dict[str, Any], policy: Mapping[str, Any]) -> None:
+    """Keep the cancellation's own transaction and app details, and the whole policy."""
     for table in _policy_tables(form):
         sent = request.pop(table.name, None)
         rows = [table.as_held(row) for row in table.compared.rows_in(policy)]
@@ -219,7 +232,6 @@ def _cancelled(
                 request[table.name] = rows
         elif row := {**table.own(sent), **rows[0]}:
             request[table.name] = row
-    return request
 
 
 def _untyped(

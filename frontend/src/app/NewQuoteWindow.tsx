@@ -164,6 +164,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
         {shown.dropped.length > 0 && (
           <p className="px-4 pt-3 text-[12px]" style={{ color: "var(--warning)" }} data-testid="new-quote-dropped">
             No place on the current sheets for: {shown.dropped.join(", ")}.
+            {shown.kind === "cancellation" && " The cancellation keeps these rows."}
           </p>
         )}
         <WindowMessage shown={shown} onOpenTaken={openTaken} />

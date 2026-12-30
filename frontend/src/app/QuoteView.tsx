@@ -32,7 +32,7 @@ import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
 import { amendmentQuestion, applyBlock, type AmendmentDraft, type AnsweredAmendment } from "./amending"
 import HistoryPanel from "./HistoryPanel"
-import { bindBlock, CHANGE_LABEL, amendBlock, isClosed, madeBlock, restingBlock, savedBlock, savedOn, savedUnpriced, takesAmendment, undoBlock } from "./quoteActions"
+import { blocked, CHANGE_LABEL, isClosed, savedOn, savedUnpriced, takesAmendment } from "./quoteActions"
 import { askChange, changeAsked, type AskedChange } from "./quoteChanges"
 import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
 import { editPath, followLink, listPath, navigate, policyPath, quotePath, setLeaveGuard, type AppRoute } from "./route"
@@ -40,7 +40,7 @@ import { BUTTON, ChangeLabel, Notice, ReleaseNotice, StageChip } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import useOpenQuoteStore, { busy, canEdit, leavesUnsaved, openQuotePart, readOnlyReason, sheetsPart, takesChanges } from "./useOpenQuoteStore"
-import usePolicyStore from "./usePolicyStore"
+import usePolicyStore, { usePolicyDeadline } from "./usePolicyStore"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
 
@@ -344,9 +344,9 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
           ? "Save your changes first"
           : savedUnpriced(quote) && priced
             ? "Save the quote first"
-            : (savedBlock(quote, release?.id) ?? (failing ? "The quote does not pass Validation" : null))
+            : (blocked(quote, quote.stage === "quote" ? "action" : "final") ?? (failing ? "The quote does not pass Validation" : null))
 
-  const bindTitle = reason !== "final" || quote === null ? closedWhy : bindBlock(form, quote)
+  const bindTitle = reason !== "final" || quote === null ? closedWhy : blocked(quote, "bind")
 
   /** Ask whether to make `kind` of the quote, and make it. */
   const make = async (kind: AskedChange) => {
@@ -368,10 +368,11 @@ function QuoteBar({ reference, option, dirty }: { reference: string; option: num
     if (standing) void usePolicyStore.getState().load(quote.reference)
     // The version says when any of it changes.
   }, [standing, quote?.reference, quote?.version])
-  const undoTitle = !standing ? closedWhy : (undoBlock(quote) ?? (policy === null ? null : restingBlock(quote, policy)))
+  usePolicyDeadline(policy)
+  const undoTitle = !standing ? closedWhy : blocked(quote, quote.stage === "bound" ? "undo bind" : "undo action", policy)
 
   // Only a quote read only for its stage alone is amended, and one sent before is answered first.
-  const amendTitle = quote === null || reason !== quote.stage ? closedWhy : (amendBlock(form, quote) ?? (offered !== null && offered.pending !== null ? "An amendment sent before has no answer yet" : null))
+  const amendTitle = quote === null || reason !== quote.stage ? closedWhy : (blocked(quote, "amend", policy) ?? (offered !== null && offered.pending !== null ? "An amendment sent before has no answer yet" : null))
 
   // Opened from its policy's page to be amended, its sheets take that at once, where it takes it.
   const starting = useOpenQuoteStore((s) => s.status === "ready" && s.starting)
@@ -581,7 +582,7 @@ function AmendmentOffer({ quote, offered }: { quote: WorkbenchAppQuote; offered:
   const discard = useOpenQuoteStore((s) => s.discardAmendment)
   const sent = offered.pending !== null
   const moved = offered.contents !== quote.content_version
-  const blocked = amendBlock(useAppStore((s) => s.form), quote)
+  const why = usePolicyStore((s) => blocked(quote, "amend", s.policy))
   return (
     <Notice
       tone="info"
@@ -594,7 +595,7 @@ function AmendmentOffer({ quote, offered }: { quote: WorkbenchAppQuote; offered:
             </button>
           ) : (
             !moved && (
-              <button type="button" className={BUTTON} onClick={() => void startAmending(offered)} disabled={working || blocked !== null} title={blocked ?? undefined}>
+              <button type="button" className={BUTTON} onClick={() => void startAmending(offered)} disabled={working || why !== null} title={why ?? undefined}>
                 Restore it
               </button>
             )
@@ -647,7 +648,7 @@ function QuoteNotices({ unkept, dirty }: { unkept: boolean; dirty: boolean }) {
   const editedBy = useOpenQuoteStore((s) => s.editedBy)
   const heldTyping = useOpenQuoteStore((s) => s.heldTyping)
   // A cancellation's values are the policy's: nothing is saved of them as a quote of its own.
-  const unsaveable = quote === null ? null : madeBlock(quote, "duplicate")
+  const unsaveable = quote === null ? null : blocked(quote, "duplicate")
 
   const openNewest = async () => {
     if (quote === null) return

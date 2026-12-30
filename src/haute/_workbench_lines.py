@@ -353,7 +353,8 @@ def _interleaved(held: _Part, put: _Part) -> Iterator[_Part]:
     places = range(len(held) + len(put))
     for of_put in itertools.combinations(places, len(put)):
         own, new = iter(held), iter(put)
-        yield tuple(next(new) if place in of_put else next(own) for place in places)
+        selected = set(of_put)
+        yield tuple(next(new) if place in selected else next(own) for place in places)
 
 
 def _orders(rows: _Part, says: Callable[[tuple[Line, Name | None]], str]) -> Iterator[_Part]:

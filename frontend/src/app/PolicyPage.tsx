@@ -6,7 +6,7 @@
  * Actions, a menu of what is done to the entry, each off saying why while the entry does not take
  * it (`quoteActions`). What is archived is on a screen of its own, opened from the head.
  */
-import { Archive, ArrowLeft, BadgeCheck, CalendarX2, CheckCheck, ChevronDown, CircleX, FilePenLine, GitBranchPlus, Link2, Lock, LockOpen, PenLine, RefreshCcw, RotateCw, Undo2, UserX } from "lucide-react"
+import { Archive, ArrowLeft, BadgeCheck, CalendarX2, CheckCheck, ChevronDown, CircleX, Copy, FilePenLine, GitBranchPlus, Link2, Lock, LockOpen, PenLine, RefreshCcw, RotateCw, Undo2, UserX } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
 import type { QuoteChange, QuoteChangeFields } from "../api/app"
 import { apiErrorStatus } from "../api/errors"
@@ -21,7 +21,7 @@ import { ENTRY_DETAILS, fromInception, QUOTE_DETAILS, type QuoteDetailName, TRAN
 import { FULL_TERM_PREMIUM, PREMIUM_CHARGED } from "../utils/transactionDetails"
 import { readableName } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
-import { archiveBlock, bindBlock, CHANGE_LABEL, amendBlock, isClosed, madeBlock, outOfDate, quoteKind, restingBlock, restoreBlock, savedBlock, stageBlock, undoBlock, type EntryStep, type Relation } from "./quoteActions"
+import { blocked, CHANGE_LABEL, isClosed, outOfDate, quoteKind, type EntryStep, type Relation } from "./quoteActions"
 import { askChange, changeAsked, sendChange, type AskedChange } from "./quoteChanges"
 import { appErrorMessage, detailLabel, QUOTES_RECHECK_MS, readDraft, referenceLabel, referenceWords, STAGE_LABEL, writeSuperseded } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
@@ -29,7 +29,7 @@ import { ArchiveRowButton, BUTTON, FILL_STYLE, FROM_INCEPTION, Menu, PolicyStatu
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import { editQuote, openDraftKey } from "./useOpenQuoteStore"
-import usePolicyStore from "./usePolicyStore"
+import usePolicyStore, { usePolicyDeadline } from "./usePolicyStore"
 
 const MUTED = { color: "var(--text-secondary)" }
 
@@ -67,6 +67,7 @@ export default function PolicyPage({ reference }: { reference: string }) {
   const error = usePolicyStore((s) => s.error)
   const refusals = usePolicyStore((s) => s.refusals)
   const load = usePolicyStore((s) => s.load)
+  usePolicyDeadline(shown === reference ? policy : null)
 
   useEffect(() => {
     void load(reference)
@@ -182,7 +183,7 @@ function PolicyShown({ policy }: { policy: WorkbenchAppPolicyResponse }) {
 /** The New quote window for a quote made from `quote` as a `relation` of it, as a control's press opens it, and why it is off. */
 function useDerive(quote: WorkbenchAppPolicyQuote) {
   return (relation: Relation, title: string) => {
-    const why = madeBlock(quote, relation)
+    const why = blocked(quote, relation)
     return {
       run: () => void useNewQuoteStore.getState().openDerived({ reference: quote.reference, option: quote.option, relation }, { label: quote.label }),
       disabled: why !== null,
@@ -363,32 +364,30 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
       addToast("error", "This browser would not copy the link")
     }
   }
-  const archiveWhy = entry.archived ? restoreBlock(entry, policy.entries) : archiveBlock(entry)
+  const archiveWhy = blocked(entry, entry.archived ? "restore" : "archive")
   const putBack = entry.archived ? "Restore" : "Archive"
   const stale = outOfDate(entry)
-  const release = useAppStore((s) => s.release?.id)
-  /** `step`, done by `run`: off for the entry's stage, as archived, or for the step's own `rule`. */
-  const step = (name: EntryStep, run: () => void, rule: string | null, title: string) => {
-    const why = stageBlock(entry, name) ?? (entry.archived ? "Restore it first" : rule)
+  const step = (name: EntryStep, run: () => void, title: string) => {
+    const why = blocked(entry, name)
     return { run, disabled: why !== null, title: why ?? title }
   }
-  const undoWhy = undoBlock(entry) ?? restingBlock(entry, policy)
   // The same list for every entry, what it does not take off and saying why; one who may only read quotes has no menu.
   const items: MenuItem[] = [
-    { label: "Mark final", icon: BadgeCheck, ...step("final", () => void ask("final"), savedBlock(entry, release), "Pin the quote as the final quotation") },
-    { label: "Bind", icon: Lock, ...step("bind", () => void ask("bind"), bindBlock(form, entry), "Make this the bound quote of its term") },
-    { label: "Mark not taken up", icon: UserX, ...step("not_taken_up", () => void ask("not_taken_up"), null, "The insured did not take what was offered") },
-    { label: "Mark declined", icon: CircleX, ...step("declined", () => void ask("declined"), null, "The insurer will not offer this risk") },
-    { label: "Reopen", icon: LockOpen, ...step("reopen", () => void ask("reopen"), null, "Take it back to draft, giving a reason") },
-    { label: "Action", icon: CheckCheck, ...step("action", () => void ask("action"), stale ?? savedBlock(entry, release), "Make this what the policy holds") },
+    { label: "Mark final", icon: BadgeCheck, ...step("final", () => void ask("final"), "Pin the quote as the final quotation") },
+    { label: "Bind", icon: Lock, ...step("bind", () => void ask("bind"), "Make this the bound quote of its term") },
+    { label: "Mark not taken up", icon: UserX, ...step("not_taken_up", () => void ask("not_taken_up"), "The insured did not take what was offered") },
+    { label: "Mark declined", icon: CircleX, ...step("declined", () => void ask("declined"), "The insurer will not offer this risk") },
+    { label: "Reopen", icon: LockOpen, ...step("reopen", () => void ask("reopen"), "Take it back to draft, giving a reason") },
+    { label: "Action", icon: CheckCheck, ...step("action", () => void ask("action"), "Make this what the policy holds") },
     // Its new details are typed on its sheets.
-    { label: "Amend", icon: PenLine, ...step("amend", () => void editQuote(entry, true), amendBlock(form, entry), "Change it, priced again as you type") },
+    { label: "Amend", icon: PenLine, ...step("amend", () => void editQuote(entry, true), "Change it, priced again as you type") },
     { label: "MTA", icon: FilePenLine, ...derive("mta", "A mid-term adjustment of this policy") },
     { label: "Cancel policy", icon: CalendarX2, ...derive("cancellation", "A cancellation of this policy") },
     { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
     { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
-    { label: "Undo bind", icon: Undo2, ...step("undo bind", () => void ask("undo"), undoWhy, "Take it back to final, giving a reason") },
-    { label: "Undo action", icon: Undo2, ...step("undo action", () => void ask("undo"), undoWhy, "Take it back to quote, giving a reason") },
+    { label: "Duplicate as new quote", icon: Copy, ...derive("duplicate", "Copy this option into a new draft under a different reference") },
+    { label: "Undo bind", icon: Undo2, ...step("undo bind", () => void ask("undo"), "Take it back to final, giving a reason") },
+    { label: "Undo action", icon: Undo2, ...step("undo action", () => void ask("undo"), "Take it back to quote, giving a reason") },
   ]
   const now = entry.steps[entry.steps.length - 1]
   // A change goes from Quote to Actioned alone, so it is one row, as it stands.

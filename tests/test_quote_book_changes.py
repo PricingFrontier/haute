@@ -29,6 +29,7 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
+from haute._quote_store._actions import blocked_actions
 from haute._workbench_change import Priced
 from haute._workbench_form import FormSpec, PreviousVersion, with_own_tables
 from haute._workbench_tables import quote_request
@@ -456,6 +457,7 @@ def test_an_mta_is_actioned_only_once_the_pipeline_passes_every_row_it_holds(
 
 
 @pytest.mark.parametrize("case", STARTED["cases"], ids=lambda case: case["name"])
+@pytest.mark.repeats_sqlite
 def test_an_mta_starts_with_what_its_version_holds(store: Target, case: dict[str, Any]) -> None:
     """Preview's is made in the browser (``frontend/src/utils/policyChange.ts``), so both are held
     to the same examples."""
@@ -502,9 +504,16 @@ def test_a_change_is_made_only_of_the_version_the_policy_stands_at(book: QuoteBo
 
 
 def test_a_policy_cancelled_takes_no_other_change(book: QuoteBook, bound: Any) -> None:
-    cancelled = actioned(book, bound, "cancellation")
+    made = change(book, bound, "cancellation")
+    reader = blocked_actions(made, FORM, RELEASE, book.now(), can_edit=False)
+    assert "action" in reader and "export" not in reader
+    cancelled = action(book, made)
 
     assert (cancelled.stage, cancelled.current_option) == ("actioned", 2)
+    reasons = blocked_actions(cancelled, FORM, RELEASE, book.now())
+    assert reasons["amend"] == "The policy is cancelled"
+    assert {"mta", "cancellation", "alternative", "duplicate"} <= reasons.keys()
+    assert {"renewal", "undo action"}.isdisjoint(reasons)
     for relation in ("mta", "cancellation"):
         with pytest.raises(QuoteLockedError, match="A-1/2 cancels the policy, which takes no"):
             change(book, cancelled, relation)
@@ -533,6 +542,7 @@ def test_a_policy_cancelled_takes_no_other_change(book: QuoteBook, bound: Any) -
         ),
     ],
 )
+@pytest.mark.repeats_sqlite
 def test_a_change_misdated_or_without_a_reason_is_not_made(
     book: QuoteBook,
     bound: Any,
@@ -683,9 +693,46 @@ def test_a_change_is_actioned_only_saved_on_the_release_with_every_check_passed(
 
     ready = save_change(book, misdated)
     assert ready.details["validation_passed"] is True
+    for refused in (made, misdated):
+        assert "action" in blocked_actions(refused, FORM, RELEASE, book.now())
+    assert "action" in blocked_actions(ready, FORM, "release-2", book.now())
+    assert "action" not in blocked_actions(ready, FORM, RELEASE, book.now())
+    reader = blocked_actions(ready, FORM, RELEASE, book.now(), can_edit=False)
+    assert "action" in reader and "export" not in reader
+    assert "export" in blocked_actions(misdated, FORM, RELEASE, book.now(), can_edit=False)
     with pytest.raises(QuoteNotReadyError, match="save it again before actioning it"):
         action(book, ready, release="release-2")
     assert action(book, ready).stage == "actioned"
+
+
+@pytest.mark.repeats_sqlite
+def test_disabled_actions_explain_the_next_step_for_each_kind_of_entry(book: QuoteBook) -> None:
+    def reasons(quote: Any) -> dict[str, str]:
+        return blocked_actions(quote, FORM, RELEASE, book.now())
+
+    draft = reasons(make(book, "D-1"))
+    assert draft["bind"] == draft["not_taken_up"] == "Mark it final first"
+    assert draft["amend"] == "Still a draft: edit it instead"
+    assert draft["action"] == draft["undo action"] == "Only an MTA or a cancellation is actioned"
+    assert draft["undo bind"] == "D-1/1 is not bound"
+
+    policy = bind(book, final_quote(book))
+    assert reasons(policy)["reopen"] == "A-1/1 is bound: undo the bind first"
+    pending = change(book, policy)
+    cancellation = change(book, policy, "cancellation")
+    for entry, what in ((pending, "An MTA"), (cancellation, "A cancellation")):
+        why = reasons(entry)
+        assert why["amend"] == "Still at quote: edit it instead"
+        assert why["bind"] == why["undo bind"] == f"{what} is actioned, not bound"
+        assert why["final"] == f"{what} is actioned, not marked final"
+        assert why["reopen"] == "Only a quote is reopened"
+        assert why["declined"] == "Only a quote is declined"
+        assert why["not_taken_up"] == "Only a quote is marked not taken up"
+
+    done = action(book, save_change(book, pending))
+    assert reasons(done)["amend"] == "A-1/2 is actioned: make another MTA instead"
+    stale = reasons(book.get(cancellation.reference, cancellation.option))
+    assert stale["renewal"] == stale["action"] == "Out of date: A-1/2 was actioned since"
 
 
 def test_a_change_is_neither_marked_final_nor_bound_and_a_quote_not_actioned(
@@ -893,6 +940,9 @@ def test_a_version_undone_leaves_nothing_of_a_renewal_to_go_on(
     back = undo(book, done)
 
     said = "R-1/1 was renewed from A-1/2, which was undone since: action A-1/2 first"
+    for quote in (book.read("R-1", 1).quote, book.policy("R-1").entries[0]):
+        reasons = blocked_actions(quote, FORM, RELEASE, book.now())
+        assert said in reasons["restore"] and said in reasons["alternative"]
     with pytest.raises(QuoteLockedError, match=said):
         book.restore("R-1", 1, version=put_by.version, actor=ANA)
     with pytest.raises(QuoteLockedError, match=said):
@@ -1010,26 +1060,64 @@ def _change_covered(book: QuoteBook, bound: Any, relation: Any) -> Any:
     return make(book, None, source=source, values=_dated())  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("relation", ["mta", "cancellation"])
-def test_a_version_holding_a_row_the_form_no_longer_allows_takes_no_change(
-    store: Target, relation: Any
+@pytest.mark.parametrize("already_made", [False, True])
+def test_cancellation_preserves_removed_cover_on_creation_save_and_undo(
+    store: Target, already_made: bool
 ) -> None:
+    bound = _covered(store)
+    if already_made:
+        with _opened(store, WIDE) as book:
+            _change_covered(book, bound, "cancellation")
+    rows = "SELECT cover, sum_insured FROM covers WHERE quote_option = 2 ORDER BY cover"
+    with _opened(store, _covering("fire")) as book:
+        if not already_made:
+            _change_covered(book, bound, "cancellation")
+        opened = book.read("A-1", 2)
+        assert opened.dropped == ["covers row 2 (theft)"]
+        expected = [("fire", 1), ("theft", 2)]
+        assert sql(store, rows) == expected
+        saved = save(book, opened.quote, values={**opened.values, "covers": []}, priced=False)
+        assert sql(store, rows) == expected
+        assert book.read("A-1", 2).dropped == opened.dropped
+        done = action(book, saved)
+        assert undo(book, done).stage == "quote"
+        assert sql(store, rows) == expected
+
+
+def test_a_cancellation_copies_newly_kept_columns_even_on_a_removed_cover(store: Target) -> None:
+    bound = _covered(store)
+    form = _covering("fire")
+    with _opened(store, form) as book:
+        made = _change_covered(book, bound, "cancellation")
+        prepared = book.prepare_save("A-1", 2, values=_dated(), actor=ANA, at=book.now())
+
+    store.run(
+        "ALTER TABLE covers ADD prior_limit BIGINT NULL",
+        "UPDATE covers SET prior_limit = 40 WHERE quote_option = 1 AND cover = 'theft'",
+    )
+    with _opened(store, form) as reopened:
+        reopened.commit_save(prepared, operation=op(), version=made.version, priced=None)
+
+    rows = "SELECT cover, prior_limit FROM covers WHERE quote_option = 2 ORDER BY cover"
+    assert sql(store, rows) == [("fire", None), ("theft", 40)]
+
+
+def test_a_version_holding_a_row_the_form_no_longer_allows_takes_no_mta(store: Target) -> None:
     """A row left off the sheets would read as taken off the policy."""
     bound = _covered(store)
     with _opened(store, _covering("fire")) as book:
         with pytest.raises(QuoteNotReadyError, match=r"A-1/1 holds covers row 2 \(theft\)"):
-            _change_covered(book, bound, relation)
+            _change_covered(book, bound, "mta")
 
 
-@pytest.mark.parametrize("relation", ["mta", "cancellation"])
-def test_a_change_made_before_its_versions_row_was_disallowed_is_neither_priced_nor_saved(
-    store: Target, relation: Any
+def test_an_mta_made_before_its_versions_row_was_disallowed_is_neither_priced_nor_saved(
+    store: Target,
 ) -> None:
     """The row is on none of the sheets the change is typed on or read back to, so pricing it
     would charge for its going, and a save would lose it."""
     bound = _covered(store)
     with _opened(store, WIDE) as book:
-        made = _change_covered(book, bound, relation)
+        made = _change_covered(book, bound, "mta")
     rows = "SELECT cover, sum_insured FROM covers WHERE quote_option = 2 ORDER BY cover"
     held = sql(store, rows)
 
@@ -1043,10 +1131,9 @@ def test_a_change_made_before_its_versions_row_was_disallowed_is_neither_priced_
             save(book, made, values=opened.values, document=COVERED_PRICE)
         with pytest.raises(QuoteNotReadyError, match=refused):
             save(book, made, values=opened.values, priced=False)
-        if relation == "mta":
-            with pytest.raises(QuoteNotReadyError, match=refused):
-                another = Source("A-1", 2, "alternative")
-                make(book, None, source=another, values=opened.values)  # type: ignore[arg-type]
+        with pytest.raises(QuoteNotReadyError, match=refused):
+            another = Source("A-1", 2, "alternative")
+            make(book, None, source=another, values=opened.values)  # type: ignore[arg-type]
         assert sql(store, rows) == held
 
     # Allowed again, it goes on as it was.
@@ -1266,7 +1353,6 @@ AT_ONCE = [
 ]
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("sent", AT_ONCE)
 def test_two_writes_at_once_land_one_after_the_other(store: Target, sent: Any) -> None:
     sent(store)
@@ -1374,3 +1460,18 @@ def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_
         pytest.approx(round(500.0 * 151 / 365, 2)),
         pytest.approx(round(500.0 * 151 / 365, 2)),
     )
+
+
+def test_a_save_prepared_before_another_change_is_actioned_cannot_overwrite_it(
+    book: QuoteBook, bound: Any
+) -> None:
+    draft = change(book, bound, "mta")
+    prepared = book.prepare_save(
+        "A-1", draft.option, values=change_values(), at=book.now(), actor=ANA
+    )
+    current = actioned(book, bound)
+    with pytest.raises(QuoteOutOfDateError):
+        book.commit_save(prepared, operation=op(), version=draft.version, priced=None)
+    untouched = book.get("A-1", draft.option)
+    assert untouched.version == draft.version
+    assert untouched.current_option == current.option

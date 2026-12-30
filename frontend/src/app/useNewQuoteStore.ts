@@ -2,7 +2,7 @@
  * The New quote window (specs/workbench): where the underwriter keys a new quote's reference
  * and the quote_details columns they type before the quote is made, over the page it was
  * asked for from, which it leaves as it was. New quote starts it from a new quote's defaults;
- * a duplicate, which its address alone asks for, Renew and Create alternative from a quote's values as the store keeps them on the
+ * Duplicate as new quote, Renew and Create alternative from a quote's values as the store keeps them on the
  * current sheets, its reference blank, an alternative under its
  * source's reference, which takes no typing; MTA and Cancel policy from the policy's current
  * version, under its reference too, asking when the change takes effect, an MTA's rates,
@@ -34,7 +34,7 @@ import { ENTRY_DETAILS, TRANSACTION_NAME, fromInception, isEntryDetail, STARTING
 import { FEE, isChargeColumn, isTransaction, REFUND_FEES } from "../utils/transactionDetails"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, withTyped, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
-import { continueBlock, isRenewed, quoteKind, underSource, type Relation } from "./quoteActions"
+import { blocked, isRenewed, quoteKind, underSource, type Relation } from "./quoteActions"
 import {
   appErrorMessage,
   asRenewal,
@@ -209,11 +209,11 @@ export function windowProblems(form: FormSpec, fields: readonly ShownField[], sh
 }
 
 /**
- * Why the window `shown` can make nothing whatever is typed: the policy a change is made of
+ * Why the window `shown` can make nothing whatever is typed: the policy an MTA is made of
  * holds a row with no place on the current sheets, which it would read as taken off.
  */
 export const windowBlock = (shown: Pick<NewQuoteWindow, "source" | "dropped">): string | null =>
-  shown.dropped.length > 0 && (shown.source?.relation === "mta" || shown.source?.relation === "cancellation") ? "The policy holds a row with no place on the current sheets" : null
+  shown.dropped.length > 0 && shown.source?.relation === "mta" ? "The policy holds a row with no place on the current sheets" : null
 
 /** The reference's name in the release's form the app holds, which the window's values are read by. */
 const heldReference = (): string => referenceName(useAppStore.getState().form)
@@ -427,7 +427,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             source: change === null ? source : { ...source, content_version: quote.content_version },
             kind,
             renews: relation === "renewal" || (relation === "alternative" && isRenewed(quote)),
-            continueBlock: continueBlock(quote),
+            continueBlock: blocked(quote, "continue"),
             base,
             details: typedDetails(base),
             transaction: change === null ? typedTransaction(base, kind) : change === "mta" ? { [ENTRY_DETAILS.rates_basis]: STARTING_RATES } : startingTransaction(useAppStore.getState().form, change),

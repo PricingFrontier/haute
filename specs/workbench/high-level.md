@@ -2290,7 +2290,7 @@ Out of scope:
   outputs leaves the version as it leaves the sample's typing, an output being nothing typed: the
   version is held only as what an MTA is priced against, which its inputs are. Another change of the schema, as a column given
   another type or a table made many rows, does not rewrite it: it is what was priced, so one
-  that no longer fits is refused naming the spot until Reset. So is one holding a row whose
+  that no longer fits is refused naming the spot until Reset. So is an MTA holding a row whose
   value its table's index no longer allows, naming the row, which the change would read as
   taken off, wherever the pipeline runs on the sample and as a test quote is saved from it; a
   value allowed since gives a cancellation no row, as its version has none, and is a row of an
@@ -3080,12 +3080,13 @@ Out of scope:
   archived, each an icon, then Read, Edit, a filled button in the accent blue, and Actions, a
   button of that word opening a menu of what else is done to an entry, the same list for each:
   Mark final, Bind, Mark not taken up, Mark declined, Reopen, Action, Amend, MTA, Cancel policy,
-  Renew, Create alternative, Undo bind and Undo action; Copy link and Read alone for one who
+  Renew, Create alternative, Duplicate as new quote, Undo bind and Undo action; Copy link and Read alone for one who
   may only read quotes. An action, Archive among them, the entry does not take as it stands
   (the store, below) is off, saying why: its stage or its type, as that a draft is marked
   final before it is bound; that an option of its term is bound; that something on the page
   rests on an entry to undo, naming it; or that what an archived entry rests on was undone since,
-  which Restore names. The keyboard reaches an action that is off, its reason shown under it. Mark final, Bind, Mark not taken up, Mark declined, Reopen, Action
+  which Restore names. Where a step would make the action available, the reason gives that
+  step. Renew on an out-of-date change says what made it stale. The keyboard reaches an action that is off, its reason shown under it. Mark final, Bind, Mark not taken up, Mark declined, Reopen, Action
   and both Undos ask on this page what the quote's own bar asks, and are made of the
   entry as it was last saved, the page staying where it is: Mark final, Mark declined and
   Action say so while this browser keeps values typed on it and never saved. Amend opens the
@@ -3199,7 +3200,9 @@ Out of scope:
   for Mark final alone: neither the page nor its history says priced or unpriced, as an
   underwriter cares whether a quote is final, and a pipeline run is not a quotation
   (decided 2026-11-05). Mark final's reasons and refusals ask for the quote to be saved, or
-  saved again on this release, without saying priced. A save and a change name the version
+  saved again on this release, without saying priced. If the app reopens the store before or
+  during pricing and its tables still fit, the same Save completes once with the price it
+  obtained. A save and a change name the version
   the values were opened or saved at, which a note does not move, so a save over a quote a
   colleague moved on meanwhile is refused rather than written over theirs; an answer
   arriving once another quote is open, or the quote was left, is that quote's no longer and
@@ -3222,11 +3225,11 @@ Out of scope:
   restoring, marking final, reopening, binding, actioning and undoing each change the quote's details,
   its values and prices kept, which the sheets take on, what was typed kept. A new quote is
   keyed in a window before it is made. New quote opens it over the Quotes page, its list as
-  it was; Renew, Create alternative, MTA and Cancel policy over the policy's page
+  it was; Duplicate as new quote, Renew, Create alternative, MTA and Cancel policy over the policy's page
   they are pressed
-  on; and Save as new, after a save conflict, over the quote, its unsaved values kept. No page
-  has a button for a duplicate, a quote of its own from another's values, yet: its address
-  opens the window for one, and the store makes one. The window
+  on; and Save as new, after a save conflict, over the quote, its unsaved values kept. Duplicate as new quote opens the existing window from the chosen
+  option. It warns about rows the form cannot copy and creates a draft under a new reference.
+  The original is unchanged. Cancellations cannot be duplicated. The window
   holds the quote's reference and the other columns of `quote_details` the underwriter types on
   a new quote
   (`quote_name`, `insured`, `broker`, `inception_date`, `expiry_date` and `is_renewal`) in
@@ -3245,7 +3248,8 @@ Out of scope:
   take effect on, or the inception date where the cancellation is from it, the reason required, one of
   its list where it has one, and the fee left
   empty or within its range. The rest is the version's, as the window was filled from it;
-  one holding a row whose value is no longer allowed makes none, naming it, and nothing is said of
+  an MTA names and refuses a row whose value is no longer allowed. A cancellation
+  names the row and retains it. Neither window warns about
   a row a release leaves nothing of (*An MTA is its policy and what is typed on it*, below), which
   the windows of an alternative and a renewal name too, as what they make is without it. Renew's asks
   first which reference the renewal goes under, Continue `ABC-1`, its source's, or New
@@ -4157,6 +4161,11 @@ Out of scope:
   actioned cancellation, else the day after its last day of cover, which is its expiry date itself
   where cover ends as that day starts. So no day is covered, or charged for, by two terms.
 
+  The policy page and open quote show the actions available to the underwriter and explain
+  refusals. The server checks again at the time of the write. The project's amendment
+  period runs from binding on the server clock. A change during pricing must never replace
+  a newer version, and a repeated save with the same key must never charge twice.
+
   An MTA and a cancellation each change a policy, and each is an entry of its own under the
   policy's reference, its next option, charged against the version of the policy it was made
   from (What each entry charges, below). A term's *current version* is its entry, bound or
@@ -4170,10 +4179,9 @@ Out of scope:
   everything else as the store holds it of its version, whatever the page sends, and its creation
   names the `content_version` of the version its window was filled from. It is refused when that
   version is no longer the current one; when its `content_version` is another by then, to be
-  opened again, as the underwriter was looking at other contents; when it holds a row the form no
-  longer allows, naming the row, which would read as taken off the policy, and while it does a
-  change of it made already is neither priced nor saved and an MTA of it given no alternative; and
-  when what was keyed of what it is or charges fails a check, naming each. The version is its
+  opened again, as the underwriter was looking at other contents, or when an entry or charge
+  check fails. An MTA also requires every preset row of the policy to fit the sheets. Name
+  any missing row and refuse creating, pricing, saving or making an alternative of that MTA. The version is its
   source, with the relation `mta` or `cancellation`, from which its `transaction_type` is
   set, so the two never differ. A version takes any number of them at quote. Create
   alternative of an MTA makes another MTA of the same version, holding what the first holds:
@@ -4183,7 +4191,10 @@ Out of scope:
 
   *What it takes from its version.* An MTA's `inception_date`, `expiry_date` and `quote_name`
   are its version's, and so is every input of a cancellation but its own of `transaction_details`,
-  a row's kept values among them. The server writes them over whatever a page sends, as
+  a row's kept values among them. When a preset value disappears, cancellation keeps the
+  stored input rows, including that value, even for a draft made under the earlier release.
+  The same source governs the refund, export, Preview, test quotes and impact. Refuse a
+  stale source or a write that cannot preserve those rows. The server writes them over whatever a page sends, as
   it does the details it sets, as the entry is made and at every save. What a cancellation
   holds does not depend on what its sheets show: wherever it is priced, charged, kept, written
   by an Export or read by a node in Preview, it is its version, with its own of

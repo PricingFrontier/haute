@@ -29,12 +29,11 @@ def test_once(store):
     pass
 
 
-@CASES
+@pytest.mark.parametrize("case", [pytest.param("one", marks=pytest.mark.repeats_sqlite), "two"])
 def test_of_a_rule(store, case):
     pass
 
 
-@pytest.mark.every_case_on_store_servers
 @CASES
 def test_of_the_database(store, case):
     pass
@@ -64,13 +63,13 @@ def _ran(pytester: pytest.Pytester, *args: str) -> list[str]:
     return [each.nodeid.partition("::test_")[2] for each in reports if each.when == "call"]
 
 
-def test_ci_has_a_server_run_a_tests_first_case_and_every_case_that_is_a_databases_to_answer(
+def test_ci_runs_database_cases_and_only_the_named_policy_example(
     pytester: pytest.Pytester, module: str
 ) -> None:
     assert _ran(pytester, "-m", "store_servers and not repeats_sqlite") == [
         "once[sqlserver]",
         "once[postgresql]",
-        *_runs("of_a_rule", "one"),
+        *_runs("of_a_rule", "two"),
         *_runs("of_the_database", "one", "two"),
         *_runs("of_servers_alone", "one", "two"),
     ]
@@ -91,3 +90,16 @@ def test_a_case_asked_for_runs_on_a_server_whichever_it_is(
         *_runs("of_a_rule", "two")
     ]
     assert _ran(pytester, *(f"{module}::test_{each}" for each in named)) == named
+
+
+def test_reordering_cases_does_not_change_server_coverage(
+    pytester: pytest.Pytester, module: str
+) -> None:
+    select = ("-m", "store_servers and not repeats_sqlite", "-k", "of_a_rule")
+    expected = _runs("of_a_rule", "two")
+    assert _ran(pytester, *select) == expected
+    case = 'pytest.param("one", marks=pytest.mark.repeats_sqlite)'
+    (pytester.path / module).write_text(
+        _TESTS.replace(f'[{case}, "two"]', f'["two", {case}]'), encoding="utf-8"
+    )
+    assert _ran(pytester, *select) == expected

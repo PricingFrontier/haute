@@ -178,7 +178,10 @@ def test_a_query_runs_on_its_named_connection_its_parameter_bound_to_its_field(
     ]
 
 
-@pytest.mark.parametrize("held", [{}, {"reference": None}, {"reference": ""}, {"reference": "  "}])
+@pytest.mark.parametrize(
+    "held",
+    [{}, {"reference": None}, {"reference": ""}, {"reference": "  "}, {"reference": " \ufeff "}],
+)
 def test_a_parameter_holding_nothing_is_refused_naming_the_field_to_fill(
     held: dict[str, Any],
 ) -> None:
@@ -840,7 +843,7 @@ def test_a_workbook_is_read_as_wide_as_its_header_to_its_first_row_empty_across_
         {"A2": 1, "XFD2": "x"},
         {"B3": "a note"},
         {"A4": 3},
-        {"A5": "  ", "XFD5": "past the table"},
+        {"A5": " \ufeff ", "XFD5": "past the table"},
         {"A6": 9},
     )
     seen: list[int] = []

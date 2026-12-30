@@ -183,7 +183,7 @@ def document(total: Any = 512.4, referred: Any = False) -> dict[str, Any]:
     }
 
 
-def make(book: QuoteBook, reference: str = "A-1", **kwargs: Any) -> Any:
+def make(book: QuoteBook, reference: str | None = "A-1", **kwargs: Any) -> Any:
     kwargs.setdefault("values", values())
     return book.create(
         operation=op(), actor=ANA, at=book.now(), reference=reference, **kwargs
@@ -393,7 +393,6 @@ def test_a_creation_repeated_under_its_key_makes_one_quote(book: QuoteBook, stor
     assert sql(store, "SELECT COUNT(*) FROM quote_details") == [(2,)]
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("archived", [False, True], ids=["in-use", "archived-since"])
 def test_a_creation_whose_first_copy_lands_while_it_is_made_answers_that_quote(
     book: QuoteBook, store: Target, monkeypatch: pytest.MonkeyPatch, archived: bool
@@ -950,6 +949,7 @@ def test_a_quote_not_final_or_archived_is_not_bound(book: QuoteBook) -> None:
         ),
     ],
 )
+@pytest.mark.repeats_sqlite
 def test_a_quote_is_bound_only_with_its_policy_dates_the_right_way_round(
     book: QuoteBook, details: dict[str, Any], why: str
 ) -> None:
@@ -2452,7 +2452,6 @@ def test_numbered_grid_gap_limit_is_checked_on_save_and_does_not_limit_populated
     assert kinds.read("GAPS", 1).values["items"] == dense
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("value", ["x" * 255, "\U00020000" * 183])
 def test_text_index_portable_length_boundary_saves_and_reopens(
     kinds: QuoteBook, value: str
@@ -2539,3 +2538,34 @@ def test_validation_passed_never_decides_what_the_checks_that_set_it_read(store:
             document=ruled_document(True),
         )
         assert again.details["validation_passed"] is True
+
+
+@contextmanager
+def sql_statements(book: QuoteBook) -> Iterator[list[str]]:
+    queries: list[str] = []
+
+    def observed(*args: Any) -> None:
+        queries.append(args[2])
+
+    event.listen(book._engine, "before_cursor_execute", observed)
+    try:
+        yield queries
+    finally:
+        event.remove(book._engine, "before_cursor_execute", observed)
+
+
+def test_policy_batches_failing_options_without_changing_the_counts(book: QuoteBook) -> None:
+    def read_counts() -> tuple[dict[int, int], int]:
+        with sql_statements(book) as queries:
+            failures = book.policy("A-1").failing
+        return failures, len(queries)
+
+    make(book, values=policy_values())
+    first, count = read_counts()
+    assert first[1] > 0
+    incomplete = policy_values()
+    incomplete["policy"][0].pop("region")
+    for _ in range(3):
+        extra = make(book, None, source=Source("A-1", 1, "alternative"), values=incomplete)
+        save(book, extra, values=incomplete)
+    assert read_counts() == ({**first, 2: 1, 3: 1, 4: 1}, count)

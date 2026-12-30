@@ -40,7 +40,8 @@ import QuoteView from "../QuoteView"
 import { navigate, setLeaveGuard, type AppRoute } from "../route"
 import useAppStore from "../useAppStore"
 import useOpenQuoteStore, { editQuote } from "../useOpenQuoteStore"
-import { answer, changeQuote, release, VALUES } from "./fixtures"
+import usePolicyStore from "../usePolicyStore"
+import { answer, changeQuote, policyOf, release, VALUES } from "./fixtures"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
 const QUOTE: QuoteRoute = { page: "quote", reference: "Q-000001", option: 1, mode: "edit" }
@@ -139,9 +140,9 @@ describe("amending on the quote's page", () => {
   })
 
   it.each<[string, Partial<WorkbenchAppQuote>, QuoteRoute, string]>([
-    ["another option is bound", { ...BOUND, bound_option: 2, current_option: 2 }, QUOTE, "Q-000001/2 is bound"],
-    ["a later version stands", { ...BOUND, current_option: 3 }, QUOTE, "Q-000001/3 is actioned"],
-    ["the days it takes one for have passed", { ...BOUND, locked_at: LONG_AGO }, QUOTE, "Q-000001/1 was bound more than 30 days ago: make an MTA instead"],
+    ["another option is bound", { ...BOUND, bound_option: 2, current_option: 2, blocked_actions: { amend: "Q-000001/2 is bound" } }, QUOTE, "Q-000001/2 is bound"],
+    ["a later version stands", { ...BOUND, current_option: 3, blocked_actions: { amend: "Q-000001/3 is actioned" } }, QUOTE, "Q-000001/3 is actioned"],
+    ["the days it takes one for have passed", { ...BOUND, locked_at: LONG_AGO, blocked_actions: { amend: "The amendment period has ended" } }, QUOTE, "The amendment period has ended"],
     ["it is opened to read", BOUND, { ...QUOTE, mode: "read" }, "Open this quote with Edit on its policy's page to change it"],
   ])("is off, saying why, while %s", async (_, quote, route, why) => {
     await opened(quote, route)
@@ -151,8 +152,8 @@ describe("amending on the quote's page", () => {
 
   it.each<[string, Partial<WorkbenchAppQuote>, number]>([
     ["at once", BOUND, 1],
-    ["not at all where a later version stands since", { ...BOUND, current_option: 3 }, 0],
-    ["not at all where its days have passed since", { ...BOUND, locked_at: LONG_AGO }, 0],
+    ["not at all where a later version stands since", { ...BOUND, current_option: 3, blocked_actions: { amend: "Q-000001/3 is actioned" } }, 0],
+    ["not at all where its days have passed since", { ...BOUND, locked_at: LONG_AGO, blocked_actions: { amend: "The amendment period has ended" } }, 0],
   ])("starts %s when its policy's page opened it to be amended", async (_, quote, asked) => {
     await navigate("/policies/Q-000001", { force: true })
     await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, true)
@@ -160,6 +161,22 @@ describe("amending on the quote's page", () => {
     await waitFor(() => expect(useOpenQuoteStore.getState().starting).toBe(false))
     expect(screen.queryAllByTestId("quote-amending")).toHaveLength(asked)
     expect(openToAmend).toHaveBeenCalledTimes(asked)
+  })
+
+  it("opens an amendment when the later MTA is undone without changing this option", async () => {
+    await opened({ ...BOUND, current_option: 2, blocked_actions: { amend: "Q-000001/2 is actioned" } })
+    expect(button("Amend")).toBeDisabled()
+    const restored = answer(BOUND)
+    vi.mocked(openToAmend).mockResolvedValue({ ...restored, leaves: [] })
+    try {
+      act(() => usePolicyStore.setState({ policy: policyOf([restored.quote]) }))
+      expect(button("Amend")).toBeEnabled()
+      fireEvent.click(button("Amend"))
+      await screen.findByTestId("quote-amending")
+      expect(openToAmend).toHaveBeenCalledWith("Q-000001", 1)
+    } finally {
+      act(() => usePolicyStore.setState({ policy: null }))
+    }
   })
 
   it("puts Apply and Cancel in place of every other change, Apply off until something is changed, with no date asked for", async () => {

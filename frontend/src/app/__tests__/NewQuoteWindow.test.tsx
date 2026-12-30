@@ -316,7 +316,7 @@ describe("NewQuoteWindow", () => {
       expect(vi.mocked(createAppQuote).mock.calls[0][0].values.transaction_details).toEqual([made_of])
     })
 
-    it("makes no change of a policy holding a row with no place on the sheets, which it would take off, and a duplicate of one", async () => {
+    it("blocks an MTA with a removed preset but allows a cancellation and a duplicate", async () => {
       policy(HELD, {}, ["policy row 2 (CA)"])
       shown()
       await open("mta")
@@ -327,6 +327,13 @@ describe("NewQuoteWindow", () => {
       expect(windowShown()).toHaveTextContent("policy row 2 (CA)")
       await act(() => store().create())
       expect(createAppQuote).not.toHaveBeenCalled()
+      act(() => store().close())
+
+      await open("cancellation")
+      key("Effective date", "2026-08-08")
+      key("Cancellation reason", "Sold")
+      expect(create()).toBeEnabled()
+      expect(windowShown()).toHaveTextContent("The cancellation keeps these rows")
       act(() => store().close())
 
       // An alternative of an MTA is made of the policy's version, which the server reads: a row the
@@ -714,7 +721,7 @@ describe("NewQuoteWindow", () => {
     ["whose next term is bound", { stage: "bound", next_bound: 4 }, "Q-000001/4 is bound for the next term"],
     ["another quote has taken", { stage: "final", archived: true, taken_by: 2 }, "Q-000001 is now used by Q-000001/2"],
   ] as const)("continues no reference %s, saying which", async (_which, quote, why) => {
-    vi.mocked(openAppQuote).mockResolvedValue(answer(quote))
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ ...quote, blocked_actions: { continue: why } }))
     shown()
     await act(() => store().openDerived(renewal, { label: "Q-000001/1" }))
 

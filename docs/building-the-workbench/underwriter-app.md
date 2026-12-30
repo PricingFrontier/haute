@@ -151,7 +151,7 @@ The quote is priced as you enter it, as Preview prices the sample, with no **Pri
 - A save is refused only when a value isn't of its column's type, naming each one. A required value left empty, or a value outside its range, saves.
 - The app never shows underwriters whether a quote is priced: what they see is whether it is final.
 
-A quote opens on the sheets of the release the app is running, whichever release it was saved on. In a table with [a row for each value](schema.md#a-row-for-each-value), a row whose value the running release no longer allows is left off the sheets, and the app names it as having no place on them. While a policy holds such a row, no MTA or cancellation of it can be made, priced or saved, since each would take the row off the policy: release the pipeline with the value allowed again first.
+A quote opens on the sheets of the release the app is running, whichever release it was saved on. In a table with [a row for each value](schema.md#a-row-for-each-value), a row whose value the running release no longer allows is left off the sheets, and the app names it as having no place on them. To make or save an MTA, restore the missing value in the release first. You can still cancel the policy. The app keeps every stored cover, including any missing from the grid, and works out the refund from the policy you sold.
 
 The app also names a row of a **Numbered** table that the running release leaves with nothing to show. That happens when all the row held was its index, before you made it **Numbered**, or a field you have since made an output. A save or a renewal leaves such a row out, and an MTA neither charges nor refunds anything for it. To avoid it, [keep what the index held](../workbench-deployment/database/changes.md#making-an-index-numbered) as you release the change.
 
@@ -211,7 +211,7 @@ The renewal is a quote like any other: price it, save it, mark it final and bind
 | A final or bound quote is wrong, in its details or its premium | **[Amend](#amending-a-quote)** it. Once a bound quote is too old to amend, make an [MTA](#mtas-and-cancellations) |
 | An actioned MTA is wrong | **Undo action**, change it and action it again. If anything has been made from it since, make another MTA instead |
 | The quote's name is wrong, before it is bound | Press **Create alternative**, key the right name, and archive the wrong one |
-| The reference is wrong, before it is bound | Archive the quote, and make it again under the right one. The wrong reference is free for another quote |
+| The reference is wrong, before it is bound | Open **Actions** on the right option and choose **Duplicate as new quote**. Enter the right reference, check the draft, then archive the original if you no longer need it |
 | The name or the reference of a bound quote is wrong | [**Undo bind**](#binding-a-quote), and put it right as above. It can't be undone while an MTA, a cancellation or a renewal has been made from it |
 | A renewal was started with **New quote** | Tick **is_renewal**. To link it to the policy it renews as well, archive it and press **Renew** on that policy instead. You can key the same reference again |
 | New business was started with **Renew** | Archive it, and start again with **New quote**. If you keyed a new reference for it, you can key the same one again |

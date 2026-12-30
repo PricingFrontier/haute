@@ -26,10 +26,11 @@ tables again at once, 503 when they no longer fit.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
-from typing import Annotated, Any, TypeVar
+from datetime import UTC, datetime
+from typing import Annotated, Any, Protocol, TypeVar
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -62,9 +63,9 @@ from haute._quote_store import (
     StoreUse,
     WriteSupersededError,
     identity_label,
-    input_rows,
     stored_inputs,
 )
+from haute._quote_store._actions import amend_until, blocked_actions
 from haute._quote_store._book import MAX_PAGE_SIZE, PAGE_SIZE, Action
 from haute._quote_store._held import HeldQuote, HeldTables
 from haute._quote_store._store import run_again
@@ -81,10 +82,7 @@ from haute._workbench_export import (
 )
 from haute._workbench_form import (
     FormSpec,
-    details_home,
     identity_names,
-    locked_inputs,
-    managed_details,
 )
 from haute._workbench_tables import (
     carries_identity,
@@ -162,9 +160,17 @@ M = TypeVar("M", bound=BaseModel)
 #: a pricing that differs only in a float's last bits has not moved.
 PRICE_TOLERANCE = 1e-9
 
+
 #: Prices a quote's values through the release's pipeline, with the version of the policy it
 #: changes as a request holds it (None for a new quote), or raises an HTTP error saying why not.
-Pricer = Callable[[WorkbenchValues, Mapping[str, Any] | None], Awaitable[Pricing]]
+class Pricer(Protocol):
+    async def __call__(
+        self,
+        values: WorkbenchValues,
+        previous: Mapping[str, Any] | None,
+        *,
+        prepared: Mapping[str, Any] | None = None,
+    ) -> Pricing: ...
 
 
 def price_answer(pricing: Pricing) -> WorkbenchAppPriceResponse:
@@ -175,17 +181,6 @@ def price_answer(pricing: Pricing) -> WorkbenchAppPriceResponse:
         rows_held=pricing.rows_held,
         charge=pricing.charge,
     )
-
-
-def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
-    """The cells of a new quote no underwriter types in *form*, by table and column name: the
-    details the app sets, the quote's name, which a save keeps as the quote was made
-    (:meth:`QuoteBook.managed`), and those saying what a change is or what one charges, empty on
-    a new quote (:func:`haute._workbench_form.locked_inputs`)."""
-    managed = (*managed_details(form.reference), "quote_name")
-    return locked_inputs(form.data_schema, "quote") | {
-        (details_home(column_name), column_name) for column_name in managed
-    }
 
 
 @dataclass(frozen=True)
@@ -229,11 +224,20 @@ def held_quote(given: WorkbenchAppHeldQuote) -> HeldQuote:
     )
 
 
-def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
+def quote_model(
+    app: QuoteApp,
+    quote: AppQuote,
+    *,
+    can_edit: bool = True,
+    clock: datetime | None = None,
+) -> WorkbenchAppQuote:
     """An app quote as the routes answer it."""
     source = quote.source
     renewed_from, renewed_option = quote.renewed_from or (None, None)
+    now = clock or datetime.now(UTC)
+    reasons = blocked_actions(quote, app.form, app.release_id, now, can_edit=can_edit)
     return WorkbenchAppQuote(
+        blocked_actions=reasons,
         reference=quote.reference,
         option=quote.option,
         label=quote.label,
@@ -382,7 +386,7 @@ async def _answered(
         current = None
         if identity is not None:
             now = await _book(app)
-            current = quote_model(await run_in_threadpool(now.get, *identity)).model_dump()
+            current = quote_model(app, await run_in_threadpool(now.get, *identity)).model_dump()
         raise _refusal(409, exc, quote=current) from None
     except QuoteNotReadyError as exc:
         raise _refusal(409, exc, failing=exc.failing) from None
@@ -626,12 +630,15 @@ def quote_router(app: QuoteApp) -> APIRouter:
     router = APIRouter(prefix="/api/app")
 
     def answer(
-        opened: OpenQuote, saved: WorkbenchAppQuoteSaveRequest | None = None
+        opened: OpenQuote,
+        saved: WorkbenchAppQuoteSaveRequest | None = None,
+        *,
+        can_edit: bool = True,
     ) -> WorkbenchAppQuoteResponse:
         """*opened* as the routes answer it, with the request its values price as and, for one
         *saved*, whether its prices or its charges moved from those the page showed."""
         return WorkbenchAppQuoteResponse(
-            quote=quote_model(opened.quote),
+            quote=quote_model(app, opened.quote, can_edit=can_edit),
             values=opened.values,
             tables=opened.outputs,
             request=to_json_safe(quote_request(app.form, opened.values)),
@@ -678,19 +685,27 @@ def quote_router(app: QuoteApp) -> APIRouter:
         )
 
     @router.get("/policies/{reference}", response_model=WorkbenchAppPolicyResponse)
-    async def open_policy(reference: str) -> WorkbenchAppPolicyResponse:
+    async def open_policy(reference: str, http: Request) -> WorkbenchAppPolicyResponse:
         policy = await _call(app, lambda book: book.policy(reference))
+        now = datetime.now(UTC)
+
+        def policy_quote(entry: AppQuote) -> WorkbenchAppPolicyQuote:
+            quote = quote_model(app, entry, can_edit=http.state.can_edit, clock=now)
+            until = amend_until(entry, app.form)
+            delay = None
+            if until is not None and "amend" not in quote.blocked_actions:
+                delay = max(1, int((until - now).total_seconds() * 1000))
+            return WorkbenchAppPolicyQuote(
+                **quote.model_dump(),
+                kind=entry.kind,
+                amend_remaining_ms=delay,
+                steps=[_step_model(step) for step in policy.steps[entry.option]],
+                failing=policy.failing.get(entry.option),
+            )
+
         return WorkbenchAppPolicyResponse(
             **policy_model(policy.row).model_dump(),
-            entries=[
-                WorkbenchAppPolicyQuote(
-                    **quote_model(entry).model_dump(),
-                    kind=entry.kind,
-                    steps=[_step_model(step) for step in policy.steps[entry.option]],
-                    failing=policy.failing.get(entry.option),
-                )
-                for entry in policy.entries
-            ],
+            entries=[policy_quote(entry) for entry in policy.entries],
             leads=policy.leads,
             renewed_to=[
                 WorkbenchAppPolicyRenewal(
@@ -759,7 +774,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
             lambda book: book.page(stages=stage or (), cursor=cursor, limit=limit),
         )
         return WorkbenchAppQuotesResponse(
-            quotes=[quote_model(quote) for quote in page.quotes], next_cursor=page.next_cursor
+            quotes=[quote_model(app, quote) for quote in page.quotes], next_cursor=page.next_cursor
         )
 
     @router.post("/quotes", response_model=WorkbenchAppQuoteResponse)
@@ -795,8 +810,11 @@ def quote_router(app: QuoteApp) -> APIRouter:
         return answer(made)
 
     @router.get("/quotes/{reference}/{option}", response_model=WorkbenchAppQuoteResponse)
-    async def open_quote(reference: str, option: int) -> WorkbenchAppQuoteResponse:
-        return answer(await _call(app, lambda book: book.read(reference, option)))
+    async def open_quote(reference: str, option: int, http: Request) -> WorkbenchAppQuoteResponse:
+        return answer(
+            await _call(app, lambda book: book.read(reference, option)),
+            can_edit=http.state.can_edit,
+        )
 
     @router.post("/quotes/{reference}/{option}/save", response_model=WorkbenchAppQuoteResponse)
     async def save_quote(reference: str, option: int, http: Request) -> WorkbenchAppQuoteResponse:
@@ -816,44 +834,26 @@ def quote_router(app: QuoteApp) -> APIRouter:
         _drawn_for(app, body)
         # Held for the actor from here to the write, so no one takes it in between.
         with _writing(app, reference, option, actor):
-            current = await _call(app, lambda book: book.get(reference, option))
-            # One instant stamps the save: the request priced and the rows written.
             at = book.now()
-            values = await _call(
-                app, lambda book: book.written(current, body.values, at=at, actor=actor)
+            prepared = await _call(
+                app,
+                lambda book: book.prepare_save(
+                    reference, option, values=body.values, at=at, actor=actor
+                ),
+                identity,
             )
-            # The details the app sets show on the sheets as any value does, but are no typing; a
-            # change of a policy always holds what the version it changes does.
-            if current.kind == "quote" and not quote_request(
-                app.form, values, untyped=_app_set_cells(app.form)
-            ):
+            if prepared.quote.kind == "quote" and not prepared.entry.typed:
                 raise UnprocessableError("Type the quote first")
             priced = None
-            # Nothing prices a cancellation: the store works out what it charges as it saves it.
-            if body.shown is not None and current.kind != "cancellation":
-                # A value not of its column's type refuses the save before it is priced,
-                # naming each.
-                await _call(app, lambda _book: input_rows(app.form, values, identity))
-                previous = (
-                    None
-                    if current.kind == "quote"
-                    else await _call(
-                        app, lambda book: book.previous(reference, option, values), identity
-                    )
-                )
-                pricing = await app.price(values, previous)
+            if body.shown is not None and prepared.quote.kind != "cancellation":
+                pricing = await app.price(prepared.values, None, prepared=prepared.entry.request)
                 priced = PricedOutputs(app.release_id, pricing.priced)
+            _editor(http)
+            _drawn_for(app, body)
             saved = await _call(
                 app,
-                lambda book: book.save(
-                    reference,
-                    option,
-                    operation=body.operation,
-                    version=body.version,
-                    actor=actor,
-                    values=body.values,
-                    priced=priced,
-                    at=at,
+                lambda book: book.commit_save(
+                    prepared, operation=body.operation, version=body.version, priced=priced
                 ),
                 identity,
             )
@@ -904,7 +904,9 @@ def quote_router(app: QuoteApp) -> APIRouter:
             )
             # One after the other, so an amendment takes one of the app's places to price.
             amended = await _amendment_priced(app, asked.amended)
-            stored = await _amendment_priced(app, asked.stored)
+            stored = (
+                amended if isinstance(amended, str) else await _amendment_priced(app, asked.stored)
+            )
             made = await _call(
                 app,
                 lambda book: book.amend(
@@ -958,14 +960,14 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     (reference, option),
                 )
                 if replay is not None:
-                    return WorkbenchAppQuoteChangeResponse(quote=quote_model(replay.quote))
+                    return WorkbenchAppQuoteChangeResponse(quote=quote_model(app, replay.quote))
             with _writing(app, reference, option, actor):
                 quote = await _call(
                     app,
                     lambda book: apply(book, reference, option, body, actor),
                     (reference, option),
                 )
-            return WorkbenchAppQuoteChangeResponse(quote=quote_model(quote))
+            return WorkbenchAppQuoteChangeResponse(quote=quote_model(app, quote))
 
         router.add_api_route(
             f"/quotes/{{reference}}/{{option}}/{path}",
@@ -1089,7 +1091,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
             quote = await _call(
                 app, lambda book: book.set_note(reference, option, actor=actor, note=body.note)
             )
-        return WorkbenchAppQuoteChangeResponse(quote=quote_model(quote))
+        return WorkbenchAppQuoteChangeResponse(quote=quote_model(app, quote))
 
     @router.get(
         "/quotes/{reference}/{option}/activity", response_model=WorkbenchAppQuoteActivityResponse

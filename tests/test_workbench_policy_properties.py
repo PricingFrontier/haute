@@ -21,7 +21,7 @@ from haute._quote_store._rows import KeptColumns, Rows, cells, input_rows, versi
 from haute._workbench_change import Pricer, entry_of, price_entry, work_out
 from haute._workbench_form import FormSpec, SchemaTable
 from haute._workbench_tables import quote_request
-from haute._workbench_versions import entry_request
+from haute._workbench_versions import entry_request, entry_rows
 from tests._property_budget import pr_budget
 from tests._workbench_helpers import on_sheets, tables_form
 from tests.test_quote_book import column
@@ -101,7 +101,6 @@ class Policy:
         """An MTA of the policy as it stands whose sheets hold *sheets*, from the day *on*."""
         policy = version_inputs(self.form, self.versions[-1])
         identity = "A-1", len(self.versions) + 1
-        rows = input_rows(self.form, sheets, identity, self._kept, policy)
         previous: dict[str, Any] = {"inputs": policy, "charges": self._made}
         if any(entry["from"] > on for entry in self._made):
             previous["versions"] = [
@@ -113,7 +112,12 @@ class Policy:
                 }
                 for entry, version in zip(self._made, self.versions, strict=True)
             ]
-        entry = entry_of(self.form, entry_request(self.form, sheets, previous))
+        prepared = entry_rows(self.form, sheets, previous)
+        rows = input_rows(self.form, sheets, identity, self._kept, policy, prepared=prepared)
+        # Interactive pricing and the prepared save must agree even on hidden and blank rows.
+        assert prepared.request == entry_request(self.form, sheets, previous)
+        assert rows == input_rows(self.form, sheets, identity, self._kept, policy)
+        entry = entry_of(self.form, prepared.request)
         premium = work_out(entry, price_entry(entry, Pricer(self._rated, str))).answer.premium
         if premium.charged is None:
             # Of one dated before others alone the underwriter can be asked for it. Were that

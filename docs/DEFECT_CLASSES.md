@@ -174,7 +174,7 @@ Two records compared have to agree on what nothing is, too. The store, the sheet
 
 **Rule.** One function says what the record holds, and one whether a cell of it says anything. Whatever writes, changes, prices, trims, checks or looks something up goes by it, and is given that, not the screen, so it has nothing to choose between. The screen is read only for what is its own: whether anything is typed, and which line an output belongs on.
 
-**Ladder: ② for the server, ④ for the browser** — `tests/test_workbench_sheets_by_hand.py` fails code that reads an entry off its sheets outside `src/haute/_workbench_versions.py`, apart from a reasoned list, and `tests/test_workbench_cells_by_hand.py` a second rule for whether a cell says anything. The browser is answered what was priced, which rows of it were, and the cells a change opens with, so it works out none of them; one place reads what the sheets sent, to line the outputs up (`linedUpOutputs` in `frontend/src/utils/workbenchForm.ts`), and nothing stops a second.
+**Ladder ② for the server, ④ for the browser.** Ruff checks that callers use entry conversion instead of importing its private row readers. The policy properties check that hidden rows and significant blank cells survive a no-op MTA and repeated saves. The browser receives the priced request and uses `linedUpOutputs` to align its results.
 
 **Check recipe.** For anything new that reads a quote, ask what it does for an MTA of a policy one of whose fields a later release hides, for a row whose only typed field that release removed, for one the pipeline gives nothing, and for one it gave an empty text. Sweep the browser for a second reader of a price's `sample`.
 

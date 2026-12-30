@@ -599,7 +599,6 @@ def _everything(store: Target) -> dict[str, list[tuple[Any, ...]]]:
     return {name: sorted(store.read(f"SELECT * FROM {name}"), key=repr) for name in names}
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize(
     ("table", "column", "kind"),
     [("policy", "telematics", "str"), ("vehicles", "value", "int"), ("premium", "referred", "str")],
@@ -663,4 +662,6 @@ def test_a_transaction_asks_once_whether_its_tables_are_as_they_were(
         draft = make(book, "B-1", values=policy_values())
         asked.clear()
         save(book, draft, values=policy_values())
-        assert len(asked) == 1
+        # Pricing separates the transaction preparing the inputs from the one writing them.
+        preparing, committing = asked
+        assert preparing is not committing

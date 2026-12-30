@@ -931,26 +931,6 @@ def _rated(transaction: Mapping[str, Any], quote: Mapping[str, Any]) -> dict[str
     return rated if day is None else {**rated, "rating_date": day}
 
 
-def quote_request_rows(
-    spec: FormSpec,
-    values: Mapping[str, Any],
-    *,
-    carried: Callable[[Mapping[str, Any]], bool] | None = None,
-) -> tuple[dict[str, Any], dict[str, list[int]]]:
-    """The request :func:`quote_request` builds from *values*, whatever is typed, and each
-    many-row table's rows' numbers on the sheet, by its name, in the request's order: the
-    quote store keeps a row under its sheet number, so a grid opens as it was saved. A row
-    *carried* says holds values the sheets do not show is a row too, its cells empty."""
-    # Imported here: the visibility rules read cells as this module types them.
-    from haute._workbench_visibility import visibility
-
-    priced = spec.model_copy(update={"sample": dict(values)})
-    request, numbers, _ = _quoted(
-        priced, visibility(priced, priced.sample).left_out, frozenset(), carried
-    )
-    return request, numbers
-
-
 def quote_request(
     spec: FormSpec,
     values: Mapping[str, Any],

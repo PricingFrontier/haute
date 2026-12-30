@@ -39,9 +39,9 @@ from haute._workbench_form import (
     with_own_tables,
 )
 from haute._workbench_input import with_stand_in
-from haute._workbench_tables import COLUMN_DTYPES, cell_said, input_tables, quote_request_rows
+from haute._workbench_tables import COLUMN_DTYPES, cell_said, input_tables
 from haute._workbench_transaction import TRANSACTION_NAME
-from haute._workbench_versions import sample_request
+from haute._workbench_versions import entry_rows, sample_request
 from haute._workbench_visibility import visibility
 
 #: The custom property of a workbook the app exports naming the release that priced it.
@@ -737,7 +737,7 @@ def _sample_passes(
     workbook's are (:func:`_table_rows`, :func:`_typed_value`, which refuses a value not of
     its column's type); the rules of an input the sheets hide for the sample are not
     checked."""
-    held = _charging(request or quote_request_rows(spec, spec.sample)[0], charge)
+    held = _charging(request or entry_rows(spec, spec.sample, None).request, charge)
     rows = {
         table.name: [
             {column.name: _typed_value(table, column, inputs, outputs) for column in table.columns}

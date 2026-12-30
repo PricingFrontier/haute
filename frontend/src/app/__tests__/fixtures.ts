@@ -94,6 +94,7 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     assignee: "ana@example.com",
     archived: false,
     version: 1,
+    blocked_actions: {},
     content_version: 1,
     saved_at: "2026-10-12T09:00:00+00:00",
     saved_by: "ana@example.com",
@@ -142,7 +143,7 @@ export function changeQuote(overrides: Partial<WorkbenchAppQuote> = {}, kind: "m
     source_option: 1,
     source_label: "ABC-1/1",
     relation: kind,
-    ...(kind === "cancellation" ? { priced_release: null } : {}),
+    ...(kind === "cancellation" ? { priced_release: null, blocked_actions: { duplicate: "ABC-1/2 is a cancellation" } } : {}),
     ...overrides,
   })
   const held = { quote_reference: quote.reference, quote_option: quote.option, inception_date: "2026-01-01", expiry_date: "2026-12-31", transaction_type: kind, effective_date: "2026-08-08", stage: quote.stage, validation_passed: true }
@@ -190,7 +191,7 @@ export function policyOf(quotes: WorkbenchAppQuote[], overrides: Partial<Workben
     const kind = quote.relation === "mta" || quote.relation === "cancellation" ? quote.relation : "quote"
     const number = (seen.get(`${quote.term} ${kind}`) ?? 0) + 1
     seen.set(`${quote.term} ${kind}`, number)
-    return { ...quote, kind, number, steps: [step(quote.stage)], failing: quote.details.validation_passed === false ? 1 : null }
+    return { amend_remaining_ms: null, ...quote, kind, number, steps: [step(quote.stage)], failing: quote.details.validation_passed === false ? 1 : null }
   })
   return { ...policyRow({ reference: quotes[0].reference, term: quotes[0].term }), entries, leads: quotes[0].option, renewed_to: [], ...overrides }
 }

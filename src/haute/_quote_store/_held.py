@@ -12,12 +12,12 @@ plan (:mod:`._compare`) says, and a quote it leaves something to be done by hand
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
-from sqlalchemy import Column, Connection, MetaData, Table, inspect, select
+from sqlalchemy import Column, Connection, MetaData, Table, inspect
 from sqlalchemy.types import NullType, TypeEngine
 
 from haute._json_safe import carried_whole, to_json_safe
@@ -31,7 +31,15 @@ from haute._quote_store._compare import FORM_TYPES, additions_plan, compare
 from haute._quote_store._migrate import converted
 from haute._quote_store._providers import PROVIDERS, VIEW_DEFINITION, hiding, lacking
 from haute._quote_store._review import TYPES, ReviewChange, review_plan
-from haute._quote_store._rows import Rows, Values, in_sheet_order, opened, version_inputs
+from haute._quote_store._rows import (
+    Rows,
+    Values,
+    in_sheet_order,
+    opened,
+    option_batches,
+    rows_by_option,
+    version_inputs,
+)
 from haute._quote_store._schema import (
     ACTIVITY_TABLE,
     KEPT_TYPES,
@@ -122,11 +130,15 @@ def all_held(
     held: dict[str, Rows] = {}
     for stored in schema.tables:
         name = stored.table.name
-        rows = _rows_of(connection, schema, name, schema.held[name], schema.identity, quote)
+        rows = _rows_of(
+            connection, schema, name, schema.held[name], schema.identity, quote[0], [quote[1]]
+        )[quote[1]]
         held[name] = in_sheet_order(stored.form, rows)
     for table in dropped:
         found = table.found
-        rows = _rows_of(connection, schema, found.name, found.columns, table.identity, quote)
+        rows = _rows_of(
+            connection, schema, found.name, found.columns, table.identity, quote[0], [quote[1]]
+        )[quote[1]]
         if rows:
             held[found.name] = rows
     return _as_json(held)
@@ -142,11 +154,10 @@ def _rows_of(
     name: str,
     columns: Iterable[CatalogueColumn],
     identity: tuple[str, str],
-    quote: tuple[str, int],
-) -> Rows:
-    """Each row the database's table *name* holds of *quote*, by the two columns *identity* names,
-    with all of its *columns*, one of a kind the store writes read as it reads one. In one
-    statement: a write between two could take off a row that the first had read."""
+    reference: str,
+    options: Sequence[int],
+) -> dict[int, Rows]:
+    """Read the requested catalogue columns using the store's native identity types."""
     types: dict[str, TypeEngine[Any]] = dict(
         zip(identity, (schema.details.table.c[each].type for each in schema.identity), strict=True)
     )
@@ -155,8 +166,7 @@ def _rows_of(
         MetaData(schema=schema.metadata.schema),
         *(Column(each.name, types.get(each.name) or _type_of(each)) for each in columns),
     )
-    mine = (table.c[column] == part for column, part in zip(identity, quote, strict=True))
-    return [dict(row) for row in connection.execute(select(table).where(*mine)).mappings()]
+    return rows_by_option(connection, table, identity, reference, options)
 
 
 def _type_of(column: CatalogueColumn) -> TypeEngine[Any]:
@@ -211,14 +221,15 @@ def held_tables(connection: Connection, schema: StoreSchema, asked: Collection[s
 
 
 def held_rows(
-    connection: Connection, schema: StoreSchema, tables: Catalogue, quote: tuple[str, int]
-) -> dict[str, list[dict[str, Any]]]:
-    """What the *quote*, by its reference and option, holds in each of the database's *tables*, as
-    JSON holds it, of the columns a form can have: none the store keeps of a quote for itself, as
-    who saved it, and none of a kind no store writes, as one the database's owners gave a table for
-    their own use may be."""
-    held: dict[str, Rows] = {}
+    connection: Connection,
+    schema: StoreSchema,
+    tables: Catalogue,
+    reference: str,
+    options: Sequence[int],
+) -> dict[int, dict[str, Rows]]:
+    """Rows for another release, including retired columns but no store-only metadata."""
     identity = tables.identity()
+    held: dict[int, dict[str, Rows]] = {option: {} for option in options}
     for table in tables.tables:
         columns = [
             column
@@ -226,8 +237,11 @@ def held_rows(
             if column.kind in KEPT_TYPES and not is_store_column(table.name, column.name)
         ]
         names = identity.of(table) or schema.identity
-        held[table.name] = _rows_of(connection, schema, table.name, columns, names, quote)
-    return _as_json(held)
+        for group in option_batches(options):
+            parts = _rows_of(connection, schema, table.name, columns, names, reference, group)
+            for option, rows in parts.items():
+                held[option][table.name] = [to_json_safe(row) for row in rows]
+    return held
 
 
 @dataclass(frozen=True, slots=True)

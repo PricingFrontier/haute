@@ -1,7 +1,7 @@
 """A quote's values as the store's rows, and its rows as the sheets' values (specs/workbench).
 
 A save's input rows come from one path: the cells, with the app's details set over them,
-built into the request a pricing builds (:func:`haute._workbench_tables.quote_request_rows`:
+built into the request a pricing builds (:func:`haute._workbench_versions.entry_rows`:
 without what the quote leaves out, preset rows placed, numbers typed), each value then read by
 the rule a request is read by (:func:`haute._json_values.json_value`), with the quote's identity
 on every row and a many-row table's rows keyed by its index, a numbered one holding each row's
@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 
+from sqlalchemy import Connection, Table, select
+
 from haute._json_values import JsonValueError, json_value
 from haute._output_assembler import prune_document
+from haute._quote_store._schema import StoreSchema
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
 from haute._workbench_charge import Charges
@@ -55,7 +58,6 @@ from haute._workbench_tables import (
     pipeline_tables,
     preset_rows,
     priced_tables,
-    quote_request_rows,
     request_columns,
     rows_numbered,
     sheet_cell,
@@ -69,7 +71,7 @@ from haute._workbench_transaction import (
     TRANSACTION_NAME,
     unread_on,
 )
-from haute._workbench_versions import mta_rows
+from haute._workbench_versions import EntryRows, entry_rows
 from haute._workbench_visibility import visibility
 
 #: The values typed into the sheets: by table name, rows keyed by column name, as typed.
@@ -198,12 +200,15 @@ def input_rows(
     identity: tuple[str, int],
     kept: KeptColumns | None = None,
     policy: Mapping[str, Any] | None = None,
+    *,
+    cancelled: Mapping[str, Rows] | None = None,
+    prepared: EntryRows | None = None,
 ) -> dict[str, Rows]:
     """Each input table's rows for *values*, by table name, as the store writes them: a one-row
     table its one row, nulls where nothing is typed; a many-row table its typed rows, each
     under its index's value, a numbered one's its number on the sheet; and an MTA's those of its
     *policy*, the inputs of the version it changes (:func:`version_inputs`), with what is typed on
-    them (:func:`haute._workbench_versions.mta_rows`). Refused
+    them (:func:`haute._workbench_versions.entry_rows`). Refused
     (:class:`QuoteValuesError`), naming each cell, when a typed index is blank on a row holding
     anything, repeated or too long (:func:`typed_index_problems`), or any value is not of its
     column's type. With *kept*, the store's columns outside the form, each row also writes back
@@ -230,11 +235,19 @@ def input_rows(
             ],
         )
     carried = None if kept is None else _carries_kept
-    if policy is None:
-        request, numbers = quote_request_rows(form, values, carried=carried)
+    # A row kept only for a retired column must be stored but never sent to pricing.
+    if prepared is not None and (
+        cancelled is not None
+        or not kept
+        or not any(_carries_kept(row) for name in kept for row in values.get(name, []))
+    ):
+        entry = prepared
     else:
-        request, numbers = mta_rows(form, values, policy, carried=carried)
+        previous = None if policy is None else {"inputs": policy}
+        entry = entry_rows(form, values, previous, carried=carried)
+    request, numbers = entry.request, entry.numbers
     by_name = {table.name: table for table in input_tables(form)}
+    cancelled_inputs = None if cancelled is None else sheet_numbered(form, cancelled)
     reference, option = identity
     misfits: list[MisfitCell] = []
     rows: dict[str, Rows] = {}
@@ -242,6 +255,24 @@ def input_rows(
         if not table.has_inputs:
             continue
         workbench = by_name[table.name]
+        if cancelled_inputs is not None and table.name not in (
+            QUOTE_DETAILS_NAME,
+            TRANSACTION_NAME,
+        ):
+            # A cancellation copies typed inputs, including preset rows absent from today's
+            # sheets. Outputs belong to the source price and must never follow them.
+            names = [column.name for column in request_columns(workbench)]
+            if kept is not None:
+                names.extend(name for name, _ in kept.get(table.name, ()))
+            rows[table.name] = [
+                {
+                    **{name: row[name] for name in names},
+                    form.reference: reference,
+                    QUOTE_OPTION: option,
+                }
+                for row in cancelled_inputs[table.name]
+            ]
+            continue
         labels = {column.name: _label(column) for column in table.columns}
         part = request.get(table.name)
         many = table.rows == "many"
@@ -306,7 +337,7 @@ def input_rows(
 def sheet_places(form: FormSpec, values: Values) -> dict[str, list[int]]:
     """The number on the sheet, from 1, of each of the rows :func:`input_rows` makes of
     *values* with their kept fields, by many-row table."""
-    _, numbers = quote_request_rows(form, values, carried=_carries_kept)
+    numbers = entry_rows(form, values, None, carried=_carries_kept).numbers
     return {
         table.name: numbers.get(table.name, [])
         for table in form.data_schema.tables
@@ -716,3 +747,43 @@ def _with_cells(values: Values, fills: Sequence[tuple[str, str, Cell]]) -> Value
         [row] = filled.get(table, [{}])
         filled[table] = [{**row, column: value}]
     return filled
+
+
+def option_batches(options: Sequence[int]) -> Iterator[Sequence[int]]:
+    """Bound both the SQL parameters and the number of schedules in memory at once."""
+    size = 100
+    for start in range(0, len(options), size):
+        yield options[start : start + size]
+
+
+def rows_by_option(
+    connection: Connection,
+    table: Table,
+    identity: tuple[str, str],
+    reference: str,
+    options: Sequence[int],
+) -> dict[int, Rows]:
+    """Read one table for a batch, including options with no rows of this table."""
+    ref, number = identity
+    query = select(table).where(table.c[ref] == reference, table.c[number].in_(options))
+    parts: dict[int, Rows] = {option: [] for option in options}
+    for record in connection.execute(query).mappings():
+        parts[record[number]].append(dict(record))
+    return parts
+
+
+def read_options(
+    connection: Connection, schema: StoreSchema, reference: str, options: Sequence[int]
+) -> Iterator[tuple[int, dict[str, Rows]]]:
+    """Read each form table once per bounded group, preserving sheet and option order.
+
+    Limit both the IN parameters and the number of schedules held for validation at once.
+    The caller checks the schema and the enclosing read's versions.
+    """
+    for group in option_batches(options):
+        collected: dict[int, dict[str, Rows]] = {option: {} for option in group}
+        for stored in schema.tables:
+            parts = rows_by_option(connection, stored.table, schema.identity, reference, group)
+            for option, rows in parts.items():
+                collected[option][stored.form.name] = in_sheet_order(stored.form, rows)
+        yield from collected.items()

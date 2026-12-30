@@ -25,10 +25,10 @@ Each box is a stage, and lists what can be done to a quote there. The arrows are
 ```mermaid
 flowchart LR
     accTitle: The stages of a quote
-    draft["<b>Draft</b><br>Save<br>Create alternative<br>Renew<br>Archive"]
-    final["<b>Final</b><br>Amend<br>Reopen, to Draft<br>Create alternative<br>Renew<br>Archive"]
-    bound["<b>Bound</b><br>Amend, for 30 days<br>MTA<br>Cancel policy<br>Renew<br>Undo bind, to Final"]
-    closed["<b>Declined</b> or <b>Not taken up</b><br>Reopen, to Draft<br>Create alternative<br>Renew<br>Archive"]
+    draft["<b>Draft</b><br>Save<br>Create alternative<br>Renew<br>Archive<br>Duplicate as new quote"]
+    final["<b>Final</b><br>Amend<br>Reopen, to Draft<br>Create alternative<br>Renew<br>Archive<br>Duplicate as new quote"]
+    bound["<b>Bound</b><br>Amend for 30 days by default<br>The project can change this<br>MTA<br>Cancel policy<br>Renew<br>Undo bind, to Final<br>Duplicate as new quote"]
+    closed["<b>Declined</b> or <b>Not taken up</b><br>Reopen, to Draft<br>Create alternative<br>Renew<br>Archive<br>Duplicate as new quote"]
     draft -->|Mark final| final
     final -->|Bind| bound
     draft -->|Mark declined| closed
@@ -48,9 +48,9 @@ An MTA or a cancellation is made from the policy as it now stands: the bound quo
 flowchart LR
     accTitle: The stages of an MTA and of a cancellation
     policy["<b>The bound policy</b><br>The bound quote, or its<br>latest actioned MTA"]
-    mta["<b>MTA, at Quote</b><br>Save<br>Create alternative<br>Archive"]
+    mta["<b>MTA, at Quote</b><br>Save<br>Create alternative<br>Archive<br>Duplicate as new quote"]
     cancellation["<b>Cancellation, at Quote</b><br>Save<br>Archive"]
-    changed["<b>MTA, Actioned</b><br>MTA<br>Cancel policy<br>Renew<br>Undo action, to Quote"]
+    changed["<b>MTA, Actioned</b><br>MTA<br>Cancel policy<br>Renew<br>Undo action, to Quote<br>Duplicate as new quote"]
     cancelled["<b>Cancellation, Actioned</b><br>Renew<br>Undo action, to Quote"]
     policy -->|MTA| mta
     policy -->|Cancel policy| cancellation
@@ -91,7 +91,7 @@ flowchart TD
     ends -->|No| from{When does the<br>change start?}
     from -->|Next term| renew[Renew]
     from -->|A later day| mta[MTA]
-    from -->|At inception| days{Bound in the<br>last 30 days, and<br>no MTA actioned?}
+    from -->|At inception| days{Within the amendment<br>period, and<br>no MTA actioned?}
     days -->|No| mta
     days -->|Yes| correct[Amend]
     classDef action stroke:#ec4899,stroke-width:2px
@@ -99,7 +99,7 @@ flowchart TD
 ```
 
 - **Amend or Reopen:** **Amend** changes a final quote in one go and leaves it **Final**. **Reopen** takes it back to **Draft**, to be worked on and marked final again.
-- **Amend or MTA:** **Amend** puts a bound quote right from its inception, as if it had been bound that way. An MTA changes the policy from a day. Your project can [set another number](schema.md#how-long-a-bound-quote-can-be-amended) than 30 days.
+- **Amend or MTA:** **Amend** puts a bound quote right from its inception, as if it had been bound that way. An MTA changes the policy from a day. The amendment period defaults to 30 days from binding. Your project can [change the period](schema.md#how-long-a-bound-quote-can-be-amended) or set it to zero to turn off amendments after binding.
 
 [Putting a mistake right](underwriter-app.md#putting-a-mistake-right) covers a wrong name, a wrong reference and the like.
 
@@ -116,10 +116,11 @@ An empty box means it can't be done at that stage, and **An MTA** that an MTA ca
 | **Mark declined** | Yes | Yes | | | | | |
 | **Reopen** | | Yes | | Yes | Yes | | |
 | **Action** | | | | | | Yes | |
-| **Amend** | | Yes | For 30 days | | | | |
+| **Amend** | | Yes | [30 days after binding by default](schema.md#how-long-a-bound-quote-can-be-amended), configurable by project | | | | |
 | **MTA** | | | Yes | | | | An MTA |
 | **Cancel policy** | | | Yes | | | | An MTA |
 | **Renew** | Yes | Yes | Yes | Yes | Yes | | Yes |
+| **Duplicate as new quote** | Yes | Yes | Yes | Yes | Yes | An MTA | An MTA |
 | **Create alternative** | Yes | Yes | | Yes | Yes | An MTA | |
 | **Undo bind** | | | Yes | | | | |
 | **Undo action** | | | | | | | Yes |
@@ -138,8 +139,9 @@ At the right stage, an action can still be refused until it has what it needs:
 | **Mark final** | A price from the release the app is running, and a pass on every check in **Validation** | It can be bound. It takes no save until it is reopened |
 | **Bind** | An inception date and an expiry date, in that order, and no other option of the term bound. A renewal that keeps the reference also needs the term before it bound, and ended by the new inception date | It is the policy, as it was sold |
 | **Action** | A pass on every check in **Validation**, and that it isn't out of date. An MTA also needs a price from the release the app is running | The policy now stands at it. Every other MTA and cancellation at **Quote** is out of date |
-| **Amend** | On a final quote, that it still passes every check. On a bound quote, that it was bound in the last 30 days and has no actioned MTA or cancellation | It stays at its stage. Once a bound quote is amended, every MTA and cancellation at **Quote** is out of date |
+| **Amend** | On a final quote, that it still passes every check. On a bound quote, that the project’s amendment period is still open and it has no actioned MTA or cancellation | It stays at its stage. Once a bound quote is amended, every MTA and cancellation at **Quote** is out of date |
 | **MTA**, **Cancel policy** | A policy that isn't cancelled, and an effective date it covers | A new option at **Quote** |
+| **Duplicate as new quote** | Choose the source option and enter a new reference | A separate draft copied from the saved inputs. The original stays as it was |
 | **Create alternative** | On a quote, that no option of the term is bound. On an MTA, that it isn't out of date | A new option at **Draft**, or an MTA at **Quote** |
 | **Renew** | That no other option of the term is bound and, to keep the same reference, none of the next term | A new quote at **Draft**, in the next term or under a new reference |
 | **Undo bind**, **Undo action** | That nothing made from it is in use. Archive any MTA, cancellation or renewal of it first, after undoing one that is bound or actioned | It goes back to **Final** or **Quote** |

@@ -942,6 +942,8 @@ class WorkbenchAppQuote(BaseModel):
     #: dates as ISO text, blanks left out.
     details: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
     stage: WorkbenchAppQuoteStage
+    #: Saved-state refusals keyed by command. The write validates current state again.
+    blocked_actions: dict[str, str] = Field(default_factory=dict)
     assignee: str
     archived: bool = False
     #: The version a change names: every write that changes the quote moves it on.
@@ -1087,6 +1089,8 @@ class WorkbenchAppPolicyStep(BaseModel):
 class WorkbenchAppPolicyQuote(WorkbenchAppQuote):
     """An entry of a policy, as the policy's page shows it."""
 
+    #: Server time left to amend a bound option. Only present while amendment is available.
+    amend_remaining_ms: int | None = None
     kind: WorkbenchAppTransactionType
     #: Every step of its life, in order, the last as it stands.
     steps: list[WorkbenchAppPolicyStep]

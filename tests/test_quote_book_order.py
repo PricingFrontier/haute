@@ -25,7 +25,19 @@ from haute._workbench_tables import quote_request
 from haute._workbench_versions import entry_request
 from tests._store_servers import Target
 from tests._workbench_helpers import on_sheets, tables_form, with_details
-from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, column, make, op, sql, store
+from tests.test_quote_book import (
+    ANA,
+    HAUTE,
+    RELEASE,
+    Clock,
+    bind,
+    column,
+    make,
+    op,
+    sql,
+    sql_statements,
+    store,
+)
 from tests.test_quote_book_changes import action
 
 INCEPTION, EXPIRY = date(2027, 1, 1), date(2027, 12, 31)
@@ -351,6 +363,24 @@ def refunded(book: QuoteBook, stands: Any, *days: str) -> list[float | None]:
         assert charge is not None
         back.append(charge.premium.charged)
     return back
+
+
+def test_backdated_reads_batch_the_history_for_pricing_and_impact(book: QuoteBook) -> None:
+    def reads(reference: str, *changes: Mta) -> tuple[int, int]:
+        stands = made(book, *changes, reference=reference)
+        change = at_quote(book, stands, Mta("2027-05-01", lambda _: None))
+        with sql_statements(book) as pricing:
+            previous = book.previous(reference, change.option)
+        with sql_statements(book) as impact:
+            held = book.held(reference, change.option)
+        assert held.previous is not None
+        for source in (previous, held.previous):
+            assert [v["option"] for v in source["versions"]] == list(range(1, change.option))
+            assert source["versions"][-1]["inputs"] == source["inputs"]
+        return len(pricing), len(impact)
+
+    crane = Mta("2027-09-01", CRANE)
+    assert reads("A-1", crane) == reads("B-1", crane, Mta("2027-10-01", DEARER))
 
 
 def test_an_mta_dated_before_another_charges_what_it_would_have_made_first(

@@ -216,6 +216,7 @@ def _within(kept: Any, read: Any) -> bool:
 
 
 @pytest.mark.parametrize("kind", KEPT)
+@pytest.mark.repeats_sqlite
 def test_a_charge_kept_with_a_save_is_read_by_every_later_release(
     book: QuoteBook, store: Target, kind: str
 ) -> None:
@@ -320,6 +321,11 @@ def test_a_final_quote_is_not_bound_without_the_amounts_of_its_last_save(
     final = _final(book, _saved(book, make(book, values=TYPED)))
     lost(store)
 
+    from haute._quote_store._actions import blocked_actions
+
+    for entry in (book.get("A-1", 1), book.policy("A-1").entries[0]):
+        reasons = blocked_actions(entry, _charging(), RELEASE, book.now())
+        assert "amounts" in reasons["bind"]
     refused = "A-1/1 holds no amounts from its last save: reopen it, then save it and mark it final"
     with pytest.raises(QuoteNotReadyError, match=refused):
         bind(book, final)

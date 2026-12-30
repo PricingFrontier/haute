@@ -85,8 +85,6 @@ from tests.test_quote_book_amend import (
 from tests.test_quote_book_changes import MIDYEAR, action, change
 from tests.test_workbench_app_quotes import Page, _write_release
 
-pytestmark = pytest.mark.every_case_on_store_servers
-
 PROJECT = "motor"
 TEST = "test"
 #: A sign-in by password, its two variables named.

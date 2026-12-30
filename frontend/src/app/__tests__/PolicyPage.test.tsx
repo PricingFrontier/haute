@@ -3,9 +3,6 @@
  * force today, a table for each term of its entries, each read, edited and acted on from its
  * row, what is asked there first, each change and an archive's Undo reading the page again, and what a loading, missing or refused policy says.
  */
-import { readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 
@@ -82,24 +79,6 @@ const menu = (label: string): [string | null, string | null][] => {
   return said
 }
 const whyOff = (label: string, item: string) => menu(label).find(([name]) => name === item)?.[1]
-
-/** The docs' page of what can be done at each stage. */
-const DOCS = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../../../docs/building-the-workbench/quote-administration.md"), "utf-8")
-/** Its table of them: the stages along its head, and a row for each action. */
-const [[, ...STAGES], , ...ACTIONS] = DOCS.split("## What can be done at each stage\n")[1]
-  .split("\n## ")[0]
-  .split("\n")
-  .filter((line) => line.startsWith("|"))
-  .map((line) => line.split("|").slice(1, -1).map((cell) => cell.replaceAll("**", "").trim()))
-/** What each box of its charts of the stages says can be done, by its title: each line in it, and each arrow out of it. */
-const BOXES = Object.fromEntries(
-  [...DOCS.matchAll(/```mermaid\nflowchart LR\n([^`]+)```/g)].flatMap(([, chart]) =>
-    [...chart.matchAll(/^ +(\w+)\["(.+?)<br>(.+)"\]$/gm)].map(([, id, title, lines]) => {
-      const arrows = [...chart.matchAll(/^ +(\w+) -->\|(.+)\| \w+$/gm)].filter(([, from]) => from === id).map(([, , label]) => label)
-      return [title.replaceAll(/<\/?b>/g, ""), [lines, ...arrows].flatMap((said) => said.split("<br>")).map((said) => said.split(",")[0])]
-    }),
-  ),
-)
 
 describe("PolicyPage", () => {
   beforeEach(async () => {
@@ -318,7 +297,7 @@ describe("PolicyPage", () => {
   })
 
   it("keeps an archived quote and one made under its reference since apart, each said of its own screen alone", async () => {
-    const put = option({ archived: true, taken_by: 2, relation: "renewal", source_reference: "OLD-7", source_option: 1 }, { insured: "Bode", inception_date: "2025-01-01", expiry_date: "2025-12-31" })
+    const put = option({ archived: true, taken_by: 2, blocked_actions: { restore: "ABC-1 is now used by ABC-1/2" }, relation: "renewal", source_reference: "OLD-7", source_option: 1 }, { insured: "Bode", inception_date: "2025-01-01", expiry_date: "2025-12-31" })
     await show(policyOf([put, option({ option: 2 })], { leads: 2 }))
     const page = () => within(screen.getByTestId("policy-page"))
 
@@ -368,85 +347,52 @@ describe("PolicyPage", () => {
     expect(window.location.pathname).toBe("/policies/ABC-1")
   })
 
-  it("lists the same actions for every entry, what its stage does not take off and saying why", async () => {
-    const at = async (entry: Parameters<typeof policyOf>[0][number]) => {
-      const view = await show(policyOf([entry]))
-      const items = menu(entry.label)
-      view.unmount()
-      expect(items.map(([name]) => name)).toEqual(["Mark final", "Bind", "Mark not taken up", "Mark declined", "Reopen", "Action", "Amend", "MTA", "Cancel policy", "Renew", "Create alternative", "Undo bind", "Undo action"])
-      const why = Object.fromEntries(items)
-      return ["Mark final", "Bind", "Reopen", "Action", "Amend", "Undo bind", "Undo action"].map((item) => why[item])
+  it("shows the server's reasons on the corresponding actions even when a quote looks ready", async () => {
+    const blocked_actions = {
+      bind: "No amounts were saved",
+      amend: "An amendment is pending",
+      declined: "Cannot decline this option",
+      not_taken_up: "Cannot close this option",
+      "undo bind": "Archive ABC-1/2 first",
+      "undo action": "Not actioned",
+      action: "Only changes are actioned",
+      final: "Already final",
+      reopen: "Cannot reopen it",
     }
-    const never = "Only an MTA or a cancellation is actioned"
-    const [draft, only] = ["ABC-1/1 is a draft already", "Only a quote is reopened"]
-    expect(await at(option())).toEqual([null, "Mark it final first", draft, never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
-    expect(await at(option({ bound_option: 2, current_option: 2 }))).toEqual([null, "ABC-1/2 is bound already", draft, never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
-    expect(await at(option({ archived: true }))).toEqual(["Restore it first", "Mark it final first", draft, never, "Still a draft: edit it instead", "ABC-1/1 is not bound", never])
-    expect(await at(option({ stage: "final" }))).toEqual(["ABC-1/1 is final already", null, null, never, null, "ABC-1/1 is not bound", never])
-    expect(await at(option({ stage: "final", bound_option: 2, current_option: 2 }))).toEqual(["ABC-1/1 is final already", "ABC-1/2 is bound already", null, never, null, "ABC-1/1 is not bound", never])
-    expect(await at(BOUND)).toEqual(["ABC-1/1 is bound already", "ABC-1/1 is bound already", "ABC-1/1 is bound: undo the bind first", never, null, null, never])
-    const [unmarked, unbound] = ["An MTA is actioned, not marked final", "An MTA is actioned, not bound"]
-    const mta = (over: Partial<WorkbenchAppQuote>) => changeQuote({ reference: "ABC-1", label: "ABC-1/2", ...over }, "mta")
-    expect(await at(mta({}))).toEqual([unmarked, unbound, only, null, "Still at quote: edit it instead", unbound, "ABC-1/2 is not actioned"])
-    expect(await at(mta({ out_of_date: "ABC-1/3 was actioned since" }))).toEqual([unmarked, unbound, only, "Out of date: ABC-1/3 was actioned since", "Out of date: ABC-1/3 was actioned since", unbound, "ABC-1/2 is not actioned"])
-    expect(await at(mta({ stage: "actioned", current_option: 2 }))).toEqual([unmarked, unbound, only, "ABC-1/2 is actioned already", "ABC-1/2 is actioned: make another MTA instead", unbound, null])
-    const cancelled = changeQuote({ reference: "ABC-1", label: "ABC-1/2", stage: "actioned", current_option: 2 }, "cancellation")
-    expect(await at(cancelled)).toEqual(["A cancellation is actioned, not marked final", "A cancellation is actioned, not bound", only, "ABC-1/2 is actioned already", "The policy is cancelled", "A cancellation is actioned, not bound", null])
-    // What the entry says of where it stands is all in its row: the head does nothing.
-    await show(policyOf([BOUND]))
-    expect(within(screen.getByTestId("policy-head")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Archive (0)"])
+    await show(policyOf([option({ stage: "final", blocked_actions })]))
+    expect(Object.fromEntries(menu("ABC-1/1"))).toEqual({
+      "Mark final": blocked_actions.final,
+      Bind: blocked_actions.bind,
+      "Mark not taken up": blocked_actions.not_taken_up,
+      "Mark declined": blocked_actions.declined,
+      Reopen: blocked_actions.reopen,
+      Action: blocked_actions.action,
+      Amend: blocked_actions.amend,
+      MTA: null,
+      "Cancel policy": null,
+      Renew: null,
+      "Create alternative": null,
+      "Duplicate as new quote": null,
+      "Undo bind": blocked_actions["undo bind"],
+      "Undo action": blocked_actions["undo action"],
+    })
   })
 
   it.each([
-    ["Draft", "Draft", option()],
-    ["Final", "Final", option({ stage: "final" })],
-    ["Bound", "Bound", BOUND],
-    ["Declined", "Declined or Not taken up", option({ stage: "declined" })],
-    ["Not taken up", "Declined or Not taken up", option({ stage: "not_taken_up" })],
-    ["Quote", "MTA, at Quote", changeQuote()],
-    ["Quote", "Cancellation, at Quote", changeQuote({}, "cancellation")],
-    ["Actioned", "MTA, Actioned", changeQuote({ stage: "actioned", current_option: 2 })],
-    ["Actioned", "Cancellation, Actioned", changeQuote({ stage: "actioned", current_option: 2 }, "cancellation")],
-  ])("offers at %s what the docs' table and chart say of it: %s", async (stage, box, entry) => {
+    [option({ blocked_actions: { export: "Mark final first" } }), true, false, true],
+    [option({ stage: "final" }), false, true, true],
+    [BOUND, false, true, true],
+    [option({ stage: "declined", blocked_actions: { export: "Declined" } }), false, false, true],
+    [option({ stage: "not_taken_up" }), false, true, true],
+    [changeQuote(), true, true, true],
+    [changeQuote({}, "cancellation"), true, true, false],
+    [changeQuote({ stage: "actioned", current_option: 2 }), false, true, true],
+    [changeQuote({ stage: "actioned", current_option: 2 }, "cancellation"), false, true, false],
+  ] as const)("allows the expected edits, export and copy for %o", async (entry, editable, exportable, copyable) => {
     await show(policyOf([entry]))
-    const items = menu(entry.label)
-    const offered = new Map<string | null, boolean>([
-      ...items.map(([name, why]): [string | null, boolean] => [name, why === null]),
-      ["Archive", !screen.getByRole<HTMLButtonElement>("button", { name: `Archive ${entry.label}` }).disabled],
-      ["Save", readOnlyReason({ quote: entry, mode: "edit", editedBy: null, amending: null }) === null],
-      ["Run an Export", quoteExporter(entry, false) !== null],
-      ["Read, assign, write its note", true],
-    ])
-    const only = box.startsWith("MTA") ? ["An MTA"] : []
-    const said = ACTIONS.map(([action, ...cells]) => [action, ["Yes", "For 30 days", ...only].includes(cells[STAGES.indexOf(stage)])])
-    expect(Object.fromEntries(said)).toEqual(Object.fromEntries(offered))
-    // The charts leave out what the table says of nearly every stage.
-    const drawn = [...offered].flatMap(([name, on]) => (on && name !== "Run an Export" && name !== "Read, assign, write its note" ? [name] : []))
-    expect(new Set(BOXES[box])).toEqual(new Set(drawn))
-  })
-
-  it("closes a quote of its own that is not bound, and gives a closed one no way on but Reopen", async () => {
-    const at = async (entry: Parameters<typeof policyOf>[0][number]) => {
-      const view = await show(policyOf([entry]))
-      const why = Object.fromEntries(menu(entry.label))
-      view.unmount()
-      return ["Mark not taken up", "Mark declined", "Mark final", "Bind", "Reopen", "Amend"].map((item) => why[item])
-    }
-    const priced = { priced_release: release.id }
-    const dated = option({ ...priced, stage: "final" })
-    expect((await at(option(priced))).slice(0, 2)).toEqual(["Mark it final first", null])
-    expect((await at(dated)).slice(0, 2)).toEqual([null, null])
-    // Beside a bound option the rest are closed all the same.
-    expect((await at({ ...dated, bound_option: 2, current_option: 2 })).slice(0, 2)).toEqual([null, null])
-    expect((await at({ ...dated, archived: true })).slice(0, 2)).toEqual(["Restore it first", "Restore it first"])
-    expect((await at(BOUND)).slice(0, 2)).toEqual(["ABC-1/1 is bound", "ABC-1/1 is bound"])
-    expect((await at(changeQuote({ reference: "ABC-1", label: "ABC-1/2" }, "mta"))).slice(0, 2)).toEqual(["Only a quote is marked not taken up", "Only a quote is declined"])
-
-    const declined = "ABC-1/1 is declined"
-    expect(await at(option({ ...priced, stage: "declined" }))).toEqual([`${declined}: reopen it first`, `${declined} already`, `${declined}: reopen it first`, `${declined}: reopen it first`, null, `${declined}: reopen it instead`])
-    const passed = "ABC-1/1 is not taken up"
-    expect(await at(option({ ...priced, stage: "not_taken_up" }))).toEqual([`${passed} already`, `${passed}: reopen it first`, `${passed}: reopen it first`, `${passed}: reopen it first`, null, `${passed}: reopen it instead`])
-    expect((await at(option({ ...priced, stage: "not_taken_up", bound_option: 2, current_option: 2 })))[3]).toBe("ABC-1/2 is bound already")
+    expect(readOnlyReason({ quote: entry, mode: "edit", editedBy: null, amending: null }) === null).toBe(editable)
+    expect(quoteExporter(entry, false) !== null).toBe(exportable)
+    expect(whyOff(entry.label, "Duplicate as new quote") === null).toBe(copyable)
   })
 
   it("dates a term by an option still open before one that is closed, and by none archived", async () => {
@@ -462,47 +408,13 @@ describe("PolicyPage", () => {
     expect(await from([closed, archived])).toBe("2026-02-02")
   })
 
-  it("says why a draft is not marked final, a final quote not bound and a change not actioned", async () => {
-    const saved = (details: WorkbenchAppPolicyQuote["details"], over: Partial<WorkbenchAppPolicyQuote> = {}) => option({ priced_release: release.id, ...over }, details)
-    for (const [entry, item, why] of [
-      [saved({}), "Mark final", null],
-      [saved({}, { priced_release: null }), "Mark final", "The quote has no price yet"],
-      [saved({}, { priced_release: "older" }), "Mark final", "Saved on an earlier release: save it again first"],
-      [saved({ validation_passed: false }), "Mark final", "The quote does not pass Validation"],
-      [saved({}, { archived: true }), "Mark final", "Restore it first"],
-      [saved({}, { stage: "final" }), "Bind", null],
-      [saved({}, { stage: "final", bound_option: 2 }), "Bind", "ABC-1/2 is bound already"],
-      [changeQuote({ priced_release: release.id, out_of_date: "ABC-1/3 was actioned since" }, "mta"), "Action", "Out of date: ABC-1/3 was actioned since"],
-      // Nothing prices a cancellation: it is actioned on what it was saved charging.
-      [changeQuote({}, "cancellation"), "Action", null],
-      // One saved with a date its policy does not take fails its checks, and saved again would still.
-      [saved({ transaction_type: "cancellation", validation_passed: false }, { kind: "cancellation", stage: "quote", priced_release: null }), "Action", "The quote does not pass Validation"],
-      [{ ...BOUND, current_option: 2 }, "Amend", "ABC-1/2 is actioned"],
-      [{ ...BOUND, locked_at: "2026-01-01T10:00:00+00:00" }, "Amend", "ABC-1/1 was bound more than 30 days ago: make an MTA instead"],
-    ] as const) {
-      const view = await show(policyOf([entry]))
-      expect([entry.label, item, whyOff(entry.label, item)]).toEqual([entry.label, item, why])
-      view.unmount()
-    }
-  })
-
-  it("keeps a bind from being undone while anything rests on it, naming what does", async () => {
-    const next = await show(policyOf([{ ...BOUND, next_bound: 2 }]))
-    expect(whyOff("ABC-1/1", "Undo bind")).toBe("ABC-1/2 is bound for the next term")
-    next.unmount()
-
-    const mta = changeQuote({ option: 2, current_option: 1, source_option: 1 }, "mta")
-    const renewal = option({ option: 2, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 1 })
-    for (const beside of [mta, renewal]) {
-      for (const archived of [false, true]) {
-        const shown = await show(policyOf([BOUND, { ...beside, archived }]))
-        expect(whyOff("ABC-1/1", "Undo bind")).toBe(archived ? null : "Archive ABC-1/2 first")
-        shown.unmount()
-      }
-    }
-    // Bound or not, which the policy it was renewed from does not know: a renewal archived is none.
-    await show(policyOf([BOUND], { renewed_to: [{ reference: "R-1", source_option: 1 }] }))
-    expect(whyOff("ABC-1/1", "Undo bind")).toBe("Renewed to R-1")
+  it("refreshes at the server's amendment deadline and applies a new refusal", async () => {
+    const closing = { ...BOUND, amend_remaining_ms: 400 }
+    const refreshed = { ...BOUND, blocked_actions: { amend: "Make an MTA instead" } }
+    await show(policyOf([closing]))
+    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([refreshed]))
+    expect(whyOff(BOUND.label, "Amend")).toBeNull()
+    await vi.waitFor(() => expect(whyOff(BOUND.label, "Amend")).toBe("Make an MTA instead"))
   })
 
   it("makes an MTA of an entry in the window over the page", async () => {
@@ -589,7 +501,12 @@ describe("PolicyPage", () => {
   })
 
   it("turns off in a row's menu what an option bound in its term rules out, saying which", async () => {
-    await show(policyOf([option({ bound_option: 2, current_option: 2 }), option({ option: 2, stage: "bound" }), option({ option: 3, term: 2, stage: "final", earliest_inception: "2026-01-01" })], { leads: 2 }))
+    const bound = "ABC-1/2 is bound"
+    await show(policyOf([
+      option({ bound_option: 2, current_option: 2, blocked_actions: { mta: bound, cancellation: bound, renewal: bound, alternative: bound } }),
+      option({ option: 2, stage: "bound", blocked_actions: { alternative: bound, archive: bound, "undo bind": "Archive ABC-1/3 first" } }),
+      option({ option: 3, term: 2, stage: "final", earliest_inception: "2026-01-01", blocked_actions: { mta: "Bind it first", cancellation: "Bind it first" } }),
+    ], { leads: 2 }))
 
     const made = ["MTA", "Cancel policy", "Renew", "Create alternative"]
     const off = (label: string) => menu(label).filter(([item, why]) => why !== null && made.includes(item ?? ""))
@@ -617,6 +534,7 @@ describe("PolicyPage", () => {
   it.each([
     ["Renew", "Renew ABC-1/1"],
     ["Create alternative", "Alternative of ABC-1/1"],
+    ["Duplicate as new quote", "Duplicate ABC-1/1"],
   ])("opens the window for %s from a row's menu", async (item, title) => {
     vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1" }, { values: { quote_details: [{ insured: "Acme" }] } }))
     await show(policyOf([option()]))
@@ -642,7 +560,7 @@ describe("PolicyPage", () => {
     ["to its left where a reason shown would leave the window below", 320, { top: "320px", left: "726px" }],
     ["to its left where it has room neither below nor above", 380, { top: "324px", left: "726px" }],
   ])("opens a row's menu %s", async (_, buttonTop, at) => {
-    await show(policyOf([option()]))
+    await show(policyOf([option({ blocked_actions: { bind: "Mark it final first" } })]))
     const [button, menu, why] = [new DOMRect(920, buttonTop, 80, 30), new DOMRect(0, 0, 190, 400), new DOMRect(0, 0, 190, 40)]
     const measured = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       if (this.dataset.why !== undefined) return this.style.display === "block" ? why : new DOMRect()
@@ -669,7 +587,7 @@ describe("PolicyPage", () => {
   })
 
   it("takes the keyboard to an action that is off, says why there, and does nothing on it", async () => {
-    await show(policyOf([option()]))
+    await show(policyOf([option({ blocked_actions: { bind: "Mark it final first" } })]))
     fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowDown" })
 
@@ -716,7 +634,7 @@ describe("PolicyPage", () => {
   })
 
   it("restores no change of a version undone since, saying what to do first", async () => {
-    const draft = changeQuote({ option: 2, archived: true })
+    const draft = changeQuote({ option: 2, archived: true, blocked_actions: { restore: "ABC-1/1 was undone: bind it first" } })
     await show(policyOf([option({ stage: "final" }), draft]))
     press("Archive (1)")
 

@@ -257,7 +257,9 @@ def test_a_premium_the_changes_move_is_changed_or_kept_as_answered(
         assert held["values"]["policy_details"] == done["values"]["policy_details"]
 
 
-def test_a_check_that_fails_and_a_price_that_cannot_be_made_are_asked_about(page: Page) -> None:
+def test_a_check_that_fails_and_a_price_that_cannot_be_made_are_asked_about(
+    page: Page, pricings: list[int]
+) -> None:
     bound = _bound(page)
 
     failing = _asked(page, bound, _to_amend(page, bound, wording="With fireworks"))
@@ -265,7 +267,9 @@ def test_a_check_that_fails_and_a_price_that_cannot_be_made_are_asked_about(page
     assert failing["fails"] == ["pricing_output.insurable does not pass"]
 
     values = _to_amend(page, bound, state="ZZ")
+    pricings.clear()
     unpriced = _asked(page, bound, values)
+    assert len(pricings) == 1  # No comparison can be made with the stored details.
     assert (unpriced["charges"], unpriced["fails"], unpriced["ways"]) == ([], [], ["keep"])
     assert unpriced["problem"]
     done = _ok(_amend(page, bound, values, answer=_answer(unpriced, "keep")))["opened"]
@@ -295,12 +299,15 @@ def test_a_check_that_fails_and_a_price_that_cannot_be_made_are_asked_about(page
     ids=["a validation fails", "no premium", "no price"],
 )
 def test_a_final_quote_is_not_amended_to_what_marking_it_final_refuses(
-    page: Page, typed: dict[str, str], why: str
+    page: Page, typed: dict[str, str], why: str, pricings: list[int]
 ) -> None:
     final = _final(page)
     before = _opened(page, final)
 
+    pricings.clear()
     refused = _amend(page, final, _to_amend(page, final, **typed))
+    if typed.get("state") == "ZZ":
+        assert len(pricings) == 1
 
     assert refused.status_code == 409, refused.text
     detail = refused.json()["detail"]

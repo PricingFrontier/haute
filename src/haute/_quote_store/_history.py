@@ -25,7 +25,7 @@ from haute._logging import get_logger
 from haute._quote_store._schema import QUOTE_OPTION, Stage
 from haute._workbench_change import EntryCharge, Worked, notices_of
 from haute._workbench_charge import summed
-from haute._workbench_transaction import FULL_TERM_PREMIUM, PREMIUM_CHARGED
+from haute._workbench_transaction import FULL_TERM_PREMIUM, PREMIUM_CHARGED, TOTAL_CHARGED
 
 if TYPE_CHECKING:
     from haute._quote_store._book import AppQuote
@@ -113,18 +113,23 @@ def policy_steps(
     reference_name: str,
     reference: str,
     entries: Iterable[AppQuote],
-) -> dict[int, list[EntryStep]]:
+) -> tuple[dict[int, list[EntryStep]], set[int]]:
     """The steps of each of *entries*, every one under *reference* in the order they were made, by
     its option: from what *activity* says was done to it and what *amounts*, the store's
     ``transaction_details``, holds that it charges."""
-    held = {
-        int(row[0]): Premium(row[1], row[2])
-        for row in connection.execute(
-            select(
-                amounts.c[QUOTE_OPTION], amounts.c[FULL_TERM_PREMIUM], amounts.c[PREMIUM_CHARGED]
-            ).where(amounts.c[reference_name] == reference)
-        )
-    }
+    held: dict[int, Premium] = {}
+    charged: set[int] = set()
+    for row in connection.execute(
+        select(
+            amounts.c[QUOTE_OPTION],
+            amounts.c[FULL_TERM_PREMIUM],
+            amounts.c[PREMIUM_CHARGED],
+            amounts.c[TOTAL_CHARGED],
+        ).where(amounts.c[reference_name] == reference)
+    ):
+        held[int(row[0])] = Premium(row[1], row[2])
+        if row[3] is not None:
+            charged.add(int(row[0]))
     done = {
         int(option): list(rows)
         for option, rows in groupby(
@@ -143,7 +148,19 @@ def policy_steps(
                 else _as_of(steps.get(source.option, ()), source.content_version or 0)
             )
         steps[option] = _steps(entry, done.get(option, ()), held.get(option, Premium()), changes)
-    return steps
+    # A pre-charges save has no activity charge, even if an older total remains.
+    for option, history in done.items():
+        last = next(
+            (
+                row
+                for row in reversed(history)
+                if row.action in ("created", "saved") or row.charge is not None
+            ),
+            None,
+        )
+        if last is None or last.charge is None:
+            charged.discard(option)
+    return steps, charged.intersection(done)
 
 
 def _as_of(steps: Sequence[EntryStep], version: int) -> Premium:

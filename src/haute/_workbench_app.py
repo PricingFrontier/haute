@@ -1118,6 +1118,7 @@ def create_app(
         *,
         shown: bool = False,
         compare: bool = False,
+        prepared: Mapping[str, Any] | None = None,
     ) -> Pricing:
         """What a quote holding *values* prices at and charges, through the release's pipeline,
         a change's worked out from the *previous* version of the policy as a request holds it,
@@ -1128,7 +1129,7 @@ def create_app(
         until = asyncio.get_running_loop().time() + PRICE_TIMEOUT_SECONDS
         goes_by = known if shown else known.afresh()
         pricer = Pricer(_in_time(price_one, PRICE_TIMEOUT_SECONDS), said, goes_by)
-        request = typed_request(values)
+        request = typed_request(values) if prepared is None else prepared
 
         def entry_from(values: Mapping[str, Any]) -> Entry:
             return entry_of(form, entry_request(form, values, previous))
@@ -1137,7 +1138,11 @@ def create_app(
             return entry_from(on_rates(values, rates))
 
         try:
-            entry = await run_in_threadpool(entry_from, values)
+            entry = (
+                await run_in_threadpool(entry_from, values)
+                if prepared is None
+                else await run_in_threadpool(entry_of, form, prepared)
+            )
         except Exception as exc:
             raise answer_app_pricing_failure(
                 exc, operation="workbench_app_price"

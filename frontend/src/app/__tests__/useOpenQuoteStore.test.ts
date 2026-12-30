@@ -1095,14 +1095,12 @@ describe("the quote open's Export", () => {
     const ready = changeQuote()
 
     expect(runs(ready)).toBe(true)
-    expect(runs(changeQuote({ out_of_date: "ABC-1/3 was actioned since" }))).toBe(false)
-    expect(runs(changeQuote({ archived: true }))).toBe(false)
-    expect(runs(changeQuote({ priced_release: "rel-0" }))).toBe(false)
-    expect(runs(changeQuote({ priced_release: null }))).toBe(false)
-    // Nothing prices a cancellation: it runs on what it was saved charging.
-    expect(runs(changeQuote({}, "cancellation"))).toBe(true)
-    expect(runs(changeQuote({ details: { ...ready.details, transaction_type: "cancellation", validation_passed: false } }, "cancellation"))).toBe(false)
-    expect(runs(changeQuote({ details: { ...ready.details, validation_passed: false } }))).toBe(false)
+    expect(runs(changeQuote({ blocked_actions: { action: "Changing quotes requires the edit role." } }))).toBe(true)
+    for (const reason of ["Out of date", "Archived", "Earlier release", "No price", "Validation failed"]) {
+      expect(runs(changeQuote({ blocked_actions: { export: reason } }))).toBe(false)
+    }
+    expect(runs(changeQuote({ blocked_actions: { action: "Changing quotes requires the edit role." } }, "cancellation"))).toBe(true)
+    expect(runs(changeQuote({ blocked_actions: { export: "Validation failed" } }, "cancellation"))).toBe(false)
 
     // What is typed is not what an Export would send, until it is saved.
     expect(runs(ready)).toBe(true)
@@ -1120,7 +1118,7 @@ describe("the quote open's Export", () => {
     }
 
     for (const stage of ["draft", "declined"] as const) {
-      useOpenQuoteStore.setState({ quote: appQuote({ stage }) })
+      useOpenQuoteStore.setState({ quote: appQuote({ stage, blocked_actions: { export: "Not yet final" } }) })
       expect(useWorkbenchPreviewStore.getState().exporter).toBeNull()
     }
     useOpenQuoteStore.setState({ quote: null })

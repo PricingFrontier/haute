@@ -1315,7 +1315,7 @@ def test_an_empty_value_takes_its_cell_s_empty_text_as_text_and_a_filled_one_its
         cell("policy.vehicles", "Slip", "B8"),
     )
     form["schema"]["tables"][2]["outputs"].append(column("grade"))
-    tables = {"pricing": [{**PRICED["pricing"][0], "rate": 0.0, "grade": " "}]}
+    tables = {"pricing": [{**PRICED["pricing"][0], "rate": 0.0, "grade": " \ufeff "}]}
 
     _, data = export(form, tables)
 

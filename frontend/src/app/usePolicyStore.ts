@@ -3,6 +3,7 @@
  * opens and again as an entry of it is archived or restored. The newest load wins, and one the
  * quote store refused says why until it is asked again (specs/frontend-shared, "Late answers").
  */
+import { useEffect } from "react"
 import { create } from "zustand"
 import { fetchAppPolicy } from "../api/app"
 import { apiErrorStatus } from "../api/errors"
@@ -53,3 +54,15 @@ const usePolicyStore = create<PolicyState>()((set, get) => ({
 }))
 
 export default usePolicyStore
+
+/** Refresh decisions at the next server deadline. Browser clocks can be out of step.
+ * Long amendment periods exceed the maximum delay accepted by setTimeout. */
+export function usePolicyDeadline(policy: WorkbenchAppPolicyResponse | null) {
+  useEffect(() => {
+    if (policy === null) return
+    const delays = policy.entries.flatMap((entry) => entry.amend_remaining_ms === null ? [] : [entry.amend_remaining_ms])
+    if (delays.length === 0) return
+    const timer = window.setTimeout(() => void usePolicyStore.getState().reload(policy.reference), Math.min(2_147_483_647, ...delays))
+    return () => window.clearTimeout(timer)
+  }, [policy])
+}

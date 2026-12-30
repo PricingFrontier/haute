@@ -38,8 +38,7 @@ import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
-from functools import partial
+from datetime import UTC, date, datetime
 from typing import Any, Literal, NoReturn, get_args
 
 from sqlalchemy import (
@@ -60,6 +59,20 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 
 from haute._logging import get_logger
+from haute._quote_store._actions import (
+    STEPS,
+    Relation,
+    amend_until,
+    binding_problem,
+    export_problem,
+    misdated,
+    pricing_problem,
+    refuse_source,
+    resting,
+    source_problems,
+    superseded,
+    undo_problems,
+)
 from haute._quote_store._amend import Amended, Change, amended, write
 from haute._quote_store._amend_check import (
     AmendmentAnswer,
@@ -98,14 +111,15 @@ from haute._quote_store._policy_list import (
 from haute._quote_store._providers import provider_of
 from haute._quote_store._rows import (
     KEPT_KEY,
+    KeptColumns,
     PricedTables,
     Rows,
     Values,
     cells,
-    in_sheet_order,
     input_rows,
     opened,
     output_rows,
+    read_options,
     rendered_outputs,
     sheet_numbered,
     unshown_rows,
@@ -151,7 +165,6 @@ from haute._workbench_charge import summed
 from haute._workbench_checks import (
     Check,
     check_text,
-    day_text,
     quote_checks,
 )
 from haute._workbench_form import (
@@ -170,11 +183,12 @@ from haute._workbench_form import (
     SchemaTable,
     TransactionType,
     as_dated,
-    column_label,
     details_columns,
+    details_home,
     entry_details,
     entry_type,
     kept_whole,
+    locked_inputs,
     managed_details,
     renewal_details,
     typed_on,
@@ -193,7 +207,7 @@ from haute._workbench_transaction import (
     TOTAL_CHARGED,
     TRANSACTION_NAME,
 )
-from haute._workbench_versions import entry_request
+from haute._workbench_versions import EntryRows, entry_rows
 from haute._workbench_visibility import visibility
 
 logger = get_logger(component="quote_store")
@@ -203,9 +217,7 @@ STAGES: tuple[Stage, ...] = get_args(Stage)
 #: The stages that take saves.
 EDITED_STAGES: tuple[Stage, ...] = ("draft", "quote")
 #: The stages that take an amendment, which leaves a quote at the stage it is at.
-AMENDED_STAGES: tuple[Stage, ...] = ("final", "bound")
-#: How a quote was made from another.
-Relation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
+AMENDED_STAGES = STEPS["amend"]
 #: Those of a quote always under its source's reference, as its next option.
 UNDER_SOURCE: frozenset[Relation] = frozenset({"alternative", "mta", "cancellation"})
 #: What a request uses the store for: the Quotes page's list and the people quotes are with,
@@ -311,6 +323,20 @@ class PricedOutputs:
 
 
 @dataclass(frozen=True, slots=True)
+class PreparedSave:
+    """Server-owned snapshot. Only the operation and the resulting price are added at commit."""
+
+    quote: AppQuote
+    actor: str
+    at: datetime
+    values: Values
+    entry: EntryRows
+    stamped: dict[str, Any]
+    rows: dict[str, Rows]
+    kept: KeptColumns
+
+
+@dataclass(frozen=True, slots=True)
 class _MadeEntry:
     """A bound or actioned entry of a term: the day it took effect and what it charged, both None
     where its amounts do not count."""
@@ -384,6 +410,10 @@ class AppQuote:
     closed_reason: str | None = None
     archived_by: str | None = None
     archived_at: datetime | None = None
+    missing_amounts: bool = field(default=False, compare=False)
+    undo_problem: str | None = field(default=None, compare=False)
+    undone_renewal: str | None = field(default=None, compare=False)
+    missing_source: bool = field(default=False, compare=False)
 
     @property
     def label(self) -> str:
@@ -459,6 +489,8 @@ class _Policies:
     versions: Mapping[tuple[str, int], Sequence[_Version]]
     origins: Mapping[str, Mapping[int, _Origin]]
     in_use: Mapping[str, int]
+    undo: Mapping[str, Mapping[int, str]]
+    undone: set[tuple[str, int]]
 
     def agree(self, quotes: Iterable[AppQuote]) -> bool:
         """Whether each of *quotes*, its row read by another statement, is at a stage of a version
@@ -932,14 +964,14 @@ class QuoteBook:
         """*values* as a save of *quote* by *actor* at *at* keeps and prices them: the details the
         app sets over them (:meth:`managed`), and on a cancellation every input but its own of
         ``transaction_details`` (:func:`as_version`) as it holds it, which is as the
-        version it cancels does. Refused for a change of a version holding a row the form no
+        version it cancels does. Refused for an MTA of a version holding a row the form no
         longer allows, as making one is."""
-        if quote.kind != "quote":
+        if quote.kind == "mta":
             source = quote.source
             assert source is not None
             with self._engine.connect() as connection:
                 rows = self._rows(connection, source.reference, source.option)
-            self._refuse_unplaced(source.label, quote.kind, rows)
+            self._refuse_unplaced(source.label, version_inputs(self._form, rows))
         if quote.kind == "cancellation":
             held = self.read(quote.reference, quote.option).values
             values = as_version(values, held, self._reference)
@@ -1020,18 +1052,23 @@ class QuoteBook:
         """What :meth:`held` answers of *quote*, as *connection* reads it."""
         tables = held_tables(connection, self._schema, asked)
 
-        def rows(reference: str, option: int) -> dict[str, Any]:
-            return held_rows(connection, self._schema, tables.catalogue, (reference, option))
-
         previous, source = None, quote.source
         if quote.kind != "quote" and source is not None:
             _refuse_out_of_date(quote)
-            inputs = partial(rows, source.reference)
+
+            def inputs(options: Sequence[int]) -> dict[int, dict[str, Any]]:
+                return held_rows(
+                    connection, self._schema, tables.catalogue, source.reference, options
+                )
+
             previous = self._version_held(
                 connection, quote.kind, source, quote.term, quote.details, inputs
             )
         provider = provider_of(str(self._engine.url)).name
-        return HeldQuote(provider, tables, rows(quote.reference, quote.option), previous)
+        rows = held_rows(
+            connection, self._schema, tables.catalogue, quote.reference, [quote.option]
+        )
+        return HeldQuote(provider, tables, rows[quote.option], previous)
 
     def opens(self, held: HeldQuote) -> tuple[Values, dict[str, Any] | None]:
         """What the sheets of this app's form hold of a quote another app's store *held*
@@ -1039,10 +1076,17 @@ class QuoteBook:
         as this app would open them once that store's database had its form's tables."""
         return opened_by(self._form, held)
 
-    def _inputs_of(self, connection: Connection, reference: str) -> Callable[[int], dict[str, Any]]:
-        """By its option, the inputs of a version of *reference* as a request holds them
-        (:func:`version_inputs`), as *connection* reads it."""
-        return lambda option: version_inputs(self._form, self._rows(connection, reference, option))
+    def _inputs_of(
+        self, connection: Connection, reference: str
+    ) -> Callable[[Sequence[int]], dict[int, dict[str, Any]]]:
+        def inputs(options: Sequence[int]) -> dict[int, dict[str, Any]]:
+            self._check_tables(connection)
+            return {
+                option: version_inputs(self._form, rows)
+                for option, rows in read_options(connection, self._schema, reference, options)
+            }
+
+        return inputs
 
     def _version_held(
         self,
@@ -1051,7 +1095,7 @@ class QuoteBook:
         source: Source,
         term: int,
         details: Mapping[str, Any],
-        inputs: Callable[[int], dict[str, Any]],
+        inputs: Callable[[Sequence[int]], dict[int, dict[str, Any]]],
     ) -> dict[str, Any]:
         """The version of the policy that *source* names, an entry of *term*, as the request of a
         change of it, *kind*, whose details are *details*, holds it under ``haute_previous``
@@ -1060,19 +1104,19 @@ class QuoteBook:
         after it, is actioned; and for an MTA dated before one of those, each version of the
         policy."""
         made = self._made_entries(connection, source, term)
+        backdated = dated_before(kind, details, (entry.effective for entry in made))
+        policies = inputs([entry.option for entry in made] if backdated else [source.option])
         held: dict[str, Any] = {
-            "inputs": inputs(source.option),
+            "inputs": policies[source.option],
             "charges": self._term_charges(connection, source.reference, made),
         }
-        if dated_before(kind, details, (entry.effective for entry in made)):
+        if backdated:
             held["versions"] = [
                 {
                     "option": entry.option,
                     "from": entry.effective.isoformat(),
                     "overridden": entry.overridden,
-                    "inputs": held["inputs"]
-                    if entry.option == source.option
-                    else inputs(entry.option),
+                    "inputs": policies[entry.option],
                 }
                 for entry in made
             ]
@@ -1176,16 +1220,27 @@ class QuoteBook:
         source: Source | None,
         term: int,
         written: Values,
-    ) -> dict[str, Any]:
+        cancelled: Mapping[str, Rows] | None = None,
+    ) -> EntryRows:
         """The request of a quote, *kind*, holding *written*: a change's with the version *source*
         names, an entry of *term*, as *connection* reads it."""
         if kind == "quote":
-            return entry_request(self._form, written, None)
+            return entry_rows(self._form, written, None, untyped=_app_set_cells(self._form))
         assert source is not None
-        details = entry_details(quote_request(self._form, written))
-        inputs = self._inputs_of(connection, source.reference)
-        previous = self._version_held(connection, kind, source, term, details, inputs)
-        return entry_request(self._form, written, previous)
+
+        def previous(details: Mapping[str, Any]) -> dict[str, Any]:
+            inputs = self._inputs_of(connection, source.reference)
+            if cancelled is not None:
+                # The cancellation's source rows have already been read for storage.
+                def inputs(options: Sequence[int]) -> dict[int, dict[str, Any]]:
+                    return {source.option: version_inputs(self._form, cancelled)}
+
+            held = self._version_held(connection, kind, source, term, details, inputs)
+            if kind == "mta":
+                self._refuse_unplaced(source.label, held["inputs"])
+            return held
+
+        return entry_rows(self._form, written, previous)
 
     def _worked(
         self, kind: TransactionType, request: Mapping[str, Any], priced: Priced | None
@@ -1206,6 +1261,8 @@ class QuoteBook:
     ) -> OpenQuote:
         """The quote with what it holds, as *connection* reads it."""
         quote = self._get(connection, reference, option)
+        if quote.stage in LOCKED_STAGES:
+            quote = replace(quote, undo_problem=self._undo_problem(connection, quote))
         rows = self._rows(connection, reference, option)
         values, dropped = opened(self._form, rows, self._schema.kept, keyed=keyed)
         unshown = unshown_rows(self._form, rows, values)
@@ -1275,6 +1332,8 @@ class QuoteBook:
             raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, option)}.")
         quote = self._quote(row, self._policies(connection, [reference]))
         extras: dict[str, Any] = {}
+        if quote.stage == "final":
+            extras["missing_amounts"] = self._missing_amounts(connection, quote)
         if quote.stage in ("final", "bound", "not_taken_up"):
             last = self._last(connection, reference, option, "finalised")
             if last is not None:
@@ -1331,14 +1390,36 @@ class QuoteBook:
                 )
             )
         entries = {of: list(rows) for of, rows in itertools.groupby(held, key=lambda row: row[0])}
+        origins = {of: _origins(rows) for of, rows in entries.items()}
+        # Only archived renewals can outlive an undo. Look up their origins in bulk.
+        undone = {(row[0], int(row.quote_option)) for row in held if row.stage == "quote"}
+        outside = {
+            source[0]
+            for row in held
+            if row.archived
+            for origin in (origins[row[0]][int(row.quote_option)],)
+            for source in (origin.renewed, origin.start_renewed)
+            if source is not None and source[0] not in entries
+        }
+        if outside:
+            undone.update(
+                (row[0], int(row.quote_option))
+                for row in connection.execute(
+                    select(reference, details.c.quote_option).where(
+                        reference.in_(sorted(outside)), details.c.stage == "quote"
+                    )
+                )
+            )
         return _Policies(
             versions,
-            {of: _origins(rows) for of, rows in entries.items()},
+            origins,
             {
                 of: int(used.quote_option)
                 for of, rows in entries.items()
                 if (used := _first_in_use(rows)) is not None
             },
+            {of: undo_problems(of, rows) for of, rows in entries.items()},
+            undone,
         )
 
     def _origin_columns(self) -> list[Any]:
@@ -1399,8 +1480,29 @@ class QuoteBook:
         # What an entry at quote was made of says when it can take effect; a version, and an
         # option, when a change of it can.
         changed = source if mapping["stage"] == "quote" else None
+        undone = None
+        if mapping["archived"]:
+            for prior, renewed in (
+                (origin.renewed, identity_label(reference, option)),
+                (origin.start_renewed, reference),
+            ):
+                if prior is not None and prior in policies.undone:
+                    label = identity_label(*prior)
+                    undone = (
+                        f"{renewed} was renewed from {label}, which was undone since: "
+                        f"action {label} first."
+                    )
+                    break
         return AppQuote(
             reference=reference,
+            undo_problem=policies.undo[reference].get(option),
+            undone_renewal=undone,
+            missing_source=bool(
+                mapping["archived"]
+                and relation in CHANGE_NAMES
+                and source is not None
+                and all(v.option != source.option for v in held)
+            ),
             option=option,
             details=details,
             stage=mapping["stage"],
@@ -1435,18 +1537,10 @@ class QuoteBook:
 
     def _rows(self, connection: Connection, reference: str, option: int) -> dict[str, Rows]:
         """Every form table's rows of the quote, by table name, in the columns this store reads
-        and writes, a many-row table's in the order of its sheet (:func:`in_sheet_order`), which
+        and writes, a many-row table's in the order of its sheet (:func:`read_options`), which
         all that reads them goes by."""
         self._check_tables(connection)
-        rows: dict[str, Rows] = {}
-        for stored in self._schema.tables:
-            table = stored.table
-            query = select(table).where(
-                table.c[self._reference] == reference, table.c.quote_option == option
-            )
-            held = [dict(row._mapping) for row in connection.execute(query)]
-            rows[stored.form.name] = in_sheet_order(stored.form, held)
-        return rows
+        return next(read_options(connection, self._schema, reference, [option]))[1]
 
     def page(
         self, *, stages: Sequence[Stage] = (), cursor: str | None = None, limit: int = PAGE_SIZE
@@ -1537,7 +1631,7 @@ class QuoteBook:
             with self._engine.connect() as connection:
                 found = policy_standings(connection, details, self._reference, reference, today)
                 entries = self._entries(connection, reference)
-                steps = policy_steps(
+                steps, charged = policy_steps(
                     connection,
                     self._activity,
                     self._schema.by_name(TRANSACTION_NAME).table,
@@ -1546,13 +1640,23 @@ class QuoteBook:
                     entries,
                 )
                 # Counted for those alone, by the rules of the form running.
+                failed = [
+                    e.option for e in entries if e.details.get(QUOTE_DETAILS_CHECKED) is False
+                ]
+                if failed:
+                    self._check_tables(connection)
                 failing = {
-                    entry.option: len(self._failed(self._rows(connection, reference, entry.option)))
-                    for entry in entries
-                    if entry.details.get(QUOTE_DETAILS_CHECKED) is False
+                    option: len(self._failed(rows))
+                    for option, rows in read_options(connection, self._schema, reference, failed)
                 }
                 renewed = self._renewed_to(connection, reference)
-                entries = [_locked_as(entry, steps[entry.option]) for entry in entries]
+                used = {option: row for option, row in reversed(renewed)}
+                entries = [
+                    replace(entry, missing_amounts=entry.option not in charged)
+                    if entry.stage == "final"
+                    else _locked_as(entry, steps[entry.option], used.get(entry.option))
+                    for entry in entries
+                ]
                 versions = {
                     int(held.quote_option): int(held.quote_version)
                     for held in connection.execute(
@@ -1821,12 +1925,21 @@ class QuoteBook:
         if made.held is not None:
             values = as_version(values, made.held, self._reference)
         written = as_written(_starting(values, made, relation, self._form), managed, self._form)
-        rows = input_rows(self._form, written, (reference, option), self._schema.kept, made.policy)
+        rows = input_rows(
+            self._form,
+            written,
+            (reference, option),
+            self._schema.kept,
+            made.policy,
+            cancelled=made.cancelled,
+        )
         if made.version is not None:
             self._refuse_misdated(made.kind, made.version, rows)
         worked = None
         if made.kind == "cancellation":
-            request = self._request(connection, made.kind, source, made.term, written)
+            request = self._request(
+                connection, made.kind, source, made.term, written, made.cancelled
+            ).request
             worked = self._worked(made.kind, request, None)
         rows = with_charges(rows, None if worked is None else worked.charges)
         details = rows.pop(QUOTE_DETAILS_NAME)[0]
@@ -1882,28 +1995,67 @@ class QuoteBook:
         an MTA was priced from is what the version it changes holds as it is saved; repeated with
         *operation*'s key, it answers what that key wrote and writes nothing more."""
         _check_operation(operation)
+        prepared = self.prepare_save(reference, option, values=values, at=at, actor=actor)
+        return self.commit_save(prepared, operation=operation, version=version, priced=priced)
+
+    def prepare_save(
+        self, reference: str, option: int, *, values: Values, at: datetime, actor: str
+    ) -> PreparedSave:
+        """Read and type the inputs before pricing, without holding a write lock."""
         actor = _check_principal(actor, "Who saves a quote")
-        current = self.get(reference, option)
-        managed = self.managed(current, at=at, actor=actor)
-        written = self.written(current, values, at=at, actor=actor)
+        with self._engine.connect() as connection:
+            self._check_tables(connection)
+            current = self._get(connection, reference, option)
+            _refuse_out_of_date(current)
+            cancelled = self._cancelled_rows(connection, current)
+            if cancelled is not None:
+                held, _ = cells(self._form, cancelled, self._schema.kept, whole=True)
+                values = as_version(values, held, self._reference)
+            managed = self.managed(current, at=at, actor=actor)
+            written = as_written(values, managed, self._form)
+            entry, rows = self._prepare_rows(connection, current, written, cancelled)
+        return PreparedSave(
+            current, actor, at, written, entry, self._store_only(managed), rows, self._schema.kept
+        )
+
+    def commit_save(
+        self, prepared: PreparedSave, *, operation: str, version: int, priced: PricedOutputs | None
+    ) -> OpenQuote:
+        """Check the snapshot again under the reference lock and commit it atomically."""
+        _check_operation(operation)
+        current, at, actor = prepared.quote, prepared.at, prepared.actor
+        reference, option = current.reference, current.option
         try:
             with self._changing(reference, option) as connection:
-                # The rows are made for the tables as they are now, which a kept value names.
                 self._check_tables(connection)
+                if current.version != version:
+                    raise _NotMovedError
                 if current.kind != "quote":
-                    # As its policy stands now its reference is held.
                     current = self._get(connection, reference, option)
-                    if current.version != version or current.archived:
+                    if (
+                        current.version != version
+                        or current.archived
+                        or current.source != prepared.quote.source
+                    ):
                         raise _NotMovedError
                     _refuse_out_of_date(current)
-                rows, worked = self._as_priced(connection, current, written, priced)
+                inputs = prepared.rows
+                # Only columns outside the form can change how the same request is stored.
+                if prepared.kept != self._schema.kept:
+                    inputs = self._storage_rows(
+                        current,
+                        prepared.values,
+                        prepared.entry,
+                        self._cancelled_rows(connection, current),
+                    )
+                rows, worked = self._as_priced(current, prepared.entry, inputs, priced)
                 self._put(
                     connection,
                     current,
                     version,
                     rows,
                     {
-                        **self._store_only(managed),
+                        **prepared.stamped,
                         "saved_at": at,
                         "saved_by": actor,
                         "priced_release": None if priced is None else priced.release,
@@ -1942,29 +2094,53 @@ class QuoteBook:
             "again."
         )
 
-    def _as_priced(
+    def _cancelled_rows(self, connection: Connection, quote: AppQuote) -> dict[str, Rows] | None:
+        if quote.kind != "cancellation":
+            return None
+        assert quote.source is not None
+        return self._rows(connection, quote.source.reference, quote.source.option)
+
+    def _prepare_rows(
         self,
         connection: Connection,
         quote: AppQuote,
         written: Values,
+        cancelled: Mapping[str, Rows] | None = None,
+    ) -> tuple[EntryRows, dict[str, Rows]]:
+        entry = self._request(connection, quote.kind, quote.source, quote.term, written, cancelled)
+        return entry, self._storage_rows(quote, written, entry, cancelled)
+
+    def _storage_rows(
+        self,
+        quote: AppQuote,
+        written: Values,
+        entry: EntryRows,
+        cancelled: Mapping[str, Rows] | None,
+    ) -> dict[str, Rows]:
+        policy = entry.request[PREVIOUS_KEY]["inputs"] if quote.kind == "mta" else None
+        return input_rows(
+            self._form,
+            written,
+            (quote.reference, quote.option),
+            self._schema.kept,
+            policy,
+            cancelled=cancelled,
+            prepared=entry,
+        )
+
+    def _as_priced(
+        self,
+        quote: AppQuote,
+        entry: EntryRows,
+        inputs: dict[str, Rows],
         priced: PricedOutputs | None,
     ) -> tuple[dict[str, Rows], Worked | None]:
-        """Every table's rows of *quote* holding *written*, as they are written whole: with the
-        outputs of *priced*'s document, none of them when it is unpriced, and with what it charges,
-        which is answered too, as worked out here (:meth:`_worked`)."""
         identity = (quote.reference, quote.option)
         document = None if priced is None else priced.priced.document
-        request = self._request(connection, quote.kind, quote.source, quote.term, written)
-        policy = request[PREVIOUS_KEY]["inputs"] if quote.kind == "mta" else None
         rows = with_outputs(
-            self._form,
-            {
-                **input_rows(self._form, written, identity, self._schema.kept, policy),
-                **output_rows(self._form, document, identity),
-            },
-            document,
+            self._form, {**inputs, **output_rows(self._form, document, identity)}, document
         )
-        worked = self._worked(quote.kind, request, None if priced is None else priced.priced)
+        worked = self._worked(quote.kind, entry.request, None if priced is None else priced.priced)
         return with_charges(rows, None if worked is None else worked.charges), worked
 
     def _put(
@@ -2244,92 +2420,67 @@ class QuoteBook:
         """What a quote made from *source*, its reference held, is, or why it is not made, by the
         stage of the quote it names and the versions of that one's policy."""
         quote = self._get(connection, source.reference, source.option)
-        if source.under and quote.taken_by is not None:
-            so = f"nothing more is made under it from {quote.label}"
-            raise _taken_since(quote, quote.taken_by, so)
+        refuse_source(quote, source.relation, source.continues)
         if source.relation in ("mta", "cancellation"):
             return self._change_of(connection, quote, source)
-        if quote.kind == "cancellation" and source.relation != "renewal":
-            raise QuoteLockedError(
-                f"{quote.label} is a cancellation: nothing but a renewal is made from it."
-            )
         if source.relation == "alternative" and quote.stage == "quote":
             # Another MTA of the same version of the policy, holding what this one does.
-            _refuse_out_of_date(quote)
             assert quote.source is not None
             rows = self._rows(connection, quote.source.reference, quote.source.option)
-            self._refuse_unplaced(quote.source.label, "mta", rows)
             policy = version_inputs(self._form, rows)
+            self._refuse_unplaced(quote.source.label, policy)
             return _Made(
                 "mta", quote.source, quote.term, _renews(quote), version=quote, policy=policy
             )
-        if source.relation == "alternative":
-            if quote.bound_option is not None:
-                bound = identity_label(quote.reference, quote.bound_option)
-                raise QuoteLockedError(f"{bound} is bound, so its term takes no alternative.")
-        if source.relation == "renewal":
-            if quote.stage == "quote":
-                raise QuoteLockedError(f"Action {quote.label} before renewing it.")
-            self._refuse_not_current(quote, f"renew it rather than {quote.label}")
         if source.relation in ("alternative", "renewal"):
             self._refuse_undone(connection, quote)
         term = quote.term if source.relation == "alternative" else 1
         if source.continues:
             term = quote.term + 1
-            if quote.next_bound is not None:
-                bound = identity_label(quote.reference, quote.next_bound)
-                raise QuoteLockedError(
-                    f"{bound} is bound for the next term: renew it rather than {quote.label}."
-                )
         renews = source.relation == "renewal" or (source.under and _renews(quote))
         return _Made("quote", replace(source, content_version=quote.content_version), term, renews)
 
     def _change_of(self, connection: Connection, quote: AppQuote, source: Source) -> _Made:
         """The MTA or the cancellation *source* asks for of *quote*: refused unless *quote* is its
         term's current version, still as the window *source* was filled in was filled from it,
-        and is no cancellation, and when it holds a row the form no longer allows."""
+        and is no cancellation. Only an MTA needs a sheet position for every preset row."""
         kind: TransactionType = "mta" if source.relation == "mta" else "cancellation"
         said = CHANGE_NAMES[kind]
-        if quote.current_option is None:
-            raise QuoteLockedError(f"Bind {quote.label} before making {said} of it.")
-        self._refuse_not_current(quote, f"make {said} of it rather than of {quote.label}")
-        if quote.kind == "cancellation":
-            raise QuoteLockedError(
-                f"{quote.label} cancels the policy, which takes no other change until that is "
-                "undone."
-            )
         if quote.content_version != source.content_version:
             raise StaleQuoteError(
                 f"{quote.label} has changed since you opened it: open it again to make {said} of "
                 "it as it stands."
             )
         rows = self._rows(connection, quote.reference, quote.option)
-        self._refuse_unplaced(quote.label, kind, rows)
-        held, _ = cells(self._form, rows, self._schema.kept, whole=True)
         policy = version_inputs(self._form, rows) if kind == "mta" else None
-        return _Made(kind, source, quote.term, _renews(quote), quote, held, policy)
+        if policy is not None:
+            self._refuse_unplaced(quote.label, policy)
+        held, _ = cells(self._form, rows, self._schema.kept, whole=True)
+        return _Made(
+            kind,
+            source,
+            quote.term,
+            _renews(quote),
+            quote,
+            held,
+            policy,
+            rows if kind == "cancellation" else None,
+        )
 
-    def _refuse_unplaced(
-        self, version: str, kind: TransactionType, rows: Mapping[str, Rows]
-    ) -> None:
-        """Refuse a change, *kind*, of *version* while that, whose stored rows are *rows*, holds one
-        the form no longer allows (:func:`haute._workbench_tables.unplaced_rows`): the change's own
-        is on no sheet, so it would be priced, and kept, without it."""
-        unplaced = unplaced_rows(self._form, version_inputs(self._form, rows))
+    def _refuse_unplaced(self, version: str, policy: Mapping[str, Any]) -> None:
+        """An MTA must be editable without silently dropping a preset row."""
+        unplaced = unplaced_rows(self._form, policy)
         if unplaced:
             raise QuoteNotReadyError(
                 f"{version} holds {', '.join(unplaced)}, which the form no longer allows: "
-                f"{CHANGE_NAMES[kind]} of it would take that off the policy."
+                f"an MTA of it would take that off the policy."
             )
 
     def _refuse_not_current(self, quote: AppQuote, instead: str) -> None:
         """Refuse what only the current version of a term takes, once *quote*'s has one that is
         not *quote*, saying what to do *instead*."""
-        if quote.current_option is None or quote.current_option == quote.option:
-            return
-        current = identity_label(quote.reference, quote.current_option)
-        stands = "bound" if quote.current_option == quote.bound_option else "actioned"
-        raise QuoteLockedError(f"{current} is {stands}: {instead}.")
+        if newer := superseded(quote):
+            raise QuoteLockedError(f"{newer}: {instead}.")
 
     def _refuse_misdated(
         self,
@@ -2397,7 +2548,7 @@ class QuoteBook:
             "archived",
             {"archived": True},
             archived=False,
-            stages=("draft", "final", "quote", *CLOSED_STAGES),
+            stages=STEPS["archive"],
         )
 
     def restore(self, reference: str, option: int, *, version: int, actor: str) -> AppQuote:
@@ -2520,19 +2671,8 @@ class QuoteBook:
         or a cancellation while the version it changes is neither bound nor actioned; and an option
         renewed from a change undone since. Undo leaves nothing resting on what it
         undoes, and this brings nothing back to."""
-        if quote.taken_by is not None:
-            raise _taken_since(quote, quote.taken_by, f"{quote.label} stays archived")
-        if quote.kind == "quote":
-            self._refuse_undone(connection, quote)
-            return
-        source = quote.source
-        versions = self._policies(connection, [quote.reference]).versions
-        held = versions.get((quote.reference, quote.term), ())
-        if source is not None and all(version.option != source.option for version in held):
-            raise QuoteLockedError(
-                f"{quote.label} changes {source.label}, which was undone since: it can be restored "
-                f"once {source.label} is the policy again."
-            )
+        if why := source_problems(quote).get("restore"):
+            raise QuoteLockedError(why)
 
     def reopen(
         self, reference: str, option: int, *, version: int, actor: str, reason: str
@@ -2550,7 +2690,7 @@ class QuoteBook:
             "reopened",
             {"stage": "draft"},
             archived=False,
-            stages=("final", *CLOSED_STAGES),
+            stages=STEPS["reopen"],
             carried={"reason": reason},
         )
 
@@ -2578,7 +2718,7 @@ class QuoteBook:
             outcome,
             {"stage": outcome},
             archived=False,
-            stages=("draft", "final") if outcome == "declined" else ("final",),
+            stages=STEPS[outcome],
             carried={"reason": reason},
         )
 
@@ -2598,7 +2738,7 @@ class QuoteBook:
             "bound",
             {"stage": "bound"},
             archived=False,
-            stages=("final",),
+            stages=STEPS["bind"],
             operation=operation,
             refuse=self._refuse_bind,
             renewal=True,
@@ -2631,7 +2771,7 @@ class QuoteBook:
             "actioned",
             {"stage": "actioned"},
             archived=False,
-            stages=("quote",),
+            stages=STEPS["action"],
             operation=operation,
             refuse=refuse,
         )
@@ -2662,7 +2802,7 @@ class QuoteBook:
             "undone",
             {"stage": "final" if option_of_its_own else "quote"},
             archived=False,
-            stages=("bound",) if option_of_its_own else ("actioned",),
+            stages=STEPS["undo bind" if option_of_its_own else "undo action"],
             carried={"reason": reason},
             operation=operation,
             refuse=self._refuse_undo,
@@ -2824,7 +2964,8 @@ class QuoteBook:
         that is worked out to charge; or why it has no price."""
         if isinstance(priced, str):
             return priced, None
-        rows, worked = self._as_priced(connection, quote, written, priced)
+        entry, inputs = self._prepare_rows(connection, quote, written)
+        rows, worked = self._as_priced(quote, entry, inputs, priced)
         return PricedRows(rows, self._failed(rows)), worked
 
     def _write_changes(
@@ -2916,7 +3057,7 @@ class QuoteBook:
             raise QuoteLockedError(
                 f"{after} is bound for the next term, so the policy dates of {quote.label} stand."
             )
-        why = self._misdated(quote, {**quote.details, **moved})
+        why = misdated(self._form, quote, {**quote.details, **moved})
         if why is not None:
             raise QuoteNotReadyError(f"{quote.label} is bound, so it cannot be left {why}.")
 
@@ -2944,7 +3085,8 @@ class QuoteBook:
         self._refuse_not_current(quote, f"make an MTA of it rather than amend {quote.label}")
         days, bound = self._form.amend_days, quote.locked_at
         # One bound no one knows when, as SQL can leave it, may have been bound long ago.
-        if bound is not None and self._clock() - bound < timedelta(days=days):
+        until = amend_until(quote, self._form)
+        if until is not None and self._clock() < until:
             return
         ago = f"more than {days} {'day' if days == 1 else 'days'} ago"
         since = "is bound" if bound is None or days == 0 else f"was bound {ago}"
@@ -2966,18 +3108,11 @@ class QuoteBook:
         last save: every refund of the policy is worked out from them. A save that passes its
         checks always leaves them, so only a quote an earlier Haute saved last, or SQL brought in,
         is without."""
-        if quote.bound_option is not None:
-            bound = identity_label(quote.reference, quote.bound_option)
-            raise QuoteLockedError(f"{bound} is bound already: a term has one bound quote.")
         self._refuse_undone(connection, quote)
-        if quote.term > 1 and quote.earliest_inception is None:
-            raise QuoteLockedError(
-                f"{quote.label} is in term {quote.term} of {quote.reference}: bind an option of "
-                f"term {quote.term - 1} first."
-            )
-        why = self._misdated(quote, quote.details)
-        if why is not None:
-            raise QuoteNotReadyError(f"{quote.label} cannot be bound {why}: amend it.")
+        if problem := binding_problem(quote, self._form):
+            raise problem
+
+    def _missing_amounts(self, connection: Connection, quote: AppQuote) -> bool:
         amounts = self._schema.by_name(TRANSACTION_NAME).table
         charged = connection.execute(
             select(amounts.c[TOTAL_CHARGED]).where(
@@ -2986,81 +3121,22 @@ class QuoteBook:
             )
         ).scalar()
         of_last_save = self._charge_of_last_save(connection, quote.reference, quote.option)
-        if charged is None or of_last_save is None:
-            raise QuoteNotReadyError(
-                f"{quote.label} holds no amounts from its last save: reopen it, then save it and "
-                "mark it final again."
-            )
-
-    def _misdated(self, quote: AppQuote, details: Mapping[str, Any]) -> str | None:
-        """What is wrong with a bound *quote*'s policy dates as *details* give them, in the words
-        that say what it is ``with``; None where it has both, covering a day at least, and the
-        first is on no day the term before it covers."""
-        labels = {
-            column.name: column_label(column)
-            for table in self._form.data_schema.tables
-            if table.name == QUOTE_DETAILS_NAME
-            for column in table.columns
-        }
-        first, last = (labels[name] for name in POLICY_DATES)
-        inception, expiry = (details.get(name) for name in POLICY_DATES)
-        missing = [labels[name] for name in POLICY_DATES if details.get(name) is None]
-        if missing:
-            return f"without a value in {' and '.join(missing)}"
-        # ISO dates, which sort as the days they are.
-        if str(inception) > self._form.last_day(date.fromisoformat(str(expiry))).isoformat():
-            said = "after" if str(inception) > str(expiry) else "on"
-            return f"with its {first} {said} its {last}"
-        earliest = quote.earliest_inception
-        if earliest is not None and str(inception) < earliest:
-            return (
-                f"with its {first} before {day_text(earliest)}, the first day the term before it "
-                "does not cover"
-            )
-        return None
+        return charged is None or of_last_save is None
 
     def _refuse_undo(self, connection: Connection, quote: AppQuote) -> None:
         """Refuse to undo *quote*, its reference held, while a quote not archived rests on it: an
         MTA or a cancellation made of it, any option of the next term, or any of a reference it was
         renewed to (:meth:`_renewed_to`). So only the current version of a term is
         undone."""
-        details = self._details
-        reference = details.c[self._reference]
-        change = connection.execute(
-            select(details.c.quote_option, details.c.stage, details.c.source_relation)
-            .where(
-                reference == quote.reference,
-                details.c.source_option == quote.option,
-                details.c.source_relation.in_(tuple(CHANGE_NAMES)),
-                details.c.archived == false(),
-            )
-            .order_by(details.c.quote_option)
-            .limit(1)
-        ).one_or_none()
-        if change is not None:
-            label = identity_label(quote.reference, int(change.quote_option))
-            way = "undo" if change.stage == "actioned" else "archive"
-            raise QuoteLockedError(
-                f"{label} is {CHANGE_NAMES[change.source_relation]} of {quote.label}: {way} "
-                f"{label} before undoing {quote.label}."
-            )
-        later = connection.execute(
-            select(details.c.quote_option, details.c.stage)
-            .where(
-                reference == quote.reference,
-                details.c.term == quote.term + 1,
-                details.c.archived == false(),
-            )
-            .order_by(details.c.quote_option)
-            .limit(1)
-        ).one_or_none()
-        if later is not None:
-            # Whichever version of this term it was renewed from.
-            label = identity_label(quote.reference, int(later.quote_option))
-            raise _resting(quote, f"{label} is of the next term", label, later.stage)
+        if problem := self._undo_problem(connection, quote):
+            raise QuoteLockedError(problem)
+
+    def _undo_problem(self, connection: Connection, quote: AppQuote) -> str | None:
+        if quote.undo_problem:
+            return quote.undo_problem
         for _, used in self._renewed_to(connection, quote.reference, quote.option):
-            label = identity_label(used[0], int(used.quote_option))
-            raise _resting(quote, f"{quote.label} was renewed to {label}", label, used.stage)
+            return _renewal_problem(quote, used)
+        return None
 
     def finalise(
         self, reference: str, option: int, *, version: int, actor: str, release: str
@@ -3079,7 +3155,7 @@ class QuoteBook:
             "finalised",
             {"stage": "final"},
             archived=False,
-            stages=("draft",),
+            stages=STEPS["final"],
             refuse=refuse,
         )
 
@@ -3095,14 +3171,8 @@ class QuoteBook:
         """Refuse what a quote is only ready for priced on *release*, the release running, unless
         it is a cancellation, which nothing prices, and passing every check of its form, among
         them that what it charges is known: *doing* it *to* something, which it is *done* by."""
-        if quote.kind != "cancellation" and quote.priced_release != release:
-            # Said as the underwriter knows it, by its saves: never priced or unpriced.
-            raise QuoteNotReadyError(
-                f"Save {quote.label} without errors before {doing} it{to}."
-                if quote.priced_release is None
-                else f"{quote.label} was saved on release {quote.priced_release}, not this one, "
-                f"{release}: save it again before {doing} it{to}."
-            )
+        if why := pricing_problem(quote, release, doing, to):
+            raise QuoteNotReadyError(why)
         rows = self._rows(connection, quote.reference, quote.option)
         failing = [check_text(self._form, check) for check in self._failed(rows)]
         if failing:
@@ -3145,13 +3215,9 @@ class QuoteBook:
         """Refuse to export a draft, a declined quote, which may never have been final, and an MTA
         or a cancellation at quote that could not be actioned as it stands: it has no stage before
         that one to be sent out from."""
-        if quote.stage == "draft":
-            raise QuoteNotReadyError(f"Mark {quote.label} final before exporting it.")
-        if quote.stage == "declined":
-            raise QuoteLockedError(f"{quote.label} is declined, so it is not exported.")
+        if problem := export_problem(quote):
+            raise problem
         if quote.stage == "quote":
-            if quote.archived:
-                raise QuoteLockedError(f"{quote.label} is archived: restore it to export it.")
             _refuse_out_of_date(quote)
             self._refuse_unready(connection, quote, release, "exporting", "exported")
 
@@ -3369,6 +3435,7 @@ class _Made:
     version: AppQuote | None = None
     held: Values | None = None
     policy: Mapping[str, Any] | None = None
+    cancelled: Mapping[str, Rows] | None = None
 
 
 def _renews(quote: AppQuote) -> bool:
@@ -3376,11 +3443,15 @@ def _renews(quote: AppQuote) -> bool:
     return quote.renewed_from is not None
 
 
-def _taken_since(quote: AppQuote, by: int, so: str) -> QuoteLockedError:
-    """Why *quote* is not put back into use under its reference, which the option *by* has taken
-    since, and *so* what is not done."""
-    label = identity_label(quote.reference, by)
-    return QuoteLockedError(f"{quote.reference} is now used by {label}, so {so}.")
+def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
+    """The cells of a new quote no underwriter types in *form*, by table and column name: the
+    details the app sets, the quote's name, which a save keeps as the quote was made
+    (:meth:`QuoteBook.managed`), and those saying what a change is or what one charges, empty on
+    a new quote (:func:`haute._workbench_form.locked_inputs`)."""
+    managed = (*managed_details(form.reference), "quote_name")
+    return locked_inputs(form.data_schema, "quote") | {
+        (details_home(column_name), column_name) for column_name in managed
+    }
 
 
 def _versions(entries: Iterable[AppQuote]) -> dict[int, int]:
@@ -3388,16 +3459,16 @@ def _versions(entries: Iterable[AppQuote]) -> dict[int, int]:
     return {entry.option: entry.version for entry in entries}
 
 
-def _resting(quote: AppQuote, why: str, label: str, stage: Stage) -> QuoteLockedError:
-    """Why *quote* is not undone while the quote *label*, at *stage*, is in use, and what is done
-    of that first: one bound or actioned is undone before it can be archived."""
-    way = "undo and archive" if stage in LOCKED_STAGES else "archive"
-    return QuoteLockedError(f"{why}: {way} {label} before undoing {quote.label}.")
+def _renewal_problem(quote: AppQuote, used: Row[Any]) -> str:
+    label = identity_label(used[0], int(used.quote_option))
+    return resting(f"{quote.label} was renewed to {label}", label, used.stage, quote.label)
 
 
-def _locked_as(entry: AppQuote, steps: Sequence[EntryStep]) -> AppQuote:
+def _locked_as(entry: AppQuote, steps: Sequence[EntryStep], renewed: Row[Any] | None) -> AppQuote:
     """*entry* with who bound or actioned it and when, which the newest of its *steps* to do so
     says; as it is at any other stage, and where none of them says."""
+    if renewed is not None and not entry.undo_problem:
+        entry = replace(entry, undo_problem=_renewal_problem(entry, renewed))
     done = next((step for step in reversed(steps) if step.action == entry.stage), None)
     if done is None or entry.stage not in LOCKED_STAGES:
         return entry

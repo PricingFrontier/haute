@@ -161,18 +161,18 @@ def test_a_save_being_priced_holds_the_quote_against_anyone_taking_it(
 ) -> None:
     """The route's own exclusion: between a save's check and its write, while it is priced,
     no one else takes the quote, and they may once it has landed."""
-    import haute._workbench_app_quotes as routes
+    import haute._workbench_app as app
 
     quote = page.create().json()["quote"]
-    taken: list[Any] = []
-    checked = routes.input_rows
+    taken: list[int] = []
+    score = app.score_graph
 
     def while_priced(*args: Any, **kwargs: Any) -> Any:
-        # Jo presses Edit while Ana's save is on its way to being priced.
+        # Jo presses Edit while Ana's save is being priced.
         taken.append(_edit(page, quote, JO).status_code)
-        return checked(*args, **kwargs)
+        return score(*args, **kwargs)
 
-    monkeypatch.setattr(routes, "input_rows", while_priced)
+    monkeypatch.setattr(app, "score_graph", while_priced)
 
     saved = page.save(quote)
 

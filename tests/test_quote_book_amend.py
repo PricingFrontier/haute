@@ -32,6 +32,7 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
+from haute._quote_store._actions import blocked_actions
 from haute._workbench_change import Priced
 from haute._workbench_form import FormSpec, details_home, with_own_tables
 from haute._workbench_tables import quote_request
@@ -347,7 +348,6 @@ def test_a_wording_changes_on_that_quote_alone_and_its_stage_and_price_stand(
     ]
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("rates", [{}, DEARER_RATES], ids=["priced again", "price kept"])
 def test_rows_are_told_by_the_row_they_were(
     book: QuoteBook, store: Target, rates: dict[str, Any]
@@ -891,7 +891,6 @@ def _dated(book: QuoteBook, quote: Any, **dates: str) -> dict[str, Any]:
     return values
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("rates", [{}, DEARER_RATES], ids=["priced again", "price kept"])
 def test_the_dates_of_a_policy_change_to_those_it_could_be_bound_with(
     book: QuoteBook, rates: dict[str, Any]
@@ -1054,6 +1053,7 @@ def test_a_final_quote_and_the_policys_current_version_alone_take_one(book: Quot
         (0, timedelta(0), "A-1/1 is bound: make an MTA"),
     ],
 )
+@pytest.mark.repeats_sqlite
 def test_a_bound_quote_takes_one_for_the_days_its_form_gives_since_it_was_last_bound(
     store: Target, days: int, passed: timedelta, why: str | None
 ) -> None:
@@ -1070,6 +1070,8 @@ def test_a_bound_quote_takes_one_for_the_days_its_form_gives_since_it_was_last_b
         # The clock moves a second as it is read, so to the very moment that much has passed.
         read = timedelta(seconds=1)
         clock.now = quote.locked_at + passed - read
+        reasons = blocked_actions(quote, form, RELEASE, quote.locked_at + passed)
+        assert ("amend" in reasons) == (why is not None)
 
         if why is None:
             amended = amend(book, quote, _moved(book, quote)).quote

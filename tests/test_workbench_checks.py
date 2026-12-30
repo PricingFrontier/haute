@@ -18,9 +18,9 @@ from openpyxl import load_workbook
 from haute._json_safe import to_json_safe
 from haute._quote_store._rows import input_rows, output_rows, with_outputs
 from haute._workbench_change import charged_amounts
-from haute._workbench_checks import Check, check_text, quote_checks
+from haute._workbench_checks import Check, broken_rules, check_text, quote_checks
 from haute._workbench_export import preview_export
-from haute._workbench_form import FormSpec, with_own_tables
+from haute._workbench_form import FormSpec, SchemaColumn, with_own_tables
 from haute._workbench_tables import quote_request, rows_held
 from haute._workbench_transaction import TRANSACTION_NAME
 from haute._workbench_versions import sample_request
@@ -356,6 +356,17 @@ def test_a_failing_check_says_what_it_asks_for_by_table_row_and_label(
     check: Check, text: str
 ) -> None:
     assert check_text(FORM, check) == text
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "missing"),
+    [("str", " \ufeff ", True), ("str", "\x85", False), ("int", 0, False), ("bool", False, False)],
+)
+def test_required_cells_use_the_sheets_definition_of_blank(
+    kind: str, value: Any, missing: bool
+) -> None:
+    column = SchemaColumn.model_validate({"name": "answer", "type": kind, "required": True})
+    assert broken_rules(column, value) == (["required"] if missing else [])
 
 
 #: A form written by hand: a range on a Text column and on a Date column, which the schema

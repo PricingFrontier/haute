@@ -6965,10 +6965,14 @@ export interface WorkbenchAppPolicyResponse {
  * An entry of a policy, as the policy's page shows it.
  */
 export interface WorkbenchAppPolicyQuote {
+  amend_remaining_ms: number | null;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;
   assignee: string;
+  blocked_actions: {
+    [k: string]: string;
+  };
   bound_option: number | null;
   closed_at: string | null;
   closed_by: string | null;
@@ -7101,6 +7105,9 @@ export interface WorkbenchAppQuote {
   archived_at: string | null;
   archived_by: string | null;
   assignee: string;
+  blocked_actions: {
+    [k: string]: string;
+  };
   bound_option: number | null;
   closed_at: string | null;
   closed_by: string | null;

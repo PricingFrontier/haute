@@ -33,7 +33,7 @@ import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore from "../stores/useWorkbenchPricingStore"
 import { answer, ask, newest, requestKind, under, watch, type Part } from "../utils/answers"
-import { QUOTE_DETAILS, referenceName, transactionType } from "../utils/quoteIdentity"
+import { referenceName, transactionType } from "../utils/quoteIdentity"
 import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
 import { chargedAmounts } from "../utils/transactionDetails"
 import {
@@ -50,7 +50,7 @@ import {
   type Amending,
   type AnsweredAmendment,
 } from "./amending"
-import { amendBlock, isRenewed, savedBlock, takesAmendment } from "./quoteActions"
+import { blocked, isRenewed, takesAmendment } from "./quoteActions"
 import { sendChange } from "./quoteChanges"
 import {
   appDetails,
@@ -86,6 +86,7 @@ import {
 } from "./quoteValues"
 import { editPath, navigate, routePart, type QuoteMode } from "./route"
 import useAppStore from "./useAppStore"
+import usePolicyStore from "./usePolicyStore"
 import useToastStore from "../stores/useToastStore"
 
 /**
@@ -393,6 +394,10 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
   /** Read what failed into the notice it calls for. */
   const failed = (error: unknown): void => {
     const refusal = refusalOf(error)
+    const quote = get().quote
+    if (quote && (isStaleRevision(error) || writeSuperseded(error) || refusal !== null)) {
+      void usePolicyStore.getState().reload(quote.reference)
+    }
     const editor = beingEditedBy(error)
     if (editor !== null) {
       heldBy(editor)
@@ -1041,7 +1046,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     startAmending: async (kept) => {
       const { quote, status } = get()
       if (quote === null || status !== "ready" || busy(get()) || readOnlyReason(get()) !== quote.stage) return
-      if (!takesAmendment(quote) || amendBlock(useAppStore.getState().form, quote) !== null || heldAmendment() !== null) return
+      if (!takesAmendment(quote) || blocked(quote, "amend", usePolicyStore.getState().policy) !== null || heldAmendment() !== null) return
       const inQuote = ask([under(loads)])
       set({ changing: true, error: null, conflict: null, refusal: null })
       try {
@@ -1150,15 +1155,11 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
 /**
  * What runs an Export of `quote` on the sheets, at the version open: that of a quote final, bound,
  * actioned or not taken up, and an MTA's or a cancellation's at quote that could be actioned as it
- * stands (`savedBlock`), in date, and with nothing typed since it was saved (`edited`); null for
+ * stands (the server’s decision), in date, and with nothing typed since it was saved (`edited`); null for
  * any other, and while the quote is being amended.
  */
 export function quoteExporter(quote: WorkbenchAppQuote | null, edited: boolean): CellsExporter | null {
-  if (quote === null || quote.stage === "draft" || quote.stage === "declined") return null
-  if (quote.stage === "quote") {
-    const ready = !edited && !quote.archived && quote.out_of_date === null && quote.details[QUOTE_DETAILS.validation_passed] === true
-    if (!ready || savedBlock(quote, useAppStore.getState().release?.id) !== null) return null
-  }
+  if (quote === null || blocked(quote, "export") !== null || (quote.stage === "quote" && edited)) return null
   return (componentId) => exportAppQuote(quote.reference, quote.option, componentId, quote.version)
 }
 

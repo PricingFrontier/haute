@@ -30038,6 +30038,18 @@
     "WorkbenchAppPolicyQuote": {
       "description": "An entry of a policy, as the policy's page shows it.",
       "properties": {
+        "amend_remaining_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amend Remaining Ms"
+        },
         "archived": {
           "default": false,
           "title": "Archived",
@@ -30070,6 +30082,13 @@
         "assignee": {
           "title": "Assignee",
           "type": "string"
+        },
+        "blocked_actions": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Blocked Actions",
+          "type": "object"
         },
         "bound_option": {
           "anyOf": [
@@ -30454,6 +30473,7 @@
         "label",
         "details",
         "stage",
+        "blocked_actions",
         "assignee",
         "archived",
         "version",
@@ -30487,6 +30507,7 @@
         "source_option",
         "source_label",
         "relation",
+        "amend_remaining_ms",
         "kind",
         "steps",
         "failing"
@@ -31077,6 +31098,13 @@
           "title": "Assignee",
           "type": "string"
         },
+        "blocked_actions": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Blocked Actions",
+          "type": "object"
+        },
         "bound_option": {
           "anyOf": [
             {
@@ -31433,6 +31461,7 @@
         "label",
         "details",
         "stage",
+        "blocked_actions",
         "assignee",
         "archived",
         "version",

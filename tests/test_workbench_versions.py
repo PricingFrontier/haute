@@ -24,7 +24,7 @@ from haute._workbench_versions import (
     UnplacedRowsError,
     Versions,
     entry_request,
-    mta_rows,
+    entry_rows,
     opening_cells,
 )
 from tests._property_budget import pr_budget
@@ -110,7 +110,8 @@ def mta(form: FormSpec, policy: Mapping[str, Any], *edits: Edit) -> dict[str, An
         edit(sheets)
 
     def left(held: Sheets) -> dict[str, Any]:
-        request, _ = mta_rows(form, held, policy)
+        request = entry_rows(form, held, {"inputs": policy}).request
+        del request["haute_previous"]
         del request["transaction_details"]
         return request
 
@@ -491,13 +492,14 @@ def test_a_line_carried_for_what_no_sheet_shows_is_a_row_where_the_policy_has_no
     typed("perils", 1, lost="5")(sheets)
     typed("gear", 5, lost="6")(sheets)
 
-    kept, numbers = mta_rows(FLEET, sheets, SOLD, carried=lambda line: "lost" in line)
+    entry = entry_rows(FLEET, sheets, {"inputs": SOLD}, carried=lambda line: "lost" in line)
+    kept, numbers = entry.request, entry.numbers
 
     assert kept["perils"] == [{"peril": "Fire"}, {"peril": "Storm"}]
     assert kept["gear"][:3] == HELD["gear"]
     assert (numbers["perils"], numbers["gear"]) == ([1, 2], [1, 2, 4, 6])
     # Which nothing says is held, it is none.
-    request, _ = mta_rows(FLEET, sheets, SOLD)
+    request = entry_rows(FLEET, sheets, {"inputs": SOLD}).request
     assert (request["perils"], request["gear"]) == (HELD["perils"], HELD["gear"])
 
 
@@ -596,7 +598,8 @@ def test_a_part_of_a_version_that_is_no_tables_rows_is_none_of_the_policys(part:
     """It is refused where it is priced, not here."""
     sheets = opened(FLEET, SOLD)
 
-    request, numbers = mta_rows(FLEET, sheets, {**SOLD, "gear": part})
+    entry = entry_rows(FLEET, sheets, {"inputs": {**SOLD, "gear": part}})
+    request, numbers = entry.request, entry.numbers
 
     assert request["gear"] == [
         {"line": 1, "item": "Winch", "worth": 3.0, "hired": False},
@@ -663,25 +666,30 @@ def test_a_change_and_the_version_it_is_priced_against_are_on_the_same_lines(
     assert held == [{"line": key, "item": item} for key, item in UNDER_OTHER_KEYS.items()]
 
 
-@pytest.mark.parametrize("entry", [ENTRY, CANCELLED], ids=["mta", "cancellation"])
-def test_a_change_that_would_be_made_without_a_row_of_its_policy_is_refused(entry: Sheets) -> None:
+def test_only_an_editable_change_needs_a_sheet_position_for_every_preset() -> None:
     """One of a value the form no longer allows, which no sheet has a row for."""
     perils = [{"peril": "Fire"}, {"peril": "War", "worth": 9.0}]
 
     with pytest.raises(UnplacedRowsError) as refused:
-        entry_request(FLEET, entry, {"inputs": {"perils": perils}, "charges": []})
+        entry_request(FLEET, ENTRY, {"inputs": {"perils": perils}, "charges": []})
     assert refused.value.problem == (
         "the version it changes holds perils row 2 (War), which the form no longer allows, so the "
         "change would take that off the policy"
     )
     assert str(refused.value) == f"The change cannot be priced: {refused.value.problem}."
+    cancelled = entry_request(FLEET, CANCELLED, {"inputs": {"perils": perils}, "charges": []})
+    assert cancelled["perils"] == cancelled["haute_previous"]["inputs"]["perils"] == perils
 
 
 @pytest.mark.parametrize("entry", [ENTRY, CANCELLED], ids=["mta", "cancellation"])
 @pytest.mark.parametrize(
     "row",
-    [{"line": 3, "master": "Hope"}, {"line": 3, "item": None}, {"line": "Leeds"}],
-    ids=["a column taken off the form", "a column made an output", "an index numbered since"],
+    [
+        pytest.param({"line": 3, "master": "Hope"}, id="a column taken off the form"),
+        pytest.param({"line": 3, "item": None}, id="a column made an output"),
+        pytest.param({"line": 3, "item": " \ufeff "}, id="blank output now an input"),
+        pytest.param({"line": "Leeds"}, id="an index numbered since"),
+    ],
 )
 def test_a_row_the_form_leaves_nothing_of_is_on_neither_side_of_a_change(
     row: dict[str, Any], entry: Sheets

@@ -147,7 +147,7 @@ describe("amending the open quote", () => {
   it.each([
     ["a draft", answer()],
     ["one declined", answer({ stage: "declined" })],
-    ["one a later version stands over", bound({ ...BOUND, current_option: 2 })],
+    ["one a later version stands over", bound({ ...BOUND, current_option: 2, blocked_actions: { amend: "A later version stands" } })],
     ["a cancellation", answer(changeQuote({ stage: "actioned", current_option: 2 }, "cancellation"))],
     ["one archived", answer({ stage: "final", archived: true })],
   ])("does not open %s to one", async (_, opened) => {

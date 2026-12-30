@@ -12,12 +12,9 @@ Haute writes, as the people who own a database make them, and it is opened in on
 environment, :data:`HOSTED`, whatever the backend. A server's runs are marked
 ``store_servers``; with none named, a store test runs on SQLite alone and nothing is skipped.
 
-CI runs every case of a test on SQLite and its first alone on a server, so the fullest is put
-first: what Haute works out of the rows it reads is the same whichever database holds them. The
-rest are marked ``repeats_sqlite`` as they are collected (:func:`mark_repeats`), and the servers'
-CI jobs leave them out. A test marked ``every_case_on_store_servers`` has none, its cases each
-asking a database something else: of its types, its text, its locks or the SQL run on it. Nor
-has one that SQLite does not run.
+Server CI runs every case by default. Mark a test or parameter repeats_sqlite only
+when it varies a business rule alone. Database types, ordering, migrations, locking,
+concurrent writes and rollback are exercised on every provider, in any parameter order.
 """
 
 from __future__ import annotations
@@ -64,29 +61,6 @@ def backends() -> list[Any]:
         "sqlite",
         *(pytest.param(server, marks=pytest.mark.store_servers) for server in configured()),
     ]
-
-
-def mark_repeats(items: list[pytest.Item]) -> None:
-    """Mark ``repeats_sqlite`` each of *items* that is a case after a server's first of a test that
-    SQLite runs too, unless the test is marked ``every_case_on_store_servers``."""
-
-    def test(item: pytest.Item) -> str:
-        return item.nodeid.partition("[")[0]
-
-    on_sqlite = {test(item) for item in items if not item.get_closest_marker("store_servers")}
-    begun: set[tuple[str, str]] = set()
-    for item in items:
-        if (
-            not item.get_closest_marker("store_servers")
-            or item.get_closest_marker("every_case_on_store_servers")
-            or test(item) not in on_sqlite
-        ):
-            continue
-        case = item.callspec.params.values()  # type: ignore[attr-defined]
-        [server] = [each for each in case if isinstance(each, str) and each in SERVERS]
-        if (test(item), server) in begun:
-            item.add_marker(pytest.mark.repeats_sqlite)
-        begun.add((test(item), server))
 
 
 @dataclass(frozen=True)

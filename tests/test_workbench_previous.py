@@ -199,12 +199,20 @@ def test_a_cancellations_test_quote_opens_holding_what_its_version_does() -> Non
     assert test_quotes.effective_request(opened) == request
 
 
-def test_a_sample_changing_a_version_with_a_row_the_form_no_longer_allows_is_not_priced() -> None:
-    """Its sheets have no place for the row, so it would be priced as if it took it off: nor is it
-    on the canvas, which has its tables all the same."""
+def test_preview_and_test_quotes_keep_removed_covers_only_for_cancellation() -> None:
+    """A cancellation leaves the whole policy intact. An editable MTA would remove two covers."""
     held = test_quotes.effective_request(_cancelled("Fire", "Flood", "Theft"))
     assert len(held["haute_previous"]["inputs"]["covers"]) == 3
     now = _cancelled("Flood")
+    assert sample_request(now)["covers"] == held["covers"]
+    assert workbench_tables(now).sample["covers"] == held["covers"]
+    assert test_quotes.effective_request(now) == held
+    sample, _ = test_quotes.opened_values(now, held)
+    reopened = now.model_copy(update={"sample": sample.values, "previous": sample.previous})
+    assert test_quotes.effective_request(reopened) == held
+
+    now = now.model_copy(deep=True)
+    now.sample["transaction_details"][0]["transaction_type"] = "mta"
     problem = (
         "the version it changes holds covers row 1 (Fire), covers row 3 (Theft), which the form no "
         "longer allows, so the change would take that off the policy"

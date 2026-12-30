@@ -505,7 +505,7 @@ test.describe("the underwriter app's quotes", () => {
       await expect(page.getByTestId(`entry-${OTHER}/1`).getByText("Trawler", { exact: true })).toBeVisible()
       const restore = page.getByRole("button", { name: `Restore ${OTHER}/1` })
       await expect(restore).toBeDisabled()
-      await expect(restore).toHaveAttribute("title", `Restore: ${OTHER} is now used by ${OTHER}/2`)
+      await expect(restore).toHaveAttribute("title", `Restore: ${OTHER} is now used by ${OTHER}/2, so ${OTHER}/1 stays archived.`)
       await page.screenshot({ path: testInfo.outputPath("app-policy-reference-again.png") })
     })
 

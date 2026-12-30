@@ -1344,10 +1344,15 @@ def test_staging_prices_a_quote_as_production_would_once_it_has_its_release(
         reopened = [apps.shown("Q-1", option) for option in compared]
 
     assert [quote.option for quote in report.quotes] == [4, 3, 2, 1]
-    assert compared == ([1] if "values" in (releases[1] or ()) else [4, 3, 2, 1])
+    # Removed presets rule out editable MTAs. The cancellation uses all the stored gear.
+    assert compared == ([4, 1] if "values" in (releases[1] or ()) else [4, 3, 2, 1])
     of_each = [answer["charge"]["premium"]["charged"] for answer in answered]
     assert of_each == [answer["charge"]["premium"]["charged"] for answer in reopened]
-    assert of_each[-3:-1] == [0.0, 0.0][: len(of_each) - 1]
+    premiums = dict(zip(compared, of_each, strict=True))
+    assert premiums[4] < 0
+    for option in (2, 3):
+        if option in premiums:
+            assert premiums[option] == 0.0
     assert [answer["tables"] for answer in answered] == [answer["tables"] for answer in reopened]
 
 

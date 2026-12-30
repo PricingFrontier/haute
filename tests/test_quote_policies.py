@@ -526,7 +526,6 @@ def _changed(book: QuoteBook) -> Any:
     return actioned(book, book.get("A-1", book.get("A-1", 1).current_option or 1))
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("write", [_worded, _changed])
 def test_a_policy_is_of_one_set_of_entries_whichever_read_a_write_lands_before(
     book: QuoteBook, bound: Any, store: Target, write: Any
@@ -994,7 +993,6 @@ REFERENCES_AT_ONCE = pytest.mark.parametrize(
 )
 
 
-@pytest.mark.every_case_on_store_servers
 @REFERENCES_AT_ONCE
 def test_a_reference_is_never_in_use_twice_whatever_lands_at_once(store: Target, sent: Any) -> None:
     sent(store)
@@ -1051,7 +1049,6 @@ def test_a_policy_is_every_entry_under_its_reference_and_what_it_was_renewed_to(
         book.policy("Z-1")
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize(
     ("cover_ends", "year", "first", "ran"),
     [
@@ -1434,7 +1431,6 @@ def _found(entry: dict[str, Any], word: str) -> bool:
     return any(word.lower() in (entry[column] or "").lower() for column in searched)
 
 
-@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("seed", range(3))
 def test_the_list_is_what_the_rules_say_of_each_reference(
     book: QuoteBook, monkeypatch: pytest.MonkeyPatch, seed: int
