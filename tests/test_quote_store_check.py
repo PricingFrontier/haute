@@ -84,6 +84,8 @@ from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_own_tables
 from haute.schemas import WorkbenchCatalogueTable
 from tests._store_servers import HOSTED, Target, backends, configured, database
 
+pytestmark = pytest.mark.every_case_on_store_servers
+
 BACKENDS = ("sqlite", "postgresql", "sqlserver")
 
 
@@ -1133,8 +1135,7 @@ def _dropped(target: Target, lines: tuple[TableLines, ...], sql_schema: str) -> 
 #: catalogue reads deadlock with DDL beside them, which snapshot isolation does not cover.
 _BATCH = 30
 _AT_ONCE = 6
-#: The parts the cases are judged in, each a test of its own within the store-servers
-#: job's time for one.
+#: The parts the cases are judged in, each a test of its own within a CI job's time for one.
 _PARTS = 3
 
 

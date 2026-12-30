@@ -475,13 +475,6 @@ def test_three_mtas_charge_and_refund_the_same_in_whatever_order_they_are_made(
     ("first", "second", "as_dated"),
     [
         pytest.param(
-            Mta("2027-09-01", _set("vessels", {"vessel": "Tug"}, worth="400000")),
-            Mta("2027-06-01", _set("vessels", {"vessel": "Tug"}, worth="350000")),
-            # What is made later holds, from its own day on.
-            [Mta("2027-06-01", _set("vessels", {"vessel": "Tug"}, worth="350000"))],
-            id="one cell",
-        ),
-        pytest.param(
             Mta("2027-09-01", CRANE),
             Mta("2027-06-01", _all(DEARER, _set("equipment", {"item": "Crane"}, worth="700000"))),
             # There is no crane to change before it is on the policy.
@@ -490,6 +483,13 @@ def test_three_mtas_charge_and_refund_the_same_in_whatever_order_they_are_made(
                 Mta("2027-09-01", _add("equipment", item="Crane", port="Hull", worth="700000")),
             ],
             id="a row the later one put on",
+        ),
+        pytest.param(
+            Mta("2027-09-01", _set("vessels", {"vessel": "Tug"}, worth="400000")),
+            Mta("2027-06-01", _set("vessels", {"vessel": "Tug"}, worth="350000")),
+            # What is made later holds, from its own day on.
+            [Mta("2027-06-01", _set("vessels", {"vessel": "Tug"}, worth="350000"))],
+            id="one cell",
         ),
         pytest.param(
             Mta("2027-09-01", _drop("equipment", item="Winch")),

@@ -3467,7 +3467,8 @@ no longer has; and `InputSource` in
   that is no number, starting the app with every use refused, the URL in no answer.
 - `tests/test_quote_book.py` runs on SQLite and on each SQL Server or PostgreSQL server the
   environment names, a database of each test's own, a server's tables made from the SQL
-  Haute writes (tests/_store_servers.py), and covers a saved
+  Haute writes, CI running a test's first case alone there where its cases are none of the
+  database's to answer (tests/_store_servers.py), and covers a saved
   quote as rows of the form's own tables read with plain SQL, a many-row table's rows under their sheet rows with a blank row between them
   counted, an unticked box in a filled row false and the outputs beside the inputs on the
   quote's identity; saving again replacing the rows and an unpriced save keeping no prices;

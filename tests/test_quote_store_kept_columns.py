@@ -599,6 +599,7 @@ def _everything(store: Target) -> dict[str, list[tuple[Any, ...]]]:
     return {name: sorted(store.read(f"SELECT * FROM {name}"), key=repr) for name in names}
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize(
     ("table", "column", "kind"),
     [("policy", "telematics", "str"), ("vehicles", "value", "int"), ("premium", "referred", "str")],

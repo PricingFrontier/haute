@@ -171,7 +171,8 @@ class Sold:
                 self.stands = action(book, quote)
 
     def held(self, option: int, reference: str = "A-1") -> dict[str, list[tuple[Any, ...]]]:
-        """Every value the store holds of *option*, its kept columns' among them, by table."""
+        """Every value the store holds of *option*, its kept columns' among them, by table, its
+        rows in one order whichever a database gives them in."""
         tables = [
             table.name
             for table in made_in.FORM.data_schema.tables
@@ -179,7 +180,9 @@ class Sold:
         ]
         of = f"WHERE quote_reference = '{reference}' AND quote_option = {option}"
         return {
-            name: [row[2:] for row in sql(self._store, f"SELECT * FROM {name} {of}")]
+            name: sorted(
+                (row[2:] for row in sql(self._store, f"SELECT * FROM {name} {of}")), key=repr
+            )
             for name in tables
         }
 
@@ -231,6 +234,14 @@ GEAR = [{"item": "Winch"}, {"item": "Pump"}, {"item": "Saw", "hired": True}]
 PERILS = [{"peril": "Fire", "worth": "5"}, {"peril": "Storm", "hired": True}]
 #: What a policy was sold with, and the form of a release since: by what that did to it.
 SINCE: dict[str, tuple[FormSpec, Sheets, FormSpec]] = {
+    "the fields of some lines are hidden and gone": (
+        _form([LIMIT, COVER], [ITEM, WORTH, HIRED]),
+        {
+            "policy": FIVE,
+            "gear": [{"item": "Winch"}, {"worth": "9"}, {"item": "Saw", "worth": "2"}],
+        },
+        _form([LIMIT, COVER], [ITEM, HIRED], item=COVERED),
+    ),
     "nothing": (_form([LIMIT, COVER]), {"policy": FIVE}, _form([LIMIT, COVER])),
     "the only field typed beside a box is gone": (
         _form([LIMIT, COVER]),
@@ -261,14 +272,6 @@ SINCE: dict[str, tuple[FormSpec, Sheets, FormSpec]] = {
         _form([LIMIT, COVER, HIRED, column("laid_up", "bool")]),
         {"policy": [{"limit": "5", "hired": True}]},
         _form([LIMIT, COVER, HIRED, column("laid_up", "bool")], hired=COVERED, laid_up=COVERED),
-    ),
-    "the fields of some lines are hidden and gone": (
-        _form([LIMIT, COVER], [ITEM, WORTH, HIRED]),
-        {
-            "policy": FIVE,
-            "gear": [{"item": "Winch"}, {"worth": "9"}, {"item": "Saw", "worth": "2"}],
-        },
-        _form([LIMIT, COVER], [ITEM, HIRED], item=COVERED),
     ),
     # Which a line that shows something is asked for, and this one no longer does.
     "the only field typed on a line is hidden, and another is asked for": (
@@ -400,7 +403,7 @@ def test_a_line_sql_sorts_before_those_above_it_is_the_policys_own(
     [("str", {"0": 2, "1": 1, "Leeds": 3}), ("int", {"0": 3, "1": 1, "-3": 2})],
     ids=["str", "int"],
 )
-@pytest.mark.parametrize("what", ["nothing", "a worth", "a line off", "two out of order"])
+@pytest.mark.parametrize("what", ["two out of order", "a line off", "a worth", "nothing"])
 def test_a_policy_sold_before_its_lines_were_numbered_is_changed_as_one_sold_since(
     sold: Seller,
     priced_by_line: None,
@@ -523,6 +526,7 @@ LEFT_NOTHING: dict[str, tuple[FormSpec, list[dict[str, Any]], FormSpec, str]] = 
 LEFT_WITH = [("1", "Winch"), ("3", "Pump")], [(1, "Winch"), (3, "Pump")]
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("what", LEFT_NOTHING)
 def test_a_line_a_release_leaves_nothing_of_is_named_as_the_quote_opens_and_stops_no_change(
     sold: Seller, store: Target, what: str
@@ -574,11 +578,11 @@ def lines_apart(monkeypatch: pytest.MonkeyPatch, priced_apart: None) -> None:
     monkeypatch.setattr(made_in, "rated", by_line)
 
 
-@pytest.mark.parametrize("backdated", [False, True], ids=["first", "dated before one since"])
+@pytest.mark.parametrize("backdated", [True, False], ids=["dated before one since", "first"])
 @pytest.mark.parametrize(
     "edit",
-    [_nothing, _set("policy", {}, limit="10"), _on_the_second_line, _off(0), _off(-1)],
-    ids=["nothing", "the limit", "the second line", "the one above it off", "the last line off"],
+    [_on_the_second_line, _off(0), _off(-1), _set("policy", {}, limit="10"), _nothing],
+    ids=["the second line", "the one above it off", "the last line off", "the limit", "nothing"],
 )
 @pytest.mark.parametrize("what", LEFT_NOTHING)
 def test_an_mta_of_a_policy_with_a_line_a_release_leaves_nothing_of_is_as_of_one_without_it(

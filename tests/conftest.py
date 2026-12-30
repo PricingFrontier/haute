@@ -1369,11 +1369,18 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 REPOSITORY_SCAN_TIMEOUT_SECONDS = 180
 
 
+# First, so that ``-m`` can tell what is marked here.
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Give every repository scan the scan budget, unless it names its own timeout."""
+    """Give every repository scan the scan budget, unless it names its own timeout, and mark
+    what a store server would only repeat after SQLite (tests/_store_servers.py)."""
     for item in items:
         if item.get_closest_marker("meta") and not item.get_closest_marker("timeout"):
             item.add_marker(pytest.mark.timeout(REPOSITORY_SCAN_TIMEOUT_SECONDS))
+    if any(item.get_closest_marker("store_servers") for item in items):
+        from tests._store_servers import mark_repeats
+
+        mark_repeats(items)
 
 
 #: The folder in the system's temporary folder that holds a Windows run's temporary

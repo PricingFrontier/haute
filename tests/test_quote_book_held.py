@@ -190,6 +190,7 @@ def _rows(kind: str, type_: str = "str") -> list[dict[str, str]]:
     return [{"line": key, "item": f"Item {at}", "worth": f"{at}"} for at, key in enumerate(keys, 1)]
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("type_", ["str", "int"])
 def test_a_quote_is_given_by_what_its_rows_were_kept_by_whatever_that_was_made_since(
     sold: Seller,
@@ -308,6 +309,7 @@ RELEASES = {
 }
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("what", RELEASES)
 def test_a_quote_opens_as_the_releases_script_leaves_it_and_only_where_that_opens_it(
     sold: Seller, changed_and_cancelled: Any, released: Any, store: Target, what: str
@@ -335,6 +337,7 @@ def test_a_quote_opens_as_the_releases_script_leaves_it_and_only_where_that_open
         assert refused == [*given]
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("stopped_by", [None, "gear", "haute_activity"])
 def test_a_release_that_renames_the_reference_opens_no_quote_of_the_one_before(
     sold: Seller,
@@ -563,6 +566,7 @@ LONG = {"of plain characters": "x" * 256, "of ones of two units each": "\U0001f6
 TOO_LONG = {"sqlserver": "of ones of two units each", "postgresql": "of plain characters"}
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("text", LONG)
 def test_a_text_is_too_long_for_a_key_where_the_databases_own_script_stops_at_it(
     sold: Seller, store: Target, text: str

@@ -526,6 +526,7 @@ def _changed(book: QuoteBook) -> Any:
     return actioned(book, book.get("A-1", book.get("A-1", 1).current_option or 1))
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("write", [_worded, _changed])
 def test_a_policy_is_of_one_set_of_entries_whichever_read_a_write_lands_before(
     book: QuoteBook, bound: Any, store: Target, write: Any
@@ -711,29 +712,30 @@ def test_a_list_that_never_stands_still_is_refused(
     assert len(read) == _book.READS
 
 
-@pytest.mark.parametrize(
-    ("typed", "found"),
-    [
-        ("abc[12]", ["ABC[12]"]),
-        ("abc[12]/1", ["ABC[12]"]),
-        ("abc1", ["ABC1"]),
-        ("café", ["CAFÉ-1"]),
-        ("CAFÉ-1/1", ["CAFÉ-1"]),
-        ("øresund", ["ABC1"]),
-        ("ØRESUND", ["ABC1"]),
-        ("50%", ["ABC[12]"]),
-        ("5_%", []),
-    ],
-)
 def test_a_search_takes_what_is_typed_as_it_is_written_whatever_its_case(
-    book: QuoteBook, typed: str, found: list[str]
+    book: QuoteBook,
 ) -> None:
     make(book, "ABC1", values=policy_values(insured="Øresund Line"))
     make(book, "ABC[12]", values=policy_values(insured="50% Shipping"))
     make(book, "CAFÉ-1", values=policy_values(insured="Acme"))
+    finds = {
+        "abc[12]": ["ABC[12]"],
+        "abc[12]/1": ["ABC[12]"],
+        "abc1": ["ABC1"],
+        "café": ["CAFÉ-1"],
+        "CAFÉ-1/1": ["CAFÉ-1"],
+        "øresund": ["ABC1"],
+        "ØRESUND": ["ABC1"],
+        "50%": ["ABC[12]"],
+        "5_%": [],
+    }
 
-    page = book.policies(actor=ANA, search=typed, sort="reference")
-    assert [row.reference for row in page.policies] == found
+    found = {}
+    for typed in finds:
+        page = book.policies(actor=ANA, search=typed, sort="reference")
+        found[typed] = [row.reference for row in page.policies]
+
+    assert found == finds
 
 
 def test_a_search_finds_the_quotes_holding_a_word_and_no_other_in_any_alphabet(
@@ -992,6 +994,7 @@ REFERENCES_AT_ONCE = pytest.mark.parametrize(
 )
 
 
+@pytest.mark.every_case_on_store_servers
 @REFERENCES_AT_ONCE
 def test_a_reference_is_never_in_use_twice_whatever_lands_at_once(store: Target, sent: Any) -> None:
     sent(store)
@@ -1048,6 +1051,7 @@ def test_a_policy_is_every_entry_under_its_reference_and_what_it_was_renewed_to(
         book.policy("Z-1")
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize(
     ("cover_ends", "year", "first", "ran"),
     [
@@ -1430,6 +1434,7 @@ def _found(entry: dict[str, Any], word: str) -> bool:
     return any(word.lower() in (entry[column] or "").lower() for column in searched)
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("seed", range(3))
 def test_the_list_is_what_the_rules_say_of_each_reference(
     book: QuoteBook, monkeypatch: pytest.MonkeyPatch, seed: int

@@ -1,5 +1,5 @@
 """The databases the quote store's tests run on (specs/workbench): SQLite always, and each
-SQL Server or PostgreSQL server the environment names, as the CI job's containers do.
+SQL Server or PostgreSQL server the environment names, as the CI jobs' containers do.
 
 A server is named by ``HAUTE_TEST_SQLSERVER_URL`` or ``HAUTE_TEST_POSTGRESQL_URL``, its URL
 with no sign-in in it, naming a database the login may connect to (SQL Server's ``master``
@@ -11,6 +11,13 @@ read names them as a report would. On every backend a store's tables are made fr
 Haute writes, as the people who own a database make them, and it is opened in one
 environment, :data:`HOSTED`, whatever the backend. A server's runs are marked
 ``store_servers``; with none named, a store test runs on SQLite alone and nothing is skipped.
+
+CI runs every case of a test on SQLite and its first alone on a server, so the fullest is put
+first: what Haute works out of the rows it reads is the same whichever database holds them. The
+rest are marked ``repeats_sqlite`` as they are collected (:func:`mark_repeats`), and the servers'
+CI jobs leave them out. A test marked ``every_case_on_store_servers`` has none, its cases each
+asking a database something else: of its types, its text, its locks or the SQL run on it. Nor
+has one that SQLite does not run.
 """
 
 from __future__ import annotations
@@ -57,6 +64,29 @@ def backends() -> list[Any]:
         "sqlite",
         *(pytest.param(server, marks=pytest.mark.store_servers) for server in configured()),
     ]
+
+
+def mark_repeats(items: list[pytest.Item]) -> None:
+    """Mark ``repeats_sqlite`` each of *items* that is a case after a server's first of a test that
+    SQLite runs too, unless the test is marked ``every_case_on_store_servers``."""
+
+    def test(item: pytest.Item) -> str:
+        return item.nodeid.partition("[")[0]
+
+    on_sqlite = {test(item) for item in items if not item.get_closest_marker("store_servers")}
+    begun: set[tuple[str, str]] = set()
+    for item in items:
+        if (
+            not item.get_closest_marker("store_servers")
+            or item.get_closest_marker("every_case_on_store_servers")
+            or test(item) not in on_sqlite
+        ):
+            continue
+        case = item.callspec.params.values()  # type: ignore[attr-defined]
+        [server] = [each for each in case if isinstance(each, str) and each in SERVERS]
+        if (test(item), server) in begun:
+            item.add_marker(pytest.mark.repeats_sqlite)
+        begun.add((test(item), server))
 
 
 @dataclass(frozen=True)

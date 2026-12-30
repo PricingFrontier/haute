@@ -571,7 +571,7 @@ jobs:
           HAUTE_TEST_POSTGRESQL_USER: postgres
           HAUTE_TEST_POSTGRESQL_PASSWORD: Haute-store-ci-1!
         run: >
-          uv run pytest -m store_servers
+          uv run pytest -m "store_servers and not repeats_sqlite"
           tests/test_quote_*.py tests/test_workbench_*.py
           -q -n 4 --timeout=300
 

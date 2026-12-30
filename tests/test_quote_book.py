@@ -393,6 +393,7 @@ def test_a_creation_repeated_under_its_key_makes_one_quote(book: QuoteBook, stor
     assert sql(store, "SELECT COUNT(*) FROM quote_details") == [(2,)]
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("archived", [False, True], ids=["in-use", "archived-since"])
 def test_a_creation_whose_first_copy_lands_while_it_is_made_answers_that_quote(
     book: QuoteBook, store: Target, monkeypatch: pytest.MonkeyPatch, archived: bool
@@ -2451,6 +2452,7 @@ def test_numbered_grid_gap_limit_is_checked_on_save_and_does_not_limit_populated
     assert kinds.read("GAPS", 1).values["items"] == dense
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("value", ["x" * 255, "\U00020000" * 183])
 def test_text_index_portable_length_boundary_saves_and_reopens(
     kinds: QuoteBook, value: str

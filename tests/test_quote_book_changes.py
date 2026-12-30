@@ -1266,6 +1266,7 @@ AT_ONCE = [
 ]
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("sent", AT_ONCE)
 def test_two_writes_at_once_land_one_after_the_other(store: Target, sent: Any) -> None:
     sent(store)

@@ -347,6 +347,7 @@ def test_a_wording_changes_on_that_quote_alone_and_its_stage_and_price_stand(
     ]
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("rates", [{}, DEARER_RATES], ids=["priced again", "price kept"])
 def test_rows_are_told_by_the_row_they_were(
     book: QuoteBook, store: Target, rates: dict[str, Any]
@@ -890,6 +891,7 @@ def _dated(book: QuoteBook, quote: Any, **dates: str) -> dict[str, Any]:
     return values
 
 
+@pytest.mark.every_case_on_store_servers
 @pytest.mark.parametrize("rates", [{}, DEARER_RATES], ids=["priced again", "price kept"])
 def test_the_dates_of_a_policy_change_to_those_it_could_be_bound_with(
     book: QuoteBook, rates: dict[str, Any]
