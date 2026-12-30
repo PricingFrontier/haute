@@ -1,7 +1,7 @@
 /** The menu a right-click on a grid's row opens, and the box asking how many rows to insert (specs/workbench). */
 import { ChevronRight, Plus, Trash2 } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
-import { createPortal } from "react-dom"
+import { createPortal, flushSync } from "react-dom"
 import { ModalFormActions, ModalFormHeader, ModalTextInput } from "../../components/ModalForm"
 import { readNumberDraft } from "../../utils/numberRule"
 import ModalShell from "../../components/ModalShell"
@@ -25,12 +25,21 @@ const PANEL = { background: "var(--bg-panel)", border: "1px solid var(--border-b
 
 const noMenu = (event: MouseEvent) => event.preventDefault()
 
+/** The field beside that of a cell holding `held`: in the row above it, or, transposed, in the column before it. */
+function fieldBefore(held: Element | null, transposed: boolean): HTMLElement | null {
+  const cell = held?.closest<HTMLTableCellElement>("td, th") ?? null
+  const above = cell?.closest("tr")?.previousElementSibling
+  const beside = transposed ? cell?.previousElementSibling : above?.children[cell?.cellIndex ?? 0]
+  return beside?.querySelector<HTMLElement>("input, select") ?? null
+}
+
 /**
  * A grid row's menu at the pointer, kept inside the window: Insert, a row or as many as
  * typed above or below it, and Delete Row; transposed, columns left or right of it. It is
  * drawn on the document's body, as the sheet's zoom would scale and place it, and closes
- * on a press outside it, a scroll, the window's resize or blur, or Escape, which gives
- * the focus back to what held it. A Multiple entry swaps it for a box asking how many.
+ * on a press outside it, a scroll, the window's resize or blur, or, giving the focus back to
+ * what held it, once it has done what was chosen or on Escape. A Multiple entry swaps it for a
+ * box asking how many.
  */
 export function RowMenu({
   row,
@@ -122,12 +131,24 @@ export function RowMenu({
     setInserting(false)
     insert.current?.focus({ preventScroll: true })
   }
-  const choose = (side: Side, count: number | null) => {
-    if (count === null) setAsking(side)
-    else {
-      onInsert(side, count)
+  /** Closed from inside it, the focus given back to what held it. */
+  const giveBack = () => {
+    onClose()
+    if (before instanceof HTMLElement) before.focus({ preventScroll: true })
+  }
+  const insertRows = (side: Side, count: number) => {
+    onInsert(side, count)
+    giveBack()
+  }
+  /** The row deleted, the focus given back where it was in the grid, or, once the last row is gone from under it, to the row before. */
+  const deleteRow = () => {
+    const beside = fieldBefore(before, transposed)
+    flushSync(() => {
+      onDelete()
       onClose()
-    }
+    })
+    const held = before?.isConnected === true ? before : beside
+    if (held instanceof HTMLElement) held.focus({ preventScroll: true })
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -139,10 +160,8 @@ export function RowMenu({
       list[at === -1 ? (step === 1 ? 0 : list.length - 1) : (at + step + list.length) % list.length]?.focus({ preventScroll: true })
     } else if (event.key === "ArrowRight" && !inSubmenu && at === 0) openSubmenu()
     else if ((event.key === "ArrowLeft" || event.key === "Escape") && inSubmenu) closeSubmenu()
-    else if (event.key === "Escape" || event.key === "Tab") {
-      onClose()
-      if (before instanceof HTMLElement) before.focus({ preventScroll: true })
-    } else return
+    else if (event.key === "Escape" || event.key === "Tab") giveBack()
+    else return
     event.preventDefault()
     event.stopPropagation()
   }
@@ -153,11 +172,8 @@ export function RowMenu({
       <CountBox
         title={`Insert ${words.many} ${side}`}
         label={words.many}
-        onInsert={(count) => {
-          onInsert(asking, count)
-          onClose()
-        }}
-        onCancel={onClose}
+        onInsert={(count) => insertRows(asking, count)}
+        onCancel={giveBack}
       />
     )
   }
@@ -214,7 +230,7 @@ export function RowMenu({
                 type="button"
                 role="menuitem"
                 tabIndex={-1}
-                onClick={() => choose(entry.side, entry.count)}
+                onClick={() => (entry.count === null ? setAsking(entry.side) : insertRows(entry.side, entry.count))}
                 className={ITEM}
               >
                 {entry.label}
@@ -231,10 +247,7 @@ export function RowMenu({
         role="menuitem"
         tabIndex={-1}
         onPointerEnter={() => setInserting(false)}
-        onClick={() => {
-          onDelete()
-          onClose()
-        }}
+        onClick={deleteRow}
         className={`${ITEM} menu-item--danger`}
       >
         <Trash2 size={13} aria-hidden="true" />

@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import polars as pl
@@ -37,12 +38,12 @@ from haute._workbench_form import (
     OptionsSource,
     WorkbenchFormError,
     form_revision,
-    with_quote_details,
+    with_own_tables,
 )
 from haute._workbench_params import ParamFileError
 from haute.deploy._lock import uv_command as real_uv_command
 from haute.deploy._utils import shipped_graph
-from haute.errors import DeployError
+from haute.errors import DeployError, RequestRefusedError
 from haute.execution import ExecutionProfile
 from tests._failure_assertions import incident_in
 from tests._git_helpers import git_run, init_repo
@@ -51,7 +52,7 @@ from tests._store_servers import Target
 from tests._workbench_helpers import form_files, form_table, write_files
 from tests.test_workbench_routes import POLICY, PRICING, form
 
-FORM = with_quote_details(
+FORM = with_own_tables(
     FormSpec.model_validate(
         form(POLICY, PRICING, sample={"policy_details": [{"state": "NY", "exposure": "1000"}]})
     )
@@ -211,7 +212,7 @@ def test_a_release_holds_the_form_without_its_sample_what_it_is_and_its_entry(re
     shipped, spec, manifest = read_release(directory)
 
     assert spec.sample == {}
-    assert [table.name for table in spec.data_schema.tables][1] == "policy_details"
+    assert [table.name for table in spec.data_schema.tables][2] == "policy_details"
     assert shipped.form_revision == form_revision((directory / "form.json").read_bytes())
     assert (shipped.pipeline_name, shipped.haute_version) == ("motor", "9.9.9")
     assert shipped.created_at == "2026-10-12T09:00:00+00:00"
@@ -477,6 +478,7 @@ def test_the_form_is_served_without_its_sample(release: Any) -> None:
     assert answered["form"]["sample"] == {}
     assert [table["name"] for table in answered["form"]["schema"]["tables"]] == [
         "quote_details",
+        "transaction_details",
         "policy_details",
         "pricing_output",
     ]
@@ -487,13 +489,15 @@ def test_a_quote_is_priced_through_the_releases_pipeline(release: Any) -> None:
 
     assert priced.status_code == 200, priced.text
     # The number typed with a currency sign and a separator is read as Price reads it.
-    assert priced.json() == {
-        "tables": {"pricing_output": [{"premium": 500.0}]},
-        "request": {
-            "policy_details": {"state": "NY", "exposure": 1000.0},
-            "quote_details": {"quote_reference": "A-1", "quote_option": 1, "is_renewal": False},
-        },
+    answered = priced.json()
+    assert answered["tables"] == {"pricing_output": [{"premium": 500.0}]}
+    assert answered["request"] == {
+        "policy_details": {"state": "NY", "exposure": 1000.0},
+        "quote_details": {"quote_reference": "A-1", "quote_option": 1, "is_renewal": False},
     }
+    # Its pipeline fills no transaction_details, so what it charges is not known.
+    assert (answered["charge"]["kind"], answered["charge"]["total"]) == ("quote", None)
+    assert answered["charge"]["premium"]["why"]
 
 
 def test_a_quote_whose_answer_is_all_empty_is_priced_to_nothing(
@@ -585,6 +589,33 @@ def test_a_pricing_that_runs_too_long_answers_that_it_timed_out(
     assert answered.json()["detail"] == "Pricing the quote took too long; try again."
 
 
+def test_a_pricing_that_would_likely_end_past_the_time_for_them_all_is_not_begun(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(workbench_app, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def price(request: Any) -> Any:
+        nonlocal now
+        now += request["takes"]
+        if request.get("fails"):
+            raise ValueError("no rate")
+        return request
+
+    in_time = workbench_app._in_time(price, 60.0)
+
+    # The longest of them so far, 20 seconds, goes by whether it was priced or failed.
+    with pytest.raises(ValueError, match="no rate"):
+        in_time({"takes": 20, "fails": True})
+    assert in_time({"takes": 15}) == {"takes": 15}
+    # Twenty-five more would end as the time does, and a second later past it.
+    assert in_time({"takes": 1}) == {"takes": 1}
+    for _ in range(2):
+        with pytest.raises(RequestRefusedError, match="it took too long"):
+            in_time({"takes": 1})
+    assert now == 136.0
+
+
 def test_pricings_holding_every_place_refuse_another_at_once_until_one_ends(
     release: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -595,15 +626,17 @@ def test_pricings_holding_every_place_refuse_another_at_once_until_one_ends(
 
     def stuck(**options: Any) -> Any:
         reached.append(1)
-        end.wait(10)
+        end.wait(60)
         return score(**options)
 
     monkeypatch.setattr(workbench_app, "score_graph", stuck)
     client = _client(release())
 
-    # Two pricings outrun the timeout; neither can be stopped, so each keeps its place.
+    # Two pricings outrun the timeout; neither can be stopped, so each keeps its place. One whose
+    # time is up before it begins, as on a busy machine, keeps none.
     monkeypatch.setattr(workbench_app, "PRICE_TIMEOUT_SECONDS", 0.05)
-    assert [_price(client).status_code for _ in range(2)] == [504, 504]
+    while len(reached) < 2:
+        assert _price(client).status_code in (503, 504)
     monkeypatch.setattr(workbench_app, "PRICE_TIMEOUT_SECONDS", 60.0)
     began = time.monotonic()
     busy = _price(client)
@@ -868,6 +901,7 @@ def test_a_project_builds_a_release_that_prices_as_its_pipeline(project: Path) -
     # Priced under the quote's own identity, which every output row holds.
     identity = {"quote_reference": "A-1", "quote_option": 1}
     assert priced.json()["tables"] == {
+        "transaction_details": [identity],
         "pricing": [{**identity, "premium": 100.0, "limit": 1000.0, "referral": "none"}],
         "item_prices": [
             {**identity, "row_number": 1, "item_id": "A", "premium": 20.0},
@@ -1093,7 +1127,7 @@ def test_a_release_allows_what_its_params_files_hold_when_it_is_built(
 
     build_release(project, project / "build" / "app")
 
-    shipped = read_release(project / "build" / "app")[1].data_schema.tables[1].columns[2]
+    shipped = read_release(project / "build" / "app")[1].data_schema.tables[2].columns[2]
     assert shipped.options == ["NY", "CA", "TX"]
     assert shipped.options_source == OptionsSource(file="states.csv", column="state")
 
@@ -1106,7 +1140,7 @@ def test_a_release_allows_what_its_params_files_hold_when_it_is_built(
         "The allowed values of policy.state could not be read: "
         "rating/files/params/states.csv doesn't exist."
     )
-    assert read_release(project / "build" / "app")[1].data_schema.tables[1].columns[2] == shipped
+    assert read_release(project / "build" / "app")[1].data_schema.tables[2].columns[2] == shipped
 
 
 def test_a_release_is_refused_for_what_the_project_cannot_ship(project: Path) -> None:

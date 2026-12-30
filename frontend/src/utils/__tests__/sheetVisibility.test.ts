@@ -9,13 +9,15 @@ import fixture from "./fixtures/sheetVisibility.json"
 import typedQuotes from "./fixtures/typedQuotes.json"
 import type { Condition, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../../api/types"
 import type { RowsByTable } from "../sheetValues"
-import { BLANK_THEME, COLLECTION_OPTIONS, createWidget, PLAIN_COLUMN_LOOK } from "../workbenchForm"
+import { detailsTable, transactionTable } from "../../workbench/__tests__/fixtures"
+import { BLANK_THEME, COLLECTION_OPTIONS, createWidget, PLAIN_COLUMN_LOOK, type SampleRow } from "../workbenchForm"
 import {
   CONDITION_TESTS,
   columnKey,
   conditionFault,
   conditionInputs,
   fieldKey,
+  lockedColumns,
   neverShown,
   newCondition,
   newRowTest,
@@ -52,6 +54,7 @@ interface VisibilityCase {
   hidden_widgets: string[]
   hidden_fields?: [string, string, string][]
   hidden_columns: [string, string][]
+  held_columns?: [string, string][]
 }
 
 // The JSON's literal types widen a test to string and the version to number.
@@ -92,11 +95,16 @@ describe("sheetVisibility, held to the shared cases", () => {
     )
     expect(fields.filter((key) => hiding.has(key)).length, "the case hides a field no component that shows has").toBe(hiding.size)
     expect([...visibility.fields].sort(byText)).toEqual(fields.filter((key) => !hiding.has(key)).sort(byText))
-    const hidden = [...visibility.hidden].map((key): [string, string] => {
-      const [table, column] = key.split(":")
-      return [table, column]
-    })
-    expect(hidden.sort(byPair)).toEqual(testCase.hidden_columns)
+    const pairs = (keys: Iterable<string>) =>
+      [...keys]
+        .map((key): [string, string] => {
+          const [table, column] = key.split(":")
+          return [table, column]
+        })
+        .sort(byPair)
+    expect(pairs(visibility.hidden)).toEqual(testCase.hidden_columns)
+    expect(pairs([...visibility.hidden].filter((key) => !visibility.leftOut.has(key)))).toEqual(testCase.held_columns ?? [])
+    expect([...visibility.leftOut].every((key) => visibility.hidden.has(key))).toBe(true)
   })
 })
 
@@ -116,6 +124,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -180,6 +189,9 @@ const formOf = (pages: Page[], tables: SchemaTable[] = [policy, items, premium])
   schema: { tables },
   pages,
   sample: {},
+  cover_ends: "end_of_day",
+  amend_days: 30,
+  previous: null,
 })
 
 describe("withPrice", () => {
@@ -310,6 +322,27 @@ describe("quoteEligible", () => {
   })
 })
 
+describe("lockedColumns", () => {
+  const form = { schema: { tables: [detailsTable(), transactionTable()] } }
+  const renewal = columnKey("quote_details", "is_renewal")
+  const entry = (type: string, details: SampleRow = {}) => ({ transaction_details: [{ transaction_type: type, ...details }] })
+
+  it.each([
+    ["a quote", entry("quote")],
+    ["an MTA", entry("mta")],
+    ["a cancellation from inception", entry("cancellation", { cancelled_from_inception: true })],
+  ])("says of %s whose term Renew made that it is a renewal", (_name, values) => {
+    const [other, renewed] = [lockedColumns(form, values), lockedColumns(form, values, true)]
+
+    expect([...renewed].filter((key) => !other.has(key))).toEqual(other.has(renewal) ? [] : [renewal])
+    expect(renewed.has(renewal)).toBe(true)
+    expect([...other].filter((key) => !renewed.has(key))).toEqual([])
+    // One set for the same schema and kind of entry, so the sheets draw nothing again for it.
+    expect([lockedColumns(form, values), lockedColumns(form, values, true)]).toEqual([other, renewed])
+    expect(lockedColumns(form, values, true)).toBe(renewed)
+  })
+})
+
 describe("sheetVisibility", () => {
   const form = formOf([
     page("p_main", [collection("w_main", [["policy", "bi"]])]),
@@ -329,6 +362,16 @@ describe("sheetVisibility", () => {
     // The sheet's section and the component in it are hidden with it.
     expect([unticked.pages.has("p_bi"), unticked.sections.has("s_p_bi"), unticked.widgets.has("w_bi")]).toEqual([false, false, false])
     expect([...unticked.hidden]).toEqual([columnKey("policy", "class")])
+  })
+
+  it("reads an entry that says no transaction type as new, as the server does", () => {
+    const details: SchemaTable = { name: "transaction_details", rows: "one", outputs: [], inputs: [column("transaction_type")] }
+    const adjusted: Condition = { table: "transaction_details", column: "transaction_type", op: "not_equals", values: ["quote"], field: null, days: 0 }
+    const pages = [page("p_type", [collection("w_type", [["transaction_details", "transaction_type"]])]), page("p_change", [], { match: "all", conditions: [adjusted] })]
+    const detailed = formOf(pages, [details])
+    const shows = (row: Record<string, string>): boolean => sheetVisibility(detailed, { transaction_details: [row] }).pages.has("p_change")
+
+    expect([shows({}), shows({ transaction_type: "quote" }), shows({ transaction_type: "mta" })]).toEqual([false, false, true])
   })
 
   it("keeps a Text Box's column in the quote while the box shows, and leaves it out while it is hidden", () => {
@@ -462,6 +505,19 @@ describe("conditionFault", () => {
     // The editor offers it for neither.
     expect(conditionInputs(details).map((each) => each.name)).toEqual(["quote_name", "is_renewal"])
     expect(testFields(detailed.schema, "quote_details", details.inputs[1])).toEqual([])
+  })
+
+  it("tests the premium and the project's own columns of transaction_details, and no input that holds what an entry charges", () => {
+    const amounts = transactionTable({ inputs: [column("laid_up_days", { type: "int" })] })
+    const charged = formOf([page("p", [])], [amounts])
+    const above = (name: string) => conditionFault(charged, { table: "transaction_details", column: name, op: "above", values: ["0"], field: null, days: 0 })
+
+    expect([above("full_term_premium"), above("laid_up_days")]).toEqual([null, null])
+    expect(above("fee")).toBe("tests fee, which the pipeline fills on a new quote")
+    expect(above("fee_charged")).toBe("tests fee_charged, which holds what an entry charges")
+    expect(above("premium_override")).toBe("tests premium_override, which holds what an entry charges")
+    expect(conditionInputs(amounts).map((each) => each.name)).not.toContain("fee")
+    expect(conditionInputs(amounts).map((each) => each.name)).toContain("laid_up_days")
   })
 
   it("names the first fault: the column, the test, the number of values, then each value", () => {

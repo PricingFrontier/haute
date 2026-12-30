@@ -198,7 +198,7 @@ const useWorkbenchTestQuotesStore = create<WorkbenchTestQuotesState>()((set, get
         openTestQuote(file, form),
         {
           ok: (opened) => {
-            useWorkbenchFormStore.getState().change((spec) => ({ ...spec, sample: opened.values }))
+            useWorkbenchFormStore.getState().change((spec) => ({ ...spec, sample: opened.sample.values, previous: opened.sample.previous }))
             set({
               opened: file,
               error: null,

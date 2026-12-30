@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import errno
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 import polars as pl
+import pyarrow as pa
 import pytest
 
-from haute._execution_context import ExecutionContext, ExecutionProfile
+from haute import _graph_walker, projection
+from haute._execution_admission import ExecutionAdmissionError
+from haute._execution_context import (
+    ExecutionAdmission,
+    ExecutionContext,
+    ExecutionMemoryLimitExceededError,
+    ExecutionProfile,
+)
 from haute._graph_walker import (
     CollectPolicy,
     MeasuredInput,
@@ -23,8 +34,14 @@ from haute._node_snapshots import NodeSnapshotStore
 from haute._project_context import graph_pipeline_dir
 from haute._seed_plans import SeedPlan, SeedPlanRequest, open_seed_plan
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
+from haute.deploy._scorer import admit_deploy_execution
 from haute.errors import ContractMismatchError, SnapshotPlanInputsChangedError
 from haute.executor import _build_node_fn, _compile_preamble
+from haute.projection import (
+    RUNTIME_INFERRED_STREAMING_RULE_NAME,
+    ExecutionStrategyResult,
+    ProjectionEdgeKey,
+)
 from tests._project import use_project
 from tests.test_snapshot_seeding import _context, _identity, _staging_dirs
 
@@ -147,6 +164,474 @@ def test_a_walk_result_needs_only_its_frames() -> None:
     result = WalkResult(frames={})
 
     assert (result.order, result.write_recipes, result.unshaped_frames) == ([], {}, {})
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["the-run-ends", "the-run-fails"])
+def test_what_a_runs_joins_prove_is_recorded_once_however_it_ends(
+    haute_scratch: Path, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    # What each join reads of its inputs is known only from their schemas, once built.
+    graph = PipelineGraph(
+        nodes=[
+            _source(haute_scratch, "quotes", pl.DataFrame({"k": [1], "a": [10], "a_unread": [0]})),
+            _source(haute_scratch, "areas", pl.DataFrame({"k": [1], "b": [20], "b_unread": [0]})),
+            _source(haute_scratch, "claims", pl.DataFrame({"k": [1], "c": [30], "c_unread": [0]})),
+            _node("placed", NodeType.POLARS, code="df = quotes.join(areas, on='k')"),
+            _node("known", NodeType.POLARS, code="df = quotes.join(claims, on='k')"),
+            _node("area", NodeType.POLARS, code="df = placed.select('k', 'a', 'b')"),
+            _node("claim", NodeType.POLARS, code="df = known.select('k', 'c')"),
+            _node("answer", NodeType.POLARS, code="df = area.join(claim, on='k')"),
+        ],
+        edges=[
+            _edge("quotes", "placed"),
+            _edge("areas", "placed"),
+            _edge("quotes", "known"),
+            _edge("claims", "known"),
+            _edge("placed", "area"),
+            _edge("known", "claim"),
+            _edge("area", "answer"),
+            _edge("claim", "answer"),
+        ],
+    )
+
+    def build_node(node: GraphNode, **kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        def refused(*_frames: pl.LazyFrame) -> pl.LazyFrame:
+            raise ZeroDivisionError
+
+        name, run, is_source = _build_node_fn(node, **kwargs)
+        return name, refused if fails and node.id == "answer" else run, is_source
+
+    planned: list[ExecutionStrategyResult] = []
+    build = projection.build_execution_strategy_result
+
+    def built(*args: Any, **kwargs: Any) -> ExecutionStrategyResult:
+        planned.append(build(*args, **kwargs))
+        return planned[-1]
+
+    monkeypatch.setattr(projection, "build_execution_strategy_result", built)
+    context = admit_deploy_execution(operation="price", row_count=2)
+
+    try:
+        with pytest.raises(ZeroDivisionError) if fails else nullcontext():
+            walk_graph(
+                graph,
+                build_node,
+                policy=CollectPolicy.sink(),
+                preamble_ns={},
+                execution_context=context,
+            )
+    finally:
+        context.release_admission()
+
+    assert len(planned) == 1
+    assert context.projection_plan is planned[0]
+    plan = planned[0].projection_plan
+    proven = {
+        (edge.source, edge.target): plan.edge_demands[ProjectionEdgeKey.from_edge(edge)]
+        for edge in graph.edges
+        if plan.diagnostics.edge_reasons[ProjectionEdgeKey.from_edge(edge)].rule
+        == RUNTIME_INFERRED_STREAMING_RULE_NAME
+    }
+    assert proven == {
+        ("quotes", "placed"): {"k", "a"},
+        ("areas", "placed"): {"k", "b"},
+        ("quotes", "known"): {"k"},
+        ("claims", "known"): {"k", "c"},
+    }
+    # Both joins read the quotes, which need what the two read between them.
+    assert plan.needed_by_node["quotes"] == {"k", "a"}
+
+
+# ---------------------------------------------------------------------------
+# A request of one quote: a frame several nodes read is worked out once
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def one_quote() -> Iterator[ExecutionContext]:
+    context = admit_deploy_execution(operation="price", row_count=1)
+    yield context
+    context.release_admission()
+
+
+def _from_request(target: str) -> GraphEdge:
+    """An edge out of the request, which names the table it takes, ``quotes``."""
+    return GraphEdge(
+        id=f"e_request_{target}", source="request", target=target, sourceHandle="quotes"
+    )
+
+
+def _counted(worked_out: list[str], name: str) -> Callable[[pl.LazyFrame], pl.LazyFrame]:
+    """A step that notes *name* each time its rows are worked out, and changes nothing."""
+
+    def noted(frame: pl.DataFrame) -> pl.DataFrame:
+        worked_out.append(name)
+        return frame
+
+    return lambda frame: frame.map_batches(noted)
+
+
+def _asked(
+    edges: list[tuple[str, str]], worked_out: list[str], *sources: str
+) -> tuple[PipelineGraph, Callable[..., Any]]:
+    """A pipeline of a request, any other *sources*, and steps that note when each is worked
+    out and join the rows they are given."""
+    names = list(dict.fromkeys(name for edge in edges for name in edge))
+    kinds = {"request": NodeType.API_INPUT, **dict.fromkeys(sources, NodeType.DATA_INPUT)}
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        counted = _counted(worked_out, node.id)
+        if node.id == "request":
+            return node.id, lambda: {"quotes": pl.LazyFrame({"k": [1], "limit": [10]})}, True
+        if node.id in kinds:
+            return node.id, lambda: counted(pl.LazyFrame({"k": [1], node.id: [10]})), True
+
+        def step(first: pl.LazyFrame, *others: pl.LazyFrame) -> pl.LazyFrame:
+            for other in others:
+                first = first.join(other, on="k", suffix=f"_{node.id}")
+            return counted(first)
+
+        return node.id, step, False
+
+    graph = PipelineGraph(
+        nodes=[_node(name, kinds.get(name, NodeType.POLARS)) for name in names],
+        edges=[
+            _from_request(target) if source == "request" else _edge(source, target)
+            for source, target in edges
+        ],
+    )
+    return graph, build
+
+
+@pytest.mark.parametrize(
+    ("rows", "profile", "at_once", "in_all"),
+    [
+        (1, None, 1, 1),
+        (2, None, 0, 2),
+        (1, ExecutionProfile.DEPLOY_LIVE, 0, 2),
+    ],
+    ids=["one-quote", "several-quotes", "a-named-profile-is-not-a-quote"],
+)
+def test_one_quote_works_out_a_frame_several_nodes_read_once(
+    rows: int, profile: ExecutionProfile | None, at_once: int, in_all: int
+) -> None:
+    worked_out: list[str] = []
+    edges = [("request", "rated"), ("rated", "premiums"), ("rated", "items")]
+    graph, build = _asked(edges, worked_out)
+    context = admit_deploy_execution(operation="price", row_count=rows, profile=profile)
+
+    try:
+        walked = walk_graph(
+            graph,
+            build,
+            policy=CollectPolicy.sink(),
+            enforce_contracts=False,
+            execution_context=context,
+        )
+        assert worked_out.count("rated") == at_once
+        # Each a query of its own, as the tables a Workbench Output answers are.
+        for name in ("premiums", "items"):
+            assert walked.frames[name].collect().to_dicts() == [{"k": 1, "limit": 10}]
+    finally:
+        context.release_admission()
+
+    assert worked_out.count("rated") == in_all
+
+
+def test_one_quote_holds_only_what_several_nodes_below_its_request_read(
+    one_quote: ExecutionContext,
+) -> None:
+    worked_out: list[str] = []
+    edges = [
+        # Reference tables alone, read twice: as large as they are, whatever is asked.
+        ("rates", "loaded"),
+        ("loaded", "priced"),
+        ("loaded", "checked"),
+        # The request, joined to them, read twice.
+        ("request", "typed"),
+        ("typed", "priced"),
+        ("priced", "checked"),
+        ("priced", "premium"),
+        # Read once.
+        ("checked", "answer"),
+    ]
+    graph, build = _asked(edges, worked_out, "rates")
+
+    walked = walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.sink(),
+        enforce_contracts=False,
+        execution_context=one_quote,
+    )
+
+    assert sorted(worked_out) == ["loaded", "priced", "rates", "typed"]
+    assert walked.frames["answer"].collect().height == 1
+    assert worked_out.count("priced") == 1
+    # Still a plan, which `checked` reads for itself.
+    assert worked_out.count("loaded") == 2
+
+
+def test_a_walk_that_only_resolves_schemas_works_nothing_out(one_quote: ExecutionContext) -> None:
+    worked_out: list[str] = []
+    edges = [("request", "rated"), ("rated", "premiums"), ("rated", "items")]
+    graph, build = _asked(edges, worked_out)
+
+    walked = walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.sink(),
+        enforce_contracts=False,
+        execution_context=one_quote,
+        schema_only=True,
+    )
+
+    assert walked.frames["items"].collect_schema().names() == ["k", "limit"]
+    assert worked_out == []
+
+
+def _typed(source: Path, first: str, second: str, built: str = "not a year") -> PipelineGraph:
+    """A request whose columns, one of which cannot be typed, two nodes read by their code."""
+    frame = pl.DataFrame({"limit": ["100"], "built": [built]})
+    typed = "limit=pl.col('limit').cast(pl.Int64), built=pl.col('built').cast(pl.Int64)"
+    return PipelineGraph(
+        nodes=[
+            _source(source, "rows", frame),
+            _node("request", NodeType.API_INPUT),
+            _node("typed", NodeType.POLARS, code=f"df = quotes.select({typed})"),
+            _node("first", NodeType.POLARS, code=first),
+            _node("second", NodeType.POLARS, code=second),
+        ],
+        edges=[_from_request("typed"), _edge("typed", "first"), _edge("typed", "second")],
+    )
+
+
+def _walk_request(graph: PipelineGraph, context: ExecutionContext, **asked: Any) -> WalkResult:
+    """*graph* walked for one quote, its request the table its ``rows`` hold."""
+    rows = pl.scan_parquet(graph.node_map["rows"].data.config["path"])
+
+    def build(node: GraphNode, **kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "request":
+            return node.id, lambda: {"quotes": rows}, True
+        return _build_node_fn(node, **kwargs)
+
+    return walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.sink(),
+        preamble_ns={},
+        execution_context=context,
+        **asked,
+    )
+
+
+def test_a_held_frame_holds_only_what_its_readers_ask_for(
+    haute_scratch: Path, one_quote: ExecutionContext
+) -> None:
+    graph = _typed(
+        haute_scratch,
+        "df = typed.select(double=pl.col('limit') * 2)",
+        "df = typed.select(half=pl.col('limit') / 2)",
+    )
+
+    walked = _walk_request(graph, one_quote)
+
+    # `built` cannot be worked out, and no node reads it.
+    assert walked.frames["typed"].collect_schema().names() == ["limit"]
+    assert walked.frames["first"].collect().to_dicts() == [{"double": 200}]
+    assert walked.frames["second"].collect().to_dicts() == [{"half": 50.0}]
+
+
+@pytest.mark.parametrize("built", ["not a year", "out of memory"])
+def test_a_frame_that_cannot_be_held_is_refused_only_by_what_reads_it(
+    haute_scratch: Path, one_quote: ExecutionContext, built: str
+) -> None:
+    # Code the analysis cannot read asks for every column, among them one that fails.
+    graph = _typed(
+        haute_scratch,
+        "df = typed.pipe(lambda frame: frame.select('limit'))",
+        "df = typed.pipe(lambda frame: frame.select('built'))",
+        built,
+    )
+
+    walked = _walk_request(graph, one_quote)
+
+    assert walked.frames["first"].collect().to_dicts() == [{"limit": 100}]
+    with pytest.raises(pl.exceptions.InvalidOperationError, match=built):
+        walked.frames["second"].collect()
+
+
+@pytest.mark.parametrize(("rows", "worked"), [(100_000, 1), (100_001, 3), (250_000, 3)])
+def test_a_frame_longer_than_a_quotes_own_stays_a_plan_each_reader_filters(
+    one_quote: ExecutionContext, monkeypatch: pytest.MonkeyPatch, rows: int, worked: int
+) -> None:
+    """A quote matched to a whole reference table is as large as that is, so no more of it is read
+    than tells it from a quote's own."""
+    read: list[int] = []
+    collect = _graph_walker.streaming_collect
+
+    def counted(plan: pl.LazyFrame, **options: Any) -> pl.DataFrame:
+        held = collect(plan, **options)
+        read.append(held.height)
+        return held
+
+    monkeypatch.setattr(_graph_walker, "streaming_collect", counted)
+    worked_out: list[str] = []
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "request":
+            return node.id, lambda: {"quotes": pl.LazyFrame({"k": [1]})}, True
+        if node.id != "matched":
+            return node.id, lambda frame: frame.filter(pl.col("place") == 7), False
+        places = _counted(worked_out, "matched")(pl.LazyFrame({"place": range(rows)}))
+        return node.id, lambda frame: frame.join(places, how="cross"), False
+
+    graph, _build = _asked([("request", "matched"), ("matched", "a"), ("matched", "b")], [])
+    walked = walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.sink(),
+        enforce_contracts=False,
+        execution_context=one_quote,
+    )
+
+    assert read == [min(rows, 100_001)]
+    for name in ("a", "b"):
+        assert walked.frames[name].collect().to_dicts() == [{"k": 1, "place": 7}]
+    assert len(worked_out) == worked
+
+
+def _refused_by_numpy() -> Exception:
+    """NumPy's own kind of memory error, as it raises it for an array no machine can hold."""
+    try:
+        np.empty(1 << 62, dtype=np.int8)
+    except MemoryError as exc:
+        return exc
+    raise AssertionError("an array of 2^62 bytes was held")
+
+
+def _wrapping(inner: Exception) -> Exception:
+    """A failure of a library's caller raised from *inner*."""
+    outer = ValueError("The table could not be read")
+    outer.__cause__ = inner
+    return outer
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        MemoryError("bad allocation"),
+        OSError(errno.ENOMEM, "Cannot allocate memory"),
+        pl.exceptions.ComputeError("Cannot allocate memory (os error 12)"),
+        pa.ArrowMemoryError("malloc of size 64 failed"),
+        _refused_by_numpy(),
+    ],
+    ids=["native", "the-machine's", "polars", "arrow", "numpy"],
+)
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_quote_refused_memory_ends_where_its_frame_is_held_and_works_nothing_out_again(
+    one_quote: ExecutionContext, refused: Exception, wrapped: bool
+) -> None:
+    tried: list[str] = []
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "request":
+            return node.id, lambda: {"quotes": pl.LazyFrame({"k": [1]})}, True
+
+        def fails(frame: pl.DataFrame) -> pl.DataFrame:
+            tried.append(node.id)
+            raise _wrapping(refused) if wrapped else refused
+
+        return node.id, lambda frame: frame.map_batches(fails), False
+
+    graph, _build = _asked([("request", "rated"), ("rated", "a"), ("rated", "b")], [])
+    with pytest.raises(MemoryError):
+        walk_graph(
+            graph,
+            build,
+            policy=CollectPolicy.sink(),
+            enforce_contracts=False,
+            execution_context=one_quote,
+        )
+
+    assert tried == ["rated"]
+
+
+def test_a_reader_is_told_what_a_held_frames_node_puts_out(
+    haute_scratch: Path, one_quote: ExecutionContext
+) -> None:
+    # What a join puts out is known only once its inputs are.
+    graph = PipelineGraph(
+        nodes=[
+            _source(haute_scratch, "rows", pl.DataFrame({"state": ["TX"], "built": [1990]})),
+            _source(haute_scratch, "rates", pl.DataFrame({"state": ["TX"], "rate": [0.5]})),
+            _node("request", NodeType.API_INPUT),
+            _node(
+                "rated", NodeType.EDGE_JOIN, how="left", on=["state"], maintain_order="left_right"
+            ),
+            _node("first", NodeType.POLARS, code="df = rated.select(double=pl.col('rate') * 2)"),
+            _node("second", NodeType.POLARS, code="df = rated.select(year=pl.col('biult'))"),
+        ],
+        edges=[
+            _from_request("rated").model_copy(update={"targetHandle": "base"}),
+            _edge("rates", "rated", "join"),
+            _edge("rated", "first"),
+            _edge("rated", "second"),
+        ],
+    )
+
+    with pytest.raises(ContractMismatchError) as refused:
+        _walk_request(graph, one_quote)
+
+    # `built` is the column meant, and no node reads it.
+    assert str(refused.value) == (
+        "'second' needs the column 'biult', which is not in its input. "
+        "Its input has a similar column: 'built'."
+    )
+
+
+def test_a_quote_over_its_memory_limit_stops_where_its_frame_is_held() -> None:
+    limit = 1024**3
+    grown: list[int] = []
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "request":
+            return node.id, lambda: {"quotes": pl.LazyFrame({"k": [1]})}, True
+
+        def grows(frame: pl.DataFrame) -> pl.DataFrame:
+            grown.append(limit + 1)
+            return frame
+
+        return node.id, lambda frame: frame.map_batches(grows), False
+
+    graph, _build = _asked([("request", "rated"), ("rated", "a"), ("rated", "b")], [])
+    context = ExecutionContext(
+        operation="price",
+        profile=ExecutionProfile.DEPLOY_LIVE,
+        memory_limit_bytes=limit,
+        memory_baseline_bytes=0,
+        admission=ExecutionAdmission(
+            operation="price",
+            profile=ExecutionProfile.DEPLOY_LIVE,
+            memory_limit_bytes=limit,
+            rss_at_admission_bytes=0,
+            rss_limit_bytes=None,
+            headroom_bytes=limit,
+            config_key="test",
+            in_memory=True,
+        ),
+        # One reading over the limit, and none after it.
+        memory_sampler=lambda: grown.pop() if grown else 0,
+    )
+
+    with pytest.raises(ExecutionMemoryLimitExceededError):
+        walk_graph(
+            graph,
+            build,
+            policy=CollectPolicy.sink(),
+            enforce_contracts=False,
+            execution_context=context,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -477,19 +962,32 @@ def test_a_shaping_node_that_does_not_create_a_promised_column_still_fails(
 
 
 @pytest.mark.parametrize("budgeted", [True, False])
+@pytest.mark.parametrize(
+    "refused",
+    [
+        "raise MemoryError('bad allocation')",
+        "raise OSError(12, 'Cannot allocate memory')",
+        "raise pl.exceptions.ComputeError('Cannot allocate memory (os error 12)')",
+        "raise ValueError('The table could not be read') from MemoryError('bad allocation')",
+        "import numpy as np\ndf = pl.LazyFrame({'x': np.empty(1 << 62, dtype=np.int8)})",
+        "import pyarrow as pa\nraise pa.ArrowMemoryError('malloc of size 64 failed')",
+    ],
+    ids=["native", "the-machine's", "polars", "wrapped", "numpy", "arrow"],
+)
 def test_a_native_allocation_failure_ends_the_walk_as_a_memory_error(
-    haute_scratch: Path, budgeted: bool
+    haute_scratch: Path, budgeted: bool, refused: str
 ) -> None:
-    """A bare MemoryError is the run exceeding its memory cap, never the node's own failure.
+    """Memory refused is the run exceeding its memory cap, never the node's own failure.
 
     Native code (CatBoost's ``bad allocation``) fails an allocation the
-    process's cap refuses with a bare MemoryError; recorded at the node it
-    read as a fault of whichever node happened to allocate.
+    process's cap refuses with a bare MemoryError, NumPy and Arrow with a kind
+    of their own, the operating system and Polars with other errors; recorded
+    at the node it read as a fault of whichever node happened to allocate.
     """
     from haute._execution_context import ExecutionMemoryLimitExceededError, current_rss_bytes
 
     graph = _chain_graph(haute_scratch)
-    graph.nodes[1] = _node("double", NodeType.POLARS, code="raise MemoryError('bad allocation')")
+    graph.nodes[1] = _node("double", NodeType.POLARS, code=refused)
     limit = 4 * 1024**3
     context = (
         ExecutionContext(
@@ -516,7 +1014,56 @@ def test_a_native_allocation_failure_ends_the_walk_as_a_memory_error(
         assert "memory growth budget" in str(raised.value)
     else:
         # No budget to name: the allocation failure itself ends the walk.
-        assert type(raised.value) is MemoryError
+        assert not isinstance(raised.value, ExecutionMemoryLimitExceededError)
+
+
+def _shown_with(refused: Exception, context: ExecutionContext) -> WalkResult:
+    """A request's one step, which raises *refused*, walked as a preview shows it."""
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "src":
+            return node.id, lambda: pl.LazyFrame({"x": [1]}), True
+
+        def fails(frame: pl.LazyFrame) -> pl.LazyFrame:
+            raise refused
+
+        return node.id, fails, False
+
+    graph, _build = _asked([("src", "rated")], [], "src")
+    return walk_graph(
+        graph,
+        build,
+        policy=CollectPolicy.display(record_failures=True),
+        execution_context=context,
+    )
+
+
+def test_a_run_past_its_budget_ends_with_the_figures_it_was_found_with(
+    one_quote: ExecutionContext,
+) -> None:
+    past = ExecutionMemoryLimitExceededError("price", rss_bytes=2, limit_bytes=1)
+
+    with pytest.raises(ExecutionMemoryLimitExceededError) as raised:
+        _shown_with(past, one_quote)
+
+    assert raised.value is past
+
+
+def test_a_step_whose_own_run_is_turned_away_has_failed_and_not_the_run_it_is_in(
+    one_quote: ExecutionContext,
+) -> None:
+    """No memory was refused this run: another was given no room to start."""
+    turned_away = ExecutionAdmissionError(
+        "score",
+        profile=ExecutionProfile.DEPLOY_LIVE,
+        memory_limit_bytes=1,
+        rss_at_admission_bytes=None,
+        reason="in_flight_limit_reached",
+    )
+
+    walked = _shown_with(turned_away, one_quote)
+
+    assert walked.errors == {"rated": str(turned_away)}
 
 
 @pytest.mark.parametrize(
@@ -772,6 +1319,36 @@ def test_a_measuring_walk_records_each_failure_against_the_node_it_belongs_to(
     # Each measured frame is cut to the row bound.
     assert independent.inputs[0] == ("src", {"rows": 2, "x": 0})
     assert independent.outputs == ((None, {"rows": 2, "x": 0, "y": 0}),)
+
+
+@pytest.mark.parametrize("at", ["node", "producer"])
+@pytest.mark.parametrize(
+    "refused",
+    [MemoryError("bad allocation"), pa.ArrowMemoryError("malloc of size 64 failed")],
+    ids=["native", "arrow"],
+)
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_measuring_walk_ends_where_memory_is_refused(
+    refused: Exception, wrapped: bool, at: str
+) -> None:
+    """It is the run's failure, not one of the node measured or of the one it reads."""
+
+    def fails(frame: pl.DataFrame) -> pl.DataFrame:
+        raise _wrapping(refused) if wrapped else refused
+
+    def build(node: GraphNode, **_kwargs: Any) -> tuple[str, Callable[..., Any], bool]:
+        if node.id == "src":
+            return node.id, lambda: pl.LazyFrame({"x": [1]}), True
+        failing = node.id == ("child" if at == "node" else "between")
+        return node.id, lambda frame: frame.map_batches(fails) if failing else frame, False
+
+    graph, _build = _asked([("src", "between"), ("between", "child")], [], "src")
+    with pytest.raises(MemoryError):
+        walk_graph(
+            graph,
+            build,
+            policy=CollectPolicy.measuring(checked=("child",), row_bound=2, queries=_RowCounts()),
+        )
 
 
 def test_a_measuring_policy_carries_queries_and_a_row_bound() -> None:

@@ -18,11 +18,11 @@ import pytest
 
 from haute._json_shred._shred import _POLARS_TYPE_MAP
 from haute._workbench_form import (
-    QUOTE_DETAILS_STORE_ONLY,
     FormSpec,
+    PreviousVersion,
     SchemaColumn,
     SchemaTable,
-    with_quote_details,
+    with_own_tables,
 )
 from haute._workbench_input import (
     WorkbenchInputError,
@@ -36,10 +36,10 @@ from haute._workbench_tables import (
     COLUMN_DTYPES,
     WorkbenchTable,
     WorkbenchTablesError,
-    _filled,
     _typed,
     check_tables,
     holds_output,
+    holds_typed,
     index_order,
     input_tables,
     key_collisions,
@@ -49,6 +49,7 @@ from haute._workbench_tables import (
     output_misfit,
     output_tables,
     parse_workbench_tables,
+    pipeline_tables,
     port_tables,
     preset_rows,
     quote_request,
@@ -57,7 +58,7 @@ from haute._workbench_tables import (
     request_schema,
     sample_quote,
     sheet_cell,
-    stored_quote,
+    sheet_values,
     typed_index_problems,
     workbench_tables,
 )
@@ -66,7 +67,7 @@ from haute._workbench_tables import (
 IDENTITY = [{"name": "quote_reference", "type": "str"}, {"name": "quote_option", "type": "int"}]
 IDENTITY_DTYPES = {"quote_reference": pl.String, "quote_option": pl.Int64}
 #: The identity a sample or the null quote is priced under.
-_STAND_IN = {"quote_reference": "PREVIEW", "quote_option": 1}
+_STAND_IN = {"quote_reference": "12345", "quote_option": 1}
 
 
 def form(*tables: dict[str, Any], pages: list[dict[str, Any]] | None = None) -> FormSpec:
@@ -105,7 +106,17 @@ def widget(id_: str, type_: str, *fields: str) -> dict[str, Any]:
 
 
 def dumped(tables: tuple[WorkbenchTable, ...]) -> list[dict[str, Any]]:
-    return [table.model_dump() for table in tables]
+    """*tables* as data, a column's decimal places only where it has any, as an amount does."""
+    return [
+        {
+            **table.model_dump(),
+            "columns": [
+                {name: value for name, value in held.model_dump().items() if value is not None}
+                for held in table.columns
+            ],
+        }
+        for table in tables
+    ]
 
 
 def index(name: str = "row_number") -> dict[str, Any]:
@@ -136,7 +147,7 @@ def side(
 
 
 def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_side() -> None:
-    spec = with_quote_details(
+    spec = with_own_tables(
         form(
             # Keyed by its index, renamed: a table of both blocks.
             {
@@ -193,8 +204,13 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         )
     )
 
-    details, equipment, perils, policy, pricing = input_tables(spec)
+    details, amounts, equipment, perils, policy, pricing = input_tables(spec)
 
+    # A request holds what is typed of its charges, which the pipeline does not read.
+    assert (amounts.name, amounts.port) == ("transaction_details", "transaction_details_input")
+    assert "fee" in [each.name for each in amounts.columns]
+    read = next(each for each in pipeline_tables(spec) if each.name == "transaction_details")
+    assert "fee" not in [each.name for each in read.columns]
     # quote_details' only side is its input side, quote_details_input.
     assert (details.name, details.side, details.port) == (
         "quote_details",
@@ -267,8 +283,13 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
     ]
     # Each output side is the identity, then a many-row input table's index, then the
     # table's outputs; a table of outputs alone keys its rows by its own index, and one of
-    # inputs alone has no side.
-    assert dumped(output_tables(spec)) == [
+    # inputs alone has no side. Haute's own fills on one, its fields the project's outputs.
+    amounts, *filled = output_tables(spec)
+    assert (amounts.port, [item.name for item in amounts.columns]) == (
+        "transaction_details_output",
+        ["quote_reference", "quote_option", "full_term_premium", "fee"],
+    )
+    assert dumped(filled) == [
         {
             "name": "equipment",
             "side": "output",
@@ -429,7 +450,7 @@ def test_output_only_table_leads_with_identity_and_keys_its_rows_by_its_index(
         ),
         pytest.param(
             {"key": "line", "null_key": 1},
-            "holds a null key, which only an input side does",
+            "holds a null key, which only a quote's inputs do",
             id="a null key on an output side",
         ),
     ],
@@ -442,6 +463,13 @@ def test_a_many_row_side_that_does_not_name_its_index_as_its_kind_takes_is_refus
         parse_workbench_tables(
             [side("t", "many", *columns, of="output", **given)], owner="Workbench Output"
         )
+
+
+def test_an_input_side_holds_none_of_its_indexs_values() -> None:
+    columns = [{"name": "line", "type": "int"}, {"name": "value", "type": "float"}]
+    given = {"key": "line", "index_values": [1]}
+    with pytest.raises(WorkbenchTablesError, match="holds its index's values exactly when"):
+        parse_workbench_tables([side("t", "many", *columns, **given)], owner="Workbench Input")
 
 
 def test_an_input_side_says_nothing_of_how_its_index_gets_its_values() -> None:
@@ -537,7 +565,7 @@ def test_a_quotes_rows_open_in_their_indexs_order(
 
 
 def test_the_null_quote_gives_a_many_row_tables_row_its_index_and_nothing_else() -> None:
-    spec = with_quote_details(
+    spec = with_own_tables(
         form(
             {
                 "name": "equipment",
@@ -570,7 +598,7 @@ def test_the_null_quote_gives_a_many_row_tables_row_its_index_and_nothing_else()
     assert quote["equipment"] == [{"item_number": 1, "value": None}]
     assert quote["coverage"] == [{"layer": 2, "limit": None}]
     assert quote["policy"] == {"state": None}
-    assert quote["quote_details"]["quote_reference"] == "PREVIEW"
+    assert quote["quote_details"]["quote_reference"] == "12345"
     # Read, it is a quote whose rows each hold their own index value.
     frames = workbench_table_frames(
         {"tables": dumped(input_tables(spec)), "sample": {}},
@@ -658,7 +686,7 @@ def _sites(*rows: dict[str, Any], kind: str = "str") -> FormSpec:
 
 @pytest.mark.parametrize("site", ["", "   "])
 def test_a_request_refuses_a_blank_text_index(site: str) -> None:
-    tables = input_tables(with_quote_details(_sites()))
+    tables = input_tables(with_own_tables(_sites()))
     quote = with_stand_in(tables, {"sites": [{"site": site, "value": 1}]})
 
     with pytest.raises(WorkbenchInputError, match="sites's row 1 holds no site"):
@@ -745,19 +773,15 @@ def test_an_answer_of_no_rows_fits_and_a_numbered_index_of_outputs_alone_never_m
     assert output_misfit(table, [None, 1, 1], []) is None
 
 
-#: Whether a pricing's answer fits its quote's rows, which the view's ``outputMisfit`` holds
-#: itself to as well: each case's output side, its answer's keys and its request's, and the
-#: message, null when the answer fits.
+#: Whether a pricing's answer fits its quote's rows: each case's output side, its answer's
+#: keys and its request's, and the message, null when the answer fits.
 OUTPUT_MISFITS: list[dict[str, Any]] = json.loads(
-    (
-        Path(__file__).resolve().parents[1]
-        / "frontend/src/utils/__tests__/fixtures/outputMisfit.json"
-    ).read_text(encoding="utf-8")
+    (Path(__file__).parent / "fixtures/output_misfit.json").read_text(encoding="utf-8")
 )["cases"]
 
 
 @pytest.mark.parametrize("case", OUTPUT_MISFITS, ids=[case["name"] for case in OUTPUT_MISFITS])
-def test_an_answer_misfitting_its_quotes_rows_is_said_by_the_rule_the_view_applies(
+def test_an_answer_misfitting_its_quotes_rows_is_said(
     case: dict[str, Any],
 ) -> None:
     (table,) = parse_workbench_tables([case["table"]], owner="Workbench Output")
@@ -950,7 +974,7 @@ _REFUSED = {
     ),
     "a null key on an output side": (
         [side("a", "many", {"name": "x", "type": "int"}, of="output", key="x", null_key=1)],
-        "(tables[0]: Value error, a_output holds a null key, which only an input side does)",
+        "(tables[0]: Value error, a_output holds a null key, which only a quote's inputs do)",
     ),
     # How the index gets its values is said on a table of outputs alone's output side alone.
     "an index kind on an input side": (
@@ -1195,7 +1219,7 @@ def test_a_number_is_typed_by_the_rule_the_view_applies() -> None:
 
 
 def test_a_sample_with_an_empty_many_row_table_prices_as_its_quote_would_when_deployed() -> None:
-    spec = with_quote_details(
+    spec = with_own_tables(
         form(
             {
                 "name": "policy_details",
@@ -1229,7 +1253,7 @@ def test_a_sample_with_an_empty_many_row_table_prices_as_its_quote_would_when_de
     )
     # The sample is priced under the stand-in identity, a request under its own.
     assert sampled["policy_details_input"].collect().to_dicts() == [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "state": "TX"}
+        {"quote_reference": "12345", "quote_option": 1, "state": "TX"}
     ]
     assert requested["policy_details_input"].to_dicts() == [
         {"quote_reference": "Q-000001", "quote_option": 2, "state": "TX"}
@@ -1256,7 +1280,7 @@ def test_a_numbered_index_numbers_the_rows_as_they_stand_in_its_type(
     (table,) = input_tables(spec)
 
     # The index is of the type the form holds for it, and the table's key.
-    assert table.columns[2].model_dump() == {"name": "line", "type": kind}
+    assert (table.columns[2].name, table.columns[2].type) == ("line", kind)
     assert table.key == "line"
     # Each row's number as the rows stand: the empty second row is not sent.
     assert sample_quote(spec) == {
@@ -1296,7 +1320,7 @@ def test_typed_text_is_read_by_the_rule_the_view_applies(case: dict[str, Any]) -
     "case", TYPED_TEXT["filled"], ids=[case["name"] for case in TYPED_TEXT["filled"]]
 )
 def test_a_value_counts_as_typed_by_the_rule_the_view_applies(case: dict[str, Any]) -> None:
-    assert _filled(case["value"]) is case["filled"]
+    assert holds_typed(case["value"]) is case["filled"]
 
 
 #: Whether a quote has anything typed, which the view's ``quoteEligible`` holds itself to.
@@ -1345,7 +1369,7 @@ def test_the_rows_a_column_gives_a_table_are_read_by_the_rule_the_view_applies(
 ) -> None:
     table = SchemaTable.model_validate({"name": "coverage", **case["table"]})
 
-    assert preset_rows(table, case["rows"]) == case["read"]
+    assert preset_rows(table, case["rows"], case.get("cancelled", False)) == case["read"]
 
 
 def test_the_sample_sends_every_row_an_index_of_values_gives_once_anything_else_is_typed() -> None:
@@ -1377,6 +1401,73 @@ def test_the_sample_sends_every_row_an_index_of_values_gives_once_anything_else_
     assert sample_quote(spec) == {}
     assert quote_request(spec, {}) == {}
     assert quote_request(spec, {"coverage": [{"peril": "WD", "limit": "9"}]}) == {}
+
+
+def test_the_sheets_of_a_request_send_it_again() -> None:
+    """Whatever it holds, to the last digit; but nothing they hide, and its numbered rows from
+    1."""
+    ticked = {"conditions": [{"table": "policy", "column": "bi_cover", "op": "ticked"}]}
+    spec = form(
+        {
+            "name": "policy",
+            "rows": "one",
+            "inputs": [
+                column("bi_cover", "bool"),
+                column("assured"),
+                column("limit", "float"),
+                column("crew", "int"),
+                column("built", "date"),
+            ],
+        },
+        {"name": "interruption", "rows": "one", "inputs": [column("bi_limit", "float")]},
+        {
+            "name": "equipment",
+            "rows": "many",
+            "inputs": [
+                {**column("line", "int"), "index": "numbered"},
+                column("item"),
+                column("value", "float"),
+            ],
+        },
+        pages=[
+            {
+                "id": "p_main",
+                "title": "Main",
+                "width": 1280,
+                "sections": [section("s_main", widget("w_box", "collection", "policy.bi_cover"))],
+            },
+            {
+                "id": "p_bi",
+                "title": "Interruption",
+                "show_when": ticked,
+                "width": 1280,
+                "sections": [section("s_bi", widget("w", "collection", "interruption.bi_limit"))],
+            },
+        ],
+    )
+    request = {
+        "policy": {
+            "bi_cover": True,
+            "assured": "007, Leith",
+            "limit": 0.1 + 0.2,
+            "crew": 2**60 + 1,
+            "built": "1987-02-28",
+        },
+        "interruption": {"bi_limit": 1e21},
+        "equipment": [
+            {"line": 1, "item": "Winch", "value": -1e-7},
+            {"line": 2, "item": "Crane", "value": 1234567.89},
+        ],
+    }
+    assert quote_request(spec, sheet_values(spec, request)) == request
+
+    changed = copy.deepcopy(request)
+    changed["policy"]["bi_cover"] = False
+    changed["equipment"] = [{**row, "line": row["line"] * 3} for row in changed["equipment"]]
+    assert quote_request(spec, sheet_values(spec, changed)) == {
+        "policy": changed["policy"],
+        "equipment": request["equipment"],
+    }
 
 
 def test_a_value_in_a_column_the_sheets_hide_is_left_out_of_the_sample() -> None:
@@ -1472,7 +1563,7 @@ def test_a_one_row_table_may_name_a_column_quote_row() -> None:
 def test_quote_details_reaches_the_pipeline_without_the_details_the_app_changes() -> None:
     # The details the app changes over a quote's life are the store's alone: no request
     # holds them and no frame has a column for them.
-    [details] = input_tables(with_quote_details(form()))
+    [details, transaction] = pipeline_tables(with_own_tables(form()))
     assert [column.name for column in details.columns] == [
         "quote_reference",
         "quote_option",
@@ -1485,10 +1576,24 @@ def test_quote_details_reaches_the_pipeline_without_the_details_the_app_changes(
         "created_date",
         "created_by",
     ]
+    # What an entry is reaches the pipeline, and nothing typed of what it charges.
+    assert (transaction.port, [column.name for column in transaction.columns]) == (
+        "transaction_details_input",
+        [
+            "quote_reference",
+            "quote_option",
+            "transaction_type",
+            "effective_date",
+            "rates_basis",
+            "rating_date",
+            "cancelled_from_inception",
+            "cancellation_reason",
+        ],
+    )
 
 
 def test_quote_details_is_priced_whatever_the_sheets_hide_but_never_its_store_columns() -> None:
-    spec = with_quote_details(
+    spec = with_own_tables(
         form(
             {
                 "name": "policy",
@@ -1562,55 +1667,10 @@ def test_quote_details_is_priced_whatever_the_sheets_hide_but_never_its_store_co
     }
 
 
-def test_a_stored_quote_holds_its_request_and_the_details_the_store_keeps_alone() -> None:
-    spec = with_quote_details(
-        form({"name": "policy", "rows": "one", "inputs": [column("assured")]})
-    )
-    policy = {"policy": [{"assured": "Acme"}]}
-    identity = {"quote_reference": "Q-000007", "quote_option": "2"}
-    values = {
-        "quote_details": [
-            {
-                **identity,
-                "stage": "final",
-                "assignee": "ana@example.com",
-                "modified_date": "2026-10-12",
-                "validation_passed": True,
-            }
-        ],
-        **policy,
-    }
-
-    request = quote_request(spec, values)
-    assert not QUOTE_DETAILS_STORE_ONLY & request["quote_details"].keys()
-    # Each typed as a request types a detail: a day as its text, a tick true, a box not
-    # ticked false and a detail the quote has none of left out.
-    assert stored_quote(spec, values) == {
-        **request,
-        "quote_details": {
-            **request["quote_details"],
-            "stage": "final",
-            "assignee": "ana@example.com",
-            "archived": False,
-            "modified_date": "2026-10-12",
-            "validation_passed": True,
-        },
-    }
-    # Values holding none of them, as a sample's, are their request and no more.
-    sample = {"quote_details": [identity], **policy}
-    assert stored_quote(spec, sample) == quote_request(spec, sample)
-    # So are values with no quote_details row, and any values in a form with no such table.
-    assert stored_quote(spec, policy) == quote_request(spec, policy)
-    bare = form({"name": "policy", "rows": "one", "inputs": [column("assured")]})
-    assert (
-        stored_quote(bare, values) == quote_request(bare, values) == {"policy": {"assured": "Acme"}}
-    )
-
-
 def _identity_tables() -> list[dict[str, Any]]:
     return dumped(
         input_tables(
-            with_quote_details(
+            with_own_tables(
                 form(
                     {
                         "name": "policy",
@@ -1691,6 +1751,40 @@ def test_a_request_without_the_quotes_identity_or_giving_it_twice_is_refused(
         workbench_request_frames({"tables": _identity_tables()}, [request])
 
 
+@pytest.mark.parametrize(
+    "given",
+    [
+        {},
+        {"transaction_details": None},
+        {"transaction_details": {}},
+        {"transaction_details": {"transaction_type": None}},
+        {"transaction_details": {"transaction_type": "quote"}},
+    ],
+    ids=["no-table", "null-table", "left-out", "null", "quote"],
+)
+def test_a_quote_that_says_no_transaction_type_is_a_new_one(given: dict[str, Any]) -> None:
+    tables = pipeline_tables(with_own_tables(form()))
+    details = {"quote_reference": "Q-1", "quote_option": 1, "inception_date": "2026-01-01"}
+
+    frame = read_quote(tables, {"quote_details": details, **given})["transaction_details_input"]
+
+    assert frame.select("quote_reference", "transaction_type", "rating_date").rows() == [
+        ("Q-1", "quote", date(2026, 1, 1))
+    ]
+
+
+@pytest.mark.parametrize("given", ["", "MTA", "endorsement", 3])
+def test_a_transaction_type_that_is_none_of_the_three_is_refused_naming_them(given: Any) -> None:
+    tables = pipeline_tables(with_own_tables(form()))
+    quote = {
+        "quote_details": {"quote_reference": "Q-1", "quote_option": 1},
+        "transaction_details": {"transaction_type": given},
+    }
+
+    with pytest.raises(WorkbenchInputError, match="it is quote, mta or cancellation$"):
+        read_quote(tables, quote)
+
+
 def test_the_quote_of_nulls_is_a_request_priced_under_the_stand_in_identity() -> None:
     tables = _identity_tables()
 
@@ -1698,10 +1792,10 @@ def test_the_quote_of_nulls_is_a_request_priced_under_the_stand_in_identity() ->
 
     # Each table's own columns null but a many-row table's key, its identity the stand-in.
     assert frames["policy_input"].collect().to_dicts() == [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "state": None}
+        {"quote_reference": "12345", "quote_option": 1, "state": None}
     ]
     assert frames["equipment_input"].collect().to_dicts() == [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "row_number": 1, "item_id": None}
+        {"quote_reference": "12345", "quote_option": 1, "row_number": 1, "item_id": None}
     ]
     # Tables leading with the identity without quote_details to give it cannot be read.
     with pytest.raises(WorkbenchTablesError, match="the tables hold no quote_details"):
@@ -1863,6 +1957,57 @@ def test_workbench_tables_gathers_the_three_as_the_route_serves_them() -> None:
     assert gathered.tables == input_tables(spec)
     assert gathered.sample == {"policy_details": {"state": "NY"}}
     assert gathered.response_tables == output_tables(spec)
+
+
+def _perils(*allowed: str) -> FormSpec:
+    """A form with a box on its policy, and a row with one for each peril *allowed*."""
+    peril = column(
+        "peril",
+        options=list(allowed),
+        index="values",
+        options_source={"file": "perils.csv", "column": "peril"},
+    )
+    return with_own_tables(
+        form(
+            {"name": "policy", "inputs": [column("port"), column("towed", "bool")]},
+            {
+                "name": "perils",
+                "rows": "many",
+                "inputs": [peril, column("limit", "float"), column("excluded", "bool")],
+            },
+        )
+    )
+
+
+def test_the_canvas_reads_an_mta_made_in_preview_as_it_is_priced() -> None:
+    """What nobody typed in is as the version it changes holds it, sold before the boxes were on
+    the form and Flood was allowed; made a new quote, the same sample is what its sheets show."""
+    dated = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
+    sold = {
+        "quote_details": dated,
+        "policy": {"port": "Leith"},
+        "perils": [{"peril": "Fire"}, {"peril": "Storm"}],
+    }
+    spec = _perils("Fire", "Flood", "Storm").model_copy(
+        update={
+            "sample": {
+                "quote_details": [dated],
+                "transaction_details": [{"transaction_type": "mta"}],
+                "policy": [{"port": "Hull"}],
+                "perils": [{"peril": "Fire"}, {"peril": "Flood"}, {"peril": "Storm", "limit": "5"}],
+            },
+            "previous": PreviousVersion.model_validate({"inputs": sold, "charges": []}),
+        }
+    )
+
+    sample = workbench_tables(spec).sample
+
+    assert sample["policy"] == {"port": "Hull"}
+    assert sample["perils"] == [{"peril": "Fire"}, {"peril": "Storm", "limit": 5.0}]
+    # The version is Haute's to read, and no pipeline's.
+    assert sample.keys() == {"quote_details", "transaction_details", "policy", "perils"}
+    spec.sample["transaction_details"] = []
+    assert workbench_tables(spec).sample["policy"] == {"port": "Hull", "towed": False}
 
 
 _CODES = {"file": "codes.csv", "column": "code"}

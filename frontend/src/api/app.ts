@@ -15,6 +15,11 @@ import { exportedFile, type ExportedFile } from "./workbench"
 import { fileText, importedRows, IMPORT_TIMEOUT_MS } from "./workbenchImport"
 import type { KeyedTicket } from "./keyedWrites"
 import type {
+  WorkbenchAppPoliciesResponse,
+  WorkbenchAppPolicyArchive,
+  WorkbenchAppPolicyEntries,
+  WorkbenchAppPolicyResponse,
+  WorkbenchAppPolicyRow,
   WorkbenchAppEditing,
   WorkbenchAppEditingResponse,
   WorkbenchAppFormResponse,
@@ -22,17 +27,23 @@ import type {
   WorkbenchAppPeopleResponse,
   WorkbenchAppPriceRequest,
   WorkbenchAppPriceResponse,
+  WorkbenchAppQuoteEntry,
   WorkbenchAppQuoteActivityResponse,
-  WorkbenchAppQuoteAmend,
+  WorkbenchAppQuoteReopen,
   WorkbenchAppQuoteAssign,
+  WorkbenchAppQuoteBind,
   WorkbenchAppQuoteChange,
   WorkbenchAppQuoteChangeResponse,
   WorkbenchAppQuoteCreateRequest,
+  WorkbenchAppQuoteAmendRequest,
+  WorkbenchAppQuoteAmendResponse,
+  WorkbenchAppQuoteAmending,
   WorkbenchAppQuoteNote,
+  WorkbenchAppQuoteOutcome,
   WorkbenchAppQuoteResponse,
   WorkbenchAppQuoteSaveRequest,
   WorkbenchAppQuoteSource,
-  WorkbenchAppQuotesResponse,
+  WorkbenchAppQuoteUndo,
   WorkbenchAppReleaseResponse,
   WorkbenchImportResponse,
 } from "./types"
@@ -60,25 +71,41 @@ export async function fetchAppForm(): Promise<WorkbenchAppFormResponse> {
   )
 }
 
-/** The quote typed into the sheets drawn from form revision `revision` of release `release`, priced. */
-/** The rows the Import `componentId` gives its table, run on the quote typed, `values`, drawn for that revision of release `release`. */
+/**
+ * The rows the Import `componentId` gives its table, run on the quote typed, `values`, drawn for
+ * that revision of release `release`, with `entry` as `priceAppQuote` takes it.
+ */
 export async function importAppRows(
   revision: string,
   release: string,
   componentId: string,
   values: Record<string, SampleRow[]>,
+  entry: WorkbenchAppQuoteEntry | null,
   file: File | null,
 ): Promise<WorkbenchImportResponse> {
-  const body: WorkbenchAppImportRequest = { form_revision: revision, release, component: componentId, values, file: file === null ? null : await fileText(file) }
+  const body: WorkbenchAppImportRequest = {
+    form_revision: revision,
+    release,
+    component: componentId,
+    values,
+    entry,
+    file: file === null ? null : await fileText(file),
+  }
   return importedRows(await post<unknown>("/api/app/import", body, { timeout: IMPORT_TIMEOUT_MS }))
 }
 
+/**
+ * The quote typed into the sheets drawn from form revision `revision` of release `release`,
+ * priced; `entry` names the MTA or the cancellation it is, null for any other, which the
+ * server prices with the version of the policy it changes.
+ */
 export async function priceAppQuote(
   revision: string,
   release: string,
   values: Record<string, SampleRow[]>,
+  entry: WorkbenchAppQuoteEntry | null,
 ): Promise<WorkbenchAppPriceResponse> {
-  const body: WorkbenchAppPriceRequest = { form_revision: revision, release, values }
+  const body: WorkbenchAppPriceRequest = { form_revision: revision, release, values, entry }
   const data = await post<unknown>("/api/app/price", body, { timeout: PRICE_TIMEOUT_MS })
   return expectGeneratedContract(
     "WorkbenchAppPriceResponse",
@@ -88,9 +115,10 @@ export async function priceAppQuote(
 }
 
 /** A list of the Quotes page as the address holds it. */
-export interface QuotesQuery {
-  view: "mine" | "team" | "archived"
-  stage: "draft" | "final" | null
+export type PolicyFilter = WorkbenchAppPolicyRow["status"] | "archived"
+export interface PoliciesQuery {
+  /** What the list is filtered by: the references at any of them. */
+  statuses: readonly PolicyFilter[]
   search: string
   assignee: string | null
   sort: "saved" | "reference" | "insured"
@@ -111,29 +139,57 @@ interface QuoteChangeBodies {
   archive: WorkbenchAppQuoteChange
   restore: WorkbenchAppQuoteChange
   final: WorkbenchAppQuoteChange
-  amend: WorkbenchAppQuoteAmend
+  reopen: WorkbenchAppQuoteReopen
+  declined: WorkbenchAppQuoteOutcome
+  not_taken_up: WorkbenchAppQuoteOutcome
   note: WorkbenchAppQuoteNote
+  bind: WorkbenchAppQuoteBind
+  action: WorkbenchAppQuoteBind
+  undo: WorkbenchAppQuoteUndo
 }
 
 /** A change a quote takes besides a save, by its route's name. */
 export type QuoteChange = keyof QuoteChangeBodies
 
-/** What change `C` sends besides the version it is made on. */
-export type QuoteChangeFields<C extends QuoteChange> = Omit<QuoteChangeBodies[C], "version">
+/** A change made once under an operation key, sent through `sendHeld` (`changeAppQuoteOnce`). */
+export type KeyedQuoteChange = "bind" | "action" | "undo"
+
+/** Any other change, sent as it is asked for (`changeAppQuote`). */
+export type PlainQuoteChange = Exclude<QuoteChange, KeyedQuoteChange>
+
+/** What change `C` sends besides the version it is made on, and its operation key when it has one. */
+export type QuoteChangeFields<C extends QuoteChange> = Omit<QuoteChangeBodies[C], "version" | "operation">
 
 /** The quote `reference`/`option`'s route. */
 const quoteRoute = (reference: string, option: number): string => `/api/app/quotes/${encodeURIComponent(reference)}/${option}`
 
 /** A page of `query`'s list, after `cursor` when given. */
-export async function fetchAppQuotes(query: QuotesQuery, cursor: string | null = null): Promise<WorkbenchAppQuotesResponse> {
-  const params = new URLSearchParams({ view: query.view, sort: query.sort })
-  if (query.stage !== null) params.set("stage", query.stage)
+export async function fetchAppPolicies(query: PoliciesQuery, cursor: string | null = null): Promise<WorkbenchAppPoliciesResponse> {
+  const params = new URLSearchParams({ sort: query.sort })
+  for (const status of query.statuses) params.append("status", status)
   if (query.search.trim() !== "") params.set("search", query.search.trim())
   if (query.assignee !== null) params.set("assignee", query.assignee)
   if (cursor !== null) params.set("cursor", cursor)
-  const data = await request<unknown>(`/api/app/quotes?${params.toString()}`)
-  return expectGeneratedContract("WorkbenchAppQuotesResponse", (await workbenchValidators()).validateWorkbenchAppQuotesResponse, data)
+  const data = await request<unknown>(`/api/app/policies?${params.toString()}`)
+  return expectGeneratedContract("WorkbenchAppPoliciesResponse", (await workbenchValidators()).validateWorkbenchAppPoliciesResponse, data)
 }
+
+/** Everything under `reference`, for the policy's page. */
+export async function fetchAppPolicy(reference: string): Promise<WorkbenchAppPolicyResponse> {
+  const data = await request<unknown>(`/api/app/policies/${encodeURIComponent(reference)}`)
+  return expectGeneratedContract("WorkbenchAppPolicyResponse", (await workbenchValidators()).validateWorkbenchAppPolicyResponse, data)
+}
+
+async function policyEntries(reference: string, change: "archive" | "restore", body: WorkbenchAppPolicyArchive | WorkbenchAppPolicyEntries): Promise<WorkbenchAppPolicyEntries> {
+  const data = await post<unknown>(`/api/app/policies/${encodeURIComponent(reference)}/${change}`, body)
+  return expectGeneratedContract("WorkbenchAppPolicyEntries", (await workbenchValidators()).validateWorkbenchAppPolicyEntries, data)
+}
+
+/** Archive every entry under `reference` as it was listed, at `version`, all or none, answered with those it archived, as they then are. */
+export const archiveAppPolicy = (reference: string, version: number): Promise<WorkbenchAppPolicyEntries> => policyEntries(reference, "archive", { version })
+
+/** Restore the entries of `reference` that `archived`, `archiveAppPolicy`'s answer, names, all or none. */
+export const restoreAppPolicy = (reference: string, archived: WorkbenchAppPolicyEntries): Promise<WorkbenchAppPolicyEntries> => policyEntries(reference, "restore", archived)
 
 async function quoteResponse(data: unknown): Promise<WorkbenchAppQuoteResponse> {
   return expectGeneratedContract("WorkbenchAppQuoteResponse", (await workbenchValidators()).validateWorkbenchAppQuoteResponse, data)
@@ -141,7 +197,8 @@ async function quoteResponse(data: unknown): Promise<WorkbenchAppQuoteResponse> 
 
 /**
  * A new quote, made unpriced, under `reference`, the reference the underwriter keyed, made
- * from `source` when given; an alternative names none, taking its source's.
+ * from `source` when given; one under its source's reference, an alternative, an MTA, a
+ * cancellation or a renewal that continues it, names none.
  */
 export async function createAppQuote(creation: QuoteCreation, source: QuoteSource | null, reference: string | null, ticket: KeyedTicket): Promise<WorkbenchAppQuoteResponse> {
   const body: WorkbenchAppQuoteCreateRequest = { ...creation, source, reference }
@@ -149,7 +206,7 @@ export async function createAppQuote(creation: QuoteCreation, source: QuoteSourc
 }
 
 /**
- * The workbook the Export `componentId` writes of the final quote `reference`/`option` at
+ * The workbook the Export `componentId` writes of the quote `reference`/`option` at
  * `version`, from its values and prices as the store keeps them, recorded in its activity
  * (POST /api/app/quotes/{reference}/{option}/export): a refusal throws with its reason.
  */
@@ -168,11 +225,15 @@ export async function saveAppQuote(reference: string, option: number, save: Quot
   return quoteResponse(await sendKeyed<unknown>(`${quoteRoute(reference, option)}/save`, body, ticket, { timeout: PRICE_TIMEOUT_MS }))
 }
 
+async function changeResponse(data: unknown): Promise<WorkbenchAppQuoteChangeResponse> {
+  return expectGeneratedContract("WorkbenchAppQuoteChangeResponse", (await workbenchValidators()).validateWorkbenchAppQuoteChangeResponse, data)
+}
+
 /**
  * A change to the quote at `version`, with what it changes, answered with the quote as it
  * left it. A note moves no version: it is written over whichever the quote is at.
  */
-export async function changeAppQuote<C extends QuoteChange>(
+export async function changeAppQuote<C extends PlainQuoteChange>(
   reference: string,
   option: number,
   change: C,
@@ -181,8 +242,35 @@ export async function changeAppQuote<C extends QuoteChange>(
 ): Promise<WorkbenchAppQuoteChangeResponse> {
   // A note names no version; every other change's fields are its body's but the version.
   const body = (change === "note" ? fields : { ...fields, version }) as QuoteChangeBodies[C]
-  const data = await post<unknown>(`${quoteRoute(reference, option)}/${change}`, body)
-  return expectGeneratedContract("WorkbenchAppQuoteChangeResponse", (await workbenchValidators()).validateWorkbenchAppQuoteChangeResponse, data)
+  return changeResponse(await post<unknown>(`${quoteRoute(reference, option)}/${change}`, body))
+}
+
+/**
+ * A change to the quote at `version` made once, however often it is sent under `operation`,
+ * answered with the quote as it left it.
+ */
+export async function changeAppQuoteOnce<C extends KeyedQuoteChange>(
+  reference: string,
+  option: number,
+  change: C,
+  version: number,
+  fields: QuoteChangeFields<C>,
+  operation: string,
+  ticket: KeyedTicket,
+): Promise<WorkbenchAppQuoteChangeResponse> {
+  return changeResponse(await sendKeyed<unknown>(`${quoteRoute(reference, option)}/${change}`, { ...fields, version, operation }, ticket))
+}
+
+/** The quote opened to amend, each row of a many-row table naming the stored row it is, with the changes at quote it would leave out of date. */
+export async function openToAmend(reference: string, option: number): Promise<WorkbenchAppQuoteAmending> {
+  const data = await request<unknown>(`${quoteRoute(reference, option)}/amend`)
+  return expectGeneratedContract("WorkbenchAppQuoteAmending", (await workbenchValidators()).validateWorkbenchAppQuoteAmending, data)
+}
+
+/** The quote amended as `body` says, or what it is asked about first, with nothing written: priced twice, so the browser waits as for two pricings. */
+export async function amendAppQuote(reference: string, option: number, body: WorkbenchAppQuoteAmendRequest, ticket: KeyedTicket): Promise<WorkbenchAppQuoteAmendResponse> {
+  const data = await sendKeyed<unknown>(`${quoteRoute(reference, option)}/amend`, body, ticket, { timeout: 2 * PRICE_TIMEOUT_MS })
+  return expectGeneratedContract("WorkbenchAppQuoteAmendResponse", (await workbenchValidators()).validateWorkbenchAppQuoteAmendResponse, data)
 }
 
 /** What was done to the quote, and the quotes it came from and that were made from it. */

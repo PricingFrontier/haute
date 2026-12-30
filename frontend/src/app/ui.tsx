@@ -1,40 +1,129 @@
 /**
  * The underwriter app's small pieces (specs/workbench), at Haute's density: a quote's stage
- * as a chip, a one-line notice with its actions, the notice of a page drawn for an earlier
+ * and a policy's status as a chip, what change it is, when a thing was done and by whom, a one-line notice with its actions, the notice of a page drawn for an earlier
  * release, a titled part that folds, and a menu behind an icon button.
  */
-import { AlertTriangle, ChevronDown, ChevronRight, Info, X, type LucideIcon } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { AlertTriangle, Archive, ArchiveRestore, ChevronDown, ChevronRight, Info, X, type LucideIcon } from "lucide-react"
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import type { WorkbenchAppQuote } from "../api/types"
+import type { WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
 import { useMenuKeyboard } from "../hooks/useMenuKeyboard"
-import { STAGE_LABEL } from "./quoteValues"
+import { dayText } from "../utils/isoDate"
+import { relativeTime } from "../utils/relativeTime"
+import { CHANGE_LABEL, quoteKind } from "./quoteActions"
+import { fullTime, STAGE_LABEL, STATUS_LABEL } from "./quoteValues"
+import useAppStore from "./useAppStore"
 
 export const BUTTON = "toolbar-btn inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium disabled:opacity-50"
+/** A row of the quotes' list or of a policy's entries, the two of one height. */
+export const ROW = "h-11 transition-colors hover:bg-[var(--bg-hover)]"
 /** A text button in a list's row, and the filled one beside it, of one size. */
-export const ROW_BUTTON = "toolbar-btn inline-flex items-center rounded-md px-2 py-px text-[11px] font-medium"
-export const ROW_FILL_BUTTON = "toolbar-fill toolbar-fill-save toolbar-fill-compact inline-flex items-center"
+export const ROW_BUTTON = "toolbar-btn inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium"
+export const ROW_ICON_BUTTON = "toolbar-btn inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-md disabled:opacity-40"
+export const ROW_FILL_BUTTON = "toolbar-fill toolbar-fill-save toolbar-fill-row inline-flex items-center"
 export const ICON_BUTTON = "toolbar-btn inline-flex items-center rounded-md p-1 disabled:opacity-50"
 export const FILL_BUTTON = "toolbar-fill toolbar-fill-save inline-flex items-center gap-1 px-2.5"
 /** The toolbar's fill shares its row equally; a fill button outside the toolbar is as wide as its label. */
 export const FILL_STYLE = { flex: "none" } as const
 
-const STAGE_STYLE: Record<WorkbenchAppQuote["stage"] | "archived", { color: string; background: string; border: string }> = {
+const STAGE_STYLE: Record<WorkbenchAppQuote["stage"] | "cancelled" | "archived", { color: string; background: string; border: string }> = {
   draft: { color: "var(--text-secondary)", background: "transparent", border: "var(--border-bright)" },
   final: { color: "var(--quote-final-text)", background: "var(--quote-final-bg)", border: "var(--quote-final-border)" },
+  bound: { color: "var(--quote-bound-text)", background: "var(--quote-bound-bg)", border: "var(--quote-bound-border)" },
+  quote: { color: "var(--text-secondary)", background: "transparent", border: "var(--border-bright)" },
+  actioned: { color: "var(--quote-bound-text)", background: "var(--quote-bound-bg)", border: "var(--quote-bound-border)" },
+  declined: { color: "var(--text-secondary)", background: "var(--bg-hover)", border: "var(--border)" },
+  not_taken_up: { color: "var(--text-secondary)", background: "var(--bg-hover)", border: "var(--border)" },
+  cancelled: { color: "var(--danger-text)", background: "transparent", border: "var(--danger-border-strong)" },
   archived: { color: "var(--warning)", background: "var(--warning-soft)", border: "var(--warning-border-strong)" },
 }
 
-/** A quote's stage, or Archived, as a small chip. */
-export function StageChip({ stage }: { stage: WorkbenchAppQuote["stage"] | "archived" }) {
-  const style = STAGE_STYLE[stage]
+function Chip({ look, testId, children }: { look: keyof typeof STAGE_STYLE; testId: string; children: ReactNode }) {
+  const style = STAGE_STYLE[look]
   return (
     <span
-      data-testid={`stage-${stage}`}
-      className="inline-flex h-[18px] shrink-0 items-center rounded px-1.5 text-[10px] font-semibold tracking-wide uppercase"
+      data-testid={testId}
+      className="inline-flex h-5 shrink-0 items-center rounded px-1.5 text-[11px] font-semibold tracking-wide whitespace-nowrap uppercase"
       style={{ color: style.color, background: style.background, border: `1px solid ${style.border}` }}
     >
-      {stage === "archived" ? "Archived" : STAGE_LABEL[stage]}
+      {children}
+    </span>
+  )
+}
+
+/**
+ * Archive at the end of a list's row, or Restore, of what the row is `of`. It takes the row off
+ * the list, so the second click of a double click is left out: it lands on the row that moved up
+ * into its place.
+ */
+export function ArchiveRowButton({ of, restores = false, title, disabled, onPress }: { of: string; restores?: boolean; title: string; disabled: boolean; onPress: () => void }) {
+  const Icon = restores ? ArchiveRestore : Archive
+  return (
+    <button
+      type="button"
+      className={ROW_ICON_BUTTON}
+      onClick={(event) => {
+        if (event.detail <= 1) onPress()
+      }}
+      disabled={disabled}
+      title={title}
+      aria-label={`${restores ? "Restore" : "Archive"} ${of}`}
+    >
+      <Icon size={14} aria-hidden="true" />
+    </button>
+  )
+}
+
+/** A quote's stage, or Archived, as a small chip. */
+export const StageChip = ({ stage }: { stage: WorkbenchAppQuote["stage"] | "archived" }) => (
+  <Chip look={stage} testId={`stage-${stage}`}>
+    {stage === "archived" ? "Archived" : STAGE_LABEL[stage]}
+  </Chip>
+)
+
+/** That a term was cancelled from inception, as its policy's status and the term itself say it. */
+export const FROM_INCEPTION = "Cancelled from inception"
+
+/** Where a policy stands: Archived where all of it is, else its status, that it was cancelled from inception, and the day its next term, bound, begins. */
+export function PolicyStatusChip({ policy }: { policy: Pick<WorkbenchAppPolicyRow, "status" | "cancelled_from_inception" | "renews_on" | "archived"> }) {
+  const { status, renews_on: renews } = policy
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {policy.archived ? (
+        <StageChip stage="archived" />
+      ) : (
+        <Chip look={status} testId={`status-${status}`}>
+          {policy.cancelled_from_inception ? FROM_INCEPTION : STATUS_LABEL[status]}
+        </Chip>
+      )}
+      {renews !== null && (
+        <span className="text-[11px] whitespace-nowrap" style={{ color: "var(--text-secondary)" }}>
+          Renewed from {dayText(renews)}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** A row's cell of when something was done `at`, its date and time, and who it was done `by`. */
+export function WhenCell({ at, by }: { at: string; by: string }) {
+  const principal = useAppStore((s) => s.release?.principal ?? "")
+  return (
+    <td className="px-2" style={{ color: "var(--text-secondary)" }} title={`${relativeTime(new Date(at))} by ${by}`}>
+      <div className="text-balance">{fullTime(at)}</div>
+      {/* As wide as the date leaves it, a long name widening no column. */}
+      <div className="w-0 min-w-full truncate text-[11px]">{by === principal ? "You" : by}</div>
+    </td>
+  )
+}
+
+/** That `quote` is an MTA or a cancellation, as a small label beside its stage; nothing for any other. */
+export function ChangeLabel({ quote }: { quote: WorkbenchAppQuote }) {
+  const kind = quoteKind(quote)
+  if (kind === "quote") return null
+  return (
+    <span data-testid={`change-${kind}`} className="shrink-0 text-[10px] font-semibold tracking-wide uppercase" style={{ color: "var(--text-secondary)" }}>
+      {CHANGE_LABEL[kind]}
     </span>
   )
 }
@@ -125,16 +214,27 @@ export interface MenuItem {
 /** How far a menu keeps from its button and from the window's edges. */
 const MENU_GAP = 4
 
+/** How tall `hidden`, an element not shown, is when it is. */
+function shownHeight(hidden: HTMLElement): number {
+  hidden.style.display = "block"
+  const { height } = hidden.getBoundingClientRect()
+  hidden.style.display = ""
+  return height
+}
+
 /**
  * A button showing `icon` alone, or the word `text` where one is given, named `label`,
  * opening a menu of `items`: drawn on the
- * document's body below the button, flush with its right edge, or above it where the window
- * has no room below, so a list's scrolling never clips it. A press or the focus elsewhere, a
+ * document's body below the button, flush with its right edge, above it where the window
+ * has no room below, or to its left where it has none above either, so a list's scrolling
+ * never clips it and it never covers its button. A press or the focus elsewhere, a
  * scroll or the window's resize closes it, so one menu is open at a time, and Escape, which
- * gives the focus back to the button.
+ * gives the focus back to the button. An item that is off says why in its title, and beneath it
+ * while the keyboard is on it.
  */
 export function Menu({ label, icon: Icon, text, items, testId }: { label: string; icon: LucideIcon; text?: string; items: MenuItem[]; testId?: string }) {
   const [open, setOpen] = useState(false)
+  const id = useId()
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpen(false), [])
@@ -143,16 +243,26 @@ export function Menu({ label, icon: Icon, text, items, testId }: { label: string
     button.current?.focus()
   }, [])
 
-  // Placed before it is painted, and before the keyboard's effect gives its first item the focus.
+  // Placed before it is painted, and before the keyboard's effect gives its first item the focus,
+  // where there is room for it with the tallest of its reasons shown, one of which shows at a time.
   useLayoutEffect(() => {
     if (!open || button.current === null || panel.current === null) return
     const at = button.current.getBoundingClientRect()
     const box = panel.current.getBoundingClientRect()
-    const below = at.bottom + MENU_GAP
-    const top = below + box.height <= window.innerHeight - MENU_GAP ? below : Math.max(MENU_GAP, at.top - MENU_GAP - box.height)
-    const left = Math.max(MENU_GAP, Math.min(at.right - box.width, window.innerWidth - MENU_GAP - box.width))
-    panel.current.style.top = `${top}px`
-    panel.current.style.left = `${left}px`
+    const height = box.height + Math.max(0, ...Array.from(panel.current.querySelectorAll<HTMLElement>("[data-why]"), shownHeight))
+    const [below, above, lowest] = [at.bottom + MENU_GAP, at.top - MENU_GAP - height, window.innerHeight - MENU_GAP - height]
+    const beside = below > lowest && above < MENU_GAP
+    const right = beside ? at.left - MENU_GAP : at.right
+    const left = Math.max(MENU_GAP, Math.min(right - box.width, window.innerWidth - MENU_GAP - box.width))
+    const { style } = panel.current
+    style.left = `${left}px`
+    if (below <= lowest) style.top = `${below}px`
+    else if (beside) style.top = `${Math.max(MENU_GAP, Math.min(at.top, lowest))}px`
+    else {
+      // Held by its foot, so a reason shown takes it up from the button and not over it.
+      style.top = "auto"
+      style.bottom = `${window.innerHeight - at.top + MENU_GAP}px`
+    }
   }, [open])
 
   useMenuKeyboard(panel, escape, open)
@@ -197,27 +307,40 @@ export function Menu({ label, icon: Icon, text, items, testId }: { label: string
             ref={panel}
             role="menu"
             aria-label={label}
-            className="fixed z-50 flex min-w-[190px] flex-col rounded-md py-1 shadow-xl"
+            className="fixed z-50 flex max-h-[calc(100vh-8px)] min-w-[190px] flex-col overflow-y-auto rounded-md py-1 shadow-xl"
             style={{ top: 0, left: 0, background: "var(--bg-elevated)", border: "1px solid var(--border-bright)" }}
           >
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                disabled={item.disabled}
-                title={item.title}
-                onClick={() => {
-                  setOpen(false)
-                  item.run()
-                }}
-                className="flex h-7 items-center gap-2 px-2.5 text-left text-xs hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none disabled:opacity-40"
-                style={{ color: "var(--text-primary)" }}
-              >
-                <item.icon size={13} aria-hidden="true" style={{ color: "var(--text-secondary)" }} />
-                {item.label}
-              </button>
-            ))}
+            {items.map((item, place) => {
+              const why = item.disabled === true ? item.title : undefined
+              return (
+                <div key={item.label} role="none" className="shrink-0">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    // Off, it still takes the focus, for a keyboard to reach why.
+                    aria-disabled={item.disabled === true || undefined}
+                    aria-describedby={why === undefined ? undefined : `${id}-${place}`}
+                    title={item.title}
+                    onClick={() => {
+                      if (item.disabled === true) return
+                      // The button has the focus again, for a window the item opens to give back.
+                      escape()
+                      item.run()
+                    }}
+                    className="peer flex h-7 w-full items-center gap-2 px-2.5 text-left text-xs hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none aria-disabled:opacity-40"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <item.icon size={13} aria-hidden="true" style={{ color: "var(--text-secondary)" }} />
+                    {item.label}
+                  </button>
+                  {why !== undefined && (
+                    <span id={`${id}-${place}`} data-why="" className="hidden w-0 min-w-full px-2.5 pb-1.5 text-[11px] peer-focus-visible:block" style={{ color: "var(--text-secondary)" }}>
+                      {why}
+                    </span>
+                  )}
+                </div>
+              )
+            })}
           </div>,
           document.body,
         )}

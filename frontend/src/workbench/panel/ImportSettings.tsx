@@ -3,7 +3,7 @@ import { X } from "lucide-react"
 import type { FormSpec, HttpImport, ImportWidget, SchemaColumn, SchemaTable, SqlImport } from "../../api/types"
 import { CommittedTextArea, CommittedTextField, FIELD_CLASS, INPUT_STYLE, LabelledRow, NumberField, SelectRow } from "../../components/form"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
-import { hasInputs, tableColumns } from "../../utils/quoteIdentity"
+import { tableColumns } from "../../utils/quoteIdentity"
 import { columnKey } from "../../utils/sheetVisibility"
 import {
   bindParameter,
@@ -21,6 +21,7 @@ import {
   setImportPath,
   setImportQuery,
   setImportTable,
+  takesImport,
   updateImportSource,
   IMPORT_FORMATS,
 } from "../../utils/workbenchForm"
@@ -53,7 +54,7 @@ const REMOVE_CLASS = "icon-danger-btn focus-ring shrink-0 rounded p-0.5"
 export function ImportSettings({ form, widget }: { form: FormSpec; widget: ImportWidget }) {
   const change = useWorkbenchFormStore((s) => s.change)
   const { source } = widget
-  const inputs = form.schema.tables.filter(hasInputs)
+  const inputs = form.schema.tables.filter(takesImport)
   const table = form.schema.tables.find((candidate) => candidate.name === widget.table)
   const offered = inputs.some((candidate) => candidate.name === widget.table)
   return (
@@ -119,7 +120,7 @@ export function ImportSettings({ form, widget }: { form: FormSpec; widget: Impor
           ))}
         </select>
       </Section>
-      {table !== undefined && hasInputs(table) && table.rows === "many" && (
+      {table !== undefined && takesImport(table) && table.rows === "many" && (
         <Section title="Rows">
           <select
             aria-label="Rows"
@@ -136,7 +137,7 @@ export function ImportSettings({ form, widget }: { form: FormSpec; widget: Impor
           </select>
         </Section>
       )}
-      {table !== undefined && hasInputs(table) && <ColumnNames widget={widget} table={table} />}
+      {table !== undefined && takesImport(table) && <ColumnNames widget={widget} table={table} />}
       {(source.format === "sql" || source.format === "http") && <LookupSetting form={form} widget={widget} source={source} />}
     </ButtonPanes>
   )

@@ -8,6 +8,7 @@ import useWorkbenchPricingStore from "../stores/useWorkbenchPricingStore"
 import AppHeader from "./AppHeader"
 import NewQuoteWindow from "./NewQuoteWindow"
 import { openRelease } from "./openRelease"
+import PolicyPage from "./PolicyPage"
 import QuotesPage from "./QuotesPage"
 import QuoteView from "./QuoteView"
 import { ask, newest } from "../utils/answers"
@@ -104,7 +105,7 @@ function Routed() {
 }
 
 /**
- * `/quotes/new`, plain or naming a quote to duplicate, renew or make an alternative of: the
+ * `/quotes/new`, plain or naming a quote to make another from: the
  * New quote window opened over the Quotes page, at its default list.
  */
 function AskedNewQuote({ reference, option, relation }: { reference: string | null; option: number; relation: WindowOrigin["relation"] }) {
@@ -135,6 +136,7 @@ function RoutedPage({ route }: { route: AppRoute }) {
       </>
     )
   }
+  if (route.page === "policy") return <PolicyPage reference={route.reference} />
   if (route.page === "missing") {
     return (
       <>

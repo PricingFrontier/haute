@@ -8,13 +8,14 @@
  */
 import { create } from "zustand"
 import { apiErrorMessage } from "../api/errors"
-import type { FormSpec, WorkbenchTablesResponse } from "../api/types"
-import { fetchWorkbenchFormTables } from "../api/workbench"
+import type { FormSpec } from "../api/types"
+import type { PricedQuote } from "../api/workbench"
 import { answer, watch } from "../utils/answers"
 import { canonicalJson } from "../utils/canonicalJson"
 import { appSetColumns, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
+import type { ShownPrice } from "../utils/quoteChecks"
+import { transactionType } from "../utils/quoteIdentity"
 import { pricingBasis, type SampleRow } from "../utils/workbenchForm"
-import { holdsOutput, outputMisfit, ownColumns, type PricedSample } from "../utils/workbenchTables"
 import useDataEpochStore from "./useDataEpochStore"
 import useDocumentStatusStore from "./useDocumentStatusStore"
 import useGraphStore from "./useGraphStore"
@@ -76,66 +77,19 @@ export function usePricingContext(): string {
   return contextKey(pricingContext())
 }
 
-/**
- * Prices a form's sample, given the form and the tables, sample and response tables Haute
- * takes from it.
- */
-export type Pricer = (form: FormSpec, workbench: WorkbenchTablesResponse) => Promise<PricedSample>
-
-/** What pricing a form's values gave, with those values as the server typed them. */
-export interface PricedValues extends PricedSample {
-  /**
-   * The values priced, as the server typed them: each many-row input table's filled rows
-   * in order, which lines a Table's output rows up with its input rows by key.
-   */
-  sample: Readonly<Record<string, unknown>>
-}
+/** Prices a form's sample on the pipeline open in the editor (`priceWorkbenchSample`). */
+export type Pricer = (form: FormSpec) => Promise<PricedQuote>
 
 /**
  * Prices a quote typed into a form's sheets in place of the pipeline open in the editor:
  * the underwriter app's, through its own route, which the Preview store's quote is priced
  * through.
  */
-export type QuotePricer = (form: FormSpec, quote: Record<string, SampleRow[]>) => Promise<PricedValues>
+export type QuotePricer = (form: FormSpec, quote: Record<string, SampleRow[]>) => Promise<ShownPrice>
 
 /** A priced sample, with the basis (the schema and the sample) it was priced for. */
-export interface SamplePrice extends PricedValues {
+export interface SamplePrice extends ShownPrice {
   basis: string
-}
-
-/**
- * An answer's rows of each keyed response table held to the typed sample's rows of its
- * table, as the server's `workbench_response` holds a quote's: a misfit (a row with no key,
- * a key given twice, a key on no row priced) refused with its message (`outputMisfit`), then
- * each input table's row holding no output value (`holdsOutput`) left out, the identity
- * and the key aside. Output-only tables keep every valid row, as the backend does.
- */
-function fitAnswer(workbench: WorkbenchTablesResponse, tables: PricedSample["tables"]): PricedSample["tables"] {
-  const fitted = { ...tables }
-  for (const table of workbench.response_tables) {
-    const key = table.key
-    const answer = tables[table.name]
-    if (key === null || answer === undefined) continue
-    const typed = workbench.sample[table.name]
-    const request = Array.isArray(typed) ? typed.map((row) => (row as Record<string, unknown>)[key]) : []
-    const misfit = outputMisfit(table, answer.map((row) => row[key]), request)
-    if (misfit !== null) throw new Error(misfit)
-    if (table.index_kind !== null) continue
-    const outputs = ownColumns(table).filter((column) => column.name !== key)
-    fitted[table.name] = answer.filter((row) => outputs.some((column) => holdsOutput(row[column.name])))
-  }
-  return fitted
-}
-
-/**
- * Price a form's values on the pipeline: the tables, sample and response tables the
- * server takes from the form (`POST /api/workbench/tables`), then the pricer on the form
- * and them, the answer held to the rows priced (`fitAnswer`).
- */
-async function priceForm(form: FormSpec, pricer: Pricer): Promise<PricedValues> {
-  const workbench = await fetchWorkbenchFormTables(form)
-  const { tables } = await pricer(form, workbench)
-  return { tables: fitAnswer(workbench, tables), sample: workbench.sample }
 }
 
 interface WorkbenchPricingState {
@@ -173,7 +127,7 @@ const useWorkbenchPricingStore = create<WorkbenchPricingState>()((set, get, api)
     const { pricer } = get()
     const { form, status } = useWorkbenchFormStore.getState()
     if (pricer === null || form === null || status !== "ready") return
-    if (!quoteEligible(form, form.sample, appSetColumns(form))) {
+    if (!quoteEligible(form, form.sample, appSetColumns(form, transactionType(form.sample)))) {
       set({ price: null, error: null })
       return
     }
@@ -187,7 +141,7 @@ const useWorkbenchPricingStore = create<WorkbenchPricingState>()((set, get, api)
     // stale, and the move asks for another.
     const basis = previewBasis(form)
     // The view left meanwhile: a late answer is nobody's.
-    await answer([watch(api, (state) => state.pricer)], () => priceForm(form, pricer), {
+    await answer([watch(api, (state) => state.pricer)], () => pricer(form), {
       ok: (priced) => set({ price: { basis, ...priced }, error: null }),
       failed: (error) => set({ price: null, error: apiErrorMessage(error) }),
     }, { pending: (pricing) => set({ pricing }) })

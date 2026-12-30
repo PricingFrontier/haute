@@ -164,10 +164,11 @@ test.describe("workbench", () => {
     await expect(page.getByRole("toolbar", { name: "Workbench toolbar" })).toBeVisible()
     await page.getByRole("button", { name: "Schema" }).click()
     await expect(page.getByTestId("schema-pane")).toBeVisible()
-    // Haute's quote_details table first, as every form holds it, then the project's.
+    // Haute's quote_details and transaction_details first, as every form holds them, then the project's.
     await expect(page.getByLabel("Table name").nth(0)).toHaveValue("quote_details")
-    await expect(page.getByLabel("Table name").nth(1)).toHaveValue("policy")
-    await expect(page.getByLabel("Table name").nth(2)).toHaveValue("pricing")
+    await expect(page.getByLabel("Table name").nth(1)).toHaveValue("transaction_details")
+    await expect(page.getByLabel("Table name").nth(2)).toHaveValue("policy")
+    await expect(page.getByLabel("Table name").nth(3)).toHaveValue("pricing")
     await page.getByRole("button", { name: "Schema" }).click()
     await expect(page.getByTestId("schema-pane")).toHaveCount(0)
 
@@ -220,7 +221,7 @@ test.describe("workbench", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(page.getByTestId("toast-notification").filter({ hasText: "Saved → rating/workbench" })).toBeVisible()
     await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible()
-    expect(readFormFile("form.json").schema).toEqual(["quote_details", "policy", "pricing"])
+    expect(readFormFile("form.json").schema).toEqual(["quote_details", "transaction_details", "policy", "pricing"])
     // The quote's reference and option lead the table without being written in its file.
     expect(readFormFile("schema/policy.json").inputs.map((column: { name: string }) => column.name)).toEqual(["limit", "region", "excess"])
     // The column is in the form folder alone: neither workbench node's config file holds a copy.
@@ -234,6 +235,54 @@ test.describe("workbench", () => {
       fields: ["policy.limit", "policy.region", "pricing.premium"],
     })
     expect(readFormFile("sample/policy.json")).toEqual([{ limit: "1000", region: "north" }])
+  })
+
+  test("makes the sample an MTA, its charge typed over, and cancels it from inception after a reload, refunding both once", async ({ page }) => {
+    writeFormFiles({
+      "sample/quote_details.json": [{ inception_date: "2026-01-01", expiry_date: "2026-12-31" }],
+      "sample/policy.json": [{ limit: "1000", region: "north" }],
+    })
+    await page.goto("/")
+    await expect(page.getByRole("toolbar", { name: /pipeline toolbar/i })).toBeVisible()
+    await buildWorkbenchPipeline(page)
+    const preview = async () => {
+      await page.goto("/")
+      await page.getByTestId("view-switcher-workbench").click()
+      await page.getByRole("button", { name: "Preview", exact: true }).click()
+    }
+    await preview()
+    const panel = page.getByTestId("charge-panel")
+    const total = panel.getByTestId("charge-total")
+
+    // Offered once the sample is priced as the new quote it is.
+    await expect(page.getByRole("button", { name: "MTA", exact: true })).toBeEnabled({ timeout: 60_000 })
+    await expect(panel).toHaveCount(0)
+    await page.getByRole("button", { name: "MTA", exact: true }).click()
+    const asked = page.getByRole("dialog", { name: "MTA" })
+    await expect(asked.getByRole("radio", { name: "Effective date" })).toBeChecked()
+    await asked.locator("input[type=date]").fill("2026-08-08")
+    await asked.getByRole("button", { name: "Apply" }).click()
+    await expect(total).toHaveText("0.00", { timeout: 60_000 })
+    // Typed over on the panel, in a column no sheet holds.
+    await panel.getByLabel("Premium override").fill("40")
+    await panel.getByLabel("Premium override").press("Enter")
+    await expect(total).toHaveText("40.00", { timeout: 60_000 })
+    await page.getByRole("button", { name: "Save", exact: true }).click()
+    await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible()
+    expect(readFormFile("sample/transaction_details.json")).toEqual([
+      { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Effective date", premium_override: "40" },
+    ])
+
+    await preview()
+    await expect(total).toHaveText("40.00", { timeout: 60_000 })
+    await page.getByRole("button", { name: "Cancel policy" }).click()
+    const cancelling = page.getByRole("dialog", { name: "Cancel policy" })
+    await cancelling.getByRole("checkbox", { name: "Cancelled from inception" }).check()
+    await cancelling.getByRole("button", { name: "Apply" }).click()
+    // The new quote's 100 and the MTA's 40, each once.
+    await expect(panel.getByRole("rowheader", { name: "Total refunded" })).toBeVisible()
+    await expect(total).toHaveText("140.00", { timeout: 60_000 })
+    await expect(panel.getByRole("checkbox", { name: "Refund fees" })).toBeChecked()
   })
 
   test("writes an Export's cells under its sheets, in an order dragged or moved with Alt+arrows, each opened for its settings, its label placed beside it, its field searched for, a tick's written as X, one removed once confirmed, one dragged to a sheet added, and saves them", async ({ page }) => {
@@ -315,9 +364,9 @@ test.describe("workbench", () => {
     await text.fill("Where it is")
     await page.keyboard.press("Enter")
 
-    // The sheet's Add a cell searched the same way, the new cell under its last.
+    // The sheet's Add a cell searched the same way, by the field's table here, the new cell under its last.
     await page.getByRole("button", { name: "Add a cell to Slip" }).click()
-    await page.getByRole("combobox", { name: "Search Add a cell to Slip" }).fill("prem")
+    await page.getByRole("combobox", { name: "Search Add a cell to Slip" }).fill("pricing")
     await page.keyboard.press("Enter")
     await expect.poll(names).toEqual(["Cell 1 Limit", "Cell 2 Region", "Cell 3 Region", "Cell 4 Premium"])
     await expect(page.getByTestId("export-cell-4-summary")).toHaveText("B3 · label A3")

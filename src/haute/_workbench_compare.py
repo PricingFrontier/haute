@@ -2,7 +2,8 @@
 analyst's test quotes share (specs/workbench).
 
 An answer is each output table's rows by name, as the underwriter app's price route gives
-it. Two answers are compared on fields: the output tables compared, each with its columns
+it, and what the quote charges is compared beside them (:func:`compare_charges`). Two answers
+are compared on fields: the output tables compared, each with its columns
 and the columns its rows are matched by. ``haute app impact`` compares on the fields two
 releases' forms share (:func:`shared_fields`); a test quote on the fields of the form as
 saved (:func:`form_fields`).
@@ -15,7 +16,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from haute._workbench_form import identity_names, raw_reference
+from haute._workbench_form import identity_names, raw_index, raw_reference, raw_tables
+from haute._workbench_transaction import FEE, TRANSACTION_NAME
 
 #: A number has moved when it differs from the value before by more than this part of it: a
 #: millionth of a percent, as the endpoint's impact counts a change.
@@ -102,16 +104,18 @@ def _output_tables(form: Mapping[str, Any]) -> dict[str, _FormTable]:
     table of outputs alone's its outputs, its index among them. The quote's identity,
     which every answer's rows hold under the form's own name for the reference, is no
     field: two releases that name the reference differently still compare."""
-    schema = form.get("schema")
-    tables = schema.get("tables") if isinstance(schema, Mapping) else None
-    identity = identity_names(raw_reference(tables if isinstance(tables, list) else []))
+    tables = raw_tables(form)
+    identity = identity_names(raw_reference(tables))
     found: dict[str, _FormTable] = {}
-    for table in tables if isinstance(tables, list) else []:
+    for table in tables:
         if not isinstance(table, Mapping):
             continue
         inputs = [each for each in table.get("inputs") or [] if isinstance(each, Mapping)]
         outputs = [each for each in table.get("outputs") or [] if isinstance(each, Mapping)]
         own_outputs = [each for each in outputs if each.get("name") not in identity]
+        if table.get("name") == TRANSACTION_NAME:
+            # The answer holds the fee too, an input the pipeline fills on a new quote.
+            own_outputs += [each for each in inputs if each.get("name") == FEE]
         if not own_outputs:
             continue
         many = table.get("rows", "one") == "many"
@@ -119,20 +123,16 @@ def _output_tables(form: Mapping[str, Any]) -> dict[str, _FormTable]:
             each for each in inputs if each.get("name") not in identity and not each.get("index")
         ]
         names = [str(column.get("name")) for column in own_outputs]
-        index = next((column for column in [*inputs, *outputs] if column.get("index")), None)
-        kind = index.get("index") if index is not None else None
-        # An index of an earlier form, a flag, numbered its rows.
-        kind = kind if isinstance(kind, str) else ("numbered" if index is not None else None)
-        index_name = None if index is None or not many else str(index.get("name"))
-        if typed:
-            names = [*([index_name] if index_name else []), *names]
+        index = raw_index(table) if many else None
+        if typed and index is not None:
+            names = [index.name, *names]
         found[str(table.get("name"))] = _FormTable(
             many=many,
             columns=tuple(names),
-            index=index_name,
-            kind=kind if index_name else None,
-            type=str(index.get("type", "str")) if index is not None and index_name else None,
-            numbered=bool(index_name) and kind == "numbered" and not typed,
+            index=None if index is None else index.name,
+            kind=None if index is None else index.kind,
+            type=None if index is None else index.type,
+            numbered=index is not None and index.kind == "numbered" and not typed,
         )
     return found
 
@@ -278,6 +278,19 @@ def _key_value(value: Any) -> tuple[str, Any]:
 
 def _key_label(index: str, value: Any) -> str:
     return f"{index}={value}"
+
+
+def compare_charges(
+    before: Mapping[str, Any], after: Mapping[str, Any], tolerance: float | None = None
+) -> tuple[Move, ...]:
+    """What a quote charges in two answers, the amounts by the ``transaction_details`` column
+    each is kept in, compared on the columns both hold, as :func:`compare_quote` compares a
+    value."""
+    return tuple(
+        Move(TRANSACTION_NAME, None, column, was, after[column])
+        for column, was in before.items()
+        if column in after and moved(was, after[column], tolerance)
+    )
 
 
 def _row_moves(

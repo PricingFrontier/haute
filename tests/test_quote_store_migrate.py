@@ -13,16 +13,18 @@ from typing import Any
 import pytest
 
 from haute._quote_store import _migrate, offline_plan, open_book, render_sql, store_url
+from haute._quote_store._providers import PROVIDERS
+from haute._quote_store._review import review_plan
 from haute._quote_store._rows import KEPT_KEY
 from haute._quote_store._schema import structure
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_form import FormSpec, with_own_tables
 
 PROJECT = "motor"
 TEST = "test"
 
 
 def form(*tables: dict[str, Any]) -> FormSpec:
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": PROJECT,
@@ -201,16 +203,13 @@ def test_the_sql_from_none_makes_every_table_and_the_activity(url: str) -> None:
 
     written = script(None, release)
 
-    for name in ("quote_details", "policy", "vehicles", "haute_activity"):
+    made = {"quote_details", "transaction_details", "policy", "vehicles", "haute_activity"}
+    for name in made:
         assert f"CREATE TABLE {name}" in written
     # Run, its tables fit the release's form: keys and references are as the app's check reads.
     script_run(url, written)
-    assert {row[0] for row in sql(url, "SELECT name FROM sqlite_master WHERE type = 'table'")} == {
-        "quote_details",
-        "policy",
-        "vehicles",
-        "haute_activity",
-    }
+    held = sql(url, "SELECT name FROM sqlite_master WHERE type = 'table'")
+    assert {row[0] for row in held} == made
     open_book(url, release, environment=TEST, haute_version="1").close()
 
 
@@ -242,16 +241,45 @@ def test_a_retype_is_the_engines_alter_in_place_with_its_note() -> None:
 
     postgresql = script(form(POLICY), retyped, "postgresql")
     assert "-- policy.value changes from DOUBLE PRECISION to BIGINT" in postgresql
-    assert "ALTER TABLE policy ALTER COLUMN value TYPE BIGINT USING value::BIGINT" in postgresql
+    converted = "ALTER TABLE policy ALTER COLUMN value TYPE BIGINT USING CAST(value AS BIGINT)"
+    back = "WHERE CAST(CAST(value AS BIGINT) AS DOUBLE PRECISION) <> value"
+    # The table is held from the check to the change, so no value is saved between them.
+    held = "LOCK TABLE policy IN ACCESS EXCLUSIVE MODE"
+    assert 0 < postgresql.index(held) < postgresql.index(back) < postgresql.index(converted)
 
     sqlserver = script(form(POLICY), retyped, "mssql")
     assert "-- policy.value changes from FLOAT(53) to BIGINT" in sqlserver
     assert "ALTER TABLE policy ALTER COLUMN value BIGINT NULL" in sqlserver
+    back = "policy WITH (TABLOCKX) WHERE CAST(CAST(value AS BIGINT) AS FLOAT(53)) <> value"
+    assert 0 < sqlserver.index(back) < sqlserver.index("ALTER COLUMN")
 
     # SQLite cannot change a column's type: the note says what to do, and no statement tries.
     sqlite = script(form(POLICY), retyped)
     assert "which SQLite cannot do\n-- in place" in sqlite
     assert "ALTER COLUMN" not in sqlite
+
+
+@pytest.mark.parametrize("dialect", ["sqlite", "postgresql", "mssql"])
+@pytest.mark.parametrize(
+    ("was", "to"),
+    [each for kind in ("int", "float", "bool") for each in ((kind, "date"), ("date", kind))],
+)
+def test_a_type_change_no_database_makes_is_a_note_and_a_change_made_by_hand(
+    was: str, to: str, dialect: str
+) -> None:
+    before = form(table("policy", column("region"), column("value", was)))
+    after = form(table("policy", column("region"), column("value", to), column("extra")))
+    planned = _migrate.plan(structure(after), structure(before))
+
+    written = render_sql(planned, after, dialect, additions_only=True)
+
+    assert "which no database converts: change the type back" in written.replace("\n-- ", " ")
+    # The rest of the script runs: the column added beside it is, and nothing tries the change.
+    assert "ALTER COLUMN" not in written and "extra" in written
+    provider = PROVIDERS["sqlserver" if dialect == "mssql" else dialect]
+    changes = review_plan(planned, after, provider, additions_only=True)
+    [change] = [each for each in changes if each.kind == "retype column"]
+    assert change.disposition == "manual" and "give the field a new name" in change.description
 
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql", "mssql"])
@@ -281,14 +309,11 @@ def test_additions_only_sql_keeps_old_columns_and_keys_and_converts_types(dialec
     # value, kept under its name, is converted in place where the engine can; SQLite cannot.
     converted = {
         "sqlite": "which SQLite cannot do\n-- in place",
-        "postgresql": "ALTER TABLE policy ALTER COLUMN value TYPE BIGINT USING value::BIGINT",
+        "postgresql": "ALTER COLUMN value TYPE BIGINT USING CAST(value AS BIGINT)",
         "mssql": "ALTER TABLE policy ALTER COLUMN value BIGINT NULL",
     }
     assert converted[dialect] in written
     assert ("ALTER COLUMN" in written) is (dialect != "sqlite")
-    from haute._quote_store._providers import PROVIDERS
-    from haute._quote_store._review import review_plan
-
     provider = PROVIDERS["sqlserver" if dialect == "mssql" else dialect]
     review = review_plan(planned, proposed, provider, additions_only=True)
     manual = {change.column for change in review if change.disposition == "manual"}
@@ -312,9 +337,6 @@ def test_additions_only_sql_keeps_old_columns_and_keys_and_converts_types(dialec
 def test_additions_only_sql_omits_invalid_names_but_keeps_valid_additions(
     provider_name: str,
 ) -> None:
-    from haute._quote_store._providers import PROVIDERS
-    from haute._quote_store._review import review_plan
-
     provider = PROVIDERS[provider_name]
     long_name = "field_" + "x" * 128
     base = form(POLICY)
@@ -346,9 +368,6 @@ def test_additions_only_sql_omits_invalid_names_but_keeps_valid_additions(
 def test_additions_only_sql_adds_a_renamed_and_retyped_column_at_its_new_type(
     dialect: str,
 ) -> None:
-    from haute._quote_store._providers import PROVIDERS
-    from haute._quote_store._review import review_plan
-
     base = form(table("policy", column("region"), column("value", "float")))
     proposed = form(table("policy", column("region"), column("amount", "int")))
     before = structure(base)
@@ -489,7 +508,7 @@ def test_the_sql_is_one_transaction_with_every_value_written_in(url: str) -> Non
     renamed = form(table("policy", column("area"), column("value", "float")))
     written = script(form(POLICY), renamed)
 
-    assert written.startswith("-- Run with sqlite3 -bail")
+    assert "-- Run with sqlite3 -bail" in written.split("BEGIN;")[0]
     assert "BEGIN;" in written and written.rstrip().endswith("COMMIT;")
     assert "?" not in written and "%(" not in written
 
@@ -509,27 +528,23 @@ def test_the_sql_is_one_transaction_with_every_value_written_in(url: str) -> Non
         assert json.loads(row[KEPT_KEY]) == {"region": "north"}
 
 
-def test_a_form_the_tables_already_fit_has_nothing_to_change() -> None:
-    assert script(form(POLICY), form(POLICY)) == (
-        "-- The tables already fit the form: nothing to change.\n"
+def test_a_form_the_tables_already_fit_says_only_what_two_forms_cannot_show() -> None:
+    # Both forms hold quote_details as this Haute makes it, so neither shows a column a new
+    # version added: a database made from an older one is compared for it.
+    assert (
+        script(form(POLICY), form(POLICY))
+        == f"-- Not changed here: {_migrate.HAUTE_COLUMNS_NOTE}.\n"
     )
+    assert _migrate.HAUTE_COLUMNS_NOTE not in script(None, form(POLICY))
 
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql", "mssql"])
 def test_the_same_plan_writes_the_same_sql(dialect: str) -> None:
-    # quote_details holds two indexes and haute_activity one: each rendering makes them
-    # afresh, so a set's order would give either order of quote_details' two.
+    # Each rendering makes the tables afresh, so anything written in a set's order, as Alembic
+    # writes the indexes of a table holding more than one, would come out in either.
     release = form(POLICY)
-    written = {render_sql(offline_plan(None, release), release, dialect) for _ in range(20)}
 
-    assert len(written) == 1
-    # Each table's indexes in their names' order.
-    details = [
-        line.split(" ON ")[0]
-        for line in next(iter(written)).splitlines()
-        if line.startswith("CREATE INDEX") and " quote_details " in line
-    ]
-    assert len(details) == 2 and details == sorted(details)
+    assert len({render_sql(offline_plan(None, release), release, dialect) for _ in range(20)}) == 1
 
 
 # -- The quote's reference has one name in every table, whatever else the plan does to it --
@@ -538,7 +553,14 @@ INDEX = {"name": "row_number", "type": "int", "index": "numbered"}
 COVER = table("cover", column("peril"))
 VEHICLES = table("vehicles", INDEX, column("reg", "int"), rows="many")
 #: Every table a database made from ``_before()`` holds the reference in, by its name there.
-HOLDING = ("quote_details", "policy", "cover", "vehicles", "haute_activity")
+HOLDING = (
+    "quote_details",
+    "transaction_details",
+    "policy",
+    "cover",
+    "vehicles",
+    "haute_activity",
+)
 
 
 def _before(*more: dict[str, Any]) -> dict[str, Any]:

@@ -2,7 +2,8 @@
  * The toolbar while the workbench's view shows (specs/workbench), the same controls in
  * both modes, those a mode has no use for disabled: the brand, the pipeline toolbar's Source
  * over Pipeline, the form's Undo and Redo and the sheet's zoom where the pipeline toolbar has
- * its own, Build over Preview, Schema over Display, Reset, the project's controls,
+ * its own, Build over Preview, Schema over Display, Reset, MTA over Cancel policy
+ * (PolicyChangeButtons.test.tsx), the project's controls,
  * Save and Commit, both the host's as the pipeline toolbar's are, and in Preview why pricing
  * the sample failed, with no Price or Clear: the sample is priced as it is typed, and Reset
  * starts it again as a new quote.
@@ -39,6 +40,9 @@ const blank: FormSpec = {
     },
   ],
   sample: {},
+  cover_ends: "end_of_day",
+  amend_days: 30,
+  previous: null,
 }
 
 /** The blank form with one input table, `policy`, holding one column, `limit`: what a quote can be typed into. */
@@ -50,7 +54,7 @@ const form: FormSpec = {
         name: "policy",
         rows: "one",
         outputs: [],
-        inputs: [{ name: "limit", type: "str", label: "", required: false, min: null, max: null, options: [], options_source: null, validation: false, validation_message: "", index: null, help: "", placeholder: "", group: "", default_value: "", number_format: "general", decimal_places: null, use_grouping: true }],
+        inputs: [{ name: "limit", type: "str", label: "", required: false, min: null, max: null, options: [], options_source: null, validation: false, validation_message: "", index: null, help: "", placeholder: "", group: "", default_value: "", cancellation_default: "", number_format: "general", decimal_places: null, use_grouping: true }],
       },
     ],
   },
@@ -221,7 +225,7 @@ describe("WorkbenchToolbar", () => {
     const controls = () => within(screen.getByTestId("workbench-toolbar-actions")).getAllByRole("button").map((button) => button.textContent)
     renderToolbar()
     const building = controls()
-    expect(building).toEqual(["Undo", "Redo", "Zoom In", "Zoom Out", "Build", "Preview", "Schema", "Display", "Reset", "Test quotes", "Validation"])
+    expect(building).toEqual(["Undo", "Redo", "Zoom In", "Zoom Out", "Build", "Preview", "Schema", "Display", "Reset", "Test quotes", "MTA", "Cancel policy", "Validation"])
 
     fireEvent.click(screen.getByRole("button", { name: "Preview" }))
     expect(controls()).toEqual(building)

@@ -21,7 +21,7 @@ import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal, get_args
 
 from sqlalchemy import (
     BigInteger,
@@ -45,6 +45,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects import mssql
 from sqlalchemy.types import TypeDecorator, TypeEngine
 
+from haute._quote_store._catalogue import CatalogueColumn
 from haute._workbench_form import (
     INDEX_TEXT_LENGTH,
     INDEX_TEXT_UTF16_LENGTH,
@@ -55,10 +56,23 @@ from haute._workbench_form import (
     SchemaTable,
     identity_names,
     table_reference,
+    utf16_units,
 )
 
 #: Haute's own table: what was done to each quote.
 ACTIVITY_TABLE = "haute_activity"
+
+#: How a quote that is never bound ends: the insurer will not offer the risk, or the insured did
+#: not take what was offered.
+Outcome = Literal["declined", "not_taken_up"]
+#: A quote's stage: draft, final, bound or closed, at its outcome; or, an MTA's or a
+#: cancellation's, quote or actioned.
+Stage = Literal["draft", "final", "bound", "quote", "actioned", "declined", "not_taken_up"]
+#: The stages of the versions of a policy: neither takes a save, and a bound one an amendment
+#: alone.
+LOCKED_STAGES: tuple[Stage, ...] = ("bound", "actioned")
+#: The stages of a quote that will not be bound, which holds what it held.
+CLOSED_STAGES: tuple[Outcome, ...] = get_args(Outcome)
 
 #: The longest reference a quote keys, its option's place, a principal, a release, a stage,
 #: a relation and an operation key.
@@ -139,8 +153,8 @@ def column_type(kind: ColumnType | str) -> TypeEngine[Any]:
     return _TYPES[kind]()  # type: ignore[index]
 
 
-#: quote_details' columns the app sets that the store keys or indexes, bounded so every
-#: engine can: the stage, who it is with and who made and changed it.
+#: quote_details' columns the app sets whose greatest length is known: the stage, who it is with
+#: and who made and changed it.
 _BOUNDED_DETAILS: dict[str, Callable[[], TypeEngine[Any]]] = {
     "stage": lambda: _exact(STAGE_LENGTH),
     "assignee": lambda: _exact(PRINCIPAL_LENGTH),
@@ -166,8 +180,18 @@ def _index_text() -> TypeEngine[Any]:
     )
 
 
+def fits_an_index(value: str, dialect: str) -> bool:
+    """Whether the column of a Text index (:func:`_index_text`) takes *value* on the engine of the
+    SQL *dialect*, whatever another's takes: what the app takes is within all of them
+    (:func:`haute._workbench_form.index_text_limit`)."""
+    if dialect == "mssql":
+        return utf16_units(value) <= INDEX_TEXT_UTF16_LENGTH
+    return len(value) <= INDEX_TEXT_LENGTH
+
+
 #: The store's own columns of quote_details, in order: each one's name, type and whether it
-#: may be null. None of them is the form's, and no request holds them.
+#: may be null, as one added since the store's first release is, for the rows before it. None
+#: of them is the form's, and no request holds them.
 STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
     ("quote_version", BigInteger, False),
     ("saved_at", UtcDateTime, False),
@@ -176,11 +200,29 @@ STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
     ("source_reference", _reference, True),
     ("source_option", BigInteger, True),
     ("source_relation", lambda: _exact(RELATION_LENGTH), True),
+    # The quote's version when what it holds last changed, and its source's as it was made.
+    ("content_version", BigInteger, True),
+    ("source_version", BigInteger, True),
+    # Which of its reference's terms the quote is of, from 1.
+    ("term", BigInteger, True),
     ("handover_note", _text, True),
     ("note_by", lambda: _exact(PRINCIPAL_LENGTH), True),
     ("note_at", UtcDateTime, True),
+    # An MTA's or a cancellation's effective_date and cancelled_from_inception as its
+    # transaction_details holds them, null on any other entry: written with them by every write
+    # that does, so that what lists quotes reads quote_details alone.
+    ("change_date", _date, True),
+    ("change_from_inception", Boolean, True),
 )
 STORE_COLUMN_NAMES: frozenset[str] = frozenset(name for name, _, _ in STORE_COLUMNS)
+
+
+def is_store_column(table: str, column: str | None) -> bool:
+    """Whether *column* of *table*, by their names, is one the store keeps beside the form's:
+    any of ``haute_activity``'s, or one of :data:`STORE_COLUMNS`."""
+    return column is not None and (
+        table == ACTIVITY_TABLE or (table == QUOTE_DETAILS_NAME and column in STORE_COLUMN_NAMES)
+    )
 
 
 def _named(kind: str, table_name: str) -> str:
@@ -223,9 +265,9 @@ class StoreSchema:
     #: Each input table's columns the store holds that the form does not, by table name, each
     #: by its name and kind: what a quote's rows carry back to the save (READ-05).
     kept: Mapping[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
-    #: The columns the database held in each table whose rows carry kept values, by table
-    #: name, as the store opened: what a quote's read and save check its tables still hold.
-    held: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    #: The columns each of the store's tables held as it opened, by table name, for every one
+    #: the database had: what a quote's read and save check its tables still hold.
+    held: Mapping[str, tuple[CatalogueColumn, ...]] = field(default_factory=dict)
 
     @property
     def details(self) -> StoredTable:
@@ -293,7 +335,7 @@ def store_schema(form: FormSpec, *, sql_schema: str | None = None) -> StoreSchem
 
 #: The SQL type each kind a kept column can be of is written as (``_catalogue.kind_of``): the
 #: kinds of the types Haute gives a form's columns.
-_KEPT_TYPES: dict[str, Callable[[], TypeEngine[Any]]] = {
+KEPT_TYPES: dict[str, Callable[[], TypeEngine[Any]]] = {
     "boolean": Boolean,
     "integer": BigInteger,
     "float": _double,
@@ -304,11 +346,11 @@ _KEPT_TYPES: dict[str, Callable[[], TypeEngine[Any]]] = {
 
 
 def with_kept_columns(
-    schema: StoreSchema, extras: Mapping[str, list[tuple[str, str]]]
+    schema: StoreSchema, held: Mapping[str, tuple[CatalogueColumn, ...]]
 ) -> StoreSchema:
-    """*schema* with each input table's store-only columns, *extras* by table name every column
-    the database's catalogue holds (name and kind), read and written with its rows (READ-05),
-    and the names it held, which each read and save of a quote checks it still holds.
+    """*schema* on a database whose tables hold the columns *held*, by table name, which each read
+    and save of a quote checks they still do: with each input table's store-only columns among
+    them read and written with its rows (READ-05).
 
     A column leaves the form but the SQL Haute writes keeps it, so a saved quote's values stay
     in it. A save deletes a quote's rows and writes them again, so its rows carry those values
@@ -317,18 +359,16 @@ def with_kept_columns(
     any; nor does a column of a kind Haute never writes.
     """
     kept: dict[str, tuple[tuple[str, str], ...]] = {}
-    held: dict[str, frozenset[str]] = {}
     for stored in schema.tables:
         if not carries_kept(stored):
             continue
-        held[stored.form.name] = frozenset(name for name, _ in extras.get(stored.table.name, []))
         carried = tuple(
-            (name, kind)
-            for name, kind in extras.get(stored.table.name, [])
-            if kind in _KEPT_TYPES and name not in stored.table.columns
+            (column.name, column.kind)
+            for column in held.get(stored.table.name, ())
+            if column.kind in KEPT_TYPES and column.name not in stored.table.columns
         )
         for name, kind in carried:
-            stored.table.append_column(Column(name, _KEPT_TYPES[kind](), nullable=True))
+            stored.table.append_column(Column(name, KEPT_TYPES[kind](), nullable=True))
         if carried:
             kept[stored.form.name] = carried
     return dataclasses.replace(schema, kept=kept, held=held)
@@ -369,11 +409,8 @@ def _stored(metadata: MetaData, table: SchemaTable, reference: str) -> StoredTab
         keys.append(table.index.name)
     constraints: list[Any] = [PrimaryKeyConstraint(*keys, name=_named("pk", table.name))]
     if details:
-        constraints.extend(
-            [
-                Index(_named("ix_list", table.name), "archived", "assignee", "saved_at"),
-                Index(_named("ix_source", table.name), "source_reference", "source_option"),
-            ]
+        constraints.append(
+            Index(_named("ix_source", table.name), "source_reference", "source_option")
         )
     else:
         constraints.append(
@@ -406,6 +443,14 @@ def _activity_table(metadata: MetaData, reference: str) -> Table:
         Column("note", _text(), nullable=True),
         Column("reason", _text(), nullable=True),
         Column("priced_release", _exact(RELEASE_LENGTH), nullable=True),
+        # An amendment's: what it changed, the premium and the fee it kept, what then failed
+        # and why it had no price. An Undo's, and an amendment's that gave the quote a new price:
+        # every row the quote held, by table. JSON text.
+        Column("changes", _text(), nullable=True),
+        # A save's, a cancellation's as it was made and an amendment's that gave the quote a new
+        # price: what the quote charges and what that was worked out from, as JSON text
+        # (``haute._workbench_change.EntryCharge``).
+        Column("charge", _text(), nullable=True),
         UniqueConstraint("operation_key", name="haute_uq_activity_operation"),
         ForeignKeyConstraint(
             [reference, QUOTE_OPTION],

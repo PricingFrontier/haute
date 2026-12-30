@@ -46,11 +46,10 @@ AnswerT = TypeVar("AnswerT", bound=BaseModel)
 
 @dataclass(frozen=True)
 class ResolvedTarget:
-    """A target as the flat graph runs it: the runtime key, and the port or ports read."""
+    """A target as the flat graph runs it: the runtime key, and the port read."""
 
     key: str
     port_label: str | None = None
-    port_labels: tuple[str, ...] | None = None
 
 
 def expansion_of(flat: PipelineGraph) -> SubmodelExpansion:
@@ -63,7 +62,7 @@ def resolve_target(
     flat: PipelineGraph,
     target: NodeAddressPayload | FrameTargetPayload,
 ) -> ResolvedTarget:
-    """The runtime key and port(s) *target* names in *flat*, or a 404 naming what is
+    """The runtime key and port *target* names in *flat*, or a 404 naming what is
     missing. A card's port resolves through the expansion's endpoint, its handle with it."""
     if isinstance(target, NodeAddressPayload):
         return ResolvedTarget(key=resolve_node(flat, target.occurrence, target.node_id))
@@ -71,7 +70,6 @@ def resolve_target(
         return ResolvedTarget(
             key=resolve_node(flat, target.occurrence, target.node_id),
             port_label=target.port_label,
-            port_labels=None if target.port_labels is None else tuple(target.port_labels),
         )
     occurrence = _occurrence(flat, target.occurrence)
     if isinstance(target, OccurrenceInputTargetPayload):

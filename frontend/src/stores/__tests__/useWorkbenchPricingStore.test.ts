@@ -1,21 +1,13 @@
 /**
  * The sample priced live in Preview (specs/workbench): priced as the form stands, on the
  * next task with no pause, one pricing at a time with one more for changes made meanwhile, the last
- * values kept and dimmed until the next answer, the reason when pricing fails, an answer
- * held to the rows it priced as the server holds a quote's, and a sample with nothing typed
- * in the cells the sheets show not priced at all.
+ * values kept and dimmed until the next answer, the reason when pricing fails, and a sample
+ * with nothing typed in the cells the sheets show not priced at all.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-
-vi.mock("../../api/workbench", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../api/workbench")>()),
-  fetchWorkbenchFormTables: vi.fn(),
-}))
-
-import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchTable, WorkbenchTablesResponse } from "../../api/types"
-import { fetchWorkbenchFormTables } from "../../api/workbench"
+import type { FormSpec, SchemaColumn, SchemaTable } from "../../api/types"
+import type { PricedQuote } from "../../api/workbench"
 import { BLANK_THEME, COLLECTION_OPTIONS, setIndexKind, withSampleCell } from "../../utils/workbenchForm"
-import type { PricedSample } from "../../utils/workbenchTables"
 import { hiddenPerilsForm, sheetForm } from "../../workbench/__tests__/fixtures"
 import useDataEpochStore from "../useDataEpochStore"
 import useDocumentStatusStore from "../useDocumentStatusStore"
@@ -33,6 +25,7 @@ const column = (name: string, type: SchemaColumn["type"]): SchemaColumn => ({
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -61,16 +54,12 @@ const form: FormSpec = {
     },
   ],
   sample: { policy_details: [{ exposure: "100000" }] },
+  cover_ends: "end_of_day",
+  amend_days: 30,
+  previous: null,
 }
 
-const priced = (premium: number | null): PricedSample => ({ tables: { pricing_output: [{ model_premium: premium }] } })
-
-/** What the server makes of a form: here, its sample's exposure as typed. */
-const workbenchOf = (spec: FormSpec): WorkbenchTablesResponse => ({
-  tables: [],
-  sample: { policy_details: { exposure: spec.sample.policy_details?.[0]?.exposure } },
-  response_tables: [],
-})
+const priced = (premium: number | null): PricedQuote => ({ sample: { policy_details: { exposure: 1 } }, tables: { pricing_output: [{ model_premium: premium }] }, rows_held: {}, charge: null })
 
 /** What a Collection would show for the model premium now, and whether it is dimmed. */
 const premium = () => {
@@ -84,12 +73,12 @@ const premium = () => {
 
 /** A pricer that answers when told to, with a premium of the exposure it was given / 50. */
 function pricerOnRequest() {
-  const asked: { workbench: WorkbenchTablesResponse; answer: () => void }[] = []
+  const asked: { exposure: number; answer: () => void }[] = []
   const pricer = vi.fn(
-    (_form: FormSpec, workbench: WorkbenchTablesResponse) =>
-      new Promise<PricedSample>((resolve) => {
-        const exposure = Number((workbench.sample.policy_details as { exposure: string }).exposure)
-        asked.push({ workbench, answer: () => resolve(priced(exposure / 50)) })
+    (spec: FormSpec) =>
+      new Promise<PricedQuote>((resolve) => {
+        const exposure = Number(spec.sample.policy_details[0].exposure)
+        asked.push({ exposure, answer: () => resolve(priced(exposure / 50)) })
       }),
   )
   return { pricer, asked }
@@ -99,7 +88,6 @@ const type = (value: string) => useWorkbenchFormStore.getState().change((spec) =
 
 describe("useWorkbenchPricingStore", () => {
   beforeEach(() => {
-    vi.mocked(fetchWorkbenchFormTables).mockImplementation((spec) => Promise.resolve(workbenchOf(spec)))
     useWorkbenchFormStore.setState({ form, status: "ready", savedForm: JSON.stringify(form), dirty: false, undoStack: [], redoStack: [] })
     useWorkbenchPricingStore.setState({ pricer: null, price: null, error: null, pricing: false })
   })
@@ -109,67 +97,20 @@ describe("useWorkbenchPricingStore", () => {
     // Let a pricing a test left running finish, so the next test starts with none.
     useWorkbenchPricingStore.getState().setPricer(null)
     await useWorkbenchPricingStore.getState().priceNow()
-    vi.mocked(fetchWorkbenchFormTables).mockReset()
   })
 
   it("prices the sample as the form stands, saved or not", async () => {
-    const pricer = vi.fn((_form: FormSpec, _workbench: WorkbenchTablesResponse) => Promise.resolve(priced(2000)))
+    const pricer = vi.fn((_form: FormSpec) => Promise.resolve(priced(2000)))
     useWorkbenchPricingStore.getState().setPricer(pricer)
     type("250000")
 
     await useWorkbenchPricingStore.getState().priceNow()
 
-    expect(fetchWorkbenchFormTables).toHaveBeenCalledWith(useWorkbenchFormStore.getState().form)
-    // The pricer is given the form whose tables it was given, which the preview sends.
-    const spec = useWorkbenchFormStore.getState().form!
-    expect(pricer).toHaveBeenCalledWith(spec, workbenchOf(spec))
+    expect(pricer).toHaveBeenCalledWith(useWorkbenchFormStore.getState().form)
     expect(premium()).toEqual({ value: 2000, stale: false })
+    // All the pricing gave, with the basis it was given for.
+    expect(useWorkbenchPricingStore.getState().price).toEqual({ ...priced(2000), basis: previewBasis(useWorkbenchFormStore.getState().form!) })
     expect(useWorkbenchPricingStore.getState().error).toBeNull()
-  })
-
-  it.each(["numbered", "typed", "values"] as const)("keeps output-only rows with empty outputs for a %s index", async (kind) => {
-    const output: WorkbenchTable = {
-      name: "products", side: "output", port: "products_output", rows: "many",
-      columns: [{ name: "product", type: "str" }, { name: "premium", type: "float" }],
-      key: "product", null_key: null, index_kind: kind, index_values: kind === "values" ? ["1", "2", "3"] : [], reference: null,
-    }
-    vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), response_tables: [output] })
-    const rows = [{ product: "1", premium: 10 }, { product: "2", premium: null },
-      { product: "3", premium: { __haute_type__: "non_finite_float", value: "nan" } }]
-    useWorkbenchPricingStore.getState().setPricer(async () => ({ tables: { products: rows } }))
-
-    await useWorkbenchPricingStore.getState().priceNow()
-
-    expect(useWorkbenchPricingStore.getState().error).toBeNull()
-    expect(useWorkbenchPricingStore.getState().price?.tables.products).toEqual(rows)
-    if (kind !== "numbered") {
-      useWorkbenchPricingStore.setState({ price: null })
-      useWorkbenchPricingStore.getState().setPricer(async () => ({ tables: { products: [rows[1], rows[1]] } }))
-      await useWorkbenchPricingStore.getState().priceNow()
-      expect(useWorkbenchPricingStore.getState().error).toContain('product "2" is given twice')
-      expect(useWorkbenchPricingStore.getState().price).toBeNull()
-    }
-  })
-
-  it("prices exact large Integer params keys from the tables HTTP response", async () => {
-    // The wire format uses decimal strings beyond JavaScript's safe integer range.
-    const keys = ["9007199254740992", "9007199254740993"]
-    const output: WorkbenchTable = {
-      name: "products", side: "output", port: "products_output", rows: "many",
-      columns: [{ name: "product", type: "int" }, { name: "premium", type: "float" }],
-      key: "product", null_key: null, index_kind: "values", index_values: keys, reference: null,
-    }
-    vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), response_tables: [output] })
-    const rows = keys.map((product, at) => ({ product, premium: at + 10 }))
-    useWorkbenchPricingStore.getState().setPricer(async () => ({ tables: { products: rows } }))
-    await useWorkbenchPricingStore.getState().priceNow()
-    expect(useWorkbenchPricingStore.getState().error).toBeNull()
-    expect(useWorkbenchPricingStore.getState().price?.tables.products).toEqual(rows)
-
-    useWorkbenchPricingStore.setState({ price: null })
-    useWorkbenchPricingStore.getState().setPricer(async () => ({ tables: { products: [{ product: "9007199254740994", premium: 10 }] } }))
-    await useWorkbenchPricingStore.getState().priceNow()
-    expect(useWorkbenchPricingStore.getState().error).toContain("9007199254740994 is none of its values")
   })
 
   it("blocks a sample with duplicate typed indexes until the offending cell is corrected", async () => {
@@ -181,7 +122,6 @@ describe("useWorkbenchPricingStore", () => {
 
     await useWorkbenchPricingStore.getState().priceNow()
 
-    expect(fetchWorkbenchFormTables).not.toHaveBeenCalled()
     expect(pricer).not.toHaveBeenCalled()
     expect(useWorkbenchPricingStore.getState()).toMatchObject({ price: null, error: expect.stringContaining("equipment's rows 1 and 2") })
 
@@ -221,7 +161,7 @@ describe("useWorkbenchPricingStore", () => {
 
   it("prices on the next task with no pause, once for the changes made before then", async () => {
     vi.useFakeTimers()
-    const pricer = vi.fn((_form: FormSpec, _workbench: WorkbenchTablesResponse) => Promise.resolve(priced(2000)))
+    const pricer = vi.fn((_form: FormSpec) => Promise.resolve(priced(2000)))
     useWorkbenchPricingStore.getState().setPricer(pricer)
 
     useWorkbenchPricingStore.getState().schedule()
@@ -253,7 +193,7 @@ describe("useWorkbenchPricingStore", () => {
 
     asked[1].answer()
     await vi.waitFor(() => expect(asked).toHaveLength(3))
-    expect(asked[2].workbench.sample).toEqual({ policy_details: { exposure: "250000" } })
+    expect(asked[2].exposure).toBe(250000)
     asked[2].answer()
     await second
     expect(pricer).toHaveBeenCalledTimes(3)
@@ -298,9 +238,9 @@ describe("useWorkbenchPricingStore", () => {
   })
 
   it("prices nothing, and says nothing, while the sample holds nothing typed in the cells the sheets show", async () => {
-    const pricer = vi.fn((_form: FormSpec, _workbench: WorkbenchTablesResponse) => Promise.resolve(priced(1)))
+    const pricer = vi.fn((_form: FormSpec) => Promise.resolve(priced(1)))
     useWorkbenchPricingStore.getState().setPricer(pricer)
-    useWorkbenchPricingStore.setState({ price: { basis: "b", sample: {}, tables: priced(1).tables }, error: "x" })
+    useWorkbenchPricingStore.setState({ price: { basis: "b", ...priced(1) }, error: "x" })
     // Nothing typed, or only a value in a column since removed.
     for (const sample of [{}, { policy_details: [{ gone: "1" }] }] as FormSpec["sample"][]) {
       useWorkbenchFormStore.setState({ form: { ...form, sample } })
@@ -318,7 +258,7 @@ describe("useWorkbenchPricingStore", () => {
   })
 
   it("prices nothing while the only value typed is in a row its table's rows leave out, the column giving them hidden", async () => {
-    const pricer = vi.fn((_form: FormSpec, _workbench: WorkbenchTablesResponse) => Promise.resolve(priced(1)))
+    const pricer = vi.fn((_form: FormSpec) => Promise.resolve(priced(1)))
     useWorkbenchPricingStore.getState().setPricer(pricer)
     const perils = hiddenPerilsForm()
     // A limit held for NW, which the perils no longer hold.
@@ -336,9 +276,9 @@ describe("useWorkbenchPricingStore", () => {
     useWorkbenchPricingStore.getState().schedule()
     await vi.advanceTimersByTimeAsync(0)
     await useWorkbenchPricingStore.getState().priceNow()
-    expect(fetchWorkbenchFormTables).not.toHaveBeenCalled()
+    expect(useWorkbenchPricingStore.getState().pricing).toBe(false)
 
-    const pricer = vi.fn((_form: FormSpec, _workbench: WorkbenchTablesResponse) => Promise.resolve(priced(1)))
+    const pricer = vi.fn((_form: FormSpec) => Promise.resolve(priced(1)))
     useWorkbenchPricingStore.getState().setPricer(pricer)
     useWorkbenchFormStore.setState({ status: "loading" })
     await useWorkbenchPricingStore.getState().priceNow()
@@ -361,73 +301,5 @@ describe("useWorkbenchPricingStore", () => {
 
     expect(useWorkbenchPricingStore.getState().price).toBeNull()
     expect(pricer).toHaveBeenCalledTimes(1)
-  })
-  describe("an answer held to the rows it priced", () => {
-    // The quote's identity under a form's own name for the reference, which the table says it leads with.
-    const identity: WorkbenchTable["columns"] = [{ name: "policy_number", type: "str" }, { name: "quote_option", type: "int" }]
-    // A schedule's output side, keyed by its index, which its answer carries.
-    const equipment: WorkbenchTable = {
-      name: "ce_equipment",
-      side: "output",
-      port: "ce_equipment_output",
-      rows: "many",
-      columns: [...identity, { name: "item_number", type: "int" }, { name: "final_premium", type: "float" }, { name: "referral", type: "str" }],
-      key: "item_number",
-      null_key: null, index_kind: null, index_values: [], reference: "policy_number",
-    }
-    const unkeyed: WorkbenchTable = { name: "pricing_output", side: "output", port: "pricing_output_output", rows: "one", columns: [{ name: "model_premium", type: "float" }], key: null, null_key: null, index_kind: null, index_values: [], reference: null }
-    /** What the server makes of the form: the schedule's typed rows, numbered by its index, and both output sides. */
-    const keyedOf = (spec: FormSpec): WorkbenchTablesResponse => ({
-      ...workbenchOf(spec),
-      sample: { ...workbenchOf(spec).sample, ce_equipment: [{ item_number: 1, limit: 10 }, { item_number: 2, limit: 20 }] },
-      response_tables: [equipment, unkeyed],
-    })
-    const answered = (rows: Record<string, unknown>[]): PricedSample => ({ tables: { ce_equipment: rows, pricing_output: [{ model_premium: null }] } })
-    const NAN = { __haute_type__: "non_finite_float", value: "nan" }
-    const row = (item: unknown, premium: unknown, referral: unknown = null) =>
-      ({ policy_number: "PREVIEW", quote_option: 1, item_number: item, final_premium: premium, referral })
-
-    beforeEach(() => vi.mocked(fetchWorkbenchFormTables).mockImplementation((spec) => Promise.resolve(keyedOf(spec))))
-
-    it("keeps an answer fitting the rows priced, in its own order, a row priced nothing left out", async () => {
-      useWorkbenchPricingStore.getState().setPricer(vi.fn(() => Promise.resolve(answered([row(2, 7.5)]))))
-      await useWorkbenchPricingStore.getState().priceNow()
-
-      const { price, error } = useWorkbenchPricingStore.getState()
-      expect(error).toBeNull()
-      expect(price?.tables.ce_equipment).toEqual([row(2, 7.5)])
-      expect(price?.sample.ce_equipment).toEqual([{ item_number: 1, limit: 10 }, { item_number: 2, limit: 20 }])
-    })
-
-    it("fails the pricing with the server's words when the answer's rows do not fit the rows priced", async () => {
-      const pricer = vi.fn(() => Promise.resolve(answered([row(1, 5), row(null, 6), row(2, 1), row(2, 2), row(7, 3)])))
-      useWorkbenchPricingStore.getState().setPricer(pricer)
-      await useWorkbenchPricingStore.getState().priceNow()
-
-      expect(useWorkbenchPricingStore.getState().price).toBeNull()
-      expect(useWorkbenchPricingStore.getState().error).toBe(
-        "ce_equipment_output does not fit ce_equipment's rows: 1 row has no item_number; item_number 2 is given twice; item_number 7 is on no row priced.",
-      )
-    })
-
-    it("leaves out an answer row holding no output value, each null or a number that is not finite, the identity and the key aside", async () => {
-      const pricer = vi.fn(() => Promise.resolve(answered([row(1, null), row(2, NAN)])))
-      useWorkbenchPricingStore.getState().setPricer(pricer)
-      await useWorkbenchPricingStore.getState().priceNow()
-
-      const { price, error } = useWorkbenchPricingStore.getState()
-      expect(error).toBeNull()
-      expect(price?.tables.ce_equipment).toEqual([])
-      // A one-row table, which no key holds, keeps its row of nulls.
-      expect(price?.tables.pricing_output).toEqual([{ model_premium: null }])
-    })
-
-    it("keeps an answer row holding any output value, text or zero included", async () => {
-      const pricer = vi.fn(() => Promise.resolve(answered([row(1, NAN, "Over limit"), row(2, 0)])))
-      useWorkbenchPricingStore.getState().setPricer(pricer)
-      await useWorkbenchPricingStore.getState().priceNow()
-
-      expect(useWorkbenchPricingStore.getState().price?.tables.ce_equipment).toEqual([row(1, NAN, "Over limit"), row(2, 0)])
-    })
   })
 })

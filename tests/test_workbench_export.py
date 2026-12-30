@@ -7,7 +7,6 @@ from __future__ import annotations
 import copy
 import datetime
 import io
-import math
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from haute._json_safe import non_finite_float_sentinel, to_json_safe
+from haute._json_safe import to_json_safe
+from haute._workbench_change import charged_amounts
 from haute._workbench_export import (
     CELL_TEXT_LIMIT,
     XLSX_MEDIA_TYPE,
@@ -25,18 +25,17 @@ from haute._workbench_export import (
     StaleExportError,
     cell_address,
     cells_problems,
-    column_label,
     export_file_name,
     number_format,
     preview_export,
     sheet_name_problem,
 )
-from haute._workbench_form import FormSpec, SchemaColumn, with_quote_details
-from haute._workbench_tables import sample_quote
+from haute._workbench_form import FormSpec, SchemaColumn, column_label, with_own_tables
+from haute._workbench_versions import sample_request
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
 from tests._project import use_project
-from tests._workbench_helpers import enable, write_form
+from tests._workbench_helpers import AMOUNTS, charge_of, enable, write_form
 
 EXPORT_ID = "w_out"
 
@@ -201,8 +200,10 @@ FORM: dict[str, Any] = {
     },
 }
 PRICED: dict[str, list[dict[str, Any]]] = {
-    "pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 1234.5, "rate": 0.055}]
+    "pricing": [{"quote_reference": "12345", "quote_option": 1, "premium": 1234.5, "rate": 0.055}]
 }
+#: What a pricing answers of a quote whose pipeline fills no transaction_details.
+CHARGED = charged_amounts(charge_of(None, None))
 
 
 def spec_of(form: dict[str, Any]) -> FormSpec:
@@ -210,15 +211,15 @@ def spec_of(form: dict[str, Any]) -> FormSpec:
 
 
 def priced_sample(form: dict[str, Any]) -> dict[str, Any]:
-    """The sample as the tables route types it for a pricing of *form*."""
-    typed: dict[str, Any] = to_json_safe(sample_quote(with_quote_details(spec_of(form))))
-    return typed
+    """What a pricing of *form* answers that it priced."""
+    priced: dict[str, Any] = to_json_safe(sample_request(with_own_tables(spec_of(form))))
+    return priced
 
 
 def export(
     form: dict[str, Any] = FORM, tables: dict[str, list[dict[str, Any]]] = PRICED
 ) -> tuple[str, bytes]:
-    return preview_export(spec_of(form), EXPORT_ID, priced_sample(form), tables)
+    return preview_export(spec_of(form), EXPORT_ID, priced_sample(form), tables, CHARGED)
 
 
 def target_of(form: dict[str, Any]) -> dict[str, Any]:
@@ -244,12 +245,12 @@ ITEMS_SAMPLE = [{"value": "100"}, {"value": "£250.50"}]
 ITEMS_PRICED: dict[str, list[dict[str, Any]]] = {
     **PRICED,
     "items": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "item": 2, "item_premium": 25.05},
-        {"quote_reference": "PREVIEW", "quote_option": 1, "item": 1, "item_premium": 10.0},
+        {"quote_reference": "12345", "quote_option": 1, "item": 2, "item_premium": 25.05},
+        {"quote_reference": "12345", "quote_option": 1, "item": 1, "item_premium": 10.0},
     ],
     "layers": [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "layer": 1, "layer_rate": 0.5},
-        {"quote_reference": "PREVIEW", "quote_option": 1, "layer": 2, "layer_rate": 0.25},
+        {"quote_reference": "12345", "quote_option": 1, "layer": 1, "layer_rate": 0.5},
+        {"quote_reference": "12345", "quote_option": 1, "layer": 2, "layer_rate": 0.25},
     ],
 }
 
@@ -261,6 +262,18 @@ def with_blocks(*blocks: dict[str, Any], cells: tuple[dict[str, str], ...] = ())
     return form
 
 
+def written(data: bytes) -> dict[str, list[tuple[Any, ...]]]:
+    """Every value of the workbook *data*, by sheet and row."""
+    return {sheet.title: list(sheet.values) for sheet in load_workbook(io.BytesIO(data))}
+
+
+def collection(table: str, *columns: str) -> dict[str, Any]:
+    """A Collection of *columns*, beside FORM's own, as a condition's column must be on a sheet."""
+    fields = [{"table": table, "column": name} for name in columns]
+    at = {"x": 420, "y": 0, "w": 400, "h": 120}
+    return {"id": "w_beside", "name": "beside", "type": "collection", **at, "fields": fields}
+
+
 def values_of(sheet: Any, cells: str) -> list[list[Any]]:
     return [[held.value for held in row] for row in sheet[cells]]
 
@@ -270,7 +283,7 @@ def test_a_workbook_of_cells_holds_each_value_typed_on_its_sheets_in_the_order_f
 ):
     file_name, data = export()
 
-    assert file_name == "Acme Ltd PREVIEW-1.xlsx"
+    assert file_name == "Acme Ltd 12345-1.xlsx"
     book = load_workbook(io.BytesIO(data))
     assert book.sheetnames == ["Slip", "Summary"]
     slip, summary = book["Slip"], book["Summary"]
@@ -291,7 +304,7 @@ def test_a_workbook_of_cells_holds_each_value_typed_on_its_sheets_in_the_order_f
     assert (summary["C2"].value, summary["C2"].number_format) == (1234.5, '"£"#,##0.00')
     assert (summary["C3"].value, summary["C3"].number_format) == (0.055, "#,##0.0%")
     assert summary["A1"].value == "Acme Ltd"
-    assert (summary["A2"].value, summary["A3"].value) == ("PREVIEW", 1)
+    assert (summary["A2"].value, summary["A3"].value) == ("12345", 1)
     assert book.properties.creator == "Haute"
 
 
@@ -319,6 +332,41 @@ def test_a_raw_workbook_of_cells_writes_each_number_as_it_is_in_general() -> Non
     first_row = [(held.value, held.number_format) for held in items[2]]
     assert first_row == [(100.0, "General"), (10.0, "General")]
     assert slip["B4"].number_format == "yyyy-mm-dd"
+
+
+@pytest.mark.parametrize("values", ["raw", "formatted"])
+@pytest.mark.parametrize("dates", ["yyyy-mm-dd", "mm/dd/yyyy", "dd/mm/yyyy"])
+def test_a_workbook_of_cells_shows_its_dates_as_chosen(dates: str, values: str) -> None:
+    form = with_blocks(
+        block("quote_details", ["inception_date"], "Details", "A1"),
+        cells=(cell("quote_details.inception_date", "Slip", "B4"),),
+    )
+    target_of(form).update(values=values, dates=dates)
+
+    _, data = export(form)
+
+    book = load_workbook(io.BytesIO(data))
+    # A date still, in a cell and in a block alike: only how it is shown changes.
+    for held in (book["Slip"]["B4"], book["Details"]["A2"]):
+        assert (held.value, held.number_format) == (datetime.datetime(2026, 11, 12), dates)
+
+
+@pytest.mark.parametrize(
+    ("dates", "text"),
+    [("yyyy-mm-dd", "2026-11-12"), ("mm/dd/yyyy", "11/12/2026"), ("dd/mm/yyyy", "12/11/2026")],
+)
+def test_a_workbook_of_cells_writes_its_dates_as_text_when_asked(dates: str, text: str) -> None:
+    form = with_blocks(
+        block("quote_details", ["inception_date"], "Details", "A1"),
+        cells=(cell("quote_details.inception_date", "Slip", "B4"),),
+    )
+    target_of(form).update(dates=dates, dates_as_text=True)
+
+    _, data = export(form)
+
+    book = load_workbook(io.BytesIO(data))
+    for held in (book["Slip"]["B4"], book["Details"]["A2"]):
+        assert (held.value, held.data_type) == (text, "s")
 
 
 @pytest.mark.parametrize("text", ['=HYPERLINK("http://x")', "#N/A", "-2", "+1", "@SUM(A1)"])
@@ -520,7 +568,7 @@ def test_each_problem_is_named_and_refuses_the_export(
     cells: list[dict[str, str]], file_name: str, problem: str
 ) -> None:
     form = with_cells(*cells, file_name=file_name)
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     widget = spec.pages[0].sections[0].widgets[1]
     assert cells_problems(spec, widget.target) == [problem]
@@ -605,7 +653,7 @@ def test_each_problem_of_a_block_is_named_and_refuses_the_export(
     cells: list[dict[str, str]], blocks: list[dict[str, Any]], problem: str
 ) -> None:
     form = with_blocks(*blocks, cells=tuple(cells))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [problem]
     with pytest.raises(ExportRefusedError) as refused:
@@ -632,7 +680,7 @@ def test_a_block_beside_or_under_what_else_is_written_has_no_problem(
     cells: list[dict[str, str]], blocks: list[dict[str, Any]]
 ) -> None:
     form = with_blocks(*blocks, cells=tuple(cells))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == []
 
@@ -642,7 +690,7 @@ def test_a_block_s_problems_follow_the_cells_in_the_view_s_order() -> None:
         block("items", ["nope", "value", "value"], "History", "A0"),
         cells=(cell("policy.nope", "Slip", "B3"),),
     )
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     # The same list `cellsProblems` gives in the view (workbenchForm.test.ts).
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [
@@ -748,7 +796,7 @@ def test_a_block_of_a_table_with_a_row_for_each_value_writes_each_value_s_row_in
         **ITEMS_PRICED,
         "perils": [
             {
-                "quote_reference": "PREVIEW",
+                "quote_reference": "12345",
                 "quote_option": 1,
                 "peril": name,
                 "peril_premium": premium,
@@ -811,7 +859,7 @@ def test_a_block_s_value_not_of_its_column_s_type_is_refused_naming_the_field() 
 
 def test_a_cell_s_problems_are_named_in_the_view_s_order() -> None:
     form = with_cells(cell("policy.nope", "History", "B03", "x"))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     widget = spec.pages[0].sections[0].widgets[1]
     # The same list `cellsProblems` gives in the view (workbenchForm.test.ts).
@@ -826,7 +874,7 @@ def test_a_cell_s_problems_are_named_in_the_view_s_order() -> None:
 @pytest.mark.parametrize("blank", ["", " "])
 def test_a_label_cell_left_blank_writes_no_label(blank: str) -> None:
     form = with_cells(cell("quote_details.insured", "Slip", "B3", blank))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == []
     _, data = export(form)
@@ -843,7 +891,7 @@ def test_one_label_cell_on_two_sheets_is_two_cells() -> None:
         cell("quote_details.insured", "Slip", "B3", "A3"),
         cell("policy.note", "Summary", "B3", "A3"),
     )
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == []
 
@@ -966,12 +1014,75 @@ def test_a_cell_at_excel_s_last_address_on_a_sheet_of_the_longest_name_is_writte
     assert load_workbook(io.BytesIO(data))[name]["XFD1048576"].value == "Acme Ltd"
 
 
+def test_a_priced_mta_is_exported_with_what_it_charges_and_refused_once_its_version_changes() -> (
+    None
+):
+    """The version an MTA changes is part of what was priced, and none of it is written; what the
+    MTA charges is in the columns a saved quote holds it in."""
+    form = with_cells(
+        cell("policy.limit", "Slip", "B2"),
+        cell("transaction_details.premium_charged", "Slip", "B3"),
+        cell("transaction_details.total_charged", "Slip", "B4"),
+        cell("transaction_details.premium_override", "Slip", "B5"),
+    )
+    changes = {"transaction_type": "mta", "effective_date": "2026-08-08"}
+    form["sample"]["transaction_details"] = [{**changes, "premium_override": "-12.5"}]
+    form["previous"] = {"inputs": {"policy": {"limit": 5.0}}, "charges": []}
+    priced = priced_sample(form)
+    charged = charged_amounts(charge_of(-12.5, None))
+
+    _, data = preview_export(spec_of(form), EXPORT_ID, priced, PRICED, charged)
+
+    slip = load_workbook(io.BytesIO(data))["Slip"]
+    assert [slip[at].value for at in ("B2", "B3", "B4", "B5")] == [1_000_000, -12.5, None, -12.5]
+    form["previous"]["inputs"]["policy"]["limit"] = 6.0
+    with pytest.raises(StaleExportError):
+        preview_export(spec_of(form), EXPORT_ID, priced, PRICED, charged)
+
+
+def _mta(form: dict[str, Any], held: dict[str, Any], **typed: list[dict[str, Any]]) -> None:
+    """Makes *form*'s sample an MTA of a policy holding *held*, with *typed* on its sheets."""
+    entry = {"transaction_type": "mta", "effective_date": "2026-08-08"}
+    form["sample"].update(typed, transaction_details=[entry])
+    form["previous"] = {"inputs": held, "charges": []}
+
+
+def test_an_mta_is_exported_with_each_row_of_its_policy_whatever_its_sheets_show_of_it() -> None:
+    """All one shows is an unticked box, which makes no row of a quote, once the field typed on it
+    has been taken off the form."""
+    form = with_blocks(block("items", ["item", "hired", "item_premium"], "Slip", "A1", "none"))
+    form["schema"]["tables"][3]["inputs"][1:] = [column("hired", "bool")]
+    held = [{"item": 1, "value": 9.0, "hired": False}, {"item": 2, "value": 9.0, "hired": True}]
+    _mta(form, {"items": held}, items=[{"hired": False}, {"hired": True}])
+
+    _, data = export(form, ITEMS_PRICED)
+
+    assert written(data)["Slip"] == [(1, False, 10.0), (2, True, 25.05)]
+
+
+def test_an_mta_is_stale_once_a_condition_hides_more_or_less_of_its_policy() -> None:
+    """Its sheets hide the secret either way, and send the same."""
+    form = copy.deepcopy(FORM)
+    form["pages"][0]["sections"][0]["widgets"].append(collection("policy", "limit", "sprinklered"))
+    policy = {"limit": 5.0, "sprinklered": False, "secret": "hush"}
+    _mta(form, {"policy": policy}, policy=[{**policy, "limit": "5", "sprinklered": True}])
+    priced = priced_sample(form)
+    # Hidden by the tick, which so takes it off the policy.
+    assert "secret" not in priced["policy"]
+
+    high = {"table": "policy", "column": "limit", "op": "at_least", "values": ["10"]}
+    form["pages"][0]["sections"][0]["widgets"][0]["show_when"]["conditions"] = [high]
+    assert priced_sample(form)["policy"]["secret"] == "hush"
+    with pytest.raises(StaleExportError):
+        preview_export(spec_of(form), EXPORT_ID, priced, PRICED, CHARGED)
+
+
 def test_a_sample_other_than_the_one_priced_is_refused_as_stale() -> None:
     priced = priced_sample(FORM)
     priced["quote_details"]["insured"] = "Someone else"
 
     with pytest.raises(StaleExportError) as stale:
-        preview_export(spec_of(FORM), EXPORT_ID, priced, PRICED)
+        preview_export(spec_of(FORM), EXPORT_ID, priced, PRICED, CHARGED)
 
     assert stale.value.message == (
         "The sample changed after it was priced: export once it is priced again."
@@ -996,7 +1107,7 @@ def test_a_component_that_is_not_an_export_of_cells_is_refused(
     component: str, message: str
 ) -> None:
     with pytest.raises(ExportRefusedError) as refused:
-        preview_export(spec_of(FORM), component, priced_sample(FORM), PRICED)
+        preview_export(spec_of(FORM), component, priced_sample(FORM), PRICED, CHARGED)
 
     assert refused.value.message == message
 
@@ -1016,30 +1127,6 @@ def test_an_output_with_no_priced_row_is_left_empty() -> None:
     _, data = export(FORM, {})
 
     assert load_workbook(io.BytesIO(data))["Summary"]["C2"].value is None
-
-
-@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
-def test_an_output_that_is_no_finite_number_is_empty_as_the_quote_store_keeps_it(
-    value: float,
-) -> None:
-    """Codex review R4-1: Preview's priced rows carry an output that is no finite number as
-    JSON's marker for it, where the quote store keeps it, and the app's pricing answers it, as
-    null. The Export reads Preview's outputs as the store keeps them: a cell of one is empty,
-    and one no cell writes (a layer's rate) no longer refuses the export with "price the
-    sample again", which pricing again could not cure."""
-    marker = non_finite_float_sentinel(value)
-    tables = {
-        "pricing": [{**PRICED["pricing"][0], "rate": marker}],
-        "layers": [
-            {"quote_reference": "PREVIEW", "quote_option": 1, "layer": 1, "layer_rate": marker}
-        ],
-    }
-
-    _, data = export(FORM, tables)
-
-    summary = load_workbook(io.BytesIO(data))["Summary"]
-    assert summary["C3"].value is None
-    assert summary["C2"].value == 1234.5
 
 
 def test_text_holding_a_character_excel_cannot_hold_is_refused_naming_the_field() -> None:
@@ -1179,7 +1266,7 @@ def test_true_false_text_where_no_tick_takes_it_is_a_problem_named_as_the_view_n
     cells: list[dict[str, Any]], blocks: list[dict[str, Any]], problem: str
 ) -> None:
     form = with_blocks(*blocks, cells=tuple(cells))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     # The same words `cellsProblems` gives in the view (workbenchForm.test.ts).
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [problem]
@@ -1187,7 +1274,7 @@ def test_true_false_text_where_no_tick_takes_it_is_a_problem_named_as_the_view_n
 
 def test_true_false_text_follows_its_cell_s_column_problems_and_precedes_its_sheet_s() -> None:
     form = with_cells(ticked("policy.note", "History", "B3", X_OR_BLANK))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [
         "writes policy.note with True/False text, but it is not a True/false column",
@@ -1228,7 +1315,7 @@ def test_an_empty_value_takes_its_cell_s_empty_text_as_text_and_a_filled_one_its
         cell("policy.vehicles", "Slip", "B8"),
     )
     form["schema"]["tables"][2]["outputs"].append(column("grade"))
-    tables = {"pricing": [{**PRICED["pricing"][0], "rate": 0.0, "grade": " "}]}
+    tables = {"pricing": [{**PRICED["pricing"][0], "rate": 0.0, "grade": " \ufeff "}]}
 
     _, data = export(form, tables)
 
@@ -1347,7 +1434,7 @@ def test_an_empty_text_on_a_true_false_column_is_a_problem_named_as_the_view_nam
 ) -> None:
     form = with_blocks(*blocks, cells=tuple(cells))
     form["schema"]["tables"][3]["inputs"].append(column("insured_item", "bool"))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     # The same words `cellsProblems` gives in the view (workbenchForm.test.ts).
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [problem]
@@ -1360,7 +1447,7 @@ def test_an_empty_text_on_a_tick_follows_its_true_false_text_s_place_and_precede
     None
 ):
     form = with_cells(emptied("policy.sprinklered", "History", "B3", "None"))
-    spec = with_quote_details(spec_of(form))
+    spec = with_own_tables(spec_of(form))
 
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [
         "writes policy.sprinklered with a text for when it is empty, but it is a True/false column",
@@ -1420,7 +1507,7 @@ def test_the_file_name_writes_each_character_a_file_name_cannot_hold_as_an_under
 
     file_name, _ = export(form)
 
-    assert file_name == "Acme_Ltd_ _UK_ _a_b____ PREVIEW-1.xlsx"
+    assert file_name == "Acme_Ltd_ _UK_ _a_b____ 12345-1.xlsx"
 
 
 #: A whole number past what JSON holds exactly, which the wire carries as text.
@@ -1456,7 +1543,17 @@ def test_a_file_name_says_each_detail_as_text() -> None:
         "{is_renewal}-{lapsed}-{inception_date}-{quote_option}-{share}-{limit}-{broker}", details
     )
 
-    assert named == "true-false-2026-11-12-2-0.5-3-.xlsx"
+    assert named == "true-false-20261112-2-0.5-3-.xlsx"
+
+
+def test_a_file_name_writes_the_quotes_own_date_without_dashes() -> None:
+    form = with_cells(
+        SLIP_B3, cell("policy.note", "Slip", "B4"), file_name="{insured}_{inception_date}"
+    )
+
+    named, _ = export(form)
+
+    assert named == "Acme Ltd_20261112.xlsx"
 
 
 def test_a_file_name_blank_for_the_quote_is_refused() -> None:
@@ -1495,8 +1592,9 @@ def body(form: dict[str, Any] = FORM, **changed: Any) -> dict[str, Any]:
     return {
         "form": form,
         "component": EXPORT_ID,
-        "sample": priced_sample(form),
+        "priced": priced_sample(form),
         "tables": PRICED,
+        "charge": CHARGED.model_dump(mode="json"),
         **changed,
     }
 
@@ -1511,7 +1609,7 @@ def test_the_route_answers_the_workbook_named_by_its_file_name_outside_ascii_too
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == XLSX_MEDIA_TYPE
     assert response.headers["content-disposition"] == (
-        "attachment; filename=\"Caf_ PREVIEW-1.xlsx\"; filename*=UTF-8''Caf%C3%A9%20PREVIEW-1.xlsx"
+        "attachment; filename=\"Caf_ 12345-1.xlsx\"; filename*=UTF-8''Caf%C3%A9%2012345-1.xlsx"
     )
     assert load_workbook(io.BytesIO(response.content))["Slip"]["B3"].value == "Café"
 
@@ -1521,7 +1619,7 @@ def test_the_route_answers_a_refusal_422_and_a_stale_sample_409() -> None:
     refused = client().post("/api/workbench/export", json=body(component="w_csv"))
     stale = client().post(
         "/api/workbench/export",
-        json=body(sample={**priced_sample(FORM), "policy": {"note": "changed"}}),
+        json=body(priced={**priced_sample(FORM), "policy": {"note": "changed"}}),
     )
 
     assert refused.status_code == 422
@@ -1554,18 +1652,7 @@ def checked_form() -> dict[str, Any]:
         ),
     )
     target_of(form)["file_name"] = "{quote_reference} {validation_passed}"
-    form["pages"][0]["sections"][0]["widgets"].append(
-        {
-            "id": "w_cover",
-            "name": "cover",
-            "type": "collection",
-            "x": 420,
-            "y": 0,
-            "w": 400,
-            "h": 120,
-            "fields": [{"table": "policy", "column": "sprinklered"}],
-        }
-    )
+    form["pages"][0]["sections"][0]["widgets"].append(collection("policy", "sprinklered"))
     tables = form["schema"]["tables"]
     policy = {held["name"]: held for held in tables[1]["inputs"]}
     policy["vehicles"]["required"] = True
@@ -1582,6 +1669,7 @@ def checked_price(
     """What pricing :func:`checked_form`'s sample gives, the second item's row first."""
     second, first = ITEMS_PRICED["items"]
     return {
+        "transaction_details": [AMOUNTS],
         "pricing": [{**PRICED["pricing"][0], "premium_ok": premium_ok}],
         "items": [{**second, "item_ok": second_item_ok}, {**first, "item_ok": True}],
     }
@@ -1629,7 +1717,7 @@ def test_preview_writes_validation_passed_as_its_checks_come_to_and_no_other_det
     assert response.status_code == 200, response.text
     named = "true" if passed else "false"
     assert response.headers["content-disposition"].startswith(
-        f'attachment; filename="PREVIEW {named}.xlsx"'
+        f'attachment; filename="12345 {named}.xlsx"'
     )
     book = load_workbook(io.BytesIO(response.content))
     text = "Yes" if passed else "No"
@@ -1647,7 +1735,7 @@ def test_preview_writes_validation_passed_as_its_checks_come_to_and_no_other_det
     ]
     assert values_of(book["Details"], "A1:B2") == [
         ["quote_reference", "validation_passed"],
-        ["PREVIEW", text],
+        ["12345", text],
     ]
 
 
@@ -1662,7 +1750,7 @@ def test_preview_checks_a_default_as_its_sheets_hold_it_though_it_is_no_typing()
     form["sample"] = {"policy": [{"vehicles": "3"}]}
     assert priced_sample(form) == {}
 
-    _, data = export(form)
+    _, data = export(form, {**PRICED, "transaction_details": [AMOUNTS]})
 
     assert load_workbook(io.BytesIO(data))["Slip"]["B1"].value is True
 

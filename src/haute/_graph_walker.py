@@ -61,10 +61,10 @@ from haute._execute_lazy import (
     _schema_pairs,
     _shapes_output,
     _write_recipe,
-    ensure_boundaries_reached,
     missing_input_columns,
     node_failure_message,
 )
+from haute._execution_admission import ExecutionAdmissionError
 from haute._execution_context import (
     ExecutionCancelledError,
     ExecutionContext,
@@ -78,6 +78,7 @@ from haute._global_constants import node_code_globals
 from haute._graph_utils import edge_input_name, resolve_orig_source_names, upstream_node_ids
 from haute._input_preparation import preparation_base_dir, prepare_input_snapshots
 from haute._logging import get_logger
+from haute._memory_errors import memory_error_in
 from haute._mlflow_model import model_resolution_scope
 from haute._node_addresses import node_display_name
 from haute._node_apply import resolve_workbench_input_from_config, shape_node_output
@@ -114,7 +115,9 @@ class WalkPurpose(StrEnum):
 
     SINK = "sink"
     """Hand each node's lazy frame to a sink: project every edge to its planned
-    demand, plan the execution strategy, prepare inputs, build write recipes."""
+    demand, plan the execution strategy, prepare inputs, build write recipes. The
+    rows of a node several others read are held where the run is one quote's
+    (``ExecutionContext.in_memory``)."""
     DISPLAY = "display"
     """Show frames to a person (preview and trace): plan demand only from the
     caller, report every node's full schema, collect nodes under the policy's
@@ -219,9 +222,6 @@ class CollectPolicy:
     """Record a node's failure against the node and carry on, rather than raise."""
     queries: MeasurementQueries | None = None
     """A measuring walk's aggregates (``WalkPurpose.MEASURE`` only)."""
-    diagnose: bool = True
-    """Re-plan a target-only preview's diagnostic from what it built; without, keep the
-    plan made before the run (a caller that reads no metrics), its boundaries checked."""
 
     def __post_init__(self) -> None:
         for limits in (self.row_limits_by_node, self.column_limits_by_node):
@@ -239,7 +239,7 @@ class CollectPolicy:
 
     @classmethod
     def sink(cls) -> CollectPolicy:
-        """Collect nothing: the caller sinks or collects the lazy frames itself."""
+        """Collect nothing for the caller, who sinks or collects the lazy frames itself."""
         return cls(purpose=WalkPurpose.SINK)
 
     @classmethod
@@ -251,7 +251,6 @@ class CollectPolicy:
         row_limits_by_node: Mapping[str, int] | None = None,
         column_limits_by_node: Mapping[str, int] | None = None,
         record_failures: bool = False,
-        diagnose: bool = True,
     ) -> CollectPolicy:
         """Collect *collect* (every node the walk builds when ``None``) under these limits."""
         return cls(
@@ -261,7 +260,6 @@ class CollectPolicy:
             row_limits_by_node=dict(row_limits_by_node or {}),
             column_limits_by_node=dict(column_limits_by_node or {}),
             record_failures=record_failures,
-            diagnose=diagnose,
         )
 
     @classmethod
@@ -531,7 +529,6 @@ class _Walk:
         self.output_columns: dict[str, _SchemaItems] = {}
         self.frame_columns: dict[tuple[str, str], _SchemaItems] = {}
         self.runtime_demands: dict[projection_planner.ProjectionEdgeKey, frozenset[str]] = {}
-        self.runtime_resolved: set[str] = set()
         # What a measuring walk reports.
         self.measurements: dict[str, NodeMeasurement] = {}
         self.attributed: dict[str, AttributedFailure] = {}
@@ -568,6 +565,7 @@ class _Walk:
         self._read_seeds()
         self.projection = self._plan_projection()
         self.shared_frames = self._frames_to_share() if self.display else frozenset()
+        self.held = self._nodes_to_hold()
         self.boundaries = self._build_boundaries()
         self.captures = _PlannedCaptures(
             self.plan,
@@ -581,9 +579,15 @@ class _Walk:
         self._init_walk_state()
         self._bind_plan_sources()
         self._start_step_progress()
-        with self.captures.budget_check():
-            for node_id in self.run_order:
-                self._walk_node(node_id)
+        try:
+            with self.captures.budget_check():
+                for node_id in self.run_order:
+                    self._walk_node(node_id)
+                    if node_id in self.held:
+                        self._hold(node_id)
+        finally:
+            # A run that fails reports the demands it had proven by then.
+            self._refine_strategy()
         if self.display:
             self._replan_target_preview()
         return self._result()
@@ -1039,8 +1043,7 @@ class _Walk:
             except _UpstreamFailedError:
                 return
             except Exception as exc:
-                if type(exc) is MemoryError:
-                    raise self._budget_error(exc) from exc
+                self._end_on_memory(exc)
                 if not self._recordable(exc):
                     raise
                 self._record_failure(node_id, exc)
@@ -1375,7 +1378,7 @@ class _Walk:
         boundary: NodeBoundary,
         inputs: Sequence[_Frame],
     ) -> dict[projection_planner.ProjectionEdgeKey, set[str]]:
-        """Demands only the parents' built schemas prove, folded into the strategy."""
+        """Demands only the parents' built schemas prove."""
         demands = _runtime_lineage_demands(
             boundary.node,
             boundary.incoming_edges,
@@ -1386,24 +1389,24 @@ class _Walk:
             self.graph.submodels,
             self.selector_aliases,
         )
-        if demands and self.context is not None and self.strategy is not None:
-            self._refine_strategy(self.strategy, demands)
+        self.runtime_demands.update((key, frozenset(columns)) for key, columns in demands.items())
         return demands
 
-    def _refine_strategy(
-        self,
-        previous: projection_planner.ExecutionStrategyResult,
-        demands: Mapping[projection_planner.ProjectionEdgeKey, set[str]],
-    ) -> None:
-        """Record runtime-proven edge demands on the execution's strategy diagnostic."""
-        assert self.context is not None
-        resolved = _runtime_projectable_source_ids(demands, self.node_map)
-        self.runtime_demands.update((key, frozenset(columns)) for key, columns in demands.items())
-        self.runtime_resolved.update(resolved)
+    def _refine_strategy(self) -> None:
+        """Record the edge demands the walk proved on the execution's strategy diagnostic.
+
+        Once, for all of them: an edge's demand is proven once, and nothing reads the
+        diagnostic while the walk runs.
+        """
+        previous = self.strategy
+        if not self.runtime_demands or self.context is None or previous is None:
+            return
         refined_plan = projection_planner.with_runtime_inferred_streaming_edges(
             previous.projection_plan,
-            demands_by_edge=demands,
-            resolved_parent_ids=resolved,
+            demands_by_edge=self.runtime_demands,
+            resolved_parent_ids=_runtime_projectable_source_ids(
+                self.runtime_demands, self.node_map
+            ),
             relevant_edges=self.graph_plan.relevant_edges,
         )
         diagnostic = previous.diagnostic
@@ -1457,7 +1460,8 @@ class _Walk:
             raise missing_input_columns(
                 self.node_map[edge.target],
                 sorted(missing & required),
-                frozenset(schema_columns),
+                # What the parent put out, where it was held without what no reader wants.
+                self.column_cache.get((edge.source, None), frozenset(schema_columns)),
                 self._name(edge.target),
                 parent_id=edge.source,
                 required_columns=sorted(demand),
@@ -1725,6 +1729,71 @@ class _Walk:
             gc.collect()
             _malloc_trim()
             self.materialisations_since_gc = 0
+
+    def _nodes_to_hold(self) -> frozenset[str]:
+        """The nodes a run that keeps its frames in memory works out once, as it reaches them.
+
+        A lazy frame carries its whole plan into each node that reads it, so what several
+        nodes read is worked out again on every path below it, and again for every table a
+        Workbench Output answers, each a query of its own. A bounded run writes such a node
+        into its snapshots (its seed plan's captures); a request of one quote
+        (``ExecutionContext.in_memory``) has none and is small, so it holds the node's rows.
+
+        Only a node below the request is held. What is worked out from reference tables alone
+        is as large as they are, whatever is asked, and stays a plan that each reader's own
+        filter and columns reach into. A walk that only resolves schemas reads no rows.
+        """
+        if (
+            self.policy.purpose is not WalkPurpose.SINK
+            or self.context is None
+            or not self.context.in_memory
+            or self.decision is not None
+            or self.request.schema_only
+        ):
+            return frozenset()
+        readers = Counter(edge.source for edge in self.graph_plan.relevant_edges)
+        below_request: set[str] = set()
+        held: set[str] = set()
+        for node_id in self.run_order:
+            if node_spec(self.node_map[node_id].data.nodeType).request_input:
+                # Its tables are in memory already.
+                below_request.add(node_id)
+            elif below_request.intersection(self.parents_of.get(node_id, ())):
+                below_request.add(node_id)
+                if readers[node_id] > 1:
+                    held.add(node_id)
+        return frozenset(held)
+
+    def _hold(self, node_id: str) -> None:
+        """Work out the rows of a node several read, and hand them on in place of its plan.
+
+        Holding decides no answer. Only the columns its readers ask for are worked out, as in
+        their own queries, and a frame that cannot be worked out here stays a plan: the query
+        that reads what failed refuses it, in the words it always has, and one that does not
+        read it still answers. One longer than a quote's stays a plan too, read no further than
+        it takes to tell: a join that matches a quote to a whole reference table is as large as
+        that is, and each reader's own filter reaches into it.
+        """
+        try:
+            frame = self.frames[node_id]
+            names = frame.collect_schema().names()
+            # Whole, so a reader that wants a column the node never had is told what it does have.
+            self.column_cache[(node_id, None)] = frozenset(names)
+            needed = self.projection.needed_by_node.get(node_id)
+            if needed is not None:
+                read = needed.intersection(names)
+                frame = frame.select(projected_or_carrier_columns(names, read))
+            rows = self._run_collect(node_id, frame.head(_HELD_ROWS + 1))
+        except Exception as exc:
+            self._end_on_memory(exc)
+            if _is_execution_control(exc):
+                raise
+            logger.info("frame_not_held", node_id=node_id, error_type=type(exc).__name__)
+            return
+        if rows.height > _HELD_ROWS:
+            logger.info("frame_not_held", node_id=node_id, more_rows_than=_HELD_ROWS)
+            return
+        self.frames[node_id] = rows.lazy()
 
     def _release_consumed_parents(self, node_id: str) -> None:
         """Drop parent frames no consumer still needs, so Polars can free their buffers.
@@ -1995,15 +2064,27 @@ class _Walk:
             return False
         return not any(exc is failure for failure in self.store_failures)
 
-    def _budget_error(self, exc: MemoryError) -> MemoryError:
-        """A native allocation failure as the run's memory-budget error.
+    def _end_on_memory(self, exc: Exception) -> None:
+        """End the run where memory refused it is behind *exc*, however many translations wrap it.
 
-        Native code (CatBoost's ``bad allocation``, for one) fails a request
-        the process's memory cap refuses with a bare ``MemoryError``. That is
-        the run exceeding its budget, not a fault of the node that happened to
-        allocate, so it ends the run with the budget named, as a sampled
-        overrun does.
+        Native code fails a request the process's memory cap refuses with a
+        ``MemoryError`` (CatBoost's ``bad allocation``, or a kind of its own, as NumPy's
+        and Arrow's are) or another error that carries the refusal (``memory_error_in``).
+        That is the run exceeding its budget, not a fault of the node that happened to
+        allocate, so it ends the run with the budget named, as a sampled overrun does.
         """
+        refused = _memory_refused(exc)
+        if refused is None:
+            return
+        budgeted = isinstance(refused, ExecutionMemoryLimitExceededError)
+        named = refused if budgeted else self._budget_error(refused)
+        if named is refused:
+            raise refused
+        raise named from exc
+
+    def _budget_error(self, exc: MemoryError) -> MemoryError:
+        """A native allocation failure as the run's memory-budget error; itself in a run that
+        has no budget."""
         context = self.context
         limit = context.memory_limit_bytes if context is not None else None
         rss = context.memory_sampler() if context is not None else None
@@ -2071,8 +2152,7 @@ class _Walk:
         except _AttributedError as attributed:
             self._record_attributed(node_id, attributed.failure, progress)
         except Exception as exc:
-            if type(exc) is MemoryError:
-                raise self._budget_error(exc) from exc
+            self._end_on_memory(exc)
             if _is_execution_control(exc):
                 raise
             mark_failing_node(exc, node_id)
@@ -2227,15 +2307,6 @@ class _Walk:
             or not isinstance(context.projection_plan, projection_planner.ExecutionStrategyResult)
         ):
             return
-        if not self.policy.diagnose:
-            # No metrics are read: keep the plan made before the run, but not a plan made
-            # for another execution.
-            ensure_boundaries_reached(
-                context.projection_plan,
-                order=self.run_order,
-                seeded_node_ids=frozenset(self.seed_frames),
-            )
-            return
         required = dict(self.prepared.normalised_required_columns)
         target_output = self.collected.get(target)
         if target not in required and isinstance(target_output, pl.DataFrame):
@@ -2254,7 +2325,9 @@ class _Walk:
                 if key[0] not in self.errors
             },
             runtime_edge_demands=self.runtime_demands,
-            runtime_resolved_parent_ids=self.runtime_resolved,
+            runtime_resolved_parent_ids=_runtime_projectable_source_ids(
+                self.runtime_demands, self.node_map
+            ),
             profile=context.profile,
             seeded_node_ids=frozenset(self.seed_frames),
         )
@@ -2266,6 +2339,8 @@ _NODE_STAGES = {WalkPurpose.SINK: "lazy_build"}
 # does not share a subplan of its own: its common-subplan elimination caches a simple
 # diamond's producer, which stops a preview's row limit reaching the source.
 _DISPLAY_COLLECT_OPTIMIZATIONS = pl.QueryOptFlags(comm_subplan_elim=False)
+#: The most rows of a frame one quote holds in memory: more than a quote's own tables come to.
+_HELD_ROWS = 100_000
 
 # The Edge Join input a row limit on its output reaches: the side whose rows it keeps.
 _EDGE_JOIN_PROBE_ROLE = {"left": "base", "semi": "base", "anti": "base", "right": "join"}
@@ -2324,6 +2399,13 @@ def _is_execution_control(exc: BaseException) -> bool:
     return isinstance(exc, (ExecutionCancelledError, ExecutionMemoryLimitExceededError))
 
 
+def _memory_refused(exc: BaseException) -> MemoryError | None:
+    """The memory refused to the run behind *exc*, by the machine or by the run's own budget;
+    None for any other failure, another run turned away for want of room among them."""
+    refused = memory_error_in(exc)
+    return None if isinstance(refused, ExecutionAdmissionError) else refused
+
+
 def _raising(exc: Exception) -> Callable[..., Any]:
     """A node function that raises its builder's parked failure when invoked."""
 
@@ -2344,7 +2426,7 @@ def _by_producer(item: MeasuredInput, action: Callable[[], Any]) -> Any:
     try:
         return action()
     except Exception as exc:
-        if type(exc) is MemoryError or _is_execution_control(exc):
+        if _memory_refused(exc) is not None or _is_execution_control(exc):
             raise
         raise _AttributedError(AttributedFailure(item.producer, exc, at_or_upstream=True)) from exc
 

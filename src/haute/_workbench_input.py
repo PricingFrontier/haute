@@ -11,6 +11,11 @@ and previews and in generated code, :func:`workbench_table_frames` reads the sam
 request is read, so a sample prices as the quote it stands for would when deployed; while
 there is no sample, every table is one row of nulls. A deployed pipeline reads the request
 through :func:`workbench_request_frames`, from the records as they were sent.
+
+A quote is priced for the full term whatever it changes: what is typed of its charges and the
+version of the policy it changes (``transaction_details`` and ``haute_previous``) are read by
+``haute._workbench_change``, which sends neither, so a request holding either is a caller's own
+and is refused, as is an MTA or a cancellation from anyone but Haute (:func:`_refuse_change`).
 """
 
 from __future__ import annotations
@@ -22,7 +27,17 @@ import polars as pl
 
 from haute._json_values import JsonValueError, json_value
 from haute._polars_utils import execution_collect
-from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION
+from haute._workbench_form import (
+    PREVIOUS_KEY,
+    QUOTE_DETAILS_NAME,
+    QUOTE_OPTION,
+    REFUSED_KEY,
+    TRANSACTION_TYPE,
+    TRANSACTION_TYPES,
+    entry_details,
+    entry_type,
+    rating_date,
+)
 from haute._workbench_tables import (
     WorkbenchColumn,
     WorkbenchTable,
@@ -33,11 +48,12 @@ from haute._workbench_tables import (
     request_columns,
     request_key_problem,
 )
+from haute._workbench_transaction import CHARGE_NAMES, TRANSACTION_NAME
 
 #: The identity a quote that is not one of the app's is priced under: the sample in the
 #: editor, Preview and generated code, the quote of nulls deploy's dry run reads, and the
 #: one quote of an app without a quote store. A quote's identity is never blank.
-STAND_IN_REFERENCE = "PREVIEW"
+STAND_IN_REFERENCE = "12345"
 STAND_IN_OPTION = 1
 
 
@@ -91,7 +107,9 @@ def read_quote(
 
     With ``quote_details`` among the tables, the quote names its reference and option there
     and nowhere else, and every row of every table leading with them takes them
-    (:func:`haute._workbench_tables.carries_identity`).
+    (:func:`haute._workbench_tables.carries_identity`). ``transaction_details`` says what change it
+    is, ``quote`` when it says nothing, and the day whose rates price it is worked out where it does
+    not say it (:func:`_rated`). A many-row table's rows are in the order the quote gives them.
     """
     if not isinstance(quote, dict):
         raise WorkbenchInputError(f"{what} is {_kind(quote)}, not an object")
@@ -107,10 +125,45 @@ def read_quote(
                     f"tables hold no {QUOTE_DETAILS_NAME}"
                 )
             rows = [_identified(table, row, index, identity) for index, row in enumerate(rows)]
+        if table.name == TRANSACTION_NAME:
+            details = quote.get(QUOTE_DETAILS_NAME)
+            rows = [_rated(_saying_its_type(table, row), details) for row in rows]
         frame = _frame(table, rows)
         check_request_keys(table, frame)
         frames[table.port] = frame
     return frames
+
+
+def read_values(table: WorkbenchTable, part: object) -> dict[str, Any]:
+    """*part*, what a quote holds of the one-row *table*, each value as its column's type holds
+    it, by the column's name: refused as :func:`read_quote` refuses one that does not fit."""
+    [row] = _rows(table, part)
+    schema = table.frame_schema
+    return {
+        column.name: _value(
+            column, schema[column.name], row.get(column.name), _spot(table, column, 0)
+        )
+        for column in table.columns
+    }
+
+
+def rating_date_problem(given: object, day: str | None) -> str:
+    """Why *given* is not the day whose rates price a quote, which Haute works out as *day*."""
+    works_out = "nothing, as it has no inception_date" if day is None else day
+    return (
+        f"{TRANSACTION_NAME}.rating_date is {given}, and Haute works out {works_out}: leave it out"
+    )
+
+
+def _rated(row: Mapping[str, Any], details: object) -> Mapping[str, Any]:
+    """*row*, a quote's ``transaction_details`` beside its *details*, what it holds as
+    ``quote_details``, with the day whose rates price it, worked out when it does not say it
+    (:func:`haute._workbench_form.rating_date`); refused when it says another."""
+    given = row.get("rating_date")
+    day = rating_date(entry_details({QUOTE_DETAILS_NAME: details, TRANSACTION_NAME: row}))
+    if given is not None and given != day:
+        raise WorkbenchInputError(rating_date_problem(given, day))
+    return {**row, "rating_date": day}
 
 
 def check_request_keys(table: WorkbenchTable, frame: pl.DataFrame | pl.LazyFrame) -> None:
@@ -186,6 +239,20 @@ def _identified(
     return {**row, **identity}
 
 
+def _saying_its_type(table: WorkbenchTable, row: Mapping[str, Any]) -> Mapping[str, Any]:
+    """*row*, a quote's ``transaction_details``, saying what change the quote is, ``quote`` when it
+    does not; refused when it says anything but one of the three."""
+    given = row.get(TRANSACTION_TYPE)
+    kind = entry_type(given)
+    if kind is None:
+        *others, last = TRANSACTION_TYPES
+        raise WorkbenchInputError(
+            f"{table.name}.{TRANSACTION_TYPE} is {_shown(given)}: it is {', '.join(others)} "
+            f"or {last}"
+        )
+    return {**row, TRANSACTION_TYPE: kind}
+
+
 def _rows(table: WorkbenchTable, part: object) -> list[Mapping[str, Any]]:
     if part is None:
         return [{}] if table.one_row else []
@@ -253,7 +320,7 @@ def null_quote(tables: Sequence[WorkbenchTable]) -> dict[str, Any]:
     identity in ``quote_details``.
 
     What the previews run on while the workbench has supplied no sample, and what deploy's
-    dry run reads, so it checks the pipeline on those rows.
+    dry run reads, so it checks the pipeline on those rows. It is a new quote.
     """
     quote: dict[str, Any] = {}
     for table in tables:
@@ -292,13 +359,17 @@ def workbench_table_frames(
     :func:`null_quote`, so the pipeline previews before the workbench supplies values. The
     sample is read whole, every port and every column whatever *port_columns* asks for, and
     only then cut to it, so every reader finds the same misfit. The sample is priced under
-    the stand-in identity (:func:`with_stand_in`).
+    the stand-in identity (:func:`with_stand_in`). One that is an MTA or a cancellation is
+    priced for the full term on its own details, as every quote is; one that cannot be made of the
+    version it changes comes as why it cannot (``REFUSED_KEY``), and is refused saying so.
     """
     tables = workbench_input_tables(config)
     sample = config.get("sample")
     if sample is None or sample == {}:
         quote: object = null_quote(tables)
     elif isinstance(sample, dict):
+        if REFUSED_KEY in sample:
+            raise WorkbenchInputError(sample[REFUSED_KEY])
         quote = with_stand_in(tables, sample)
     else:
         quote = sample
@@ -315,15 +386,41 @@ def workbench_table_frames(
     }
 
 
+def _refuse_change(quote: Mapping[str, Any]) -> None:
+    """Refuse what a caller of a deployed pipeline cannot ask: an MTA or a cancellation, which
+    it would price as a new quote, the version one changes, and what is typed of a charge."""
+    held = quote.get(TRANSACTION_NAME)
+    transaction = held if isinstance(held, Mapping) else {}
+    kind = transaction.get(TRANSACTION_TYPE)
+    typed = next((name for name in transaction if name in CHARGE_NAMES), None)
+    asked: str | None = None
+    if entry_type(kind) in ("mta", "cancellation"):
+        asked = f"{TRANSACTION_NAME}.{TRANSACTION_TYPE} is {kind!r}"
+    elif PREVIOUS_KEY in quote:
+        asked = f"{PREVIOUS_KEY} is given"
+    elif typed is not None:
+        asked = f"{TRANSACTION_NAME}.{typed} is given"
+    if asked is not None:
+        raise WorkbenchInputError(
+            f"{asked}, and this endpoint prices new quotes; an MTA or a cancellation is priced "
+            "by the underwriter app"
+        )
+
+
 def workbench_request_frames(
-    config: Mapping[str, Any], records: Sequence[Mapping[str, Any]]
+    config: Mapping[str, Any],
+    records: Sequence[Mapping[str, Any]],
+    *,
+    of_change: bool = False,
 ) -> dict[str, pl.DataFrame]:
     """A deployed pipeline's frames: the one quote in *records*, read through the tables.
 
     *records* are the request's quotes as they were sent, one object each, untyped: the
     reader types each value as its column holds it and refuses a misfit naming the spot,
     where a frame built from them by inference would refuse it as Polars does. A request of
-    several quotes is refused, as a Workbench Output answers one quote per request.
+    several quotes is refused, as a Workbench Output answers one quote per request. *of_change*
+    says that Haute itself prices it for an MTA (``haute._workbench_change``); anyone else's
+    asking for one is refused (:func:`_refuse_change`).
     """
     tables = workbench_input_tables(config)
     if len(records) != 1:
@@ -331,6 +428,8 @@ def workbench_request_frames(
             f"A Workbench Input reads one quote per request, and this request holds {len(records)}."
         )
     try:
+        if not of_change and isinstance(records[0], Mapping):
+            _refuse_change(records[0])
         return read_quote(tables, records[0], what="the request")
     except WorkbenchInputError as exc:
         raise WorkbenchInputError(

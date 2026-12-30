@@ -69,7 +69,7 @@ from haute._quote_store._catalogue import (
 )
 from haute._quote_store._compare import Difference, compare, read_store_catalogue
 from haute._quote_store._environment import StoreLocation
-from haute._quote_store._migrate import _SCRIPT_TRANSACTIONS, PROVIDER_DIALECTS, create_table
+from haute._quote_store._migrate import _SCRIPT_TRANSACTIONS, PROVIDER_DIALECTS
 from haute._quote_store._providers import PROVIDERS
 from haute._quote_store._schema import (
     ACTIVITY_TABLE,
@@ -80,7 +80,7 @@ from haute._quote_store._schema import (
 )
 from haute._quote_store._store import make_engine, open_engine
 from haute._workbench_catalogue import api_tables, catalogue_of
-from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_quote_details
+from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_own_tables
 from haute.schemas import WorkbenchCatalogueTable
 from tests._store_servers import HOSTED, Target, backends, configured, database
 
@@ -94,7 +94,7 @@ def _column(name: str, type_: str = "str", **rest: Any) -> dict[str, Any]:
 #: A form of every table and column the store makes: quote_details, a one-row table of every
 #: type, a many-row table numbered by an Integer index with inputs and outputs, one indexed
 #: by typed Text, and a table of outputs alone.
-FORM: FormSpec = with_quote_details(
+FORM: FormSpec = with_own_tables(
     FormSpec.model_validate(
         {
             "name": "motor",
@@ -381,8 +381,7 @@ def _tables(lines: tuple[TableLines, ...], sql_schema: str | None) -> list[Table
 
 def render(lines: tuple[TableLines, ...], backend: str, sql_schema: str | None = None) -> str:
     """*lines* as SQL for *backend*, rendered as the SQL Haute writes is: each table made by
-    Alembic offline as the store's are (:func:`_migrate.create_table`), in turn, in the
-    script's one transaction."""
+    Alembic offline as the store's are, in turn, in the script's one transaction."""
     dialect = PROVIDER_DIALECTS[backend]
     buffer = io.StringIO()
     options: dict[str, Any] = {"as_sql": True, "output_buffer": buffer, "literal_binds": True}
@@ -392,7 +391,7 @@ def render(lines: tuple[TableLines, ...], backend: str, sql_schema: str | None =
     begin, commit = _SCRIPT_TRANSACTIONS[dialect]
     buffer.write(begin)
     for table in _tables(lines, sql_schema):
-        create_table(operations, table)
+        operations.impl.create_table(table)
     buffer.write(commit)
     return buffer.getvalue()
 
@@ -636,6 +635,10 @@ def _copy_of(table: TableLines, columns: tuple[str, ...], **changes: Any) -> Tab
 
 def alterations(lines: tuple[TableLines, ...], backend: str) -> list[Case]:
     """Every store made from *lines* with one thing removed or altered, on *backend*."""
+    # SQL Server shows a sign-in no table it holds no permission on.
+    unseen = "missing"
+    if backend == "sqlserver":
+        unseen += ", or the app's sign-in has no permission on it"
     cases: list[Case] = []
     for table in lines:
         name = table.name
@@ -644,7 +647,7 @@ def alterations(lines: tuple[TableLines, ...], backend: str) -> list[Case]:
             Case(
                 f"{name} gone",
                 dropped,
-                (f"the table {name} is missing",),
+                (f"the table {name} is {unseen}",),
                 _table_mark(name, "missing"),
             )
         )
@@ -1130,8 +1133,7 @@ def _dropped(target: Target, lines: tuple[TableLines, ...], sql_schema: str) -> 
 #: catalogue reads deadlock with DDL beside them, which snapshot isolation does not cover.
 _BATCH = 30
 _AT_ONCE = 6
-#: The parts the cases are judged in, each a test of its own within the store-servers
-#: job's time for one.
+#: The parts the cases are judged in, each a test of its own within a CI job's time for one.
 _PARTS = 3
 
 

@@ -6,7 +6,7 @@ import json
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from numbers import Real
 from pathlib import Path
@@ -21,7 +21,11 @@ from haute._temporal_text import exact_rows
 from haute._types import GLOBAL_CONSTANTS_FILE, PipelineGraph
 from haute._workbench_config import read_workbench_config
 from haute._workbench_folder import unresolved_references
-from haute._workbench_form import identity_clashes
+from haute._workbench_form import (
+    CHARGE_KEY,
+    PREVIOUS_KEY,
+    identity_clashes,
+)
 from haute._workbench_tables import key_collisions
 from haute.deploy._config import (
     ResolvedDeploy,
@@ -29,7 +33,7 @@ from haute.deploy._config import (
     output_fields_are_valid,
     test_quote_files,
 )
-from haute.deploy._node_roles import DEPLOY_ARTIFACTS
+from haute.deploy._node_roles import DEPLOY_ARTIFACTS, is_workbench_input
 from haute.deploy._response_json import served_temporal
 from haute.deploy._scorer import QuoteRequest, reads_one_quote_per_request, score_graph
 
@@ -113,34 +117,75 @@ def _parse_test_quote_case(row: Any, *, row_index: int) -> _TestQuoteCase:
     )
 
 
-def _load_test_quote_cases(path: Path) -> list[_TestQuoteCase]:
-    """The cases of the test-quote JSON file at *path*, one a row."""
+class EndpointCases(NamedTuple):
+    """The cases of a test-quote file an endpoint prices, and how many it does not: the MTAs
+    and the cancellations a workbench keeps beside its new quotes, which the underwriter app
+    prices from the version of the policy each changes."""
+
+    cases: list[_TestQuoteCase]
+    left_out: int
+
+
+def _file_cases(path: Path) -> list[_TestQuoteCase]:
+    """The cases of the test-quote JSON file at *path*, one a row, as they are written."""
     raw = json.loads(read_user_text(path))
     if not isinstance(raw, list):
         raise ValueError("Expected a JSON array of quote objects")
     return [_parse_test_quote_case(row, row_index=i) for i, row in enumerate(raw)]
 
 
-def load_test_quote_file(path: Path) -> list[dict]:
-    """Load a test quote JSON file, strip metadata fields (``_`` prefixed).
+def endpoint_cases(path: Path, *, workbench: bool) -> EndpointCases:
+    """The test-quote JSON file at *path* as an endpoint is sent it, one case a row: what every
+    command that prices test quotes on an endpoint, or as one would, reads them through.
 
-    Rows use ``{"input": {...}, "expected": {...}?}``; live smoke tests send
-    only the unwrapped API input payload.
+    With *workbench*, the endpoint's request input is a Workbench Input: an MTA or a cancellation
+    is left out, and a new quote is compared without what its expected answer says it charges,
+    which an endpoint does not work out. Any other input's quotes are as they are written,
+    whatever their fields are named."""
+    cases = _file_cases(path)
+    if not workbench:
+        return EndpointCases(cases, 0)
+    sent = [_as_endpoint_takes(case) for case in cases if PREVIOUS_KEY not in case.input]
+    return EndpointCases(sent, len(cases) - len(sent))
 
-    Returns a list of cleaned quote dicts ready for scoring.
 
-    Raises:
-        ValueError: If the file is not a JSON array.
-    """
-    return [case.input for case in _load_test_quote_cases(path)]
+def _as_endpoint_takes(case: _TestQuoteCase) -> _TestQuoteCase:
+    if case.expected is None:
+        return case
+    expected = {name: part for name, part in case.expected.items() if name != CHARGE_KEY}
+    return replace(case, expected=expected)
 
 
-def test_quote_requests(directory: Path) -> list[dict[str, Any]]:
-    """The request of every test quote in *directory*, file by file, as smoke sends them.
+def asks_a_workbench(pipeline_file: Path) -> bool:
+    """Whether the request input of the pipeline in *pipeline_file* is a Workbench Input, for a
+    command that prices on an endpoint already deployed, with no deployment resolved; False
+    where there is no file."""
+    from haute.parser import parse_pipeline_file
+
+    if not pipeline_file.is_file():
+        return False
+    graph = parse_pipeline_file(pipeline_file, flatten=True)
+    return any(is_workbench_input(node.data.nodeType) for node in graph.nodes)
+
+
+def left_out_text(count: int) -> str:
+    """How many test quotes an endpoint was not sent, as a command says it."""
+    named = (
+        "1 test quote is an MTA or a cancellation"
+        if count == 1
+        else f"{count} test quotes are MTAs or cancellations"
+    )
+    return f"{named}, which the endpoint does not price: left out"
+
+
+def test_quote_requests(directory: Path, *, workbench: bool) -> tuple[list[dict[str, Any]], int]:
+    """The request of every test quote in *directory* an endpoint prices, file by file, as smoke
+    sends them, and how many it does not (:func:`endpoint_cases`).
 
     Raises ``ValueError`` when a file cannot be read as test quotes.
     """
-    return [row for path in test_quote_files(directory) for row in load_test_quote_file(path)]
+    read = [endpoint_cases(path, workbench=workbench) for path in test_quote_files(directory)]
+    return [case.input for file in read for case in file.cases], sum(file.left_out for file in read)
 
 
 def _is_numeric(value: Any) -> bool:
@@ -447,19 +492,22 @@ class LiveTestQuotes(NamedTuple):
     priced: int
     checked: int
     errors: list[str]
+    #: The MTAs and cancellations among them, which it was not sent (:func:`endpoint_cases`).
+    left_out: int
 
 
 def price_test_quotes_live(
-    path: Path, price: Callable[[dict[str, Any]], list[Any]]
+    path: Path, price: Callable[[dict[str, Any]], list[Any]], *, workbench: bool
 ) -> LiveTestQuotes:
-    """Price each case of the test-quote file at *path* as a request of its own.
+    """Price each case of the test-quote file at *path* as a request of its own, as
+    :func:`endpoint_cases` reads them for an endpoint of a *workbench*'s quotes or of any other.
 
     *price* sends one quote to the endpoint and returns the rows it answers. Each case's
     expected output is compared with its own answer as deploy compares it, walked into a
     Workbench Output's tables. A request that fails is reported by its row and the rest are
     still priced. Raises ``ValueError`` when the file cannot be read as test quotes.
     """
-    cases = _load_test_quote_cases(path)
+    cases, left_out = endpoint_cases(path, workbench=workbench)
     priced = checked = 0
     errors: list[str] = []
     missing_columns: set[str] = set()
@@ -473,7 +521,7 @@ def price_test_quotes_live(
         if case.expected is not None:
             checked += 1
         errors.extend(_response_errors(row_index, case, rows, missing_columns))
-    return LiveTestQuotes(priced, checked, errors)
+    return LiveTestQuotes(priced, checked, errors, left_out)
 
 
 def _workbench_form_errors(resolved: ResolvedDeploy) -> list[str]:
@@ -655,17 +703,24 @@ def validate_deploy(resolved: ResolvedDeploy, *, test_quotes: bool = True) -> li
     elif tq_dir is not None:
         # Each file's cases are priced as the service prices a request: its quotes
         # handed to the request input as their records, which reads them.
+        sent = 0
         for jf in test_quote_files(tq_dir):
             started = time.perf_counter()
             try:
-                cases = _load_test_quote_cases(jf)
+                read = endpoint_cases(jf, workbench=_reads_one_quote_per_request(resolved))
             except Exception as exc:
                 test_quote_errors.append(f"test quote {jf.name!r} failed: could not parse ({exc})")
                 continue
-            result = _score_test_quote_cases(resolved, jf.name, cases, started=started)
+            sent += len(read.cases)
+            result = _score_test_quote_cases(resolved, jf.name, read, started=started)
             quote_results.append(result)
             if result["status"] == "error":
                 test_quote_errors.append(f"test quote {jf.name!r} failed: {result['error']}")
+        if not sent and quotes_left_out(quote_results):
+            errors.append(
+                f"Configured test_quotes.dir holds only MTAs and cancellations: {tq_dir}. The "
+                "endpoint prices neither, so save a new quote from the workbench's Preview too."
+            )
 
     if errors or test_quote_errors:
         logger.warning(
@@ -708,7 +763,7 @@ def score_test_quotes(
             Falls back to ``resolved.config.test_quotes_dir``.
 
     Returns:
-        List of result dicts with keys: file, rows, status, time_ms, error.
+        List of result dicts with keys: file, rows, status, time_ms, error, left_out.
 
     Raises:
         Nothing - errors are captured in the result dicts.
@@ -731,14 +786,19 @@ def score_test_quote_file(resolved: ResolvedDeploy, jf: Path) -> TestQuoteResult
     ``error`` with why); never raises for the file."""
     started = time.perf_counter()
     try:
-        cases = _load_test_quote_cases(jf)
+        read = endpoint_cases(jf, workbench=_reads_one_quote_per_request(resolved))
     except Exception as exc:
         return _test_quote_result(jf.name, started, error=exc)
-    return _score_test_quote_cases(resolved, jf.name, cases, started=started)
+    return _score_test_quote_cases(resolved, jf.name, read, started=started)
 
 
 def _test_quote_result(
-    name: str, started: float, *, rows: int = 0, error: Exception | None = None
+    name: str,
+    started: float,
+    *,
+    rows: int = 0,
+    error: Exception | None = None,
+    left_out: int = 0,
 ) -> TestQuoteResult:
     return {
         "file": name,
@@ -746,7 +806,13 @@ def _test_quote_result(
         "status": "ok" if error is None else "error",
         "time_ms": round((time.perf_counter() - started) * 1000, 1),
         "error": "" if error is None else str(error),
+        "left_out": left_out,
     }
+
+
+def quotes_left_out(results: list[TestQuoteResult]) -> int:
+    """How many test quotes of the files *results* are of an endpoint does not price."""
+    return sum(count for each in results if isinstance(count := each["left_out"], int))
 
 
 def _case_per_request(resolved: ResolvedDeploy) -> bool:
@@ -787,9 +853,11 @@ def _price_requests(resolved: ResolvedDeploy, cases: list[_TestQuoteCase]) -> li
 
 
 def _score_test_quote_cases(
-    resolved: ResolvedDeploy, name: str, cases: list[_TestQuoteCase], *, started: float
+    resolved: ResolvedDeploy, name: str, read: EndpointCases, *, started: float
 ) -> TestQuoteResult:
-    """The result of the test-quote file *name*'s parsed *cases*, priced and checked."""
+    """The result of the test-quote file *name*, *read* as an endpoint is sent it, priced and
+    checked."""
+    cases, left_out = read
     try:
         answers = _price_requests(resolved, cases)
         if _case_per_request(resolved):
@@ -799,5 +867,5 @@ def _score_test_quote_cases(
             _validate_expected_outputs(cases=cases, output=output)
         rows = sum(answer.height for answer in answers)
     except Exception as exc:
-        return _test_quote_result(name, started, error=exc)
-    return _test_quote_result(name, started, rows=rows)
+        return _test_quote_result(name, started, error=exc, left_out=left_out)
+    return _test_quote_result(name, started, rows=rows, left_out=left_out)

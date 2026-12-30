@@ -1,22 +1,25 @@
 """The underwriter app's quote book (specs/workbench): each quote's current state in the form's
-own tables, written whole by a save and read with plain SQL; the two stages; who did what in
+own tables, written whole by a save and read with plain SQL; the three stages; who did what in
 ``haute_activity``; operation keys that make a repeated write write once; and the Quotes
 page's lists. Each test runs on SQLite and on each SQL Server or PostgreSQL server the
 environment names (tests/_store_servers.py)."""
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 import unicodedata
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.engine import make_url
 
 from haute._project_context import context_thread
@@ -32,11 +35,18 @@ from haute._quote_store import (
     Source,
     StaleQuoteError,
     WriteSupersededError,
+    details_of,
     open_book,
+    with_details,
 )
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._quote_store._store import run_again, writing
+from haute._workbench_change import Priced
+from haute._workbench_charge import FullTerm
+from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
+from haute._workbench_transaction import TRANSACTION_NAME
 from tests._store_servers import Target, backends, configured, database
+from tests._workbench_helpers import AMOUNTS, entry_rows
 
 PROJECT = "motor"
 ANA = "ana@example.com"
@@ -49,7 +59,7 @@ def column(name: str, type_: str = "str", **rest: Any) -> dict[str, Any]:
     return {"name": name, "type": type_, **rest}
 
 
-FORM = with_quote_details(
+FORM = with_own_tables(
     FormSpec.model_validate(
         {
             "name": PROJECT,
@@ -173,22 +183,40 @@ def document(total: Any = 512.4, referred: Any = False) -> dict[str, Any]:
     }
 
 
-def make(book: QuoteBook, reference: str = "A-1", **kwargs: Any) -> Any:
+def make(book: QuoteBook, reference: str | None = "A-1", **kwargs: Any) -> Any:
     kwargs.setdefault("values", values())
     return book.create(
         operation=op(), actor=ANA, at=book.now(), reference=reference, **kwargs
     ).quote
 
 
-def save(book: QuoteBook, quote: Any, *, priced: bool = True, by: str = ANA, **kwargs: Any) -> Any:
+def save(
+    book: QuoteBook,
+    quote: Any,
+    *,
+    priced: bool = True,
+    by: str = ANA,
+    old: FullTerm | None = None,
+    **kwargs: Any,
+) -> Any:
+    """*quote* saved as the app saves it; the details an MTA changes price at the premium of
+    :data:`AMOUNTS` unless *old* says otherwise."""
     kwargs.setdefault("values", values())
+    if quote.kind == "mta" and old is None:
+        old = FullTerm(AMOUNTS["full_term_premium"])
     return book.save(
         quote.reference,
         quote.option,
         operation=kwargs.pop("operation", op()),
         version=kwargs.pop("version", quote.version),
         actor=by,
-        priced=PricedOutputs(RELEASE, kwargs.pop("document", document())) if priced else None,
+        # What the pipeline answers of its amounts, unless the document says.
+        priced=PricedOutputs(
+            RELEASE,
+            Priced({TRANSACTION_NAME: AMOUNTS, **kwargs.pop("document", document())}, old),
+        )
+        if priced
+        else None,
         at=book.now(),
         **kwargs,
     ).quote
@@ -365,31 +393,43 @@ def test_a_creation_repeated_under_its_key_makes_one_quote(book: QuoteBook, stor
     assert sql(store, "SELECT COUNT(*) FROM quote_details") == [(2,)]
 
 
+@pytest.mark.parametrize("archived", [False, True], ids=["in-use", "archived-since"])
 def test_a_creation_whose_first_copy_lands_while_it_is_made_answers_that_quote(
-    book: QuoteBook, store: Target, monkeypatch: pytest.MonkeyPatch
+    book: QuoteBook, store: Target, monkeypatch: pytest.MonkeyPatch, archived: bool
 ) -> None:
-    """WB-70: two copies of one creation sent at once. The second checks its key before the
-    first has committed, then finds the reference taken by the first: it is answered with
-    the quote its key made, never told the reference is someone else's."""
+    """WB-70: two copies of one creation sent at once. The second checks the reference and its
+    key before the first has committed, then finds the first's row in its way: it is answered
+    with the quote its key made, never told the reference is someone else's, nor, that quote
+    archived by then and its reference free, made another."""
     key = op()
     made = book.create(operation=key, actor=ANA, values=values(), at=book.now(), reference="A-1")
-    looked_up = QuoteBook._replayed
-    checks: list[str] = []
+    if archived:
+        book.archive("A-1", 1, version=made.quote.version, actor=ANA)
 
-    def before_the_first_landed(self: QuoteBook, *args: Any, **kwargs: Any) -> Any:
-        checks.append("checked")
-        # The second copy's first check, inside its transaction, as the first copy commits.
-        return None if len(checks) == 1 else looked_up(self, *args, **kwargs)
+    def before_the_first_landed(check: str) -> None:
+        looked_up, checks = getattr(QuoteBook, check), []
 
-    monkeypatch.setattr(QuoteBook, "_replayed", before_the_first_landed)
+        def asked(self: QuoteBook, *args: Any, **kwargs: Any) -> Any:
+            checks.append("checked")
+            # The second copy's first check of each, as the first copy commits.
+            return None if len(checks) == 1 else looked_up(self, *args, **kwargs)
+
+        monkeypatch.setattr(QuoteBook, check, asked)
+
+    before_the_first_landed("_refuse_taken")
+    before_the_first_landed("_replayed")
 
     again = book.create(operation=key, actor=ANA, values=values(), at=book.now(), reference="A-1")
 
     assert (again.quote.reference, again.quote.option) == (made.quote.reference, 1)
+    assert again.quote.archived is archived
     assert sql(store, "SELECT COUNT(*) FROM quote_details") == [(1,)]
+    if archived:
+        assert make(book).label == "A-1/2"
+        return
     # Another key's creation of that reference is still told it is taken.
     with pytest.raises(ReferenceTakenError, match="already holds the reference A-1"):
-        book.create(operation=op(), actor=ANA, values=values(), at=book.now(), reference="A-1")
+        make(book)
 
 
 def _created_by_two_apps_at_once(store: Target, rounds: int = 30) -> None:
@@ -441,6 +481,24 @@ def sqlserver_locking(request: pytest.FixtureRequest, tmp_path: Path) -> Iterato
         name = make_url(target.url).database
         target.script(
             f"ALTER DATABASE {name} SET READ_COMMITTED_SNAPSHOT OFF WITH ROLLBACK IMMEDIATE"
+        )
+        yield target
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(name, marks=pytest.mark.store_servers)
+        for name in configured()
+        if name == "postgresql"
+    ]
+)
+def postgresql_snapshots(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Target]:
+    """A database of the test's own on PostgreSQL whose default is a transaction reading one
+    snapshot throughout, taken as its first statement runs."""
+    with database(request.param, tmp_path) as target:
+        name = make_url(target.url).database
+        target.script(
+            f"ALTER DATABASE {name} SET default_transaction_isolation TO 'repeatable read'"
         )
         yield target
 
@@ -534,6 +592,21 @@ def test_a_required_column_holds_a_value_in_every_row(
         )
 
 
+def test_a_detail_that_says_nothing_is_left_out_and_a_box_left_unticked_is_kept() -> None:
+    entry = {"rates_basis": "", "cancellation_reason": "  ", "cancelled_from_inception": False}
+    typed = {
+        "quote_details": [{"insured": "  ", "quote_name": "Fleet"}],
+        "transaction_details": [entry],
+    }
+    said = {"quote_name": "Fleet", "cancelled_from_inception": False}
+
+    assert details_of(typed, "quote_reference") == said
+    assert with_details(typed, {**said, "insured": "  "}, "quote_reference") == {
+        "quote_details": [{"quote_name": "Fleet"}],
+        "transaction_details": [{"cancelled_from_inception": False}],
+    }
+
+
 def test_text_of_spaces_alone_is_no_value(book: QuoteBook) -> None:
     spaces = values(policy=[{"region": "   ", "drivers": "2"}])
     quote = save(book, make(book, values=spaces), values=spaces)
@@ -545,7 +618,7 @@ def test_text_of_spaces_alone_is_no_value(book: QuoteBook) -> None:
 
 #: A form whose columns hold every kind of rule: a range, allowed values, a required input
 #: the sheets show for the north alone, and a validation the pipeline fills.
-RULED = with_quote_details(
+RULED = with_own_tables(
     FormSpec.model_validate(
         {
             "name": PROJECT,
@@ -712,25 +785,34 @@ def test_validation_passed_says_whether_the_quote_as_saved_can_be_marked_final(
         typed["quote_details"][0]["validation_passed"] = policy["age"] != "40"
         return typed
 
+    def failing() -> dict[int, int]:
+        """What the policy's page counts, of an entry that fails alone."""
+        return dict(ruled.policy("A-1").failing)
+
     # As made, unpriced: the validation the pipeline fills is unfilled.
     made = make(ruled, values=said(region="north", age="40"))
     assert passed() is False
+    # The premium and fee of the entry, the blank trade and the validation.
+    assert failing() == {1: 4}
 
     # Priced, the north's required trade still blank, so marking it final is refused.
     north = save(ruled, made, values=said(region="north", age="40"), document=ruled_document(True))
     assert passed() is False
-    with pytest.raises(QuoteNotReadyError):
+    with pytest.raises(QuoteNotReadyError) as refused:
         ruled.finalise("A-1", 1, version=north.version, actor=ANA, release=RELEASE)
+    # As many as marking it final names.
+    assert failing() == {1: len(refused.value.failing)} == {1: 1}
 
     # Every check passing, it says so, and the quote is marked final.
     south = save(ruled, north, values=said(region="south", age="40"), document=ruled_document(True))
     assert passed() is True
+    assert failing() == {}
     assert sql(store, "SELECT validation_passed FROM quote_details") in ([(True,)], [(1,)])
     final = ruled.finalise("A-1", 1, version=south.version, actor=ANA, release=RELEASE)
     assert final.details["validation_passed"] is True
 
     # A change that writes no rows leaves it; a save failing a check turns it off.
-    draft = ruled.amend("A-1", 1, version=final.version, actor=ANA, reason="Age corrected")
+    draft = ruled.reopen("A-1", 1, version=final.version, actor=ANA, reason="Age corrected")
     assert draft.details["validation_passed"] is True
     save(ruled, draft, values=said(region="south", age="16"), document=ruled_document(True))
     assert passed() is False
@@ -739,26 +821,779 @@ def test_validation_passed_says_whether_the_quote_as_saved_can_be_marked_final(
     assert passed() is False
 
 
-def test_a_final_quote_takes_no_save_until_it_is_amended_with_a_reason(
+def test_a_final_quote_takes_no_save_until_it_is_reopened_with_a_reason(
     book: QuoteBook, store: Target
 ) -> None:
     ready = save(book, make(book))
     final = book.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE)
 
-    with pytest.raises(QuoteLockedError, match="is final: amend it"):
+    with pytest.raises(QuoteLockedError, match="is final: reopen it"):
         save(book, final)
     with pytest.raises(QuoteStoreError, match="Give a reason"):
-        book.amend("A-1", 1, version=final.version, actor=ANA, reason="  ")
+        book.reopen("A-1", 1, version=final.version, actor=ANA, reason="  ")
 
-    amended = book.amend(
+    reopened = book.reopen(
         "A-1", 1, version=final.version, actor=JO, reason="Broker asked for a lower excess"
     )
 
-    assert amended.stage == "draft"
+    assert reopened.stage == "draft"
     assert sql(
-        store, "SELECT action, actor, reason FROM haute_activity WHERE action = 'amended'"
-    ) == [("amended", JO, "Broker asked for a lower excess")]
-    assert save(book, amended).version == amended.version + 1
+        store, "SELECT action, actor, reason FROM haute_activity WHERE action = 'reopened'"
+    ) == [("reopened", JO, "Broker asked for a lower excess")]
+    assert save(book, reopened).version == reopened.version + 1
+
+
+# ── Binding ─────────────────────────────────────────────────────────────────
+
+POLICY_YEAR = {"inception_date": "2027-01-01", "expiry_date": "2027-12-31"}
+
+
+def policy_values(**details: Any) -> dict[str, Any]:
+    """A fully keyed quote with its policy dates, *details* over them."""
+    held = {"quote_name": "Fleet", "insured": "Acme Haulage", **POLICY_YEAR, **details}
+    return values(**entry_rows({name: value for name, value in held.items() if value}))
+
+
+def final_quote(
+    book: QuoteBook, reference: str | None = "A-1", source: Source | None = None, **details: Any
+) -> Any:
+    """A quote of its own, or made from *source*, priced and marked final."""
+    typed = policy_values(**details)
+    made = make(book, reference, source=source, values=typed)  # type: ignore[arg-type]
+    ready = save(book, made, values=typed)
+    return book.finalise(
+        ready.reference, ready.option, version=ready.version, actor=ANA, release=RELEASE
+    )
+
+
+def bind(book: QuoteBook, quote: Any, *, by: str = ANA, operation: str | None = None) -> Any:
+    return book.bind(
+        quote.reference,
+        quote.option,
+        operation=operation or op(),
+        version=quote.version,
+        actor=by,
+    )
+
+
+def undo(
+    book: QuoteBook,
+    quote: Any,
+    *,
+    by: str = ANA,
+    operation: str | None = None,
+    reason: str = "Bound the wrong option",
+) -> Any:
+    return book.undo(
+        quote.reference,
+        quote.option,
+        operation=operation or op(),
+        version=quote.version,
+        actor=by,
+        reason=reason,
+    )
+
+
+def test_a_final_quote_is_bound_holding_what_it_held(book: QuoteBook, store: Target) -> None:
+    final = final_quote(book)
+    before = book.read("A-1", 1)
+
+    bound = bind(book, final, by=JO)
+
+    after = book.read("A-1", 1)
+    assert (after.outputs, after.values["policy"], after.values["vehicles"]) == (
+        before.outputs,
+        before.values["policy"],
+        before.values["vehicles"],
+    )
+    assert (bound.stage, bound.priced_release, bound.version) == (
+        "bound",
+        RELEASE,
+        final.version + 1,
+    )
+    assert (bound.final_by, bound.final_at) == (ANA, final.final_at)
+    assert bound.locked_by == JO and bound.locked_at > final.final_at
+    assert after.quote == bound and bound.bound_option == 1
+    assert sql(store, "SELECT stage FROM quote_details") == [("bound",)]
+    assert [entry.action for entry in book.activity("A-1", 1).entries][-2:] == [
+        "finalised",
+        "bound",
+    ]
+
+
+def test_a_quote_not_final_or_archived_is_not_bound(book: QuoteBook) -> None:
+    draft = save(book, make(book, values=policy_values()), values=policy_values())
+    with pytest.raises(QuoteLockedError, match="Mark A-1/1 final before binding it"):
+        bind(book, draft)
+    final = final_quote(book, "B-1")
+    archived = book.archive("B-1", 1, version=final.version, actor=ANA)
+    with pytest.raises(QuoteLockedError, match="B-1/1 is archived: restore it"):
+        bind(book, archived)
+    with pytest.raises(StaleQuoteError, match="has changed since you opened it"):
+        bind(book, final)
+
+    assert (book.get("A-1", 1).stage, book.get("B-1", 1).stage) == ("draft", "final")
+
+
+@pytest.mark.parametrize(
+    ("details", "why"),
+    [
+        ({"inception_date": ""}, "without a value in Inception date: amend it"),
+        (
+            {"inception_date": "", "expiry_date": ""},
+            "without a value in Inception date and Expiry date: amend it",
+        ),
+        (
+            {"inception_date": "2028-01-01"},
+            "with its Inception date after its Expiry date: amend it",
+        ),
+    ],
+)
+@pytest.mark.repeats_sqlite
+def test_a_quote_is_bound_only_with_its_policy_dates_the_right_way_round(
+    book: QuoteBook, details: dict[str, Any], why: str
+) -> None:
+    final = final_quote(book, **details)
+
+    with pytest.raises(QuoteNotReadyError, match=why):
+        bind(book, final)
+
+    assert book.get("A-1", 1) == final
+
+
+def test_a_policy_of_one_day_is_bound(book: QuoteBook) -> None:
+    final = final_quote(book, expiry_date=POLICY_YEAR["inception_date"])
+
+    assert bind(book, final).stage == "bound"
+
+
+def test_a_policy_covering_no_day_is_not_bound(store: Target, book: QuoteBook) -> None:
+    """Where cover ends as the expiry date starts, one from a day to itself covers none."""
+    day = date.fromisoformat(POLICY_YEAR["inception_date"])
+    same, next_day = day.isoformat(), (day + timedelta(days=1)).isoformat()
+    final = final_quote(book, expiry_date=same)
+    with open_book(
+        store.url,
+        FORM.model_copy(update={"cover_ends": "start_of_day"}),
+        environment=store.environment,
+        haute_version=HAUTE,
+        clock=Clock(),
+        sign_in=store.sign_in,
+    ) as other:
+        why = "A-1/1 cannot be bound with its Inception date on its Expiry date: amend it"
+        with pytest.raises(QuoteNotReadyError, match=why):
+            bind(other, final)
+        assert bind(other, final_quote(other, "B-1", expiry_date=next_day)).stage == "bound"
+
+
+def test_a_bound_quote_takes_no_save_or_archiving_and_is_not_reopened(book: QuoteBook) -> None:
+    bound = bind(book, final_quote(book))
+    held = book.read("A-1", 1)
+
+    refused = pytest.raises(QuoteLockedError, match="A-1/1 is bound: undo that, giving a reason")
+    with refused:
+        save(book, bound, values=policy_values())
+    with pytest.raises(QuoteLockedError, match="A-1/1 is bound: undo that, giving a reason"):
+        book.reopen("A-1", 1, version=bound.version, actor=ANA, reason="A lower excess")
+    with pytest.raises(QuoteLockedError, match="A-1/1 is bound: undo that, giving a reason"):
+        book.archive("A-1", 1, version=bound.version, actor=ANA)
+    with pytest.raises(QuoteLockedError, match="A-1/1 is bound already"):
+        book.finalise("A-1", 1, version=bound.version, actor=ANA, release=RELEASE)
+    with pytest.raises(QuoteLockedError, match="A-1/1 is bound already"):
+        bind(book, bound)
+    assert book.read("A-1", 1) == held
+
+    # Who it is with, its note and its Exports go on.
+    book.record_export("A-1", 1, version=bound.version, actor=JO, release=RELEASE)
+    noted = book.set_note("A-1", 1, actor=JO, note="Documents sent")
+    assigned = book.assign("A-1", 1, version=bound.version, actor=ANA, assignee=JO)
+    assert (assigned.stage, assigned.assignee) == ("bound", JO)
+    # Each answers who bound it and when, as the days it can be amended for run from then.
+    for answered in (noted, assigned):
+        assert (answered.locked_by, answered.locked_at) == (ANA, bound.locked_at)
+
+
+def test_a_term_has_one_bound_option_and_the_rest_are_no_way_on(book: QuoteBook) -> None:
+    first = final_quote(book)
+    second = final_quote(book, None, Source("A-1", 1, "alternative"))
+    draft = make(book, None, source=Source("A-1", 1, "alternative"), values=policy_values())
+    bound = bind(book, second)
+
+    with pytest.raises(QuoteLockedError, match="A-1/2 is bound already: a term has one"):
+        bind(book, first)
+    for option in (1, 2, 3):
+        with pytest.raises(
+            QuoteLockedError, match="A-1/2 is bound, so its term takes no alternative"
+        ):
+            make(book, None, source=Source("A-1", option, "alternative"))
+    with pytest.raises(QuoteLockedError, match="A-1/2 is bound: renew it rather than A-1/1"):
+        make(book, "R-1", source=Source("A-1", 1, "renewal"))
+
+    # What is made from the bound one, or copied from any, is made, and a draft beside it saves
+    # and is marked final.
+    renewal = make(book, "R-2", source=Source("A-1", 2, "renewal"))
+    assert renewal.source == Source("A-1", 2, "renewal", second.content_version)
+    assert make(book, "D-1", source=Source("A-1", 1, "duplicate")).stage == "draft"
+    ready = save(book, draft, values=policy_values())
+    final = book.finalise("A-1", 3, version=ready.version, actor=ANA, release=RELEASE)
+    assert (final.stage, final.bound_option, bound.bound_option) == ("final", 2, 2)
+
+
+def test_an_undo_takes_a_bound_quote_back_to_final_giving_a_reason(book: QuoteBook) -> None:
+    final = final_quote(book)
+    held = book.read("A-1", 1)
+    bound = bind(book, final)
+    with pytest.raises(QuoteStoreError, match="Give a reason for undoing it"):
+        undo(book, bound, reason="  ")
+
+    back = undo(book, bound, by=JO)
+
+    after = book.read("A-1", 1)
+    assert (back.stage, back.bound_option, back.locked_by) == ("final", None, None)
+    assert (back.final_by, back.final_at) == (ANA, final.final_at)
+    assert (after.outputs, after.values["policy"]) == (held.outputs, held.values["policy"])
+    newest = book.activity("A-1", 1).entries[-1]
+    assert (newest.action, newest.actor, newest.reason) == ("undone", JO, "Bound the wrong option")
+    with pytest.raises(QuoteLockedError, match="A-1/1 is not bound"):
+        undo(book, back)
+    draft = book.reopen("A-1", 1, version=back.version, actor=ANA, reason="A lower excess")
+    assert save(book, draft, values=policy_values()).stage == "draft"
+
+
+def test_an_undo_keeps_all_the_quote_held_whatever_is_saved_over_it_after(
+    book: QuoteBook, store: Target
+) -> None:
+    """What was sold is told from the history, once the quote is saved as something else."""
+    undo(book, bind(book, final_quote(book)))
+    draft = book.reopen("A-1", 1, version=book.get("A-1", 1).version, actor=ANA, reason="Broker")
+    other = policy_values(insured="Smith Freight")
+    other = {**other, "policy": [{"region": "south"}], "vehicles": []}
+    save(book, draft, values=other, document=document(total=99.0))
+
+    [(kept,)] = sql(store, "SELECT changes FROM haute_activity WHERE action = 'undone'")
+    held = json.loads(kept)["held"]
+    assert held.keys() == {table.name for table in FORM.data_schema.tables}
+    [details] = held["quote_details"]
+    said = (details["insured"], details["inception_date"], details["stage"], details["saved_by"])
+    assert said == ("Acme Haulage", "2027-01-01", "bound", ANA)
+    of_quote = {"quote_reference": "A-1", "quote_option": 1}
+    typed = {"region": "north", "drivers": 2, "start": "2026-11-01", "telematics": False}
+    assert held["policy"] == [{**of_quote, **typed}]
+    assert [(row["row_number"], row["reg"], row["value"]) for row in held["vehicles"]] == [
+        (1, "AB12 CDE", 12500.0),
+        (3, "XY34 ZZZ", 8000.0),
+    ]
+    assert held["premium"] == [{**of_quote, "total_premium": 512.4, "referred": False}]
+    assert [row["premium"] for row in held["vehicle_premium"]] == [300.0, 212.4]
+    assert held["transaction_details"][0]["total_charged"] == AMOUNTS["full_term_premium"]
+    # The page is sent none of it: it is for whoever reads the database.
+    [entry] = [each for each in book.activity("A-1", 1).entries if each.action == "undone"]
+    assert (entry.reason, entry.changes, entry.kept) == ("Bound the wrong option", [], [])
+
+
+def test_an_undo_is_refused_while_a_renewal_rests_on_the_quote(book: QuoteBook) -> None:
+    bound = bind(book, final_quote(book))
+    # A duplicate rests on nothing.
+    make(book, "D-1", source=Source("A-1", 1, "duplicate"))
+    renewal = make(book, "R-1", source=Source("A-1", 1, "renewal"), values=policy_values())
+
+    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to R-1/1: archive R-1/1"):
+        undo(book, bound)
+    # The renewal archived, its alternative rests on the quote as it did.
+    beside = make(book, None, source=Source("R-1", 1, "alternative"), values=policy_values())
+    book.archive("R-1", 1, version=renewal.version, actor=ANA)
+    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to R-1/2: archive R-1/2"):
+        undo(book, bound)
+
+    sold = book.finalise(
+        "R-1",
+        2,
+        version=save(book, beside, values=policy_values()).version,
+        actor=ANA,
+        release=RELEASE,
+    )
+    sold = bind(book, sold)
+    with pytest.raises(QuoteLockedError, match="renewed to R-1/2: undo and archive R-1/2 before"):
+        undo(book, bound)
+
+    book.archive("R-1", 2, version=undo(book, sold).version, actor=ANA)
+    assert undo(book, bound).stage == "final"
+
+
+def test_a_bind_and_an_undo_sent_again_act_once(book: QuoteBook) -> None:
+    final = final_quote(book)
+    key, back_key = op(), op()
+
+    bound = bind(book, final, operation=key)
+    assert bind(book, final, operation=key) == bound
+    with pytest.raises(QuoteStoreError, match="used for another write"):
+        undo(book, bound, operation=key)
+
+    back = undo(book, bound, operation=back_key)
+    assert undo(book, bound, operation=back_key) == back
+    actions = [entry.action for entry in book.activity("A-1", 1).entries]
+    assert (actions.count("bound"), actions.count("undone")) == (1, 1)
+
+    # Undone since, the bind sent again says so rather than binding it again.
+    with pytest.raises(WriteSupersededError, match="Your bind of A-1/1 landed at"):
+        bind(book, final, operation=key)
+    assert book.get("A-1", 1) == back
+
+
+def test_the_quotes_of_each_stage_are_paged_newest_saved_first(book: QuoteBook) -> None:
+    make(book, "D-1")
+    final_quote(book, "F-1")
+    bind(book, final_quote(book, "B-1"))
+    put_by = make(book, "X-1")
+    book.archive("X-1", 1, version=put_by.version, actor=ANA)
+
+    def listed(*stages: Any) -> list[str]:
+        return [quote.label for quote in book.page(stages=stages).quotes]
+
+    assert listed() == ["B-1/1", "F-1/1", "D-1/1"]
+    assert listed("bound") == ["B-1/1"]
+    assert listed("bound", "final") == ["B-1/1", "F-1/1"]
+    assert book.page(stages=("bound",)).quotes[0].bound_option == 1
+
+    first = book.page(limit=2)
+    second = book.page(limit=2, cursor=first.next_cursor)
+    assert [quote.reference for quote in first.quotes + second.quotes] == ["B-1", "F-1", "D-1"]
+    assert second.next_cursor is None
+    with pytest.raises(QuoteStoreError, match="not one this list gave"):
+        book.page(cursor=book.policies(actor=ANA, limit=1).next_cursor)
+
+
+def _sent_as_the_first_was_checked(
+    store: Target, rule: str, first: Any, second: Any, form: FormSpec = FORM
+) -> tuple[Any, Any]:
+    """What *first* and *second* each did, its answer or its refusal, *second* sent by another
+    app once *first*'s *rule* has let it go on and before it writes: finished then, unless it
+    is made to wait for *first* to end. Both on the day the tests' quotes are made."""
+
+    def outcome(work: Any, book: QuoteBook) -> Any:
+        try:
+            return work(book)
+        except QuoteStoreError as refused:
+            return refused
+
+    def opened() -> QuoteBook:
+        return open_book(
+            store.url,
+            form,
+            environment=store.environment,
+            haute_version=HAUTE,
+            clock=Clock(),
+            sign_in=store.sign_in,
+        )
+
+    checked, finished = threading.Event(), threading.Event()
+    with opened() as one, opened() as other, ThreadPoolExecutor(max_workers=2) as apps:
+        allowed = getattr(one, rule)
+
+        def paused(*args: Any, **kwargs: Any) -> Any:
+            found = allowed(*args, **kwargs)
+            checked.set()
+            finished.wait(1)
+            return found
+
+        setattr(one, rule, paused)
+
+        def later() -> Any:
+            assert checked.wait(20)
+            try:
+                return outcome(second, other)
+            finally:
+                finished.set()
+
+        sent = apps.submit(later)
+        return apps.submit(outcome, first, one).result(60), sent.result(60)
+
+
+def _two_binds_at_once_leave_one(store: Target) -> None:
+    store.make(FORM)
+    with open_book(
+        store.url,
+        FORM,
+        environment=store.environment,
+        haute_version=HAUTE,
+        sign_in=store.sign_in,
+    ) as book:
+        options = [final_quote(book), final_quote(book, None, Source("A-1", 1, "alternative"))]
+
+    first, second = _sent_as_the_first_was_checked(
+        store,
+        "_refuse_bind",
+        lambda app: bind(app, options[1]),
+        lambda app: bind(app, options[0]),
+    )
+
+    assert first.stage == "bound"
+    assert isinstance(second, QuoteLockedError) and "A-1/2 is bound already" in str(second)
+    assert sql(store, "SELECT quote_option FROM quote_details WHERE stage = 'bound'") == [(2,)]
+
+
+def _an_undo_and_a_renewal_at_once_leave_one_after_the_other(store: Target) -> None:
+    store.make(FORM)
+    with open_book(
+        store.url,
+        FORM,
+        environment=store.environment,
+        haute_version=HAUTE,
+        sign_in=store.sign_in,
+    ) as book:
+        before, after = (bind(book, final_quote(book, name)) for name in ("A-1", "B-1"))
+
+    def renewed(app: QuoteBook, reference: str) -> Any:
+        return make(app, f"{reference}-R", source=Source(reference, 1, "renewal"))
+
+    # The Undo first: the renewal is then one of a final quote.
+    undone, renewal = _sent_as_the_first_was_checked(
+        store, "_refuse_undo", lambda app: undo(app, before), lambda app: renewed(app, "A-1")
+    )
+    assert (undone.stage, renewal.label) == ("final", "A-1-R/1")
+    # The renewal first: the Undo then reads it, and is refused.
+    renewal, undone = _sent_as_the_first_was_checked(
+        store, "_made_of", lambda app: renewed(app, "B-1"), lambda app: undo(app, after)
+    )
+    assert renewal.label == "B-1-R/1"
+    assert isinstance(undone, QuoteLockedError) and "renewed to B-1-R/1" in str(undone)
+
+
+def test_two_binds_at_once_leave_one(store: Target) -> None:
+    _two_binds_at_once_leave_one(store)
+
+
+def test_two_binds_at_once_on_a_locking_sql_server(sqlserver_locking: Target) -> None:
+    _two_binds_at_once_leave_one(sqlserver_locking)
+
+
+def test_two_binds_at_once_on_a_postgresql_reading_snapshots(
+    postgresql_snapshots: Target,
+) -> None:
+    _two_binds_at_once_leave_one(postgresql_snapshots)
+
+
+def test_an_undo_and_a_renewal_at_once_leave_one_after_the_other(store: Target) -> None:
+    _an_undo_and_a_renewal_at_once_leave_one_after_the_other(store)
+
+
+def test_an_undo_and_a_renewal_at_once_on_a_locking_sql_server(
+    sqlserver_locking: Target,
+) -> None:
+    _an_undo_and_a_renewal_at_once_leave_one_after_the_other(sqlserver_locking)
+
+
+def _beside_a_bind(store: Target, rule: str, first: Any, second: Any) -> tuple[Any, Any]:
+    """What *first* and *second* each did over a reference of two final options and a draft,
+    each given the book and the quotes, *second* sent once *first* has passed *rule*."""
+    store.make(FORM)
+    with open_book(
+        store.url,
+        FORM,
+        environment=store.environment,
+        haute_version=HAUTE,
+        sign_in=store.sign_in,
+    ) as book:
+        beside = Source("A-1", 1, "alternative")
+        held = [final_quote(book), final_quote(book, None, beside), make(book, None, source=beside)]
+    return _sent_as_the_first_was_checked(
+        store, rule, lambda app: first(app, held), lambda app: second(app, held)
+    )
+
+
+@pytest.mark.parametrize(
+    ("rule", "write"),
+    [
+        ("_replace_rows", lambda app, held: save(app, held[2])),
+        ("_record", lambda app, held: app.set_note("A-1", 3, actor=ANA, note="Call back")),
+        (
+            "_record",
+            lambda app, held: app.assign("A-1", 3, version=held[2].version, actor=ANA, assignee=JO),
+        ),
+        (
+            "_record",
+            lambda app, held: app.archive("A-1", 3, version=held[2].version, actor=ANA),
+        ),
+    ],
+    ids=["save", "note", "assign", "archive"],
+)
+def test_a_write_of_one_option_and_a_bind_of_another_both_land_on_a_locking_sql_server(
+    sqlserver_locking: Target, rule: str, write: Any
+) -> None:
+    written, bound = _beside_a_bind(
+        sqlserver_locking, rule, write, lambda app, held: bind(app, held[0])
+    )
+
+    assert written.option == 3
+    assert (bound.option, bound.stage) == (1, "bound")
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda app, held: app.read("A-1", 2).quote,
+        lambda app, held: app.page().quotes[0],
+        lambda app, held: app.policies(actor=ANA).policies[0],
+        lambda app, held: app.policies(actor=ANA, sort="reference", search="A-1").policies[0],
+        lambda app, held: app.policy("A-1").row,
+    ],
+    ids=["open", "report", "list", "list-searched", "policy"],
+)
+def test_a_quote_read_as_it_is_bound_ends_neither_on_a_locking_sql_server(
+    sqlserver_locking: Target, read: Any
+) -> None:
+    bound, seen = _beside_a_bind(
+        sqlserver_locking, "_refuse_bind", lambda app, held: bind(app, held[1]), read
+    )
+
+    assert (bound.option, bound.stage) == (2, "bound")
+    assert seen.reference == "A-1"
+
+
+def test_a_quote_made_under_a_reference_already_taken_is_refused_it_holding_nothing(
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two quotes each duplicated under the other's reference, each holding its own source,
+    would each wait to read the other's: a deadlock on a SQL Server whose reads lock."""
+    final_quote(book)
+    final_quote(book, "B-1")
+
+    def never(_engine: Any) -> Any:
+        raise AssertionError("a write transaction was opened")
+
+    monkeypatch.setattr("haute._quote_store._book.writing", never)
+
+    with pytest.raises(ReferenceTakenError) as refused:
+        make(book, "B-1", source=Source("A-1", 1, "duplicate"))
+
+    assert refused.value.reference == "B-1"
+
+
+def test_two_references_binds_are_undone_at_once_on_a_locking_sql_server(
+    sqlserver_locking: Target,
+) -> None:
+    """Each reads its own archived renewal, under another reference, as it holds its own."""
+    sqlserver_locking.make(FORM)
+    with open_book(
+        sqlserver_locking.url,
+        FORM,
+        environment=sqlserver_locking.environment,
+        haute_version=HAUTE,
+        sign_in=sqlserver_locking.sign_in,
+    ) as book:
+        first, second = (bind(book, final_quote(book, each)) for each in ("A-1", "B-1"))
+        for renewal, bound in (("A-2", first), ("B-2", second)):
+            made = make(book, renewal, source=Source(bound.reference, 1, "renewal"))
+            book.archive(renewal, 1, version=made.version, actor=ANA)
+
+    undone = _sent_as_the_first_was_checked(
+        sqlserver_locking, "_hold", lambda app: undo(app, first), lambda app: undo(app, second)
+    )
+
+    assert [(each.reference, each.stage) for each in undone] == [("A-1", "final"), ("B-1", "final")]
+
+
+def test_two_policies_bound_at_once_both_land_on_a_locking_sql_server(
+    sqlserver_locking: Target,
+) -> None:
+    """Each reads the activity for its answer once its own row is in it, and while the table is
+    small the server reads all of it, waiting for the other's row: it ends one of the binds,
+    which lands run again as the app runs it."""
+    sqlserver_locking.make(FORM)
+    at_once, runs = threading.Barrier(2), []
+
+    def opened() -> QuoteBook:
+        return open_book(
+            sqlserver_locking.url,
+            FORM,
+            environment=sqlserver_locking.environment,
+            haute_version=HAUTE,
+            sign_in=sqlserver_locking.sign_in,
+        )
+
+    def bound(quote: Any) -> Any:
+        with opened() as book:
+            recording = book._record
+
+            def record(*args: Any, **kwargs: Any) -> None:
+                # Each has its row in the activity before either reads it; run again, it waits
+                # for no one.
+                book._record = recording
+                at_once.wait(20)
+                recording(*args, **kwargs)
+                at_once.wait(20)
+
+            def once() -> Any:
+                runs.append(quote.reference)
+                return bind(book, quote)
+
+            book._record = record
+            return run_again(once)
+
+    with opened() as book:
+        quotes = [final_quote(book, each) for each in ("A-1", "B-1")]
+    with ThreadPoolExecutor(max_workers=2) as apps:
+        done = list(apps.map(bound, quotes))
+
+    assert [(each.reference, each.stage) for each in done] == [("A-1", "bound"), ("B-1", "bound")]
+    # One of the two was ended, and run again.
+    assert len(runs) > 2
+
+
+def test_a_long_schedule_is_written_a_hundred_rows_at_a_time_on_sql_server(
+    sqlserver_locking: Target,
+) -> None:
+    """To find the quote of each of a few hundred rows, SQL Server reads the whole of
+    quote_details, and waits for any other quote's row a save beside this one holds."""
+    sqlserver_locking.make(FORM)
+    with open_book(
+        sqlserver_locking.url,
+        FORM,
+        environment=sqlserver_locking.environment,
+        haute_version=HAUTE,
+        sign_in=sqlserver_locking.sign_in,
+    ) as book:
+        fleet = values(vehicles=[{"value": str(at + 1)} for at in range(250)])
+        quote, written = make(book), []
+
+        def watch(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+            if statement.startswith("INSERT INTO vehicles "):
+                written.append(statement.count("%(row_number__"))
+
+        event.listen(book._engine, "before_cursor_execute", watch)
+        save(book, quote, values=fleet)
+
+        assert written == [100, 100, 50]
+        assert len(book.read("A-1", 1).values["vehicles"]) == 250
+
+
+def test_quotes_whose_rows_and_options_bound_disagree_are_read_again(
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As an Undo landing between the two reads leaves them: the row bound, and no version."""
+    bind(book, final_quote(book))
+    versions, between = book._policies, [1]
+
+    def moved(*args: Any) -> Any:
+        if between[0]:
+            between[0] -= 1
+            return replace(versions(*args), versions={})
+        return versions(*args)
+
+    monkeypatch.setattr(book, "_policies", moved)
+
+    seen = book.page().quotes[0]
+    assert (seen.stage, seen.bound_option) == ("bound", 1)
+
+    between[0] = 100
+    with pytest.raises(QuoteStoreError, match="kept changing"):
+        book.page()
+
+
+def _given(parameters: Any) -> tuple[Any, ...]:
+    """A statement's parameters in order, as a driver given them by name or by place takes them."""
+    return tuple(parameters.values() if isinstance(parameters, dict) else parameters)
+
+
+def test_every_write_of_a_quote_holds_its_reference_before_anything_else(
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one lock order: a write that touched its own option first would hold it while it
+    waited for the reference, and the write holding that waits for the option. Those reading
+    the reference this one was renewed from hold it first, found before anything is held, as
+    nothing changes what a quote was made from. A write added to the book is added here."""
+    first = final_quote(book)
+    beside = Source("A-1", 1, "alternative")
+    quote = make(book, None, source=beside, values=policy_values())
+    ran: list[list[str]] = []
+
+    @contextmanager
+    def watched(engine: Any) -> Iterator[Any]:
+        with writing(engine) as connection:
+            statements: list[str] = []
+            ran.append(statements)
+            event.listen(
+                connection,
+                "before_cursor_execute",
+                lambda _c, _cur, statement, parameters, *_: statements.append(
+                    f"{' '.join(statement.split())} {_given(parameters)}"
+                ),
+            )
+            yield connection
+
+    monkeypatch.setattr("haute._quote_store._book.writing", watched)
+
+    def change(work: Any) -> None:
+        nonlocal quote
+        quote = work(quote)
+
+    change(lambda held: save(book, held, values=policy_values()))
+    change(lambda held: book.set_note("A-1", 2, actor=ANA, note="Call back"))
+    change(lambda held: book.assign("A-1", 2, version=held.version, actor=ANA, assignee=JO))
+    change(lambda held: book.archive("A-1", 2, version=held.version, actor=ANA))
+    change(lambda held: book.restore("A-1", 2, version=held.version, actor=ANA))
+    change(lambda held: book.finalise("A-1", 2, version=held.version, actor=ANA, release=RELEASE))
+    change(lambda held: bind(book, held))
+    book.record_export("A-1", 2, version=quote.version, actor=ANA, release=RELEASE)
+    change(lambda held: undo(book, held))
+    change(
+        lambda held: book.record_outcome(
+            "A-1", 2, outcome="declined", version=held.version, actor=ANA, reason="Too big"
+        )
+    )
+    change(lambda held: book.reopen("A-1", 2, version=held.version, actor=ANA, reason="More"))
+    make(book, "B-1", source=Source("A-1", first.option, "renewal"))
+    mine = {statement for statements in ran for statement in statements[:1]}
+    assert len(ran) == 12
+
+    def holds(statement: str, reference: str) -> bool:
+        return statement.startswith("UPDATE quote_details SET quote_version") and (
+            statement.endswith(f"('{reference}', 1)")
+        )
+
+    # Restore and Bind ask first what the reference was renewed from; the others hold it.
+    looked = [statement for statement in mine if not holds(statement, "A-1")]
+    assert len(looked) == 1 and looked[0].startswith("SELECT"), looked
+    assert all(any(holds(statement, "A-1") for statement in held[:2]) for held in ran)
+
+    ran.clear()
+    renewed = final_quote(book, None, Source("B-1", 1, "alternative"))
+    bind(book, renewed)
+    make(book, None, source=Source("B-1", 2, "renewal", continues=True))
+    for held in (ran[0], ran[-2], ran[-1]):
+        assert held[0].startswith("SELECT"), held[0]
+        assert holds(held[1], "A-1") and holds(held[2], "B-1"), held[1:3]
+
+    # A new quote holds the reference it takes again after its source's, before reading it.
+    freed = make(book, "C-1")
+    for source, order in (
+        (None, ["C-1"]),
+        (Source("A-1", 2, "duplicate"), ["A-1", "C-1"]),
+        (Source("B-1", 2, "renewal"), ["A-1", "B-1", "C-1"]),
+    ):
+        book.archive("C-1", freed.option, version=freed.version, actor=ANA)
+        ran.clear()
+        freed = make(book, "C-1", source=source)
+        [statements] = ran
+        # A read is a SELECT, or a PRAGMA where SQLite is asked for its tables' columns.
+        reads = ("SELECT", "PRAGMA")
+        locks = [at for at, each in enumerate(statements) if not each.startswith(reads)]
+        locks = locks[: len(order)]
+        for at, reference in zip(locks, order, strict=True):
+            assert holds(statements[at], reference), statements[at]
+        read = [at for at, each in enumerate(statements) if "archived = " in each and "C-1" in each]
+        assert read and min(read) > locks[-1]
+
+    # Restored whole, it holds what the quote restored was renewed from, and not what option 1 was.
+    listed = book.policy("C-1").row.version
+    versions = book.archive_reference("C-1", version=listed, actor=ANA)
+    ran.clear()
+    book.restore_reference("C-1", versions=versions, actor=ANA)
+    [statements] = ran
+    assert holds(statements[1], "B-1") and holds(statements[2], "C-1"), statements[:3]
+
+
+# ── Changing a quote ────────────────────────────────────────────────────────
 
 
 def test_assigning_archiving_and_restoring_keep_the_values_and_the_prices(book: QuoteBook) -> None:
@@ -840,7 +1675,7 @@ def test_two_alternatives_made_at_once_take_two_options(book: QuoteBook) -> None
         thread.join()
 
     assert sorted(quote.option for quote in made) == [2, 3]
-    assert all(quote.source == Source("A-1", 1, "alternative") for quote in made)
+    assert all(quote.source == Source("A-1", 1, "alternative", 1) for quote in made)
 
 
 def test_a_quote_made_from_one_the_app_does_not_keep_is_refused(book: QuoteBook) -> None:
@@ -867,6 +1702,25 @@ def test_a_quote_opens_with_its_cells_as_text_and_its_rows_in_their_places(
     assert opened.dropped == []
 
 
+def test_a_quote_of_its_own_says_it_is_new_and_has_no_change_to_date(
+    book: QuoteBook, store: Target
+) -> None:
+    save(book, make(book))
+    assert sql(store, "SELECT transaction_type, effective_date FROM transaction_details") == [
+        ("quote", None)
+    ]
+    assert sql(store, "SELECT change_date, change_from_inception FROM quote_details") == [
+        (None, None)
+    ]
+
+    opened = book.read("A-1", 1)
+
+    assert opened.quote.details["transaction_type"] == "quote"
+    assert opened.values["transaction_details"][0]["transaction_type"] == "quote"
+    [listed] = book.page().quotes
+    assert listed.details["transaction_type"] == "quote"
+
+
 def test_a_quotes_outputs_open_as_the_pricing_rendered_them(book: QuoteBook) -> None:
     priced = document(total=float("inf"))
     save(book, make(book), document=priced)
@@ -876,6 +1730,7 @@ def test_a_quotes_outputs_open_as_the_pricing_rendered_them(book: QuoteBook) -> 
     identity = {"quote_reference": "A-1", "quote_option": 1}
     answered = finite_document(
         {
+            "transaction_details": {**identity, **AMOUNTS},
             "premium": {**identity, **priced["premium"]},
             "vehicle_premium": [{**identity, **row} for row in priced["vehicle_premium"]],
         }
@@ -920,7 +1775,7 @@ def test_a_preset_row_whose_value_is_no_longer_allowed_is_named_as_dropped(
     store: Target,
 ) -> None:
     def perils_form(options: list[str]) -> FormSpec:
-        return with_quote_details(
+        return with_own_tables(
             FormSpec.model_validate(
                 {
                     "name": PROJECT,
@@ -983,7 +1838,7 @@ def _identity(quote: Any) -> tuple[str, int]:
 #: premium priced onto its own row: the equipment keyed by its index renamed item_number,
 #: the perils by the peril giving each row; a one-row table of both blocks; and a table of
 #: outputs alone, kept by its index in the pricing's order.
-BLOCKS = with_quote_details(
+BLOCKS = with_own_tables(
     FormSpec.model_validate(
         {
             "name": PROJECT,
@@ -1126,7 +1981,7 @@ def save_blocks(book: QuoteBook, document: dict[str, Any] | None) -> Any:
         operation=op(),
         version=quote.version,
         actor=ANA,
-        priced=None if document is None else PricedOutputs(RELEASE, document),
+        priced=None if document is None else PricedOutputs(RELEASE, Priced(document)),
         values=BLOCK_VALUES,
         at=book.now(),
     ).quote
@@ -1226,6 +2081,7 @@ def test_a_reopened_quote_answers_the_outputs_and_the_cells_it_was_saved_with(
     identity = {"quote_reference": "E-1", "quote_option": 1}
     answered = finite_document(
         {
+            "transaction_details": identity,
             "equipment": [
                 {**identity, "item_number": 1, "premium": 10.0, "loading": None},
                 {**identity, "item_number": 3, "premium": 30.0, "loading": 1.5},
@@ -1264,29 +2120,7 @@ def test_a_pricing_that_does_not_fit_the_quotes_rows_is_not_saved(
     assert sql(store, "SELECT premium FROM equipment") == [(None,), (None,)]
 
 
-# ── The Quotes page, the activity and the people ────────────────────────────
-
-
-def test_the_quotes_page_lists_searches_counts_and_pages(book: QuoteBook) -> None:
-    for number in range(1, 4):
-        make(book, f"Q-{number}", values=values(quote_details=[{"insured": f"Insured {number}"}]))
-    jo = make(book, "JO-1", values=values(quote_details=[{"insured": "Zed"}]))
-    book.assign("JO-1", 1, version=jo.version, actor=ANA, assignee=JO)
-
-    mine = book.page(actor=ANA, view="mine")
-    assert [quote.reference for quote in mine.quotes] == ["Q-3", "Q-2", "Q-1"]
-    assert (
-        mine.counts["mine"],
-        mine.counts["team"],
-        mine.counts["draft"],
-        mine.counts["final"],
-    ) == (3, 4, 3, 0)
-    assert [q.reference for q in book.page(actor=ANA, view="team", search="q-2").quotes] == ["Q-2"]
-    assert [q.reference for q in book.page(actor=ANA, view="team", search="zed").quotes] == ["JO-1"]
-    first = book.page(actor=ANA, view="team", sort="reference", limit=2)
-    second = book.page(actor=ANA, view="team", sort="reference", limit=2, cursor=first.next_cursor)
-    assert [q.reference for q in first.quotes + second.quotes] == ["JO-1", "Q-1", "Q-2", "Q-3"]
-    assert second.next_cursor is None
+# ── The activity and the people ─────────────────────────────────────────────
 
 
 def test_a_quotes_activity_names_who_did_what_and_the_quotes_made_from_it(book: QuoteBook) -> None:
@@ -1319,13 +2153,30 @@ def test_a_quotes_activity_names_who_did_what_and_the_quotes_made_from_it(book: 
     assert book.people() == [ANA]
 
 
+def test_a_note_written_again_as_it_stands_is_no_other_in_the_activity(book: QuoteBook) -> None:
+    """As a page that never heard the answer asks again."""
+    make(book)
+
+    def noted(actor: str, note: str) -> list[str]:
+        book.set_note("A-1", 1, actor=actor, note=note)
+        entries = book.activity("A-1", 1).entries
+        return [entry.actor for entry in entries if entry.action == "noted"]
+
+    assert noted(JO, "Call the broker") == noted(JO, "Call the broker") == [JO]
+    # Another's of the same words is theirs, and another of the same person's is another.
+    assert noted(ANA, "Call the broker") == [JO, ANA]
+    assert noted(ANA, "Called") == [JO, ANA, ANA]
+    # Cleared, it is no one's, whoever clears it again.
+    assert noted(JO, "") == noted(JO, "") == noted(ANA, "  ") == [JO, ANA, ANA, JO]
+
+
 # ── The index's kinds ──────────────────────────────────────────────────────
 
 
 #: Sites keyed by a typed Text index the underwriter names, each priced on its row; items
 #: numbered by a Text index; and products, a table of outputs alone keyed by the product
 #: the pricing gives.
-KINDS = with_quote_details(
+KINDS = with_own_tables(
     FormSpec.model_validate(
         {
             "name": PROJECT,
@@ -1402,7 +2253,7 @@ def test_a_typed_index_keys_its_rows_and_they_reopen_in_its_order(
         version=quote.quote.version,
         actor=ANA,
         values=typed,
-        priced=PricedOutputs(RELEASE, document),
+        priced=PricedOutputs(RELEASE, Priced(document)),
         at=kinds.now(),
     )
 
@@ -1482,6 +2333,60 @@ def test_a_numbered_index_reopens_a_value_no_number_after_the_numbered_rows(
 
     # "1" keeps place 1 whichever was stored first; the others follow, none lost.
     assert [row.get("item") for row in opened] == ["a", "b", "zero-one", "named"]
+
+
+def test_a_row_saved_before_its_index_was_numbered_is_known_by_the_line_it_is_on(
+    store: Target,
+) -> None:
+    """What was priced of it is read under that, and a check that fails it says it, while the store
+    keeps it under what was typed for it."""
+    form = KINDS.model_copy(deep=True)
+    sites = next(table for table in form.data_schema.tables if table.name == "sites")
+    assert sites.index is not None
+    sites.outputs[0].required = True
+    store.make(form)
+
+    def opened() -> QuoteBook:
+        return open_book(
+            store.url,
+            form,
+            environment=store.environment,
+            haute_version=HAUTE,
+            sign_in=store.sign_in,
+        )
+
+    typed = {"sites": [{"site": "Leeds"}, {"site": "2", "value": "3"}, {"site": "Bath"}]}
+    premiums = {"Leeds": None, "2": 30.0, "Bath": 10.0}
+    document = {
+        "sites": [{"site": site, "site_premium": p} for site, p in premiums.items()],
+        "transaction_details": {"full_term_premium": 60.0, "fee": 0.0},
+    }
+    with opened() as book:
+        made = book.create(
+            operation=op(), actor=ANA, at=book.now(), reference="T-4", values=typed
+        ).quote
+        book.save(
+            "T-4",
+            1,
+            operation=op(),
+            version=made.version,
+            actor=ANA,
+            values=typed,
+            priced=PricedOutputs(RELEASE, Priced(document)),
+            at=book.now(),
+        )
+    sites.index.index = "numbered"
+    with opened() as book:
+        read = book.read("T-4", 1)
+        with pytest.raises(QuoteNotReadyError) as refused:
+            book.finalise("T-4", 1, version=read.quote.version, actor=ANA, release=RELEASE)
+
+    # "2" is on its line and the others follow, as they were stored.
+    assert read.outputs is not None
+    priced = [(row["site"], row["site_premium"]) for row in read.outputs["sites"]]
+    assert priced == [("2", 30.0), ("3", 10.0)]
+    assert refused.value.failing == ["sites row 4.site_premium needs a value"]
+    assert {site for (site,) in sql(store, "SELECT site FROM sites")} == {*premiums}
 
 
 @pytest.mark.parametrize("kind", ["int", "str"])
@@ -1580,17 +2485,21 @@ def test_an_export_is_recorded_only_on_the_final_quote_it_was_read_as(book: Quot
     quote changed since it was read for the export."""
     draft = save(book, make(book))
     with pytest.raises(QuoteNotReadyError, match="Mark A-1/1 final before exporting it"):
-        book.record_export("A-1", 1, version=draft.version, actor=JO)
+        book.record_export("A-1", 1, version=draft.version, actor=JO, release=RELEASE)
     final = book.finalise("A-1", 1, version=draft.version, actor=ANA, release=RELEASE)
     with pytest.raises(StaleQuoteError, match="has changed since you opened it"):
-        book.record_export("A-1", 1, version=draft.version, actor=JO)
+        book.record_export("A-1", 1, version=draft.version, actor=JO, release=RELEASE)
 
-    book.record_export("A-1", 1, version=final.version, actor=JO)
+    book.record_export("A-1", 1, version=final.version, actor=JO, release=RELEASE)
 
     entries = book.activity("A-1", 1).entries
     assert [entry.action for entry in entries].count("exported") == 1
     exported = next(entry for entry in entries if entry.action == "exported")
-    assert (exported.actor, exported.version, exported.priced_release) == (JO, None, RELEASE)
+    assert (exported.actor, exported.version, exported.priced_release) == (
+        JO,
+        final.version,
+        RELEASE,
+    )
     assert book.get("A-1", 1).version == final.version
 
 
@@ -1621,7 +2530,7 @@ def test_validation_passed_never_decides_what_the_checks_that_set_it_read(store:
 
         assert final.stage == "final"
         # A save over the answer true reads the same checks as the save over false did.
-        draft = book.amend("A-1", 1, version=final.version, actor=ANA, reason="Checked again")
+        draft = book.reopen("A-1", 1, version=final.version, actor=ANA, reason="Checked again")
         again = save(
             book,
             draft,
@@ -1629,3 +2538,34 @@ def test_validation_passed_never_decides_what_the_checks_that_set_it_read(store:
             document=ruled_document(True),
         )
         assert again.details["validation_passed"] is True
+
+
+@contextmanager
+def sql_statements(book: QuoteBook) -> Iterator[list[str]]:
+    queries: list[str] = []
+
+    def observed(*args: Any) -> None:
+        queries.append(args[2])
+
+    event.listen(book._engine, "before_cursor_execute", observed)
+    try:
+        yield queries
+    finally:
+        event.remove(book._engine, "before_cursor_execute", observed)
+
+
+def test_policy_batches_failing_options_without_changing_the_counts(book: QuoteBook) -> None:
+    def read_counts() -> tuple[dict[int, int], int]:
+        with sql_statements(book) as queries:
+            failures = book.policy("A-1").failing
+        return failures, len(queries)
+
+    make(book, values=policy_values())
+    first, count = read_counts()
+    assert first[1] > 0
+    incomplete = policy_values()
+    incomplete["policy"][0].pop("region")
+    for _ in range(3):
+        extra = make(book, None, source=Source("A-1", 1, "alternative"), values=incomplete)
+        save(book, extra, values=incomplete)
+    assert read_counts() == ({**first, 2: 1, 3: 1, 4: 1}, count)

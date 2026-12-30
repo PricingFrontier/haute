@@ -7,7 +7,7 @@ defaults it, so a file holds only what is set. References are names: a column is
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import (
@@ -23,9 +23,12 @@ from pydantic import (
 )
 
 from haute._workbench_form import (
+    AMEND_DAYS,
     DEFAULT_REFERENCE,
+    DETAILS_TYPED,
     PARAMETER_NAME,
     QUOTE_DETAILS_AFTER_REFERENCE,
+    AmendDays,
     Cell,
     ChartWidget,
     CollectionWidget,
@@ -33,6 +36,7 @@ from haute._workbench_form import (
     ColumnName,
     ConditionTest,
     CountTest,
+    CoverEnds,
     CsvExport,
     CsvImport,
     Days,
@@ -53,9 +57,11 @@ from haute._workbench_form import (
     TotalKind,
     TrueFalseText,
     _condition_kind,
+    details_rules,
     managed_details,
     reference_problem,
 )
+from haute._workbench_transaction import FEE, FULL_TERM_PREMIUM, HAUTE_NAMES, MONEY, SHOWN_AS
 
 #: A table's, a column's or a component's name: an ASCII identifier.
 NAME_PATTERN = r"[A-Za-z_][A-Za-z0-9_]*"
@@ -64,6 +70,8 @@ PLACEMENT = frozenset({"x", "y", "w", "h"})
 #: What a component's file never holds: its id, the editor's; its name, its file's; and
 #: where it sits, its sheet's.
 NOT_IN_COMPONENT_FILE = PLACEMENT | {"id", "name"}
+#: The setting the fee of ``transaction_details`` alone has.
+FEE_ALONE = frozenset({"cancellation_default"})
 #: The settings an output column cannot have: the rules of what is typed into it. Required
 #: is not among them: marking a quote final needs a value in an output column as in an input.
 INPUT_ONLY = (
@@ -76,7 +84,8 @@ INPUT_ONLY = (
 #: What of ``INPUT_ONLY`` an output takes while it is a table of outputs alone's index of
 #: values: the allowed values that give its rows.
 INDEX_VALUES_SETTINGS = ("options", "options_source")
-#: The settings ``quote_details`` takes on any column, and on those the underwriter types.
+#: The settings ``quote_details`` takes on any column; ``DETAILS_TYPED`` are those it takes
+#: on some alone (``haute._workbench_form.details_rules``).
 DETAILS_ANY = (
     "label",
     "group",
@@ -86,13 +95,12 @@ DETAILS_ANY = (
     "decimal_places",
     "use_grouping",
 )
-DETAILS_TYPED = ("required", "min", "max", "options", "options_source", "default_value")
 #: quote_details' columns after the quote's reference, in Haute's order, by name.
 DETAILS_FIXED = tuple(name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE)
 
 
 class _File(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 Name = Annotated[str, Field(pattern=rf"^{NAME_PATTERN}$")]
@@ -273,6 +281,7 @@ if TYPE_CHECKING:
     ComponentFile = Any
     ColumnFile = Any
     QuoteDetailsColumnFile = Any
+    TransactionColumnFile = Any
 else:
     ColumnLookFile = _derived(
         "ColumnLookFile",
@@ -391,12 +400,22 @@ else:
     ]
     # An identifier, as the writer holds it to: `table.column` splits at its one dot.
     ColumnFile = _derived(
-        "ColumnFile", SchemaColumn, replace={"name": (Name, ...)}, required=frozenset({"type"})
+        "ColumnFile",
+        SchemaColumn,
+        drop=FEE_ALONE,
+        replace={"name": (Name, ...)},
+        required=frozenset({"type"}),
     )
     QuoteDetailsColumnFile = _derived(
         "QuoteDetailsColumnFile",
         SchemaColumn,
-        drop=frozenset({"id", "type", "index"}),
+        drop=frozenset({"id", "type", "index"}) | FEE_ALONE,
+        replace={"name": (Name, ...)},
+    )
+    TransactionColumnFile = _derived(
+        "TransactionColumnFile",
+        SchemaColumn,
+        drop=frozenset({"type", "index", "validation", "validation_message"}),
         replace={"name": (Name, ...)},
     )
 
@@ -462,29 +481,33 @@ class TableFile(_File):
 
     @model_validator(mode="after")
     def _holds_its_own_columns(self) -> TableFile:
-        # A column is known by its name (READ-23): two of one name whatever their case, as a
-        # merge can leave them, would give the sheets one of them and not the other, and a
-        # database that ignores case one column for both, whichever blocks hold them.
-        names: dict[str, str] = {}
-        for column in [*self.inputs, *self.outputs]:
-            folded = column.name.casefold()
-            if folded in names:
-                raise ValueError(
-                    f"two columns are named {names[folded]} and {column.name}: each column of "
-                    "a table needs a name of its own, whatever its case"
-                )
-            names[folded] = column.name
-        for column in self.outputs:
-            held = INDEX_VALUES_SETTINGS if column.index == "values" else ()
-            rules = [
-                key for key in INPUT_ONLY if key in column.model_fields_set and key not in held
-            ]
-            if rules:
-                raise ValueError(
-                    f"{column.name} is an output and holds {', '.join(rules)}, which only an "
-                    "input takes"
-                )
+        _check_blocks(self.inputs, self.outputs)
         return self
+
+
+def _check_blocks(inputs: Sequence[ColumnFile], outputs: Sequence[ColumnFile]) -> None:
+    """Refuse a table's *inputs* and *outputs* with two columns of one name, or an output holding
+    what only an input takes."""
+    # A column is known by its name (READ-23): two of one name whatever their case, as a merge
+    # can leave them, would give the sheets one of them and not the other, and a database that
+    # ignores case one column for both, whichever blocks hold them.
+    names: dict[str, str] = {}
+    for column in [*inputs, *outputs]:
+        folded = column.name.casefold()
+        if folded in names:
+            raise ValueError(
+                f"two columns are named {names[folded]} and {column.name}: each column of "
+                "a table needs a name of its own, whatever its case"
+            )
+        names[folded] = column.name
+    for column in outputs:
+        held = INDEX_VALUES_SETTINGS if column.index == "values" else ()
+        rules = [key for key in INPUT_ONLY if key in column.model_fields_set and key not in held]
+        if rules:
+            raise ValueError(
+                f"{column.name} is an output and holds {', '.join(rules)}, which only an "
+                "input takes"
+            )
 
 
 class QuoteDetailsFile(_File):
@@ -513,15 +536,57 @@ class QuoteDetailsFile(_File):
             )
         if names != [name for name in details if name in names]:
             raise ValueError("the columns must be in Haute's order")
-        managed = managed_details(self.reference)
+        _check_rules(self.columns, self.reference)
+        return self
+
+
+def _check_rules(columns: Iterable[QuoteDetailsColumnFile], reference: str) -> None:
+    """Refuse *columns*, those of an entry's details that a file sets, holding a rule or a default
+    that the column does not take."""
+    managed = managed_details(reference)
+    for column in columns:
+        takes = details_rules(column.name, reference)
+        given = [
+            key for key in DETAILS_TYPED if key in column.model_fields_set and key not in takes
+        ]
+        if given:
+            set_by = "is set by the underwriter app and " if column.name in managed else ""
+            raise ValueError(f"{column.name} {set_by}takes no {', '.join(given)}")
+
+
+class TransactionFile(_File):
+    """What the project sets on Haute's ``transaction_details``, in ``columns``: each of Haute's
+    columns it gives something, in Haute's order, with what it gives it; and the columns it adds,
+    in ``inputs`` and ``outputs`` as any other table's are."""
+
+    columns: list[TransactionColumnFile] = Field(default_factory=list)
+    inputs: list[ColumnFile] = Field(default_factory=list)
+    outputs: list[ColumnFile] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _sets_only_what_a_column_takes(self) -> TransactionFile:
+        names = [column.name for column in self.columns]
+        if names != [name for name in HAUTE_NAMES if name in names]:
+            raise ValueError(
+                f"the columns are given once each, in Haute's order: {', '.join(HAUTE_NAMES)}"
+            )
+        _check_rules(self.columns, DEFAULT_REFERENCE)
         for column in self.columns:
-            if column.name in managed:
-                given = [key for key in DETAILS_TYPED if key in column.model_fields_set]
-                if given:
-                    raise ValueError(
-                        f"{column.name} is set by the underwriter app and takes no "
-                        f"{', '.join(given)}"
-                    )
+            given = column.model_fields_set
+            if "cancellation_default" in given and column.name != FEE:
+                raise ValueError(f"{column.name} takes no cancellation_default, which {FEE} does")
+            shown = [key for key in SHOWN_AS if key in given]
+            if shown and column.name in MONEY - {FULL_TERM_PREMIUM}:
+                raise ValueError(
+                    f"{column.name} holds {', '.join(shown)}, which {FULL_TERM_PREMIUM} gives "
+                    "every amount"
+                )
+        for column in (*self.inputs, *self.outputs):
+            if column.name in HAUTE_NAMES:
+                raise ValueError(
+                    f"{column.name} is Haute's: what the project sets on it goes in columns"
+                )
+        _check_blocks(self.inputs, self.outputs)
         return self
 
 
@@ -531,6 +596,8 @@ class IndexFile(_File):
     version: Literal[3]
     name: str
     theme: Theme = Field(default_factory=Theme)
+    cover_ends: CoverEnds = "end_of_day"
+    amend_days: AmendDays = AMEND_DAYS
     #: ``schema`` in the file; ``BaseModel`` already has a ``schema`` attribute.
     tables: list[Name] = Field(alias="schema")
     sheets: list[Annotated[str, Field(pattern=r"^[a-z0-9]+(?:_[a-z0-9]+)*$", max_length=64)]]

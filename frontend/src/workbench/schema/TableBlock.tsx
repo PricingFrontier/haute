@@ -3,7 +3,9 @@
  * Inputs and Outputs, each with Add column even while empty in Build. Ordinary columns
  * move within their block or into the other; keys keep
  * their canonical placement while shown once. Managed metadata is hidden, with its
- * database problems available in the table's details (specs/workbench).
+ * database problems available in the table's details (specs/workbench). Haute's own tables
+ * keep their names, rows and place, and their columns stay: `transaction_details` takes the
+ * project's own after them, what Haute works out there in a group after the two blocks.
  */
 import { ChevronDown, ChevronRight, Lock, Trash2 } from "lucide-react"
 import { useRef, useState, type DragEvent, type KeyboardEvent } from "react"
@@ -15,15 +17,17 @@ import { confirmed } from "../../stores/useQuestionStore"
 import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore, { type SchemaDetails } from "../../stores/useWorkbenchViewStore"
+import { isHautes } from "../../utils/entryTyping"
 import { type Block, isQuoteKey } from "../../utils/quoteIdentity"
 import { columnKey } from "../../utils/sheetVisibility"
+import { isChargeWorkedOut, isHauteColumn } from "../../utils/transactionDetails"
 import { addSchemaColumn, buttonUses, createSchemaColumn, conditionUses, fieldUses, isQuoteDetails, keptUses, moveSchemaColumn, moveSchemaTable, nameTaken, removeSchemaTable, setSchemaTableRows, updateSchemaTable } from "../../utils/workbenchForm"
 import { DatabaseMark } from "../StoreCompare"
 import { TableDatabaseDetails } from "../ColumnDatabaseDetails"
 import { ColumnRow } from "./ColumnRow"
 import { DragGrip } from "./DragGrip"
 import { IconButton } from "./IconButton"
-import { CHIP_CLASS, DETAILS_TITLE, type Fresh, HOVER_ONLY, currentForm, keptBy, schemaColumns, selectAll, usedBy } from "./schemaText"
+import { CHIP_CLASS, DETAILS_TITLE, type Fresh, HOVER_ONLY, currentForm, keptBy, schemaColumns, selectAll, TRANSACTION_TITLE, usedBy } from "./schemaText"
 
 const ROWS: ReadonlyArray<{ value: SchemaTable["rows"]; label: string; title: string }> = [
   { value: "one", label: "One row", title: "One row per quote, such as policy details" },
@@ -43,7 +47,7 @@ interface TableBlockProps {
   index: number
   /** The tables' name fields, one focused again after Alt+arrows moves its table. */
   refocus: RefocusAfterMove<HTMLInputElement>
-  /** Its part in dragging the tables into a new order; none for quote_details, which stays first, or in Preview. */
+  /** Its part in dragging the tables into a new order; none for Haute's own, which stay first, or in Preview. */
   drag: RowDrag | undefined
   /** In Preview: the table shows as it is, nothing in it changed. */
   readOnly: boolean
@@ -130,17 +134,22 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
   })
   const visible = new Set(schemaColumns(table).map((column) => column.name))
   const count = visible.size
-  // Haute's quote_details table keeps its structure, and in Preview every table keeps it.
+  // Haute's quote_details table takes no more columns, and its transaction_details does; each
+  // keeps its name and its one row, and in Preview every table keeps its structure.
   const locked = isQuoteDetails(table)
-  const fixed = locked || readOnly
+  const hautes = isHautes(table.name)
+  const fixed = hautes || readOnly
+  const columnsFixed = locked || readOnly
   const filtering = matched !== null
   // Keep each row's canonical block and position for edits and drag targets, even though
   // the shared keys are displayed separately from the two blocks.
   const columns = BLOCKS.flatMap(({ block: own }) => table[own].map((column, at) => ({
     column, own, at,
     isKey: column.index !== null || isQuoteKey(table, column),
+    isWorkedOut: isChargeWorkedOut(table, column.name),
   }))).filter(({ column }) => visible.has(column.name) && (matched === null || matched.has(column.name)))
   const keys = columns.filter(({ isKey }) => isKey)
+  const workedOut = columns.filter((entry) => entry.isWorkedOut)
 
   const insertAt = (into: Block, at: number) => {
     const column = createSchemaColumn(currentForm(), table.name, into, at)
@@ -167,7 +176,7 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
       locked={locked}
       readOnly={readOnly}
       filtering={filtering}
-      drag={fixed || filtering || isKey ? undefined : dragColumn(own, at)}
+      drag={columnsFixed || filtering || isKey || isHauteColumn(table, column.name) ? undefined : dragColumn(own, at)}
     />
   )
 
@@ -225,11 +234,11 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
           {...fresh(table.name)}
           onKeyDown={onNameKeyDown}
           readOnly={fixed}
-          title={locked ? DETAILS_TITLE : undefined}
+          title={hautes ? (locked ? DETAILS_TITLE : TRANSACTION_TITLE) : undefined}
           className="focus-ring min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 font-mono font-semibold"
           style={{ color: "var(--text-primary)" }}
         />
-        {locked && <Lock size={11} aria-label="Haute's table" className="shrink-0" style={{ color: "var(--text-muted)" }} />}
+        {hautes && <Lock size={11} aria-label="Haute's table" className="shrink-0" style={{ color: "var(--text-muted)" }} />}
         <select
           aria-label={`Rows of ${table.name}`}
           disabled={fixed}
@@ -273,9 +282,9 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
             </div>
           )}
           {BLOCKS.map(({ block: own, title, color }) => {
-            const ordinary = columns.filter((entry) => entry.own === own && !entry.isKey)
+            const ordinary = columns.filter((entry) => entry.own === own && !entry.isKey && !entry.isWorkedOut)
             // quote_details holds inputs alone and is given no column; in Preview or while searched nothing is added.
-            const adding = !fixed && !filtering
+            const adding = !columnsFixed && !filtering
             if (ordinary.length === 0 && !adding) return null
             const landed = crossing(own) && landing?.block === own && landing.at === table[own].length
             return (
@@ -305,6 +314,12 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
               </div>
             )
           })}
+          {workedOut.length > 0 && (
+            <div role="group" aria-label={`${table.name} Worked out by Haute`} className="flex flex-col gap-1">
+              <p className="px-1 text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>Worked out by Haute</p>
+              {workedOut.map(renderColumn)}
+            </div>
+          )}
           {!filtering && <TableDatabaseDetails table={table} />}
           {locked && (
             <p className="px-1 text-[11px]" style={{ color: "var(--text-muted)" }}>

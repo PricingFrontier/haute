@@ -54,6 +54,24 @@ describe("a keyed write refused before anything was written", () => {
     )
   })
 
+  it.each<[string, () => Promise<string>]>([
+    ["answered", () => Promise.resolve("sent")],
+    ["refused", () => Promise.reject(new ApiError("HTTP 409", 409))],
+  ])("lets go of nothing of a newer write when it is %s late", async (_, settles) => {
+    const held = hold()
+    let land: () => void = () => {}
+    const late = sendHeld(held, write, () => new Promise<string>((resolve) => (land = () => resolve(settles()))))
+    // Sent again, it is answered, and a newer write is sent.
+    await sendHeld(held, write, () => Promise.resolve("sent"))
+    const newer: Write = { operation: "operation-2", values: "{}" }
+    await expect(sendHeld(held, newer, () => Promise.reject(unanswered()))).rejects.toBeInstanceOf(ApiError)
+
+    land()
+    await late.catch(() => {})
+
+    expect(held.held()).toEqual(newer)
+  })
+
   it("is let go when it is sent again and answered", async () => {
     const held = hold()
     await expect(sendHeld(held, write, () => Promise.reject(unanswered()))).rejects.toBeInstanceOf(ApiError)

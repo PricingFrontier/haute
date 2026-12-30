@@ -96,7 +96,7 @@ class TestSmokeDatabricks:
     - ``WorkspaceClient`` — always mocked (external SDK, needs credentials)
     - ``time.sleep`` — always mocked (avoid real delays in tests)
     - ``_load_env`` — NOT mocked: no ``.env`` file in tmp_path, so it's a no-op
-    - ``load_test_quote_file`` — NOT mocked: reads real test-quote JSON
+    - ``endpoint_cases`` — NOT mocked: reads real test-quote JSON
       files created by ``_setup_smoke_project``
     """
 

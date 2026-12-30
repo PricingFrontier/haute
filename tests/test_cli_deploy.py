@@ -261,7 +261,14 @@ class TestDeploy:
 
         resolved = _mock_resolved()
         quote_results = [
-            {"file": "ok.json", "rows": 5, "status": "ok", "time_ms": 10, "error": ""},
+            {
+                "file": "ok.json",
+                "rows": 5,
+                "status": "ok",
+                "time_ms": 10,
+                "error": "",
+                "left_out": 2,
+            },
         ]
 
         with (
@@ -279,6 +286,10 @@ class TestDeploy:
 
         assert result.exit_code == 0, result.output
         assert "ok.json" in result.output
+        assert (
+            "  ! 2 test quotes are MTAs or cancellations, which the endpoint does not price: "
+            "left out" in result.output
+        )
         validate.assert_called_once_with(resolved)
         scorer.assert_not_called()
 

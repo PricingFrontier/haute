@@ -70,6 +70,11 @@ PRICING = {
 }
 
 
+def table_column(name: str, type_: str, decimal_places: int | None = None) -> dict[str, Any]:
+    """A column as the tables route serves it."""
+    return {"name": name, "type": type_, "decimal_places": decimal_places}
+
+
 #: Haute's quote_details table as the tables route serves it, first in every form.
 #: quote_details as the Workbench Input takes it: without the columns the store keeps alone.
 DETAILS = {
@@ -78,7 +83,7 @@ DETAILS = {
     "port": "quote_details_input",
     "rows": "one",
     "columns": [
-        {"name": name, "type": type_}
+        table_column(name, type_)
         for name, type_ in details_columns()
         if name not in QUOTE_DETAILS_STORE_ONLY
     ],
@@ -87,6 +92,23 @@ DETAILS = {
     "index_kind": None,
     "index_values": [],
     "reference": "quote_reference",
+}
+#: What the pipeline reads of ``transaction_details``: what an entry is, and nothing typed of
+#: what it charges.
+AMOUNTS = {
+    **DETAILS,
+    "name": "transaction_details",
+    "port": "transaction_details_input",
+    "columns": [
+        table_column("quote_reference", "str"),
+        table_column("quote_option", "int"),
+        table_column("transaction_type", "str"),
+        table_column("effective_date", "date"),
+        table_column("rates_basis", "str"),
+        table_column("rating_date", "date"),
+        table_column("cancelled_from_inception", "bool"),
+        table_column("cancellation_reason", "str"),
+    ],
 }
 
 
@@ -196,16 +218,17 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
     body = response.json()
     assert body["tables"] == [
         DETAILS,
+        AMOUNTS,
         {
             "name": "policy_details",
             "side": "input",
             "port": "policy_details_input",
             "rows": "one",
             "columns": [
-                {"name": "quote_reference", "type": "str"},
-                {"name": "quote_option", "type": "int"},
-                {"name": "state", "type": "str"},
-                {"name": "exposure", "type": "float"},
+                table_column("quote_reference", "str"),
+                table_column("quote_option", "int"),
+                table_column("state", "str"),
+                table_column("exposure", "float"),
             ],
             "key": None,
             "null_key": None,
@@ -215,7 +238,8 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
         },
     ]
     assert body["sample"] == {"policy_details": {"state": "NY", "exposure": 1000.0}}
-    assert [t["name"] for t in body["response_tables"]] == ["pricing_output"]
+    filled = ["transaction_details", "pricing_output"]
+    assert [t["name"] for t in body["response_tables"]] == filled
     # Nothing of the quote store's own columns, which no view of the editor lists.
     assert set(body) == {"tables", "sample", "response_tables"}
 
@@ -225,7 +249,7 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
         path.unlink()
     write_form(project, form({**POLICY, "name": "policy"}, PRICING))
     tables = client().get("/api/workbench/tables").json()["tables"]
-    assert [t["name"] for t in tables] == ["quote_details", "policy"]
+    assert [t["name"] for t in tables] == ["quote_details", "transaction_details", "policy"]
 
 
 def test_a_form_key_in_haute_toml_is_refused_naming_what_replaced_it(project: Path) -> None:
@@ -278,10 +302,14 @@ def test_tables_serve_large_integer_indexes_exactly_without_retyping_pipeline_ke
             ]
         },
     )
-    response = client().post("/api/workbench/tables", json={"form": spec})
+    write_form(project, spec)
+    params = project / "rating" / "files" / "params"
+    params.mkdir(parents=True, exist_ok=True)
+    (params / "products.csv").write_text("\n".join(["id", *map(str, keys)]), encoding="utf-8")
+    response = client().get("/api/workbench/tables")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["response_tables"][0]["index_values"] == list(map(str, keys))
+    assert body["response_tables"][1]["index_values"] == list(map(str, keys))
     assert next(t for t in body["tables"] if t["name"] == "inputs")["null_key"] == str(keys[0])
     assert [r["product"] for r in body["sample"]["inputs"]] == list(map(str, keys))
     internal = workbench_tables(FormSpec.model_validate(spec))
@@ -295,11 +323,12 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
     write_form(project, form(POLICY, PRICING))
 
     body = served()
-    # Every field is served, defaults included; Haute's quote_details table first.
-    assert body["form"]["schema"]["tables"][0]["name"] == "quote_details"
+    # Every field is served, defaults included; Haute's own tables first.
+    details, amounts, policy, pricing = body["form"]["schema"]["tables"]
+    assert (details["name"], amounts["name"]) == ("quote_details", "transaction_details")
     # A table and a column are known by their names: neither holds an id (READ-23).
-    assert "id" not in body["form"]["schema"]["tables"][1]
-    assert body["form"]["schema"]["tables"][1]["inputs"][3] == {
+    assert "id" not in policy
+    assert policy["inputs"][3] == {
         "name": "exposure",
         "type": "float",
         "label": "",
@@ -315,6 +344,7 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
         "help": "",
         "placeholder": "",
         "default_value": "",
+        "cancellation_default": "",
         "number_format": "general",
         "decimal_places": None,
         "use_grouping": True,
@@ -322,10 +352,9 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
     revision = body["revision"]
     assert isinstance(revision, str) and len(revision) == 16
 
-    details, policy, pricing = body["form"]["schema"]["tables"]
     renamed = {
         **body["form"],
-        "schema": {"tables": [details, {**policy, "name": "policy"}, pricing]},
+        "schema": {"tables": [details, amounts, {**policy, "name": "policy"}, pricing]},
     }
     saved = save(renamed, revision)
 
@@ -340,14 +369,16 @@ def test_the_form_is_served_with_its_revision_and_saved_against_it(project: Path
     assert served() == {"form": renamed, "revision": saved.json()["revision"], "repairs": []}
     assert [t["name"] for t in client().get("/api/workbench/tables").json()["tables"]] == [
         "quote_details",
+        "transaction_details",
         "policy",
     ]
 
-    # A form saved without the table, as no view of Haute's sends one, is written with it.
+    # A form saved without them, as no view of Haute's sends one, is written with them.
     without = {**renamed, "schema": {"tables": [{**policy, "name": "policy"}, pricing]}}
     again = save(without, saved.json()["revision"])
     assert again.status_code == 200, again.text
-    assert again.json()["form"]["schema"]["tables"][0]["name"] == "quote_details"
+    held = [table["name"] for table in again.json()["form"]["schema"]["tables"]]
+    assert held == ["quote_details", "transaction_details", "policy", "pricing_output"]
 
 
 @pytest.mark.parametrize("change", ["edit", "add", "delete", "params"])
@@ -582,8 +613,8 @@ def test_a_save_whose_files_cannot_all_be_written_puts_every_file_back(
         "name": "renamed",
         "schema": {
             "tables": [
-                body["form"]["schema"]["tables"][0],
-                {**body["form"]["schema"]["tables"][1], "name": "policy"},
+                *body["form"]["schema"]["tables"][:2],
+                {**body["form"]["schema"]["tables"][2], "name": "policy"},
             ]
         },
     }
@@ -613,10 +644,10 @@ def test_a_file_the_rollback_cannot_put_back_is_named_by_its_path_in_the_folder(
 
     monkeypatch.setattr(routes, "_stage_artifact_write_bytes", write_fails)
     monkeypatch.setattr(routes, "_rollback_artifacts", lambda touched: tried)
-    policy = body["form"]["schema"]["tables"][1]
+    policy = body["form"]["schema"]["tables"][2]
     labelled = {**policy["inputs"][2], "label": "State"}
     tables = [
-        body["form"]["schema"]["tables"][0],
+        *body["form"]["schema"]["tables"][:2],
         {**policy, "inputs": [*policy["inputs"][:2], labelled, *policy["inputs"][3:]]},
     ]
     failed = save({**body["form"], "schema": {"tables": tables}}, body["revision"])
@@ -950,11 +981,9 @@ def test_the_form_routes_answer_404_while_the_workbench_is_not_enabled(project: 
 
     response = client().get("/api/workbench/form")
     saved = client().put("/api/workbench/form", json={"form": form(), "base_revision": "x"})
-    tables = client().post("/api/workbench/tables", json={"form": form()})
 
     assert (response.status_code, response.json()["detail"]) == (404, message)
     assert (saved.status_code, saved.json()["detail"]) == (404, message)
-    assert (tables.status_code, tables.json()["detail"]) == (404, message)
     assert not (project / FORM).exists()
 
 
@@ -1035,27 +1064,6 @@ def test_a_table_the_pipeline_cannot_take_answers_the_structured_422(project: Pa
     }
 
 
-def test_the_tables_of_an_unsaved_form_are_served_without_writing_it(project: Path) -> None:
-    enable(project)
-    write_form(project, form(POLICY))
-    before = files_of(project)
-    unsaved = form({**POLICY, "name": "policy"}, PRICING, sample={"policy": [{"state": "CA"}]})
-
-    posted = client().post("/api/workbench/tables", json={"form": unsaved})
-
-    assert posted.status_code == 200, posted.text
-    body = posted.json()
-    assert [t["name"] for t in body["tables"]] == ["quote_details", "policy"]
-    assert body["sample"] == {"policy": {"state": "CA"}}
-    assert [t["name"] for t in body["response_tables"]] == ["pricing_output"]
-    # The folder is as it was, and the saved form is what the GET still serves.
-    assert files_of(project) == before
-    assert [t["name"] for t in client().get("/api/workbench/tables").json()["tables"]] == [
-        "quote_details",
-        "policy_details",
-    ]
-
-
 def test_a_value_typed_on_a_sheet_that_does_not_show_is_left_out_of_the_sample(
     project: Path,
 ) -> None:
@@ -1072,7 +1080,7 @@ def test_a_value_typed_on_a_sheet_that_does_not_show_is_left_out_of_the_sample(
         "h": 120,
     }
     typed = {"state": "CA", "exposure": "1,000", "bi_cover": False}
-    unsaved = {
+    held = {
         **form(policy, sample={"policy_details": [typed]}),
         "pages": [
             {
@@ -1116,27 +1124,12 @@ def test_a_value_typed_on_a_sheet_that_does_not_show_is_left_out_of_the_sample(
         ],
     }
 
-    posted = client().post("/api/workbench/tables", json={"form": unsaved})
+    write_form(project, held)
+    answered = client().get("/api/workbench/tables")
 
-    assert posted.status_code == 200, posted.text
+    assert answered.status_code == 200, answered.text
     # The box is unticked, so it is false, and the exposure on the hidden sheet is left out.
-    assert posted.json()["sample"] == {"policy_details": {"state": "CA", "bi_cover": False}}
-
-
-def test_an_unsaved_form_the_pipeline_cannot_take_answers_the_structured_422(
-    project: Path,
-) -> None:
-    enable(project)
-
-    refused = client().post(
-        "/api/workbench/tables", json={"form": form({**POLICY, "name": "haute_policy"})}
-    )
-    misshapen = client().post("/api/workbench/tables", json={"form": {**form(), "pages": []}})
-
-    assert refused.status_code == 422
-    assert "table 'haute_policy' starts haute_" in refused.json()["detail"]["message"]
-    assert misshapen.status_code == 422
-    assert not (project / FORM).exists()
+    assert answered.json()["sample"] == {"policy_details": {"state": "CA", "bi_cover": False}}
 
 
 def test_haute_server_answers_the_status_ahead_of_its_404_guard_behind_the_session(
@@ -1313,10 +1306,16 @@ def test_the_tables_sql_starts_from_none_when_asked_or_when_the_branch_holds_no_
     fresh = _store_sql(form(POLICY), start="none").json()
     assert fresh["branch"] is None
     assert "CREATE TABLE policy_details" in fresh["environments"][0]["sql"]
-    # From the branch, a form it already holds has nothing to change.
+    # From the branch, a form it already holds has nothing to change but what neither form
+    # can say: the columns a new version of Haute gave its own table.
     same = _store_sql(form(POLICY)).json()
     assert same["branch"] == "main"
-    assert same["environments"][0]["sql"] == "-- No missing tables or columns.\n"
+    assert same["environments"][0]["sql"] == (
+        "-- Not changed here: columns of Haute's own, which a new version of Haute can add to "
+        "quote_details: the schema pane's Compare against the database finds those it is missing "
+        "and writes them.\n"
+    )
+    assert "Haute's own" not in fresh["environments"][0]["sql"]
 
 
 def test_the_tables_sql_with_no_environment_declared_is_none(project: Path) -> None:
@@ -1355,14 +1354,14 @@ def _dev_database(project: Path, spec: dict[str, Any]) -> Path:
     """dev's connection to a SQLite file of the project's, its tables made from the SQL Haute
     writes for *spec* from none, as their owner makes them."""
     from haute._quote_store import store_url
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
     from tests._store_servers import Target
 
     (project / "connections.toml").write_bytes(
         b'[dev]\nprovider = "sqlite"\ndatabase = "dev.sqlite"\n'
     )
     database = project / "dev.sqlite"
-    Target("sqlite", store_url(database)).make(with_quote_details(FormSpec.model_validate(spec)))
+    Target("sqlite", store_url(database)).make(with_own_tables(FormSpec.model_validate(spec)))
     return database
 
 
@@ -1403,7 +1402,12 @@ def test_the_catalogue_is_read_through_the_environment_s_connection_changing_not
     body = answered.json()
     assert body["environment"] == "dev"
     tables = {each["name"]: each for each in body["tables"]}
-    assert set(tables) == {"quote_details", "policy_details", "haute_activity"}
+    assert set(tables) == {
+        "quote_details",
+        "transaction_details",
+        "policy_details",
+        "haute_activity",
+    }
     assert {each["name"] for each in tables["policy_details"]["columns"]} >= {
         "quote_reference",
         "quote_option",
@@ -1592,13 +1596,13 @@ def test_store_review_keeps_retention_separate_from_additions(project: Path) -> 
     assert any(
         each["column"] == "territory" and each["kind"] == "null" for each in answer["differences"]
     )
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
 
     fixture = json.loads(
         (Path(__file__).parent / "fixtures/ui_contracts/workbench_store_review.json").read_text()
     )
     assert fixture == {
-        "form": with_quote_details(FormSpec.model_validate(proposed)).model_dump(
+        "form": with_own_tables(FormSpec.model_validate(proposed)).model_dump(
             mode="json", by_alias=True
         ),
         "tables": tables,
@@ -1754,7 +1758,7 @@ def test_store_export_adds_new_names_without_moving_or_removing_old_values(
     import sqlite3
 
     from haute._quote_store import open_book, store_url
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
 
     enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
     old = form(
@@ -1765,7 +1769,7 @@ def test_store_export_adds_new_names_without_moving_or_removing_old_values(
     database = _dev_database(project, old)
     with open_book(
         store_url(database),
-        with_quote_details(FormSpec.model_validate(old)),
+        with_own_tables(FormSpec.model_validate(old)),
         environment="dev",
         haute_version="1",
     ) as book:
@@ -1988,13 +1992,13 @@ def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(proj
     from contextlib import closing
 
     from haute._quote_store import open_book, store_url
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
 
     enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
     released = form(POLICY, PRICING)
     write_form(project, released)
     database = _dev_database(project, released)
-    spec = with_quote_details(FormSpec.model_validate(released))
+    spec = with_own_tables(FormSpec.model_validate(released))
     with open_book(store_url(database), spec, environment="dev", haute_version="1") as book:
         book.create(
             operation="operation-000001",
@@ -2010,7 +2014,13 @@ def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(proj
         for block in ("inputs", "outputs"):
             if table[block] and table[block][0]["name"] == "quote_reference":
                 table[block][0]["name"] = "policy_number"
-    stores = ("haute_activity", "policy_details", "pricing_output", "quote_details")
+    stores = (
+        "haute_activity",
+        "policy_details",
+        "pricing_output",
+        "quote_details",
+        "transaction_details",
+    )
 
     read = _catalogue()
     assert read.status_code == 200, read.text
@@ -2023,6 +2033,7 @@ def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(proj
     assert not answer["matches"]
     assert {(each["table"], each["column"], each["kind"]) for each in answer["differences"]} == {
         ("quote_details", "policy_number", "renamed"),
+        ("transaction_details", "policy_number", "renamed"),
         ("policy_details", "policy_number", "renamed"),
         ("pricing_output", "policy_number", "renamed"),
         (None, None, "renamed"),
@@ -2079,10 +2090,10 @@ _COVER_MANY = {
 
 def _referenced(spec: dict[str, Any], name: str) -> dict[str, Any]:
     """*spec* as the editor sends it once the quote's reference is renamed *name*."""
-    from haute._workbench_form import FormSpec, with_quote_details
+    from haute._workbench_form import FormSpec, with_own_tables
     from tests.test_quote_store_compare import renamed_reference
 
-    made = renamed_reference(with_quote_details(FormSpec.model_validate(spec)), name)
+    made = renamed_reference(with_own_tables(FormSpec.model_validate(spec)), name)
     document: dict[str, Any] = made.model_dump(mode="json", by_alias=True)
     return document
 
@@ -2111,7 +2122,16 @@ def test_the_schema_pane_renames_the_reference_in_a_reshaped_table_and_its_expor
         (each["table"], each["disposition"])
         for each in body["changes"]
         if each["kind"] == "rename reference"
-    } == {(name, "sql") for name in ("quote_details", "policy_details", "cover", "haute_activity")}
+    } == {
+        (name, "sql")
+        for name in (
+            "quote_details",
+            "transaction_details",
+            "policy_details",
+            "cover",
+            "haute_activity",
+        )
+    }
     # The pane's own export, run: one name in every table, the reshape left to the analyst.
     _store(database).script(body["sql"])
     again = _compare(after, _catalogue().json()["tables"]).json()

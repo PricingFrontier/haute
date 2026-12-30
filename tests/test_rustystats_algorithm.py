@@ -806,6 +806,33 @@ class TestEstimateGlmDispersion:
                 seed=0,
             )
 
+    @pytest.mark.parametrize(
+        "refused",
+        [MemoryError(), pl.exceptions.ComputeError("Cannot allocate memory (os error 12)")],
+        ids=["memory_error", "polars_allocation"],
+    )
+    def test_memory_refused_ends_the_search_and_is_no_bad_candidate(
+        self, nb_df, monkeypatch, refused
+    ):
+        """A search that carried on would answer from the candidates that fitted."""
+        fits: list[int] = []
+
+        def short_of_memory(**_kwargs):
+            raise refused
+
+        monkeypatch.setattr("rustystats.glm_dict", short_of_memory)
+        with pytest.raises(type(refused)) as raised:
+            estimate_glm_dispersion(
+                data=nb_df,
+                params=_NB_PARAMS,
+                target="y",
+                param="theta",
+                on_fit=fits.append,
+                seed=0,
+            )
+        assert raised.value is refused
+        assert len(fits) == 1
+
     def test_unknown_param_rejected(self, nb_df):
         with pytest.raises(ValueError, match="Unknown dispersion parameter"):
             estimate_glm_dispersion(

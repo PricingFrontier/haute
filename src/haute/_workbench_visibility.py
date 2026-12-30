@@ -23,6 +23,14 @@ table's column or rows, the price, holds here whenever it fits: the view tests i
 shows is decided, on what takes nothing typed alone, so the price never decides what is
 priced.
 
+A quote leaves out what hides for what is typed, as a cover's limit does once the cover is
+unticked. What hides only for what the entry is it holds as it did. An MTA is one by the whole of
+its ``transaction_details``, a project's columns among it, and by each detail the app sets: a
+field shown on a quote and not on an MTA, or at one day's rates and not another's, is still the
+policy's, priced and kept with it. So is one that the policy's own sheets hide, as by a condition
+added since it was sold, which what an MTA holds is read by (:mod:`haute._workbench_versions`). A
+quote is a draft or past it, and holds what it did as one.
+
 The view applies the same rules in ``frontend/src/utils/sheetVisibility.ts``; both are
 held to the cases in ``frontend/src/utils/__tests__/fixtures/sheetVisibility.json``.
 """
@@ -31,7 +39,7 @@ from __future__ import annotations
 
 import operator
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
@@ -39,8 +47,9 @@ from typing import Any
 
 from haute._typed_numbers import trim_typed
 from haute._workbench_form import (
-    QUOTE_DETAILS_CHECKED,
+    HAUTE_TABLES,
     QUOTE_DETAILS_NAME,
+    TRANSACTION_TYPE,
     CollectionWidget,
     ColumnType,
     Condition,
@@ -62,8 +71,15 @@ from haute._workbench_form import (
     TableInputWidget,
     TextBoxWidget,
     Widget,
+    cancels,
+    entry_details,
+    entry_type,
+    managed_details,
+    rating_date,
+    worked_out,
 )
-from haute._workbench_tables import _filled, _typed, preset_rows
+from haute._workbench_tables import _typed, holds_typed, preset_rows
+from haute._workbench_transaction import CHARGE_NAMES, HAUTE_NAMES, TRANSACTION_NAME
 
 #: The values typed into the sheets: rows by table name, each a cell (text, or a tick) by
 #: column name, as the sample holds them.
@@ -127,15 +143,97 @@ class Visibility:
     #: The fields that show of the Tables and Collections that show, each a component id, a
     #: table name and a column name.
     fields: frozenset[tuple[str, str, str]]
-    #: The input columns left out of the quote, each a table name and a column name: columns
+    #: The input columns the sheets hide, each a table name and a column name: columns
     #: other than the index on at least one Table or Collection, none of which shows them
-    #: as a field that shows.
+    #: as a field that shows. None of Haute's own of ``transaction_details``, which the charge
+    #: panel shows whatever the sheets do.
     hidden: frozenset[tuple[str, str]]
+    #: Those of them the quote leaves out: every one that hides for what is typed. One that hides
+    #: only for what the entry is is held all the same (:func:`_held`), as nothing typed says it no
+    #: longer applies. A column a project adds to ``transaction_details`` is of the entry alone, so
+    #: it is left out however it hides.
+    left_out: frozenset[tuple[str, str]]
 
 
 def visibility(spec: FormSpec, rows: Rows) -> Visibility:
-    """Which of *spec*'s sheets, sections, components and fields show for *rows*, and which
-    columns hide."""
+    """Which of *spec*'s sheets, sections, components and fields show for *rows*, which columns
+    hide, and which of those the quote leaves out."""
+    pages, sections, widgets, fields = _showing(spec, rows)
+    inputs = {
+        (table.name, column.name)
+        for table in spec.data_schema.tables
+        if table.has_inputs
+        for column in table.inputs
+        if not column.index and not (table.name == TRANSACTION_NAME and column.name in HAUTE_NAMES)
+    }
+    on_widgets = {
+        (field.table, field.column)
+        for page in spec.pages
+        for section in page.sections
+        for widget in section.widgets
+        for field, _ in _entered(widget)
+    }
+    hidden = (on_widgets - _columns(fields)) & inputs
+    held = _held(spec, rows, hidden)
+    left_out = {key for key in hidden if key[0] == TRANSACTION_NAME or key not in held}
+    return Visibility(
+        frozenset(pages),
+        frozenset(sections),
+        frozenset(widgets),
+        frozenset(fields),
+        frozenset(hidden),
+        frozenset(left_out),
+    )
+
+
+def _held(
+    spec: FormSpec, rows: Rows, hidden: Collection[tuple[str, str]]
+) -> Collection[tuple[str, str]]:
+    """The columns an entry holding *rows* holds though *hidden*, others that show among them: all
+    of a cancellation's, which holds what the version it cancels does; an MTA's that show once
+    every condition on which entry it is holds, whichever would; and those of a quote past draft
+    that a draft of it shows."""
+    if not hidden or cancels(rows):
+        return hidden
+    if entry_type(_first_cell(rows, TRANSACTION_NAME, TRANSACTION_TYPE)) == "mta":
+        return _columns(_showing(spec, rows, which=_which_entry(spec))[3])
+    details = next(iter(rows.get(QUOTE_DETAILS_NAME, ())), {})
+    # A draft's stage is ``draft`` in the app, and Preview's sample holds none.
+    if details.get("stage") in ("draft", "", None):
+        return ()
+    draft = {**rows, QUOTE_DETAILS_NAME: [{**details, "stage": "draft"}]}
+    return _columns(_showing(spec, draft)[3])
+
+
+def _which_entry(spec: FormSpec) -> frozenset[tuple[str, str]]:
+    """The columns, each a table name and a column name, that say which entry of its policy an MTA
+    is, and are its own whatever the policy holds: the details the app sets, and the whole of
+    ``transaction_details``."""
+    own = managed_details(spec.reference)
+    return frozenset(
+        (table.name, column.name)
+        for table in spec.data_schema.tables
+        if table.name in HAUTE_TABLES
+        for column in table.inputs
+        if table.name == TRANSACTION_NAME or column.name in own
+    )
+
+
+def _columns(fields: Iterable[tuple[str, str, str]]) -> set[tuple[str, str]]:
+    """The columns *fields*, each a component id, a table name and a column name, are of."""
+    return {(table, column) for _, table, column in fields}
+
+
+def _showing(
+    spec: FormSpec, rows: Rows, *, which: Collection[tuple[str, str]] = frozenset()
+) -> tuple[set[str], set[str], set[str], set[tuple[str, str, str]]]:
+    """The sheets, sections, components and fields that show for *rows*, as :class:`Visibility`
+    holds each. A condition that tests a column of *which*, each a table name and a column name,
+    or tests against one, holds while what it reads shows, whatever is there."""
+
+    def _shows(show_when: ShowWhen, shown: set[tuple[str, str]]) -> bool:
+        return _passed(show_when, lambda condition: _holds(spec, condition, rows, shown, which))
+
     placed = [
         (page, section, widget)
         for page in spec.pages
@@ -155,30 +253,28 @@ def visibility(spec: FormSpec, rows: Rows) -> Visibility:
         # A field still shown is of a component, in a section and on a sheet, still shown:
         # each round hides a sheet's sections, a section's components and a component's
         # fields with it.
-        shown = {(table, column) for _, table, column in fields}
+        shown = _columns(fields)
         hiding_pages = {
-            page.id
-            for page in spec.pages
-            if page.id in pages and not _shows(spec, page.show_when, rows, shown)
+            page.id for page in spec.pages if page.id in pages and not _shows(page.show_when, shown)
         }
         hiding_sections = {
             section.id
             for page in spec.pages
             for section in page.sections
             if section.id in sections
-            and (page.id in hiding_pages or not _shows(spec, section.show_when, rows, shown))
+            and (page.id in hiding_pages or not _shows(section.show_when, shown))
         }
         hiding_widgets = {
             widget.id
             for _, section, widget in placed
             if widget.id in widgets
-            and (section.id in hiding_sections or not _shows(spec, widget.show_when, rows, shown))
+            and (section.id in hiding_sections or not _shows(widget.show_when, shown))
         }
         hiding_fields = {
             key
             for widget_id, field, show_when in entered
             if (key := (widget_id, field.table, field.column)) in fields
-            and (widget_id in hiding_widgets or not _shows(spec, show_when, rows, shown))
+            and (widget_id in hiding_widgets or not _shows(show_when, shown))
         }
         if not hiding_pages and not hiding_sections and not hiding_widgets and not hiding_fields:
             break
@@ -186,24 +282,7 @@ def visibility(spec: FormSpec, rows: Rows) -> Visibility:
         sections -= hiding_sections
         widgets -= hiding_widgets
         fields -= hiding_fields
-    on_widgets = {
-        (field.table, field.column) for _, _, widget in placed for field, _ in _entered(widget)
-    }
-    inputs = {
-        (table.name, column.name)
-        for table in spec.data_schema.tables
-        if table.has_inputs
-        for column in table.inputs
-        if not column.index
-    }
-    hidden = (on_widgets - shown) & inputs
-    return Visibility(
-        frozenset(pages),
-        frozenset(sections),
-        frozenset(widgets),
-        frozenset(fields),
-        frozenset(hidden),
-    )
+    return pages, sections, widgets, fields
 
 
 _ALWAYS = ShowWhen()
@@ -229,8 +308,8 @@ def condition_fits(spec: FormSpec, condition: SingleCondition) -> bool:
     many-row table, input or output, each of its tests of a row on a column of the table
     other than its index and fitting so, and a total's column a number column of the table
     other than its index, its value a number. An output's is tested against values typed
-    alone, never another field. None tests quote_details' ``validation_passed``, or tests
-    against it: the checks work it out from what shows (:func:`_worked_out`)."""
+    alone, never another field. None tests a column Haute works out or makes, or tests
+    against it (:func:`_untested`)."""
     if isinstance(condition, Condition):
         found = _one_row_column(spec, condition.table, condition.column)
         if found is None:
@@ -257,24 +336,17 @@ def _on_price(spec: FormSpec, condition: SingleCondition) -> bool:
     return any(table.is_output(name) for name in _list_columns(condition)) or not table.has_inputs
 
 
-def _shows(spec: FormSpec, show_when: ShowWhen, rows: Rows, shown: set[tuple[str, str]]) -> bool:
+def _passed(show_when: ShowWhen, holds: Callable[[SingleCondition], bool]) -> bool:
+    """Whether what has *show_when* shows, by which of its conditions *holds*."""
     if not show_when.conditions:
         return True
     holding = (
-        _group_holds(spec, entry, rows, shown)
+        _matches(entry.match, map(holds, entry.conditions))
         if isinstance(entry, ConditionGroup)
-        else _holds(spec, entry, rows, shown)
+        else holds(entry)
         for entry in show_when.conditions
     )
     return _matches(show_when.match, holding)
-
-
-def _group_holds(
-    spec: FormSpec, group: ConditionGroup, rows: Rows, shown: set[tuple[str, str]]
-) -> bool:
-    return _matches(
-        group.match, (_holds(spec, condition, rows, shown) for condition in group.conditions)
-    )
 
 
 def _matches(match: Match, holding: Iterable[bool]) -> bool:
@@ -287,7 +359,11 @@ def _matches(match: Match, holding: Iterable[bool]) -> bool:
 
 
 def _holds(
-    spec: FormSpec, condition: SingleCondition, rows: Rows, shown: set[tuple[str, str]]
+    spec: FormSpec,
+    condition: SingleCondition,
+    rows: Rows,
+    shown: set[tuple[str, str]],
+    which: Collection[tuple[str, str]],
 ) -> bool:
     if _on_price(spec, condition):
         # The price never decides what is priced: what shows is decided from the inputs, a
@@ -298,22 +374,28 @@ def _holds(
     column = _tested_column(spec, condition.table, condition.column)
     if column is None or not _fits(column.type, condition, _other_column(spec, condition)):
         return False
-    if (condition.table, condition.column) not in shown:
-        return False
-    other = None
+    tested, other = [(condition.table, condition.column)], None
     if condition.field is not None:
-        if (condition.field.table, condition.field.column) not in shown:
-            return False
-        other = _first_cell(rows, condition.field.table, condition.field.column)
-    return _passes(
-        column.type, condition, _first_cell(rows, condition.table, condition.column), other
-    )
+        tested.append((condition.field.table, condition.field.column))
+        other = _first_cell(rows, *tested[1])
+    if not all(name in shown for name in tested):
+        return False
+    if any(name in which for name in tested):
+        return True
+    return _passes(column.type, condition, _first_cell(rows, *tested[0]), other)
 
 
 def _first_cell(rows: Rows, table_name: str, column_name: str) -> str | bool | None:
-    """The value typed into a one-row table's column: its first row's."""
+    """The value typed into a one-row table's column: its first row's; and for the day whose
+    rates price the entry, which nobody types, the day its dates and its rates come to."""
+    if (table_name, column_name) == (TRANSACTION_NAME, "rating_date"):
+        return rating_date(entry_details(rows))
     first = next(iter(rows.get(table_name, ())), None)
-    return None if first is None else first.get(column_name)
+    value = None if first is None else first.get(column_name)
+    if (table_name, column_name) == (TRANSACTION_NAME, TRANSACTION_TYPE):
+        # Empty, it reads as new, as the pipeline is sent it.
+        return entry_type(value) or value
+    return value
 
 
 def _list_holds(
@@ -330,7 +412,7 @@ def _list_holds(
         (table.name, column.name) in shown for column in table.inputs if column.index != "numbered"
     ):
         return False
-    typed = _typed_rows(table, rows.get(table.name, ()))
+    typed = _typed_rows(table, rows.get(table.name, ()), cancels(rows))
     passing = _passing_rows(table, condition.where, typed)
     if isinstance(condition, RowsCondition):
         if condition.rows == "any":
@@ -414,7 +496,7 @@ def _total(
 
 
 def _typed_rows(
-    table: SchemaTable, rows: Sequence[Mapping[str, str | bool]]
+    table: SchemaTable, rows: Sequence[Mapping[str, str | bool]], cancelled: bool
 ) -> list[Mapping[str, str | bool]]:
     """A many-row table's rows as a grid holds them (``preset_rows``), each with anything
     but a numbered index in it, so every row an index of values gives is one, whatever the
@@ -422,52 +504,53 @@ def _typed_rows(
     something again (``typedRows`` in the view)."""
     return [
         row
-        for row in preset_rows(table, rows)
+        for row in preset_rows(table, rows, cancelled)
         if any(
-            _filled(row.get(column.name)) for column in table.inputs if column.index != "numbered"
+            holds_typed(row.get(column.name))
+            for column in table.inputs
+            if column.index != "numbered"
         )
     ]
 
 
 def _tested_column(spec: FormSpec, table_name: str, column_name: str) -> SchemaColumn | None:
-    """A one-row table's input: a condition's, or the field one tests against. Never the
-    column the checks work out (:func:`_worked_out`)."""
-    if _worked_out(table_name, column_name):
-        return None
+    """A one-row table's input: a condition's, or the field one tests against. Never one
+    Haute works out or makes (:func:`_untested`)."""
     return next(
         (
             column
             for table in spec.data_schema.tables
             if table.name == table_name and table.rows == "one"
             for column in table.inputs
-            if column.name == column_name
+            if column.name == column_name and not _untested(table, column)
         ),
         None,
     )
 
 
-def _worked_out(table_name: str, column_name: str) -> bool:
-    """Whether a column is quote_details' ``validation_passed``, which the checks work out
-    from the rules of what shows: were it to decide what shows, the quote's saved answer
-    would change what the next check of the same values reads, so no condition tests it or
-    tests against it."""
-    return table_name == QUOTE_DETAILS_NAME and column_name == QUOTE_DETAILS_CHECKED
+def _untested(table: SchemaTable, column: SchemaColumn) -> bool:
+    """Whether no condition tests *column* of *table* or tests against it: quote_details'
+    ``validation_passed``, which the checks work out from the rules of what shows, so were it to
+    decide what shows, the quote's saved answer would change what the next check of the same
+    values reads; and the inputs of ``transaction_details`` that hold what an entry charges, which
+    the pipeline, the underwriter or Haute fills by what the entry is. The premium for the full
+    term is an output, tested on the price as any other is."""
+    charged = table.name == TRANSACTION_NAME and column.name in CHARGE_NAMES
+    return (charged and not table.is_output(column.name)) or worked_out(table, column.name)
 
 
 def _one_row_column(
     spec: FormSpec, table_name: str, column_name: str
 ) -> tuple[SchemaTable, SchemaColumn] | None:
     """A one-row table's column with its table, input or output: a condition's own. Never
-    the column the checks work out (:func:`_worked_out`)."""
-    if _worked_out(table_name, column_name):
-        return None
+    one Haute works out or makes (:func:`_untested`)."""
     return next(
         (
             (table, column)
             for table in spec.data_schema.tables
             if table.name == table_name and table.rows == "one"
             for column in table.columns
-            if column.name == column_name
+            if column.name == column_name and not _untested(table, column)
         ),
         None,
     )
@@ -597,9 +680,9 @@ def _passes(
     if op == "not_ticked":
         return cell is not True
     if op == "filled":
-        return _filled(cell)
+        return holds_typed(cell)
     if op == "empty":
-        return not _filled(cell)
+        return not holds_typed(cell)
     if op == "one_of":
         return _equals_any(column_type, cell, condition.values)
     if op == "not_one_of":
@@ -632,7 +715,7 @@ def _text_passes(op: ConditionTest, cell: str | bool | None, value: str) -> bool
     """Whether *cell* holds *value*, at its start or its end, or does not, as *op* asks, both
     without the spaces around them and compared exactly, as ``equals`` compares text: an
     empty cell, or a tick, holds nothing."""
-    if not isinstance(cell, str) or not _filled(cell):
+    if not isinstance(cell, str) or not holds_typed(cell):
         return op == "not_contains"
     text, part = trim_typed(cell), trim_typed(value)
     if op == "contains":
@@ -667,7 +750,7 @@ def _day_number(day: str) -> int:
 def _equals_any(column_type: ColumnType, cell: str | bool | None, values: Sequence[str]) -> bool:
     """Whether *cell* is filled text equal to any of *values*, both typed by the column's
     type: numbers as numbers, text and days as text. A tick never equals a value."""
-    if not isinstance(cell, str) or not _filled(cell):
+    if not isinstance(cell, str) or not holds_typed(cell):
         return False
     typed = _typed(column_type, trim_typed(cell))
     return any(typed == _typed(column_type, trim_typed(value)) for value in values)

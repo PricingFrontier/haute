@@ -92,6 +92,26 @@ describe("ModalShell", () => {
     expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 
+  it("stays open when text is selected past the panel's edge, and for the second click of a double click", () => {
+    // The panel's own fields hear a press first and may stop it there.
+    const { props } = renderShell({ children: <input aria-label="Insured" onPointerDown={(event) => event.stopPropagation()} /> })
+    const backdrop = screen.getByRole("dialog")
+
+    // Let go past the edge, a press that began inside clicks what holds both.
+    fireEvent.pointerDown(screen.getByRole("textbox", { name: "Insured" }))
+    fireEvent.click(backdrop, { detail: 1 })
+    expect(props.onClose).not.toHaveBeenCalled()
+
+    // A double click on the button that opened it lands its second click here.
+    fireEvent.pointerDown(backdrop)
+    fireEvent.click(backdrop, { detail: 2 })
+    expect(props.onClose).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(backdrop)
+    fireEvent.click(backdrop, { detail: 1 })
+    expect(props.onClose).toHaveBeenCalledOnce()
+  })
+
   it("does NOT call onClose when clicking inside the panel", () => {
     const { props } = renderShell()
     fireEvent.click(screen.getByText("Modal content"))

@@ -22,10 +22,15 @@ from typing import TYPE_CHECKING, Any
 from haute._node_specs import WORKBENCH_NODE_TYPES, node_spec, node_type_table
 from haute._types import GraphNode, NodeType, PipelineGraph
 from haute._workbench_config import WorkbenchConfigError, read_workbench_config
-from haute._workbench_tables import WorkbenchTables, workbench_tables
+from haute._workbench_tables import (
+    WorkbenchTables,
+    parse_workbench_tables,
+    port_tables,
+    workbench_tables,
+)
 
 if TYPE_CHECKING:
-    from haute._workbench_form import Cell, FormDocument, FormSpec
+    from haute._workbench_form import FormDocument, FormSpec, HeldSample
 
 
 def read_project_form(project_root: Path, *, owner: str) -> FormDocument:
@@ -48,18 +53,19 @@ def read_project_form(project_root: Path, *, owner: str) -> FormDocument:
 
 
 def project_form_tables(
-    project_root: Path, *, owner: str, sample: Mapping[str, list[dict[str, Cell]]] | None = None
+    project_root: Path, *, owner: str, sample: HeldSample | None = None
 ) -> WorkbenchTables:
     """The tables, sample and response tables *project_root*'s form folder defines now, the
     tables refused naming the table when the pipeline cannot take them
     (:func:`haute._workbench_tables.check_tables`).
 
-    Given *sample*, the sample the workbench view holds, the saved form is read with it in
-    place of its own sample: its schema, sheets and Shown when rules decide what is typed, so
-    a table or column the saved schema does not have reads as nothing typed."""
+    Given *sample*, the one the workbench view holds with the version it changes, the saved
+    form is read with it in place of its own: its schema, sheets and Shown when rules decide
+    what is typed, so a table or column the saved schema does not have reads as nothing
+    typed."""
     spec = read_project_form(project_root, owner=owner).spec
     if sample is not None:
-        spec = spec.model_copy(update={"sample": dict(sample)})
+        spec = spec.model_copy(update={"sample": sample.values, "previous": sample.previous})
     return workbench_tables(spec)
 
 
@@ -167,7 +173,7 @@ def with_form_tables(
     *,
     project_root: Path,
     form: FormSpec | None = None,
-    sample: Mapping[str, list[dict[str, Cell]]] | None = None,
+    sample: HeldSample | None = None,
 ) -> PipelineGraph:
     """*graph* with its workbench nodes given their tables from the form folder of
     *project_root*, its sample replaced by *sample* when given (the pipeline editor's reads
@@ -183,16 +189,39 @@ def with_form_tables(
     return with_tables(graph, workbench_tables(form))
 
 
+def _ports(node: GraphNode) -> dict[str | None, str]:
+    """The table each port of *node*, a workbench node given its tables, holds."""
+    owner = node_spec(node.data.nodeType).display_name
+    tables = port_tables(parse_workbench_tables(node.data.config["tables"], owner=owner))
+    return {table.port: table.name for table in tables}
+
+
+def tables_taken(graph: PipelineGraph) -> frozenset[str] | None:
+    """The tables of a quote's request that some node of *graph* takes from its Workbench Input,
+    its workbench nodes given their tables: all that what it works out can go by. None where that
+    cannot be told, so any table may count: without a Workbench Input beside those nodes, or with
+    a connection out of one on no port of its."""
+    inputs = {
+        node.id: _ports(node)
+        for node in graph.nodes
+        if (spec := node_spec(node.data.nodeType)).workbench and spec.request_input
+    }
+    taken = [
+        inputs[edge.source].get(edge.sourceHandle) for edge in graph.edges if edge.source in inputs
+    ]
+    if not inputs or None in taken:
+        return None
+    return frozenset(name for name in taken if name is not None)
+
+
 def connection_errors(graph: PipelineGraph, form: str) -> list[str]:
     """Each connection of *graph*, its workbench nodes given their tables, out of a Workbench
     Input or into a Workbench Output on a port *form*, the form folder's path, does not
     have: a pipeline file written by hand, or saved before the form dropped the table, can
     hold one."""
-    ports: dict[str, set[str]] = {}
-    for node in graph.nodes:
-        if node.data.nodeType in WORKBENCH_NODE_TYPES:
-            tables = node.data.config["tables"]
-            ports[node.id] = {table["port"] for table in tables if table["columns"]}
+    ports = {
+        node.id: _ports(node) for node in graph.nodes if node.data.nodeType in WORKBENCH_NODE_TYPES
+    }
     errors: list[str] = []
     for edge in graph.edges:
         if edge.source in ports and edge.sourceHandle not in ports[edge.source]:

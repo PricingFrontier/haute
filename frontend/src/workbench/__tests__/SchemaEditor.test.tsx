@@ -17,7 +17,7 @@ import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
 import { answerQuestion, asked } from "../../test-utils/question"
 import { BLANK_THEME, buttonUses, COLLECTION_OPTIONS, conditionUses, createWidget, fieldUses, TABLE_OPTIONS, tablePorts, updateSchemaColumn } from "../../utils/workbenchForm"
 import SchemaEditor from "../SchemaEditor"
-import { detailsTable } from "./fixtures"
+import { detailsTable, transactionTable } from "./fixtures"
 
 vi.mock("../../api/projectFiles", () => ({ listProjectFiles: vi.fn() }))
 vi.mock("../../api/workbench", async (importOriginal) => ({
@@ -58,6 +58,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -92,6 +93,9 @@ const form = (...tables: SchemaTable[]): FormSpec => ({
     },
   ],
   sample: {},
+  cover_ends: "end_of_day",
+  amend_days: 30,
+  previous: null,
 })
 
 const POLICY = table("policy_details", {
@@ -138,11 +142,12 @@ const tableNameField = (name: string) => within(tableNamed(name)).getByRole("tex
 /** The grip a table, its header's, or a column is dragged by, or null while it cannot move. */
 const tableGrip = (name: string) => within(tableNamed(name)).queryAllByTitle("Drag to move")[0] ?? null
 const columnGrip = (name: string) => within(screen.getByTestId(`schema-column-${name}`)).queryByTitle("Drag to move")
+type Block = "Keys" | "Inputs" | "Outputs" | "Worked out by Haute"
 /** A table's group of columns under its heading. */
-const blockOf = (name: string, title: "Keys" | "Inputs" | "Outputs") => within(tableNamed(name)).getByRole("group", { name: `${name} ${title}` })
+const blockOf = (name: string, title: Block) => within(tableNamed(name)).getByRole("group", { name: `${name} ${title}` })
 /** A block's columns' names, the quote's identity aside; `everyName` with it. */
-const everyName = (name: string, title: "Keys" | "Inputs" | "Outputs"): string[] => nameFields(blockOf(name, title))
-const blockNames = (name: string, title: "Inputs" | "Outputs") => everyName(name, title).filter((value) => !IDENTITY_NAMES.has(value))
+const everyName = (name: string, title: Block): string[] => nameFields(blockOf(name, title))
+const blockNames = (name: string, title: Block) => everyName(name, title).filter((value) => !IDENTITY_NAMES.has(value))
 /** A block's heading, which a column carried from the other block is dropped on to go at its end. */
 const headingOf = (name: string, title: "Inputs" | "Outputs") => within(blockOf(name, title)).getByText(title)
 
@@ -220,6 +225,122 @@ describe("SchemaEditor", () => {
       label: "Client",
       required: true,
       default_value: "Acme Ltd",
+    })
+  })
+
+  describe("Haute's transaction_details", () => {
+    const LEVY = column("levy", { type: "float" })
+    const LAID_UP = column("laid_up_days", { type: "int" })
+    const transaction = () => current().schema.tables.find((each) => each.name === "transaction_details")!
+    /** Haute's inputs: what an entry is, then what an underwriter types of what it charges. */
+    const HAUTES = [
+      "transaction_type", "effective_date", "rates_basis", "rating_date", "cancelled_from_inception", "cancellation_reason",
+      "fee", "premium_override", "override_reason", "refund_fees",
+    ]
+    const summary = (name: string) => screen.queryByTestId(`schema-column-${name}-summary`)?.textContent ?? ""
+    const openRules = (name: string) => fireEvent.click(within(tableNamed("transaction_details")).getByRole("button", { name: `Label and rules of ${name}` }))
+    /** The rules the open details of a column offer, and whether they format its numbers. */
+    const rulesOf = (name: string): string[] => {
+      openRules(name)
+      const row = within(screen.getByTestId(`schema-column-${name}`))
+      return ["Default", "MTA default", "Cancellation default", "Placeholder", "Required", "Range", "Allowed", "Format"].filter((rule) => row.queryByText(rule) !== null)
+    }
+
+    it("lists Haute's columns fixed, what Haute works out in a group of its own, and the table in its place", () => {
+      load(form(detailsTable(), transactionTable({ outputs: [LEVY] }), POLICY))
+      render(<SchemaEditor />)
+      const shown = within(tableNamed("transaction_details"))
+      expect(blockNames("transaction_details", "Inputs")).toEqual(HAUTES)
+      expect(blockNames("transaction_details", "Outputs")).toEqual(["full_term_premium", "levy"])
+      expect(blockNames("transaction_details", "Worked out by Haute")).toEqual(["premium_charged", "fee_charged", "total_charged"])
+      expect(shown.getByText("17 cols")).toBeInTheDocument()
+
+      expect(tableNameField("transaction_details")).toHaveAttribute("readonly")
+      expect(shown.getByRole("combobox", { name: "Rows of transaction_details" })).toBeDisabled()
+      expect(shown.queryByRole("button", { name: "Delete table transaction_details" })).toBeNull()
+      // The project's own column alone is retyped, renamed, moved and removed.
+      expect(tableGrip("transaction_details")).toBe(columnGrip("levy"))
+      expect(shown.getAllByRole("combobox", { name: /^Type of/ }).map((type) => type.getAttribute("aria-label"))).toEqual(["Type of levy"])
+      expect(shown.getAllByRole<HTMLInputElement>("textbox", { name: "Column name" }).filter((name) => !name.hasAttribute("readonly")).map((name) => name.value)).toEqual(["levy"])
+      expect(shown.getAllByRole("button", { name: /^Remove column/ }).map((button) => button.getAttribute("aria-label"))).toEqual(["Remove column levy"])
+      expect(shown.queryByText(/Quote details for the form/)).toBeNull()
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Search fields" }), { target: { value: "_charged" } })
+      expect(blockNames("transaction_details", "Worked out by Haute")).toEqual(["premium_charged", "fee_charged", "total_charged"])
+      // No other table has the group.
+      expect(screen.getAllByText("Worked out by Haute")).toHaveLength(1)
+    })
+
+    it("says how each amount of Haute's is charged under its name, the premium alone with the format", () => {
+      load(form(detailsTable(), transactionTable({ outputs: [LEVY] })))
+      render(<SchemaEditor />)
+      expect(summary("full_term_premium")).toBe("full-term premium, charged pro rata · General, 2 decimals")
+      expect(summary("fee")).toBe("charged once")
+      expect(["premium_charged", "fee_charged", "total_charged"].map(summary)).toEqual(Array(3).fill("charged on this transaction"))
+      expect([summary("premium_override"), summary("levy")]).toEqual(["", ""])
+    })
+
+    it("gives each of Haute's columns its label, the fee its rules and the premium the format of every amount", () => {
+      load(form(detailsTable(), transactionTable()))
+      render(<SchemaEditor />)
+      expect(rulesOf("fee")).toEqual(["MTA default", "Cancellation default", "Placeholder", "Required", "Range"])
+      expect(rulesOf("premium_override")).toEqual(["Placeholder"])
+      expect(rulesOf("refund_fees")).toEqual([])
+      expect(rulesOf("total_charged")).toEqual([])
+      commit(screen.getByRole("textbox", { name: "Label of total_charged" }), "Amount due")
+      expect(transaction().inputs.find((each) => each.name === "total_charged")?.label).toBe("Amount due")
+
+      expect(rulesOf("full_term_premium")).toEqual(["Format"])
+      const places = screen.getByRole("combobox", { name: "Decimal places of full_term_premium" })
+      expect(within(places).queryByRole("option", { name: "Auto decimals" })).toBeNull()
+      fireEvent.change(places, { target: { value: "0" } })
+      expect(new Set([...transaction().inputs, ...transaction().outputs].filter((each) => each.type === "float").map((each) => each.decimal_places))).toEqual(new Set([0]))
+    })
+
+    it("holds the fee's default for MTAs and for cancellations, each held to its rules", () => {
+      load(form(detailsTable(), transactionTable()))
+      render(<SchemaEditor />)
+      openRules("fee")
+      commit(screen.getByRole("textbox", { name: "MTA default of fee" }), "25")
+      commit(screen.getByRole("textbox", { name: "Cancellation default of fee" }), "a lot")
+
+      expect(transaction().inputs.find((each) => each.name === "fee")).toMatchObject({ default_value: "25", cancellation_default: "a lot" })
+      expect(summary("fee")).toBe("charged once · MTA default 25.00 · cancellation default a lot")
+      expect(screen.getByText('Column "fee" in Table "transaction_details" has a cancellation default its rules refuse: Not a number')).toBeInTheDocument()
+    })
+
+    it("takes the project's own columns after Haute's, added, renamed, retyped and ruled as any other table's", () => {
+      load(form(detailsTable(), transactionTable()))
+      render(<SchemaEditor />)
+      const [inputs, outputs] = within(tableNamed("transaction_details")).getAllByRole("button", { name: "Add column" })
+      fireEvent.click(outputs)
+      expect(screen.getByDisplayValue("column")).toHaveFocus()
+      fireEvent.keyDown(screen.getByDisplayValue("column"), { key: "Enter" })
+      fireEvent.click(inputs)
+      expect(blockNames("transaction_details", "Outputs")).toEqual(["full_term_premium", "column", "column_2"])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...HAUTES, "column_3"])
+
+      commit(screen.getByDisplayValue("column_3"), "total_charged")
+      expect(useToastStore.getState().toasts.map((toast) => toast.text)).toContain("transaction_details already has a column named total_charged")
+      commit(screen.getByDisplayValue("column_3"), "laid_up_days")
+      fireEvent.change(screen.getByRole("combobox", { name: "Type of laid_up_days" }), { target: { value: "int" } })
+      expect(transaction().inputs.at(-1)).toMatchObject({ name: "laid_up_days", type: "int" })
+      expect(rulesOf("laid_up_days")).toEqual(["Default", "Placeholder", "Required", "Range", "Allowed", "Format"])
+    })
+
+    it("moves a column of the project's own between its blocks, and asks before removing one a sheet shows", async () => {
+      const spec = form(detailsTable(), transactionTable({ inputs: [LAID_UP], outputs: [LEVY] }))
+      const collection = { ...createWidget("collection", { x: 0, y: 0, w: 384, h: 40 }, spec), id: "w_1", fields: [{ table: "transaction_details", column: "levy" }] }
+      spec.pages[0].sections[0].widgets.push(collection as (typeof spec.pages)[0]["sections"][0]["widgets"][0])
+      load(spec)
+      render(<SchemaEditor />)
+      dragOnto(columnGrip("levy")!, headingOf("transaction_details", "Inputs"))
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...HAUTES, "laid_up_days", "levy"])
+      fireEvent.click(screen.getByRole("button", { name: "Remove column levy" }))
+      expect(asked()?.title).toBe("Remove column levy?")
+      await answerQuestion("confirm")
+      expect(current().pages[0].sections[0].widgets.flatMap((widget) => ("fields" in widget ? widget.fields : []))).toEqual([])
+      expect(blockNames("transaction_details", "Inputs")).toEqual([...HAUTES, "laid_up_days"])
     })
   })
 
@@ -821,6 +942,24 @@ describe("SchemaEditor", () => {
     expect(screen.queryByTestId("schema-column-exposure-min")).toBeNull()
   })
 
+  it("offers the columns saying what a change is the rules each takes alone, and no default", () => {
+    load(form(detailsTable(), transactionTable()))
+    render(<SchemaEditor />)
+    const rulesOf = (name: string): string[] => {
+      const row = within(screen.getByTestId(`schema-column-${name}`))
+      fireEvent.click(row.getByRole("button", { name: `Label and rules of ${name}` }))
+      return ["Default", "Placeholder", "Required", "Range", "Allowed"].filter((rule) => row.queryByText(rule) !== null)
+    }
+
+    expect(rulesOf("transaction_type")).toEqual([])
+    expect(rulesOf("effective_date")).toEqual([])
+    expect(rulesOf("cancellation_reason")).toEqual(["Placeholder", "Allowed"])
+    expect(rulesOf("cancelled_from_inception")).toEqual([])
+    expect(rulesOf("rates_basis")).toEqual(["Placeholder"])
+    expect(rulesOf("rating_date")).toEqual([])
+    expect(rulesOf("insured")).toEqual(["Default", "Placeholder", "Required", "Allowed"])
+  })
+
   it.each([false, true])("shows only form fields and fixed keys in quote_details without changing the form (readOnly=%s)", (readOnly) => {
     const details = detailsTable()
     details.inputs.find((each) => each.name === "modified_date")!.label = "Last changed"
@@ -834,7 +973,7 @@ describe("SchemaEditor", () => {
     ])
     expect(shown.getByText("9 cols")).toBeInTheDocument()
     expect(shown.getAllByRole("button", { name: /^Label and rules of / })).toHaveLength(7)
-    // The one column the app sets that is shown: its name fixed, as every column's here is.
+    // A column the app sets that is shown: its name fixed, as every column's here is.
     expect(within(shown.getByTestId("schema-column-validation_passed")).getByRole("textbox", { name: "Column name" })).toHaveAttribute("readonly")
     for (const name of ["quote_reference", "quote_option"]) {
       const key = within(shown.getByTestId(`schema-column-${name}`))
@@ -993,6 +1132,8 @@ describe("SchemaEditor", () => {
     const cells: ExcelCellsExport = {
       format: "excel_cells",
       values: "formatted",
+      dates: "yyyy-mm-dd",
+      dates_as_text: false,
       file_name: "slip",
       cells: [{ table: "policy_details", column: "state", sheet: "Slip", cell: "B3", label_cell: "", label: "", empty_text: "", true_false: null }],
       blocks: [{ table: "layers", columns: ["limit"], sheet: "Slip", cell: "A12", header: "labels", true_false: null, column_texts: [] }],
@@ -1474,6 +1615,67 @@ describe("SchemaEditor", () => {
     expect(current().schema.tables[1].outputs[1].name).toBe("limit_gbp")
   })
 
+
+  it("sets when cover ends on the policy's expiry date, one edit, said under that column's name", () => {
+    load(form(detailsTable(), table("policy_details", { inputs: [column("expiry_date", { type: "date" })] })))
+    const { rerender } = render(<SchemaEditor />)
+    const details = within(tableNamed("quote_details"))
+    const summary = () => details.queryByTestId("schema-column-expiry_date-summary")?.textContent ?? ""
+    fireEvent.click(details.getByRole("button", { name: "Label and rules of expiry_date" }))
+    const ends = details.getByRole("combobox", { name: "When cover ends on expiry_date" })
+    expect(within(ends).getAllByRole("option").map((option) => option.textContent)).toEqual(["End of the day", "Start of the day"])
+    expect([(ends as HTMLSelectElement).value, summary()]).toEqual(["end_of_day", ""])
+
+    fireEvent.change(ends, { target: { value: "start_of_day" } })
+    expect([current().cover_ends, summary()]).toEqual(["start_of_day", "cover ends at the start of the day"])
+    expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
+
+    rerender(<SchemaEditor readOnly />)
+    expect(within(tableNamed("quote_details")).getByRole("combobox", { name: "When cover ends on expiry_date" })).toBeDisabled()
+
+    // It is the policy's own date's alone: no other column has it, one of the same name in another table among them.
+    for (const [table, name] of [["quote_details", "inception_date"], ["policy_details", "expiry_date"]]) {
+      fireEvent.click(within(tableNamed(table)).getByRole("button", { name: `Label and rules of ${name}` }))
+      expect(within(tableNamed(table)).getByRole("textbox", { name: `Label of ${name}` })).toBeInTheDocument()
+      expect(screen.queryByRole("combobox", { name: /^When cover ends/ })).toBeNull()
+    }
+  })
+
+  it("sets for how many days a bound quote can be amended on the transaction's type, one edit, said under that column's name", () => {
+    load(form(detailsTable(), transactionTable(), table("policy_details", { inputs: [column("transaction_type")] })))
+    const { rerender } = render(<SchemaEditor />)
+    const open = (name: string, of = "transaction_details") => fireEvent.click(within(tableNamed(of)).getByRole("button", { name: `Label and rules of ${name}` }))
+    const days = () => screen.getByRole("textbox", { name: "Days a bound quote can be amended for" })
+    const summary = () => within(tableNamed("transaction_details")).getByTestId("schema-column-transaction_type-summary").textContent
+    expect(summary()).toBe("amend for 30 days after binding")
+    open("transaction_type")
+    expect(days()).toHaveValue("30")
+
+    for (const [typed, held, said] of [
+      ["1", 1, "amend for 1 day after binding"],
+      ["0", 0, "no amending once bound"],
+    ] as const) {
+      commit(days(), typed)
+      expect([current().amend_days, summary()]).toEqual([held, said])
+    }
+    expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(2)
+    // Refused as it is typed, the days left as they were.
+    for (const typed of ["", "-1", "7.5", "36501"]) {
+      commit(days(), typed)
+      expect(screen.getByText("Enter a whole number of days from 0 to 36500.")).toBeInTheDocument()
+      expect(current().amend_days).toBe(0)
+    }
+
+    rerender(<SchemaEditor readOnly />)
+    expect(days()).toBeDisabled()
+
+    // It is on no other column, one of the same name in another table among them.
+    for (const [name, of] of [["rating_date", "transaction_details"], ["transaction_type", "policy_details"]]) {
+      open(name, of)
+      expect(within(tableNamed(of)).getByRole("textbox", { name: `Label of ${name}` })).toBeInTheDocument()
+      expect(screen.queryByRole("textbox", { name: /can be amended for$/ })).toBeNull()
+    }
+  })
 
   it("shows the schema read only, as Preview does: a table collapses and a column's details open, but nothing in it changes", () => {
     render(<SchemaEditor readOnly />)

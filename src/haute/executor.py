@@ -112,7 +112,6 @@ from haute.schemas import (
     ColumnInfo,
     ExecutionMetricsPayload,
     NodeResult,
-    PortPreview,
     SchemaWarning,
     WriteOutputResponse,
 )
@@ -1077,11 +1076,9 @@ def execute_graph(
     requested_preview_columns: list[str] | None = None,  # pragma: no mutate
     include_schema_metadata: bool = False,
     port_label: str | None = None,  # pragma: no mutate
-    port_labels: Sequence[str] | None = None,
     execution_context: ExecutionContext | None = None,  # pragma: no mutate
     shared_snapshots: bool = False,
     staging_token: str | None = None,  # pragma: no mutate
-    diagnose: bool = True,
 ) -> dict[str, NodeResult]:
     """Execute a graph and return per-node results.
 
@@ -1114,13 +1111,9 @@ def execute_graph(
         port_label: For a multi-frame target (an apiInput emitting 2+ frames,
             stored as ``dict[label, DataFrame]`` in ``eager_outputs``), the
             frame whose rows/columns the flat ``columns`` / ``preview`` should
-            reflect. Single-frame targets ignore it. Threaded into the preview
+            reflect; one the target does not emit fails the target.
+            Single-frame targets ignore it. Threaded into the preview
             cache key so each frame is a distinct cache entry.
-        port_labels: Several frames of a multi-frame target, each previewed
-            from the one run into the target's ``port_previews``, as
-            ``port_label`` previews one; a label the target does not emit
-            fails the target. Not in the cache key: every frame is computed
-            and kept whichever are previewed.
         shared_snapshots: When set (the preview route) and caching is on in
             the project's pipeline settings, a target whose lineage
             ``preview_lineage_admitted`` accepts runs under a seed plan: it
@@ -1130,12 +1123,6 @@ def execute_graph(
             (``preview_seed_plan``). Any other target runs as without it.
         staging_token: The token a plan stages its captures under, so a
             supervising process can discard what a killed worker left.
-        diagnose: Re-plan a target-only preview's execution-strategy diagnostic
-            from the frames it built (the default). ``False``, for a caller that
-            reads no metrics (the preview route's ``canvas_details=False``), keeps
-            the plan made before the run, still checking its boundaries were
-            reached; its cache entry is marked undiagnosed, and a request that
-            diagnoses runs again rather than take it.
 
     Returns:
         Dict mapping node_id → {
@@ -1165,11 +1152,9 @@ def execute_graph(
                 requested_preview_columns=requested_preview_columns,
                 include_schema_metadata=include_schema_metadata,
                 port_label=port_label,
-                port_labels=port_labels,
                 execution_context=admitted_context,
                 shared_snapshots=shared_snapshots,
                 staging_token=staging_token,
-                diagnose=diagnose,
             )
         finally:
             admitted_context.release_admission(preserve_primary_error=True)
@@ -1186,9 +1171,7 @@ def execute_graph(
         requested_preview_columns=requested_preview_columns,
         include_schema_metadata=include_schema_metadata,
         port_label=port_label,
-        port_labels=None if port_labels is None else tuple(port_labels),
         execution_context=execution_context,
-        diagnose=diagnose,
     )
     execution_context.record_preview_seed_plan(())
     if not shared_snapshots or target_node_id is None or not graph.source_file:
@@ -1236,11 +1219,9 @@ def _execute_graph_core(
     requested_preview_columns: list[str] | None,  # pragma: no mutate
     include_schema_metadata: bool,
     port_label: str | None,  # pragma: no mutate
-    port_labels: tuple[str, ...] | None,
     execution_context: ExecutionContext,
     snapshot_plan: SeedPlan | None,  # pragma: no mutate
     seed_plan_request: SeedPlanRequest | None,  # pragma: no mutate
-    diagnose: bool = True,
 ) -> dict[str, NodeResult]:
     """One preview execution, under its leased seed plan when it has one."""
     # The metrics address the nodes they name from the graph executed, also when a cached
@@ -1419,7 +1400,6 @@ def _execute_graph_core(
                 materialize_column_limits_by_node=preview_materialize_column_limits,
                 execution_context=execution_context,
                 snapshot_plan=snapshot_plan,
-                diagnose=diagnose,
             )
 
     # A hit serves the cached entry; anything else (a miss, or an entry that lacks a
@@ -1444,9 +1424,7 @@ def _execute_graph_core(
             else set(preview_materialize_node_ids)
         )
         cache_satisfies_request = (
-            # An entry a run without diagnosis stored serves only another such run.
-            (cached.get("diagnosed", True) or not diagnose)
-            and (target_node_id is None or target_node_id in prev_outputs)
+            (target_node_id is None or target_node_id in prev_outputs)
             and required_materialized_nodes <= set(prev_outputs)
             and _cache_has_required_materialization(
                 graph=graph,
@@ -1520,7 +1498,6 @@ def _execute_graph_core(
                 "frame_columns": frame_cols,
                 "notes": node_notes,
                 "execution_strategy": _current_execution_strategy(),
-                "diagnosed": diagnose,
             }
         )
     execution_context.record_preview_seed_plan(read_generations)
@@ -1621,21 +1598,13 @@ def _execute_graph_core(
             }
             is_frame_bundle = isinstance(df, dict)
             is_multi_frame_output = is_frame_bundle and len(df) > 1
-            # Each frame asked for, previewed from this run's bundle as a preview of it
-            # alone would be.
-            port_previews: dict[str, PortPreview] = {}
-            bundle = df if is_frame_bundle else {}
-            asked = [
-                *(port_labels or ()),
-                *((port_label,) if is_multi_frame_output and port_label is not None else ()),
-            ]
-            unknown = next((label for label in asked if label not in bundle), None)
-            if nid == target_node_id and unknown is not None:
-                tables = ", ".join(repr(label) for label in bundle) or "none"
+            chosen = port_label if is_multi_frame_output and nid == target_node_id else None
+            if chosen is not None and chosen not in df:
+                tables = ", ".join(repr(label) for label in df)
                 results[nid] = NodeResult(
                     status="error",
                     error=(
-                        f"{node_display_name(graph, nid)} has no table '{unknown}' to "
+                        f"{node_display_name(graph, nid)} has no table '{chosen}' to "
                         "preview; "
                         f"its tables are {tables}."
                     ),
@@ -1643,19 +1612,6 @@ def _execute_graph_core(
                     memory_bytes=memory_bytes.get(nid, 0),
                 )
                 continue
-            if nid == target_node_id and port_labels is not None:
-                for label in port_labels:
-                    frame = bundle[label]
-                    frame_preview, _, frame_row_limit = _frame_preview(
-                        node_map[nid].data, frame, requested_preview_columns, max_preview_rows
-                    )
-                    port_previews[label] = PortPreview(
-                        row_count=len(frame),
-                        columns=_column_infos_for_node(nid, frame)[0],
-                        preview=frame_preview,
-                        preview_truncated=frame_row_limit is not None
-                        and len(frame) > len(frame_preview),
-                    )
             if is_frame_bundle:
                 if len(df) == 1:
                     # A singleton bundle has exactly one canonical flat frame.
@@ -1665,8 +1621,8 @@ def _execute_graph_core(
                 # Only a labelled target frame has a flat preview when there
                 # are multiple frames. Ancestor schemas remain available
                 # through frame_columns without choosing a representative.
-                elif is_multi_frame_output and nid == target_node_id and port_label is not None:
-                    df = df[port_label]
+                elif chosen is not None:
+                    df = df[chosen]
                 else:
                     df = None
             columns, avail_col_infos = _column_infos_for_node(nid, df)
@@ -1688,7 +1644,6 @@ def _execute_graph_core(
                         columns=columns,
                         available_columns=avail_col_infos,
                         frame_columns=frame_columns,
-                        port_previews=port_previews,
                         timing_ms=timings.get(nid, 0),
                         memory_bytes=memory_bytes.get(nid, 0),
                         schema_warnings=node_warnings,
@@ -1727,7 +1682,6 @@ def _execute_graph_core(
                 preview_row_count=len(preview),
                 preview_row_limit=preview_row_limit,
                 preview_truncated=preview_row_limit is not None and len(df) > len(preview),
-                port_previews=port_previews,
                 timing_ms=timings.get(nid, 0),
                 memory_bytes=memory_bytes.get(nid, 0),
                 schema_warnings=node_warnings,
@@ -1762,7 +1716,6 @@ def _eager_execute(
     materialize_column_limits_by_node: dict[str, int] | None = None,  # pragma: no mutate
     execution_context: ExecutionContext | None = None,  # pragma: no mutate
     snapshot_plan: SeedPlan | None = None,  # pragma: no mutate
-    diagnose: bool = True,
 ) -> tuple[
     # Mirrors WalkResult.collected — may carry per-frame dict for multi-frame
     # apiInput sources.
@@ -1822,7 +1775,6 @@ def _eager_execute(
             row_limit=row_limit,
             column_limits_by_node=materialize_column_limits_by_node,
             record_failures=True,
-            diagnose=diagnose,
         ),
         target_node_id=target_node_id,
         preamble_ns=preamble_ns or None,

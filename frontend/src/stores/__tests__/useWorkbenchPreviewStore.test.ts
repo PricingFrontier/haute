@@ -9,10 +9,11 @@ import type { CollectionWidget, FormSchema, FormSpec, SchemaColumn, SchemaTable,
 import { valuesBasis } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
 import { BLANK_THEME, COLLECTION_OPTIONS, setIndexKind, type SampleRow } from "../../utils/workbenchForm"
-import { hiddenPerilsForm, section, sheet, sheetForm } from "../../workbench/__tests__/fixtures"
+import { transactionTable, detailsTable, hiddenPerilsForm, section, sheet, sheetForm } from "../../workbench/__tests__/fixtures"
 import useWorkbenchFormStore from "../useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../useWorkbenchPreviewStore"
-import useWorkbenchPricingStore, { type PricedValues, type QuotePricer } from "../useWorkbenchPricingStore"
+import type { PricedQuote } from "../../api/workbench"
+import useWorkbenchPricingStore, { type QuotePricer } from "../useWorkbenchPricingStore"
 
 const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColumn => ({
   name,
@@ -30,6 +31,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -49,6 +51,9 @@ const form: FormSpec = {
   schema: { tables: [policy, pricing] },
   pages: [sheet("p", "Sheet 1")],
   sample: { policy_details: [{ exposure: "100000" }] },
+  cover_ends: "end_of_day",
+  amend_days: 30,
+  previous: null,
 }
 
 /** A Collection of the policy's columns, always shown. */
@@ -62,14 +67,14 @@ const covered: FormSchema = { tables: [{ ...policy, inputs: [...policy.inputs, c
 const whileCovered: ShowWhen = { match: "all", conditions: [{ table: "policy_details", column: "cover", op: "ticked", values: [], field: null, days: 0 }] }
 
 /** What the app's route answers: the premium, and the quote as the server typed it. */
-const answered = (premium: number): PricedValues => ({ tables: { pricing_output: [{ model_premium: premium }] }, sample: { policy_details: { exposure: premium } } })
+const answered = (premium: number): PricedQuote => ({ tables: { pricing_output: [{ model_premium: premium }] }, sample: { policy_details: { exposure: premium } }, rows_held: {}, charge: null })
 
 /** A quote pricer whose answers are given by hand, one per call, in turn. */
 function heldPricer() {
-  const answers: { resolve: (value: PricedValues) => void; reject: (reason: Error) => void }[] = []
+  const answers: { resolve: (value: PricedQuote) => void; reject: (reason: Error) => void }[] = []
   const quotePricer = vi.fn<QuotePricer>(
     () =>
-      new Promise<PricedValues>((resolve, reject) => {
+      new Promise<PricedQuote>((resolve, reject) => {
         answers.push({ resolve, reject })
       }),
   )
@@ -84,7 +89,7 @@ describe("useWorkbenchPreviewStore", () => {
     useWorkbenchPricingStore.setState({ pricer: null, quotePricer: null })
     // Nothing waits or runs from a test before.
     store().open({}, null, true)
-    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, locked: new Set() })
+    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false })
   })
 
   afterEach(() => {
@@ -210,18 +215,43 @@ describe("useWorkbenchPreviewStore", () => {
   it("keeps a locked column as the app set it: no typing, and not what makes a quote typed", async () => {
     const quotePricer = vi.fn<QuotePricer>(() => Promise.resolve(answered(1)))
     useWorkbenchPricingStore.setState({ quotePricer })
-    useWorkbenchFormStore.setState({ form: { ...form, schema: covered } })
-    store().open({ policy_details: [{ name: "Q-000001" }] }, null, false)
-    store().setLocked(new Set([columnKey("policy_details", "name")]))
+    const quoted = { ...form, schema: { tables: [detailsTable(), ...covered.tables] } }
+    useWorkbenchFormStore.setState({ form: quoted })
+    store().open({ quote_details: [{ quote_name: "Fleet" }] }, null, false)
 
-    store().setCell("policy_details", 0, "name", "Q-9")
-    expect(store().quote).toEqual({ policy_details: [{ name: "Q-000001" }] })
+    store().setCell("quote_details", 0, "quote_name", "Another")
+    expect(store().quote).toEqual({ quote_details: [{ quote_name: "Fleet" }] })
     await store().priceNow()
     expect(quotePricer).not.toHaveBeenCalled()
 
     store().setCell("policy_details", 0, "exposure", "5")
     await store().settle()
-    expect(quotePricer).toHaveBeenCalledWith({ ...form, schema: covered }, { policy_details: [{ name: "Q-000001", exposure: "5" }] })
+    expect(quotePricer).toHaveBeenCalledWith(quoted, { quote_details: [{ quote_name: "Fleet" }], policy_details: [{ exposure: "5" }] })
+  })
+
+  it("lets an MTA's own columns be typed and not its policy's, and of a cancellation what says it is one alone", () => {
+    useWorkbenchFormStore.setState({ form: { ...form, schema: { tables: [detailsTable(), transactionTable(), ...covered.tables] } } })
+    const typing = (kind: string) => {
+      const entry = { transaction_type: kind, effective_date: "2026-08-08" }
+      store().open({ quote_details: [{ inception_date: "2026-01-01" }], transaction_details: [entry], policy_details: [{ exposure: "5" }] }, null, false)
+      store().setCell("quote_details", 0, "inception_date", "2025-01-01")
+      store().setCell("transaction_details", 0, "effective_date", "2026-09-01")
+      store().setCell("transaction_details", 0, "rates_basis", "Effective date")
+      store().setCell("transaction_details", 0, "cancellation_reason", "Sold")
+      store().setCell("policy_details", 0, "exposure", "6")
+      return store().quote
+    }
+
+    expect(typing("mta")).toEqual({
+      quote_details: [{ inception_date: "2026-01-01" }],
+      transaction_details: [{ transaction_type: "mta", effective_date: "2026-09-01", rates_basis: "Effective date" }],
+      policy_details: [{ exposure: "6" }],
+    })
+    expect(typing("cancellation")).toEqual({
+      quote_details: [{ inception_date: "2026-01-01" }],
+      transaction_details: [{ transaction_type: "cancellation", effective_date: "2026-09-01", cancellation_reason: "Sold" }],
+      policy_details: [{ exposure: "5" }],
+    })
   })
 
   it("opens a saved quote with its price, pricing one that may change and has none, and holds a read-only quote as it is", async () => {
@@ -256,6 +286,32 @@ describe("useWorkbenchPreviewStore", () => {
     expect(quotePricer).toHaveBeenCalledTimes(1)
     expect(quotePricer).toHaveBeenLastCalledWith(form, { policy_details: [{ exposure: "8" }] })
     expect(store().price).toMatchObject(answered(7))
+  })
+
+  it("prices a quote being amended by its own pricer, at once where its price is of other values, until another is on the sheets", async () => {
+    const quotePricer = vi.fn<QuotePricer>(() => Promise.resolve(answered(7)))
+    const ownPricer = vi.fn<QuotePricer>(() => Promise.resolve(answered(6)))
+    useWorkbenchPricingStore.setState({ quotePricer })
+    const opened = { policy_details: [{ exposure: "5" }] }
+    const price = { basis: valuesBasis(form.schema, new Set(), opened), ...answered(5) }
+
+    // At the price it has, nothing typed yet.
+    store().amend(opened, price, ownPricer)
+    await store().settle()
+    expect(ownPricer).not.toHaveBeenCalled()
+    expect(store()).toMatchObject({ readOnly: false, price })
+
+    // Typed on before, and put back.
+    store().amend({ policy_details: [{ exposure: "8" }] }, price, ownPricer)
+    await store().settle()
+    expect(ownPricer).toHaveBeenCalledExactlyOnceWith(form, { policy_details: [{ exposure: "8" }] })
+    expect(store().price).toMatchObject(answered(6))
+    expect(quotePricer).not.toHaveBeenCalled()
+
+    store().adopt({ policy_details: [{ exposure: "9" }] }, null, false)
+    await store().settle()
+    expect(ownPricer).toHaveBeenCalledOnce()
+    expect(quotePricer).toHaveBeenCalledOnce()
   })
 
   it("leaves a value in a section the quote hides out of what is priced, the price for the schema without it", async () => {

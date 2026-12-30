@@ -9,24 +9,18 @@ const SECTION_LABEL = "text-[11px] font-bold uppercase tracking-[0.08em]"
 
 /**
  * The Workbench Input's panel (specs/workbench): the tables the newest fetch of the
- * project's workbench gave, each table's inputs by its port's name, read-only, with
- * whatever stops that name being a port.
+ * project's workbench gave, each table's inputs by its port's name, read-only, with whatever
+ * stops that name being a port.
  * It reads no file: previews run on the workbench's sample quote, a table it gives no
  * rows being one row of nulls. Nothing of the tables is in the node, and nothing here
  * edits them.
  */
-export default function WorkbenchInputEditor({
-  reservedFrameLabels,
-}: {
-  reservedFrameLabels: ReadonlySet<string>
-}) {
-  const workbench = useWorkbenchStore((state) => state.tables)
-  const tables = workbenchNodeTables(NODE_TYPES.WORKBENCH_INPUT, workbench)
+export default function WorkbenchInputEditor({ reservedFrameLabels }: { reservedFrameLabels: ReadonlySet<string> }) {
+  const tables = workbenchNodeTables(NODE_TYPES.WORKBENCH_INPUT, useWorkbenchStore((state) => state.tables))
   const ports = tables.map((table) => table.port)
 
   return (
     <div className="px-4 py-3 space-y-3" data-testid="workbench-input-editor">
-
       <section data-testid="workbench-input-tables" className="space-y-1.5">
         <WorkbenchTablesHeader empty={tables.length === 0} />
         {tables.map((table, index) => (

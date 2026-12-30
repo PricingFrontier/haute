@@ -11,7 +11,13 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter
 
-from haute._workbench_form import Condition, FormSpec, SingleCondition, with_quote_details
+from haute._workbench_form import (
+    Condition,
+    FieldRef,
+    FormSpec,
+    SingleCondition,
+    with_own_tables,
+)
 from haute._workbench_visibility import condition_fits, visibility
 
 FIXTURE = (
@@ -69,6 +75,9 @@ def test_what_shows_is_what_the_shared_cases_say(case: dict[str, Any]) -> None:
     assert hiding <= fields, "the case hides a field no component that shows has"
     assert result.fields == fields - hiding
     assert sorted([list(pair) for pair in result.hidden]) == case["hidden_columns"]
+    held = case.get("held_columns", [])
+    assert sorted([list(pair) for pair in result.hidden - result.left_out]) == held
+    assert result.left_out <= result.hidden
 
 
 @pytest.mark.parametrize("ticked", [True, False])
@@ -273,6 +282,28 @@ def test_a_condition_fits_while_its_table_has_the_rows_it_tests(
 
 
 @pytest.mark.parametrize(
+    ("held", "shows"),
+    [({}, False), ({"transaction_type": "quote"}, False), ({"transaction_type": "mta"}, True)],
+    ids=["none", "quote", "mta"],
+)
+def test_a_condition_reads_an_entry_that_says_no_transaction_type_as_new(
+    held: dict[str, str], shows: bool
+) -> None:
+    adjusted = {
+        "table": "transaction_details",
+        "column": "transaction_type",
+        "op": "not_equals",
+        "values": ["quote"],
+    }
+    spec = with_own_tables(every_type_form(match="all", conditions=[adjusted]))
+    spec.pages[0].sections[0].widgets[0].fields.append(
+        FieldRef(table="transaction_details", column="transaction_type")
+    )
+
+    assert ("p_target" in visibility(spec, {"transaction_details": [held]}).pages) is shows
+
+
+@pytest.mark.parametrize(
     ("condition", "fits"),
     [
         ({"column": "is_renewal", "op": "ticked"}, True),
@@ -291,7 +322,7 @@ def test_a_condition_fits_while_its_table_has_the_rows_it_tests(
 def test_no_condition_tests_validation_passed_which_the_checks_work_out_from_what_shows(
     condition: dict[str, Any], fits: bool
 ) -> None:
-    form = with_quote_details(every_type_form())
+    form = with_own_tables(every_type_form())
     single = Condition.model_validate({"table": "quote_details", **condition})
 
     assert condition_fits(form, single) is fits

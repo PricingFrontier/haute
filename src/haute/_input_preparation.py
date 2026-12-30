@@ -38,6 +38,7 @@ from haute._execution_context import (
 from haute._failure_answers import display_file
 from haute._file_ops import PATH_TOO_LONG_REMEDIATION, path_too_long_error
 from haute._logging import get_logger
+from haute._memory_errors import memory_error_in
 from haute._native_memory_limit import current_native_memory_backend
 from haute._node_specs import node_type_table
 from haute._node_type import NodeType
@@ -1036,7 +1037,7 @@ def _classify_local_failure(
 ) -> str:
     if isinstance(exc, ExecutionCancelledError):
         return "cancelled"
-    if isinstance(exc, MemoryError):
+    if memory_error_in(exc) is not None:
         return "memory_limited"
     if path_too_long_error(exc) is not None:
         return "path_too_long"

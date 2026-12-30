@@ -22,6 +22,7 @@ from haute._cpu_performance import configure_process_high_qos
 from haute._env import int_env
 from haute._failure_answers import worker_failure_payload
 from haute._logging import get_logger
+from haute._memory_errors import memory_error_in
 from haute._native_memory_limit import (
     NativeMemoryLease,
     cleanup_private_cgroups_for_pid,
@@ -114,7 +115,8 @@ class _PreemptibleJob:
 
 
 # What a warm or dedicated worker sends for a failure: the exception's type name,
-# module, message and traceback, its public payload, and whether it is a MemoryError.
+# module, message and traceback, its public payload, and whether memory was refused
+# behind it (memory_error_in), as the payload says it.
 FailureEvidence = tuple[str, str, str, str, dict[str, object] | None, bool]
 
 
@@ -126,7 +128,7 @@ def failure_evidence(exc: BaseException, *, message: str | None = None) -> Failu
         str(exc) if message is None else message,
         "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
         worker_failure_payload(exc),
-        isinstance(exc, MemoryError),
+        memory_error_in(exc) is not None,
     )
 
 

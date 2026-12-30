@@ -13,7 +13,8 @@ vi.mock("../../api/app", () => ({
   fetchAppRelease: vi.fn(),
   fetchAppForm: vi.fn(),
   priceAppQuote: vi.fn(),
-  fetchAppQuotes: vi.fn(),
+  importAppRows: vi.fn(),
+  fetchAppPolicies: vi.fn(),
   fetchAppPeople: vi.fn(),
   openAppQuote: vi.fn(),
   editAppQuote: vi.fn(async () => ({ editor: "ana@example.com", lease_seconds: 180 })),
@@ -21,7 +22,7 @@ vi.mock("../../api/app", () => ({
   createAppQuote: vi.fn(),
 }))
 
-import { fetchAppForm, fetchAppPeople, fetchAppQuotes, fetchAppRelease, openAppQuote, priceAppQuote } from "../../api/app"
+import { fetchAppForm, fetchAppPeople, fetchAppPolicies, fetchAppRelease, importAppRows, openAppQuote, priceAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
 import type { WorkbenchAppReleaseResponse } from "../../api/types"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
@@ -33,7 +34,7 @@ import { keepCreation, keptCreationKey, QUOTES_RECHECK_MS } from "../quoteValues
 import { navigate } from "../route"
 import UnderwriterApp from "../UnderwriterApp"
 import useNewQuoteStore from "../useNewQuoteStore"
-import { answer, CLOSED, MISFIT, OPEN, storeRefusal } from "./fixtures"
+import { answer, charging, CLOSED, MISFIT, OPEN, storeRefusal } from "./fixtures"
 
 const release: WorkbenchAppReleaseResponse = {
   id: "0a1b2c3d4e5f",
@@ -53,6 +54,9 @@ async function opened() {
   render(<UnderwriterApp />)
   await screen.findByTestId("app-release")
 }
+
+/** An MTA's sheets, with the identity the app set on it. */
+const MTA = { quote_details: [{ policy_number: "ABC-1", quote_reference: "ABC-1", quote_option: "2" }], transaction_details: [{ transaction_type: "mta" }] }
 
 describe("UnderwriterApp", () => {
   beforeEach(() => {
@@ -79,7 +83,7 @@ describe("UnderwriterApp", () => {
     const sheets = sheetForm()
     vi.mocked(fetchAppRelease).mockResolvedValue({ ...release, quotes: OPEN })
     vi.mocked(fetchAppForm).mockResolvedValue({ form: { ...sheets, schema: { tables: [detailsTable(), ...sheets.schema.tables] } }, revision: "rev-9" })
-    vi.mocked(fetchAppQuotes).mockResolvedValue({ quotes: [], next_cursor: null, counts: {} })
+    vi.mocked(fetchAppPolicies).mockResolvedValue({ policies: [], next_cursor: null, counts: {} })
     vi.mocked(fetchAppPeople).mockResolvedValue({ people: [] })
     await navigate(address, { force: true })
     await opened()
@@ -116,6 +120,8 @@ describe("UnderwriterApp", () => {
       reference: "ABC-1",
       values: { quote_details: [{ insured: "Acme" }] },
       source: null,
+      kind: "quote",
+      renews: false,
       title: "New quote",
     })
 
@@ -144,6 +150,8 @@ describe("UnderwriterApp", () => {
     vi.mocked(priceAppQuote).mockResolvedValue({
       tables: { premiums: [{ item: "Crane", premium: 120 }] },
       request: { policy: { state: "NY" } },
+      rows_held: { equipment: [1, 3] },
+      charge: charging(120),
     })
     await opened()
     const pricer = useWorkbenchPricingStore.getState().quotePricer
@@ -151,15 +159,34 @@ describe("UnderwriterApp", () => {
 
     const priced = await pricer?.(sheetForm(), { policy: [{ state: "NY" }] })
 
-    expect(priceAppQuote).toHaveBeenCalledWith("rev-9", "0a1b2c3d4e5f", { policy: [{ state: "NY" }] })
-    expect(priced).toMatchObject({ tables: { premiums: [{ item: "Crane", premium: 120 }] }, sample: { policy: { state: "NY" } } })
+    expect(priceAppQuote).toHaveBeenCalledWith("rev-9", "0a1b2c3d4e5f", { policy: [{ state: "NY" }] }, null)
+
+    // An MTA is priced as the entry it is, by the identity the app set on it.
+    await pricer?.(sheetForm(), MTA)
+    expect(priceAppQuote).toHaveBeenLastCalledWith("rev-9", "0a1b2c3d4e5f", MTA, { reference: "ABC-1", option: 2 })
+    expect(priced).toEqual({ tables: { premiums: [{ item: "Crane", premium: 120 }] }, sample: { policy: { state: "NY" } }, rows_held: { equipment: [1, 3] }, charge: charging(120) })
+  })
+
+  it("runs an Import through the app's route on the quote as it is priced, an MTA as the entry it is", async () => {
+    const rows = { table: "premiums", mode: "replace" as const, rows: [{ item: "Crane" }] }
+    vi.mocked(importAppRows).mockResolvedValue(rows)
+    await opened()
+    const { importer } = useWorkbenchPreviewStore.getState()
+    expect(importer).not.toBeNull()
+
+    expect(await importer?.("w_in", { policy: [{ state: "NY" }] }, null)).toEqual(rows)
+    expect(importAppRows).toHaveBeenCalledWith("rev-9", "0a1b2c3d4e5f", "w_in", { policy: [{ state: "NY" }] }, null, null)
+
+    const file = new File(["item\nCrane\n"], "schedule.csv", { type: "text/csv" })
+    await importer?.("w_in", MTA, file)
+    expect(importAppRows).toHaveBeenLastCalledWith("rev-9", "0a1b2c3d4e5f", "w_in", MTA, { reference: "ABC-1", option: 2 }, file)
   })
 
   it("opens the Quotes page whatever its store holds, the list naming what does not fit until it is read", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       // The whole store does not fit, as the release says, and the list's own tables do not.
-      vi.mocked(fetchAppQuotes).mockRejectedValueOnce(storeRefusal(MISFIT)).mockResolvedValue({ quotes: [], next_cursor: null, counts: {} })
+      vi.mocked(fetchAppPolicies).mockRejectedValueOnce(storeRefusal(MISFIT)).mockResolvedValue({ policies: [], next_cursor: null, counts: {} })
       vi.mocked(fetchAppPeople).mockResolvedValue({ people: [] })
       await navigate("/", { force: true })
       await opened()
@@ -173,14 +200,14 @@ describe("UnderwriterApp", () => {
         ].join("\n"),
       )
       expect(screen.queryByTestId("notice-quotes-closed")).toBeNull()
-      expect(fetchAppQuotes).toHaveBeenCalledTimes(1)
+      expect(fetchAppPolicies).toHaveBeenCalledTimes(1)
 
       // Asked for again on the store's bound, the list is read once the tables fit.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(QUOTES_RECHECK_MS)
       })
       expect(await screen.findByTestId("quotes-empty")).toBeInTheDocument()
-      expect(fetchAppQuotes).toHaveBeenCalledTimes(2)
+      expect(fetchAppPolicies).toHaveBeenCalledTimes(2)
       expect(release.quotes).toEqual(CLOSED)
     } finally {
       vi.useRealTimers()
@@ -223,7 +250,7 @@ describe("UnderwriterApp", () => {
 
   it("opens on the Quotes page while its quotes are open, and a quote at its own address", async () => {
     vi.mocked(fetchAppRelease).mockResolvedValue({ ...release, quotes: OPEN })
-    vi.mocked(fetchAppQuotes).mockResolvedValue({ quotes: [], next_cursor: null, counts: {} })
+    vi.mocked(fetchAppPolicies).mockResolvedValue({ policies: [], next_cursor: null, counts: {} })
     vi.mocked(fetchAppPeople).mockResolvedValue({ people: [] })
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     await navigate("/", { force: true })

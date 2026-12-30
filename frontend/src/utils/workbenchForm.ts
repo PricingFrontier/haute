@@ -48,8 +48,11 @@ import {
   type Size,
 } from "./sheetGeometry"
 import {
+  TRANSACTION_NAME,
   blankColumn,
   type Block,
+  type CoverEnds,
+  ENTRY_DETAILS,
   hasInputs,
   hasOutputs,
   identityColumns,
@@ -64,11 +67,13 @@ import {
   outputsAlone,
   ownInputs,
   ownOutputs,
+  QUOTE_DETAILS,
   QUOTE_DETAILS_AFTER_REFERENCE,
   QUOTE_DETAILS_NAME,
   QUOTE_OPTION,
   referenceName,
   sheetColumns,
+  STORE_NAME_LENGTH,
   tableColumns,
   tableIndex,
   tableReference,
@@ -76,19 +81,24 @@ import {
   withIdentityPlaced,
 } from "./quoteIdentity"
 import { canonicalJson } from "./canonicalJson"
+import { isHautes, takesRule, typedOn } from "./entryTyping"
+import { indexTextLimit } from "./indexText"
 import { isDay } from "./isoDate"
 import {
   cellProblem,
+  cellSaid,
   filled,
-  indexTextLimit,
+  isAllowed,
   isTyping,
   newQuoteValues,
   pricedRows,
+  startingValue,
   valuesIndex,
   type PricedRows,
   type RowsByTable,
 } from "./sheetValues"
-import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
+import { FEE, hauteColumnTakes, isFee, isHauteColumn, isTransaction, REFUND_FEES, withAmountsShown } from "./transactionDetails"
+import { readTypedNumber, readTypedWhole } from "./typedNumbers"
 import { keyCollisions } from "./workbenchTables"
 import {
   ALWAYS,
@@ -268,10 +278,17 @@ export const nameTaken = (names: readonly string[], name: string, own: string): 
 /**
  * Whether a sample row of the table `tableName` holds a value under `name`, one kept from a
  * column the schema no longer has: a column renamed to it would take that row's value over
- * its own, so the rename is refused rather than one value lost (READ-23).
+ * its own, so the rename is refused rather than one value lost (READ-23). The rows of the
+ * version the sample changes count as its own do.
  */
 export const sampleHolds = (spec: FormSpec, tableName: string, name: string): boolean =>
-  (spec.sample[tableName] ?? []).some((row) => name in row)
+  [...(spec.sample[tableName] ?? []), ...previousRows(spec, tableName)].some((row) => name in row)
+
+/** The rows of the table `name` in the version the sample changes: a one-row table's object, or a list of them; none while the sample is a new quote. */
+function previousRows({ previous }: FormSpec, name: string): Record<string, unknown>[] {
+  const part = previous?.inputs[name]
+  return (Array.isArray(part) ? part : [part]).filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
+}
 
 /** `sum_insured` as "Sum insured": what a column is called until it has a label. */
 export const readableName = (name: string): string =>
@@ -348,13 +365,14 @@ export const createSchemaTable = (spec: FormSpec): SchemaTable => ({
 /**
  * A new column for a block of a table, to go at `at` in the block (its end by default): of
  * the type of the column above it there, or Text first in the block or under the quote's
- * identity or the index; named apart from every column of the table, in either block.
+ * identity, the index or a column of Haute's; named apart from every column of the table, in
+ * either block.
  */
 export const createSchemaColumn = (spec: FormSpec, tableId: string, block: Block, at?: number): SchemaColumn => {
   const table = schemaTableOf(spec, tableId)
   const columns = table[block]
   const above = columns[(at ?? columns.length) - 1]
-  const type = above === undefined || above.index || isIdentityColumn(table, above) ? "str" : above.type
+  const type = above === undefined || above.index || isIdentityColumn(table, above) || isHauteColumn(table, above.name) ? "str" : above.type
   return blankColumn(uniqueName("column", tableColumns(table).map((column) => column.name)), type)
 }
 
@@ -369,9 +387,9 @@ export const addSchemaTable = (spec: FormSpec, table: SchemaTable): FormSpec =>
     draft.schema.tables.push(table)
   })
 
-/** A table renamed, each use of its name with it; neither its rows nor its blocks, which their own operations change. */
+/** A table renamed, each use of its name with it; neither its rows nor its blocks, which their own operations change, nor one of Haute's own. */
 export const updateSchemaTable = (spec: FormSpec, id: string, patch: Pick<SchemaTable, "name">): FormSpec =>
-  patch.name === id || nameTaken(spec.schema.tables.map((table) => table.name), patch.name, id)
+  patch.name === id || isHautes(id) || nameTaken(spec.schema.tables.map((table) => table.name), patch.name, id)
     ? spec
     : edit(spec, (draft) => {
         schemaTableOf(draft, id).name = patch.name
@@ -388,7 +406,12 @@ function dropColumnUses(draft: FormSpec, tableId: string, columnId: string): voi
   dropFields(draft, gone)
   dropConditions(draft, (condition) => withoutColumn(condition, tableId, columnId))
   for (const widget of allWidgets(draft)) dropButtonUses(widget, () => false, gone)
-  for (const row of draft.sample[tableId] ?? []) delete row[columnId]
+  dropColumnValues(draft, tableId, columnId)
+}
+
+/** Take the values typed in a column out of the sample and of the version it changes. */
+function dropColumnValues(draft: FormSpec, tableId: string, columnId: string): void {
+  for (const row of [...(draft.sample[tableId] ?? []), ...previousRows(draft, tableId)]) delete row[columnId]
 }
 
 /**
@@ -437,12 +460,17 @@ export const withIndexAsNeeded = (spec: FormSpec, tableId: string): FormSpec => 
 /**
  * Within an edit: the index placed, then the identity, as Control flow 18 orders
  * them; and a table left with no inputs, its last moved to the outputs or removed, gives up
- * its rows in the sample, which holds input tables' alone, as the form folder's save does.
+ * its rows in the sample, which holds input tables' alone, as the form folder's save does, and
+ * in the version the sample changes.
  */
 const settleBlocks = (draft: FormSpec, tableId: string): void => {
   placeIndex(draft, tableId)
   placeIdentity(draft, tableId)
-  if (!hasInputs(schemaTableOf(draft, tableId))) delete draft.sample[tableId]
+  const table = schemaTableOf(draft, tableId)
+  if (!hasInputs(table)) {
+    delete draft.sample[tableId]
+    delete draft.previous?.inputs[tableId]
+  }
 }
 
 /**
@@ -476,9 +504,11 @@ function renameTableUses(draft: FormSpec, from: string, to: string): void {
       ? { ...condition, table: renamed(condition.table) }
       : { ...condition, table: renamed(condition.table), field: condition.field === null ? null : field(condition.field) },
   )
-  if (from in draft.sample) {
-    draft.sample[to] = draft.sample[from]
-    delete draft.sample[from]
+  for (const held of [draft.sample, draft.previous?.inputs ?? {}] as Record<string, unknown>[]) {
+    if (from in held) {
+      held[to] = held[from]
+      delete held[from]
+    }
   }
 }
 
@@ -529,7 +559,7 @@ function renameColumnUses(draft: FormSpec, tableName: string, from: string, to: 
     const where = condition.where.map((test) => ({ ...test, column: own(test.column), field: test.field === null ? null : own(test.field) }))
     return isRowTotal(condition) ? { ...condition, where, column: own(condition.column) } : { ...condition, where }
   })
-  for (const row of draft.sample[tableName] ?? []) {
+  for (const row of [...(draft.sample[tableName] ?? []), ...previousRows(draft, tableName)]) {
     if (from in row) {
       row[to] = row[from]
       delete row[from]
@@ -550,15 +580,15 @@ const INPUT_ONLY_RULES: Pick<SchemaColumn, "min" | "max" | "options" | "options_
 const NO_VALIDATION: Pick<SchemaColumn, "validation" | "validation_message"> = { validation: false, validation_message: "" }
 
 /**
- * Move the table at `from` in the schema to `to`; Haute's quote_details table, first, stays
- * first: it is not moved, and nothing is moved above it. A move to where it is changes nothing.
+ * Move the table at `from` in the schema to `to`; Haute's own tables, first, stay first: they
+ * are not moved, and nothing is moved above them. A move to where it is changes nothing.
  */
 export function moveSchemaTable(spec: FormSpec, from: number, to: number): FormSpec {
   const { tables } = spec.schema
   if (tables[from] === undefined || tables[to] === undefined) {
     throw new Error(`Cannot move the table at ${from} to ${to}: the schema has ${tables.length} tables`)
   }
-  if (from === to || isQuoteDetails(tables[from]) || (to === 0 && isQuoteDetails(tables[0]))) return spec
+  if (from === to || isHautes(tables[from].name) || isHautes(tables[to].name)) return spec
   return edit(spec, (draft) => {
     const [table] = draft.schema.tables.splice(from, 1)
     draft.schema.tables.splice(to, 0, table)
@@ -669,30 +699,35 @@ function withoutColumn(condition: SingleCondition, tableId: string, columnId: st
 
 /**
  * Removing a table removes its columns from the widgets that show them, or label a Chart's
- * rows, the conditions on it, what Imports and Exports use of it, and its sample rows.
+ * rows, the conditions on it, what Imports and Exports use of it, and its sample rows. One of
+ * Haute's own stays.
  */
 export const removeSchemaTable = (spec: FormSpec, id: string): FormSpec =>
-  edit(spec, (draft) => {
-    draft.schema.tables = draft.schema.tables.filter((table) => table.name !== id)
-    dropFields(draft, (field) => field.table === id)
-    dropConditions(draft, (condition) => (conditionTables(condition).includes(id) ? null : condition))
-    for (const widget of allWidgets(draft)) dropButtonUses(widget, (table) => table === id, (field) => field.table === id)
-    delete draft.sample[id]
-  })
+  isHautes(id)
+    ? spec
+    : edit(spec, (draft) => {
+        draft.schema.tables = draft.schema.tables.filter((table) => table.name !== id)
+        dropFields(draft, (field) => field.table === id)
+        dropConditions(draft, (condition) => (conditionTables(condition).includes(id) ? null : condition))
+        for (const widget of allWidgets(draft)) dropButtonUses(widget, (table) => table === id, (field) => field.table === id)
+        for (const held of [draft.sample, draft.previous?.inputs ?? {}]) delete held[id]
+      })
 
 /**
  * A table with one row per quote has no index, which keys many rows: switching to one row
  * drops it with what shows it, as removing a column does. A many-row table's columns take
  * no default: switching to many rows clears them, and the table gains its index, numbered,
- * an empty table's too (`withIndexAsNeeded`).
+ * an empty table's too (`withIndexAsNeeded`). Haute's own tables keep their one.
  */
 export const setSchemaTableRows = (spec: FormSpec, id: string, rows: SchemaTable["rows"]): FormSpec =>
-  edit(spec, (draft) => {
-    const table = schemaTableOf(draft, id)
-    table.rows = rows
-    if (rows === "many") for (const column of tableColumns(table)) column.default_value = ""
-    settleBlocks(draft, id)
-  })
+  isHautes(id)
+    ? spec
+    : edit(spec, (draft) => {
+        const table = schemaTableOf(draft, id)
+        table.rows = rows
+        if (rows === "many") for (const column of tableColumns(table)) column.default_value = ""
+        settleBlocks(draft, id)
+      })
 
 /**
  * How the index of the table `tableId` gets its values (`IndexKind`): numbered by Haute,
@@ -730,9 +765,14 @@ export const addSchemaColumn = (spec: FormSpec, tableId: string, block: Block, c
 /**
  * How many columns head a block and stay there: the quote's identity at its head, and after
  * it the index, in whichever block holds it; in quote_details its reference and option, the
- * reference being its first column whatever it is named.
+ * reference being its first column whatever it is named; in `transaction_details` the columns
+ * Haute gives every form too.
  */
 const fixedHead = (table: SchemaTable, block: Block): number => {
+  if (isTransaction(table)) {
+    const own = table[block].findIndex((column) => !isIdentityColumn(table, column) && !isHauteColumn(table, column.name))
+    return own === -1 ? table[block].length : own
+  }
   if (isQuoteDetails(table)) {
     const own = table.inputs.findIndex((column) => !isQuoteKey(table, column))
     return block === "outputs" ? 0 : own === -1 ? table.inputs.length : own
@@ -746,9 +786,9 @@ const fixedHead = (table: SchemaTable, block: Block): number => {
  * and the index after it stay where they are, nothing goes above them, and the index is
  * never moved by this, only with the blocks (`withIndexAsNeeded`). A column reaching the
  * outputs loses what only an input takes (`INPUT_ONLY_RULES`: its rules but Required and
- * its default) and its values in the sample, which only what is typed takes; one reaching
- * the inputs loses its validation and its message (`NO_VALIDATION`). Then the table
- * holds its index as the server holds it (`withIndexAsNeeded`), and the identity heads its first block
+ * its default) and its values in the sample and in the version it changes, which hold only what
+ * is typed; one reaching the inputs loses its validation and its message (`NO_VALIDATION`). Then
+ * the table holds its index as the server holds it (`withIndexAsNeeded`), and the identity heads its first block
  * (`withIdentityPlaced`), so a table whose last typed input moves to its outputs has no
  * inputs left, the identity and then its index heading its outputs: Control flow 18.
  */
@@ -764,7 +804,7 @@ export const moveSchemaColumn = (spec: FormSpec, tableId: string, columnId: stri
     const [column] = held[own].splice(from, 1)
     if (own !== block && block === "outputs") {
       Object.assign(column, INPUT_ONLY_RULES)
-      for (const row of draft.sample[tableId] ?? []) delete row[columnId]
+      dropColumnValues(draft, tableId, columnId)
     }
     if (own !== block && block === "inputs") Object.assign(column, NO_VALIDATION)
     held[block].splice(at, 0, column)
@@ -797,8 +837,10 @@ const indexTakes = (column: SchemaColumn, patch: Partial<SchemaColumn>): boolean
 /**
  * Change a column; the quote's identity is Haute's, in quote_details as at the head of every
  * other table (`isQuoteKey`), and nothing of it changes, and the index holds only what the
- * server lets it (`indexTakes`). The reference's name is every table's, changed in them all
- * at once (`renameReference`), and the option keeps its own.
+ * server lets it (`indexTakes`), as one of Haute's own in `transaction_details` does
+ * (`hauteColumnTakes`), whose premium says how every amount there shows (`withAmountsShown`). The
+ * reference's name is every table's, changed in them all at once (`renameReference`), and the
+ * option keeps its own.
  */
 export const updateSchemaColumn = (
   spec: FormSpec,
@@ -808,6 +850,7 @@ export const updateSchemaColumn = (
 ): FormSpec =>
   isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) ||
   (isIndex(schemaTableOf(spec, tableId), columnId) && !indexTakes(schemaColumnOf(schemaTableOf(spec, tableId), columnId), patch)) ||
+  (isHauteColumn({ name: tableId }, columnId) && !hauteColumnTakes({ name: tableId }, columnId, patch)) ||
   (patch.name !== undefined &&
     patch.name !== columnId &&
     (nameTaken(tableColumns(schemaTableOf(spec, tableId)).map((column) => column.name), patch.name, columnId) || sampleHolds(spec, tableId, patch.name)))
@@ -815,6 +858,7 @@ export const updateSchemaColumn = (
     : edit(spec, (draft) => {
         Object.assign(schemaColumnOf(schemaTableOf(draft, tableId), columnId), patch)
         if (patch.name !== undefined && patch.name !== columnId) renameColumnUses(draft, tableId, columnId, patch.name)
+        if (tableId === TRANSACTION_NAME) draft.schema.tables = draft.schema.tables.map((table) => (table.name === tableId ? withAmountsShown(table) : table))
       })
 
 /** Whether a column of `type` can have allowed values: any but a tick box or a date. */
@@ -828,8 +872,9 @@ export const takesOptions = (type: SchemaColumn["type"]): boolean => type !== "b
  * tick box; and the default of one that
  * becomes or stops being a tick box, a tick or text no longer its kind of value, or that
  * becomes a date while its default is not a day, which a date's box cannot show. The quote's
- * identity keeps its types, and the index is an Integer or Text alone (`INDEX_TYPES`), an
- * index of values keeping its allowed values, which give its rows.
+ * identity keeps its types, as Haute's own columns of `transaction_details` do, and the index is an
+ * Integer or Text alone (`INDEX_TYPES`), an index of values keeping its allowed values, which
+ * give its rows.
  */
 export const changeSchemaColumnType = (
   spec: FormSpec,
@@ -837,7 +882,7 @@ export const changeSchemaColumnType = (
   columnId: string,
   type: SchemaColumn["type"],
 ): FormSpec =>
-  isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) || (isIndex(schemaTableOf(spec, tableId), columnId) && !INDEX_TYPES.has(type))
+  isHauteColumn({ name: tableId }, columnId) || isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) || (isIndex(schemaTableOf(spec, tableId), columnId) && !INDEX_TYPES.has(type))
     ? spec
     : edit(spec, (draft) => {
         const column = schemaColumnOf(schemaTableOf(draft, tableId), columnId)
@@ -864,10 +909,12 @@ export const changeSchemaColumnType = (
  * and what the conditions test of it (`withoutColumn`), and its sample values; a many-row
  * table's index, which is never removed, goes to the head of the block it now belongs to
  * (`withIndexAsNeeded`), and the quote's identity, which stays, heads its first block
- * (`withIdentityPlaced`).
+ * (`withIdentityPlaced`). Haute's own columns of `transaction_details` stay.
  */
 export const removeSchemaColumn = (spec: FormSpec, tableId: string, columnId: string): FormSpec =>
-  isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) || isIndex(schemaTableOf(spec, tableId), columnId)
+  isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) ||
+  isIndex(schemaTableOf(spec, tableId), columnId) ||
+  isHauteColumn({ name: tableId }, columnId)
     ? spec
     : edit(spec, (draft) => {
         const table = schemaTableOf(draft, tableId)
@@ -1458,6 +1505,18 @@ export const BLANK_THEME: Readonly<Theme> = {
   output_cell_color: null,
 }
 
+/** The form with when cover ends on every policy's expiry date set. */
+export const setCoverEnds = (spec: FormSpec, coverEnds: CoverEnds): FormSpec =>
+  edit(spec, (draft) => {
+    draft.cover_ends = coverEnds
+  })
+
+/** The form with for how many days after it is bound every quote can be amended. */
+export const setAmendDays = (spec: FormSpec, days: number): FormSpec =>
+  edit(spec, (draft) => {
+    draft.amend_days = days
+  })
+
 /** The form with one of the sheets' colours set, or the editor's own again for null. */
 export const setThemeColour = (spec: FormSpec, key: ThemeColour, colour: string | null): FormSpec =>
   edit(spec, (draft) => {
@@ -1917,7 +1976,7 @@ export const IMPORT_SOURCES: { readonly [F in ImportFormat]: Readonly<Extract<Im
 const exportTargets = (file_name: string): { [F in ExportFormat]: Extract<ExportWidget["target"], { format: F }> } => ({
   csv: { file_name, headers: "names", values: "raw", format: "csv", delimiter: "comma" },
   excel: { file_name, headers: "names", values: "raw", format: "excel" },
-  excel_cells: { format: "excel_cells", file_name, values: "formatted", cells: [], blocks: [] },
+  excel_cells: { format: "excel_cells", file_name, values: "formatted", dates: "yyyy-mm-dd", dates_as_text: false, cells: [], blocks: [] },
 })
 
 /** The sheet a workbook's first cell is written to, as Excel names a new workbook's first sheet. */
@@ -2082,10 +2141,14 @@ export function bindParameter(spec: FormSpec, id: string, name: string, field: F
 /**
  * The columns of a table an Import fills: the inputs an underwriter types, a typed index
  * among them, neither the quote's identity, a numbered index nor an index of values, whose
- * values the sheets give, nor an output, nor in quote_details a column the app sets.
+ * values the sheets give, nor an output, nor in quote_details a column the app sets, nor in
+ * transaction_details one of Haute's.
  */
 export const importColumns = (table: SchemaTable): SchemaColumn[] =>
-  ownInputs(table).filter((column) => isTyping(column) && !isManagedDetail(table, column))
+  ownInputs(table).filter((column) => isTyping(column) && !isManagedDetail(table, column) && typedOn(table, column.name) === null)
+
+/** Whether an Import can fill `table`: one with inputs, and in `transaction_details` one of the project's own among them. */
+export const takesImport = (table: SchemaTable): boolean => hasInputs(table) && (!isTransaction(table) || importColumns(table).length > 0)
 
 /** The columns a query's parameter can be given: a one-row table's inputs. */
 export const parameterColumns = (table: SchemaTable): SchemaColumn[] => (table.rows === "one" ? typedInputs(table) : [])
@@ -2129,15 +2192,15 @@ export function setExcelLayout(spec: FormSpec, id: string, layout: ExcelLayout):
 }
 
 /** The settings a format of an Export has of its own, beside the names of the tables it writes to and the cells it writes. */
-export type ExportTargetPatch = Partial<Pick<CsvExport, "file_name" | "headers" | "values" | "delimiter">>
+export type ExportTargetPatch = Partial<Pick<CsvExport, "file_name" | "headers" | "values" | "delimiter"> & Pick<ExcelCellsExport, "dates" | "dates_as_text">>
 
 const TARGET_KEYS: Record<ExportFormat, readonly string[]> = {
   csv: ["file_name", "headers", "values", "delimiter"],
   excel: ["file_name", "headers", "values"],
-  excel_cells: ["file_name", "values"],
+  excel_cells: ["file_name", "values", "dates", "dates_as_text"],
 }
 
-/** Change the settings of an Export's format: a file's name, headers and values, a CSV's delimiter. */
+/** Change the settings of an Export's format: a file's name, headers and values, a CSV's delimiter, a workbook of cells' dates. */
 export function updateExportTarget(spec: FormSpec, id: string, patch: ExportTargetPatch): FormSpec {
   const { target } = exportOf(spec, id)
   const foreign = Object.keys(patch).find((key) => !TARGET_KEYS[target.format].includes(key))
@@ -2542,10 +2605,30 @@ export function withCell(rows: readonly SampleRow[], row: number, columnId: stri
   return next
 }
 
-/** The sample with one cell of a table's row set, empty rows added up to it. */
+/**
+ * The tables of `values`, a quote's rows, that typing `value` in a cell changes, as it leaves
+ * them. The cell's own; and, as a cancellation's **Cancelled from inception** is ticked or
+ * unticked, those of what that does once, each changeable after but the date while it is ticked:
+ * the effective date is the inception's, the fees are refunded and the cancellation's own is
+ * emptied, or the date is left to be typed, the fees kept and its own back at its default.
+ */
+export function withTyped(schema: FormSchema, values: Readonly<Record<string, readonly SampleRow[]>>, tableId: string, row: number, columnId: string, value: SampleValue): Record<string, SampleRow[]> {
+  const rows = withCell(values[tableId] ?? [], row, columnId, value)
+  const inception = tableId === TRANSACTION_NAME && columnId === ENTRY_DETAILS.cancelled_from_inception
+  const ticked = value === true
+  if (!inception || ticked === (values[tableId]?.[row]?.[columnId] === true)) return { [tableId]: rows }
+  const [typed, ...rest] = rows
+  const table = schema.tables.find(isTransaction)
+  const own = table?.inputs.find((column) => column.name === FEE)
+  const fee = ticked || table === undefined || own === undefined ? "" : (startingValue(table, own, "cancellation") ?? "")
+  const from = ticked ? (values[QUOTE_DETAILS_NAME]?.[0]?.[QUOTE_DETAILS.inception_date] ?? "") : ""
+  return { [tableId]: [{ ...typed, [FEE]: fee, [ENTRY_DETAILS.effective_date]: from, [REFUND_FEES]: ticked }, ...rest] }
+}
+
+/** The sample with one cell of a table's row typed, empty rows added up to it (`withTyped`). */
 export const withSampleCell = (spec: FormSpec, tableId: string, row: number, columnId: string, value: SampleValue): FormSpec =>
   edit(spec, (draft) => {
-    draft.sample[tableId] = withCell(draft.sample[tableId] ?? [], row, columnId, value)
+    Object.assign(draft.sample, withTyped(draft.schema, draft.sample, tableId, row, columnId, value))
   })
 
 /**
@@ -2559,16 +2642,16 @@ export const withSampleRows = (spec: FormSpec, rowsByTable: Record<string, Sampl
 
 /**
  * Whether the sample holds a new quote's values and nothing else (`newQuoteValues`): a row
- * left empty in a grid shows, so it counts.
+ * left empty in a grid shows, so it counts, and so does a version it changes.
  */
-export const isNewQuoteSample = (spec: FormSpec): boolean => canonicalJson(spec.sample) === canonicalJson(newQuoteValues(spec.schema))
+export const isNewQuoteSample = (spec: FormSpec): boolean => spec.previous === null && canonicalJson(spec.sample) === canonicalJson(newQuoteValues(spec.schema))
 
 /**
- * The sample started again as a new quote, its one-row tables' defaults alone, as Preview's
- * Reset makes it; the form itself while the sample is one already.
+ * The sample started again as a new quote, its one-row tables' defaults alone and changing no
+ * version, as Preview's Reset makes it; the form itself while the sample is one already.
  */
 export const newQuoteSample = (spec: FormSpec): FormSpec =>
-  isNewQuoteSample(spec) ? spec : { ...spec, sample: structuredClone(newQuoteValues(spec.schema)) as Record<string, SampleRow[]> }
+  isNewQuoteSample(spec) ? spec : { ...spec, sample: structuredClone(newQuoteValues(spec.schema)) as Record<string, SampleRow[]>, previous: null }
 
 /** `rows` with empty rows added to make `length`. */
 export const padRows = (rows: readonly SampleRow[], length: number): SampleRow[] => [
@@ -2576,19 +2659,20 @@ export const padRows = (rows: readonly SampleRow[], length: number): SampleRow[]
   ...Array.from({ length: Math.max(0, length - rows.length) }, (): SampleRow => ({})),
 ]
 
-/** How many of `rows` there are up to the last with a value typed in any column. */
-const typedRows = (rows: readonly SampleRow[]): number => rows.reduce((last, row, index) => (Object.values(row).some(filled) ? index + 1 : last), 0)
+/** How many of `rows` there are up to the last with a cell of any column that says something (`cellSaid`). */
+const saidRows = (rows: readonly SampleRow[]): number => rows.reduce((last, row, index) => (Object.values(row).some(cellSaid) ? index + 1 : last), 0)
 
 /**
  * Set the rows a Table's grid starts with, and start its grid in the sample again at them,
  * so the change shows while building: the input tables it shows keep their rows up to the
- * last with a value typed in any of them, empty rows making up the rest of its rows; with
- * nothing typed they hold no rows, so the grid shows its start. No value typed is dropped.
+ * last holding anything in any of them, a box said to be unticked included, empty rows making up
+ * the rest of its rows; with nothing in them they hold no rows, so the grid shows its start. No
+ * value typed is dropped, nor any row of the policy an MTA changes.
  */
 export const setTableRows = (spec: FormSpec, widgetId: string, rows: number): FormSpec => {
   const next = updateWidget(spec, widgetId, { rows })
   const tables = gridInputTables(shownFields(next.schema, widgetOf(next, widgetId))).map((table) => table.name)
-  const kept = Math.max(0, ...tables.map((id) => typedRows(next.sample[id] ?? [])))
+  const kept = Math.max(0, ...tables.map((id) => saidRows(next.sample[id] ?? [])))
   return edit(next, (draft) => {
     for (const id of tables) {
       if (kept === 0) delete draft.sample[id]
@@ -2601,13 +2685,15 @@ const bases = new WeakMap<FormSpec, string>()
 
 /**
  * What pricing the sample depends on, as one string to compare (`basisOf`): the schema,
- * the columns the sheets hide as the sample sets them, and the sample. A sheet laid out
- * differently prices the same, while a condition that hides or shows a column does not.
+ * the columns the sheets hide as the sample sets them, the sample, when cover ends, and the version
+ * the sample changes, with the sheets it is changed on, as what they hide of the version too says
+ * what the sample holds of it. A new quote's sheets laid out differently price the same, while a
+ * condition that hides or shows a column does not.
  */
 export function pricingBasis(spec: FormSpec): string {
   let basis = bases.get(spec)
   if (basis === undefined) {
-    basis = basisOf(spec, spec.sample)
+    basis = `${basisOf(spec, spec.sample)}|${spec.cover_ends}|${canonicalJson(spec.previous === null ? null : [spec.previous, spec.pages])}`
     bases.set(spec, basis)
   }
   return basis
@@ -2859,6 +2945,7 @@ function importProblems(spec: FormSpec, widget: ImportWidget): string[] {
   if (widget.table === null) problems.push("fills no table")
   else if (table === undefined) problems.push("fills a table that is no longer in the schema")
   else if (!hasInputs(table)) problems.push("fills a table with no inputs, which pricing fills")
+  else if (!takesImport(table)) problems.push(`fills ${table.name}, which has only Haute's own inputs`)
   else {
     const typed = new Set(importColumns(table).map((column) => column.name))
     const named = widget.column_names.map((entry) => tableColumns(table).find((column) => column.name === entry.column))
@@ -3152,20 +3239,6 @@ export function sectionProblems(spec: FormSpec): SectionProblem[] {
 /** The tests that compare a value with the condition's own, which allowed values should be. */
 const EQUALITY_TESTS: ReadonlySet<ConditionTest> = new Set(["equals", "not_equals", "one_of", "not_one_of"])
 
-/** Whether `value` is one of `column`'s allowed values, a number's read as numbers. */
-function allowed(column: SchemaColumn, value: string): boolean {
-  if (column.type === "int") {
-    // Whole numbers compared exactly, from their digits, never as rounded Numbers.
-    const whole = readTypedWhole(value)
-    return column.options.some((option) => whole !== null && readTypedWhole(option) === whole)
-  }
-  if (column.type === "float") {
-    const number = readTypedNumber(value)
-    return column.options.some((option) => number !== null && readTypedNumber(option) === number)
-  }
-  return column.options.some((option) => trimTyped(option) === trimTyped(value))
-}
-
 /**
  * What stops a sheet's, a section's or a component's conditions doing what they say: a
  * condition that cannot hold as written (`conditionFault`); a value tested for equality that
@@ -3206,7 +3279,7 @@ function conditionProblems(
       const column = tableColumns(table).find((candidate) => candidate.name === test.column) as SchemaColumn
       if (!column.options.length || !EQUALITY_TESTS.has(test.op)) continue
       for (const value of test.values) {
-        if (!allowed(column, value)) problems.push(`tests ${column.name} against "${value}", which isn't one of its allowed values`)
+        if (!isAllowed(column, value)) problems.push(`tests ${column.name} against "${value}", which isn't one of its allowed values`)
       }
     }
   }
@@ -3316,8 +3389,6 @@ export interface SchemaProblem {
   message: string
 }
 
-/** The longest table or column name the quote store keeps whole (`STORE_NAME_LENGTH`). */
-export const STORE_NAME_LENGTH = 63
 /** What starts a name the quote store keeps for its own tables and columns. */
 const STORE_PREFIX = "haute_"
 
@@ -3472,7 +3543,8 @@ export function schemaProblems(spec: FormSpec, reservedLabels: ReadonlySet<strin
       if (!takesOptions(column.type) && column.options.length > 0) {
         const kind = column.type === "bool" ? "a tick box" : "a date"
         problems.push({ tableId: table.name, message: `${columnName} allows values, which ${kind} cannot` })
-      } else if (column.options.length > 0 && column.options_source === null) {
+      } else if (column.options.length > 0 && column.options_source === null && takesRule(table, column, "options")) {
+        // Those of a column that takes none of the project's are Haute's own, as `rates_basis`'s are.
         problems.push({ tableId: table.name, message: `${columnName} has allowed values typed in, not read from a params file` })
       }
       if (column.type === "int" || column.type === "float") {
@@ -3485,20 +3557,30 @@ export function schemaProblems(spec: FormSpec, reservedLabels: ReadonlySet<strin
           problems.push({ tableId: table.name, message: `${columnName} allows "${bad}", which isn't ${kind}` })
         }
       }
-      const refused = table.rows === "one" ? defaultProblem(column) : null
-      if (refused !== null) problems.push({ tableId: table.name, message: `${columnName} has a default its rules refuse: ${refused}` })
+      for (const [setting, , said] of table.rows === "one" ? columnDefaults(table, column) : []) {
+        const refused = defaultProblem(column, column[setting])
+        if (refused !== null) problems.push({ tableId: table.name, message: `${columnName} has ${said.startsWith("M") ? "an" : "a"} ${said} its rules refuse: ${refused}` })
+      }
     }
   })
   return problems
 }
 
+/** A setting holding what a column starts with, and what it is called: alone, and in a sentence. */
+type ColumnDefault = readonly [setting: "default_value" | "cancellation_default", name: string, said: string]
+
+/** The defaults a one-row input `column` of `table` holds: one, or the fee's for MTAs and for cancellations. */
+export const columnDefaults = (table: Pick<SchemaTable, "name">, column: Pick<SchemaColumn, "name">): readonly ColumnDefault[] =>
+  isFee(table, column.name)
+    ? [["default_value", "MTA default", "MTA default"], ["cancellation_default", "Cancellation default", "cancellation default"]]
+    : [["default_value", "Default", "default"]]
+
 /**
- * What its rules refuse in a one-row input column's default, or null: a tick box starts
- * ticked or not and any other column with text, which must pass its rules as a cell typed
- * into must (`cellProblem`).
+ * What its rules refuse in `value`, a default of a one-row input `column`, or null: a tick box
+ * starts ticked or not and any other column with text, which must pass its rules as a cell
+ * typed into must (`cellProblem`).
  */
-function defaultProblem(column: SchemaColumn): string | null {
-  const value = column.default_value
+function defaultProblem(column: SchemaColumn, value: SampleValue): string | null {
   if (!filled(value)) return null
   if ((column.type === "bool") !== (value === true)) return column.type === "bool" ? "Not a tick" : "Not text"
   return cellProblem(column, value)
@@ -3534,9 +3616,14 @@ const STORE_OWN_NAMES: ReadonlySet<string> = new Set([
   "source_reference",
   "source_option",
   "source_relation",
+  "content_version",
+  "source_version",
+  "term",
   "handover_note",
   "note_by",
   "note_at",
+  "change_date",
+  "change_from_inception",
   "activity_id",
   "operation_key",
   "occurred_at",
@@ -3544,6 +3631,8 @@ const STORE_OWN_NAMES: ReadonlySet<string> = new Set([
   "action",
   "note",
   "reason",
+  "changes",
+  "charge",
 ])
 
 /**
@@ -3556,11 +3645,11 @@ const QUOTE_DETAILS_RETIRED: ReadonlySet<string> = new Set(["valid_until", "curr
  * Why the quote's reference cannot be named `name` in `spec`, or null when it can. It
  * is held to what every column's name is (`columnNameProblem`, a length every database keeps
  * whole, none of the store's own prefix) and, whatever its case, is none of: quote_details'
- * other columns; the columns an earlier Haute's quote_details held, which a form drops
+ * other columns; those of `transaction_details` that say what an entry is; the columns an earlier Haute's quote_details held, which a form drops
  * (`QUOTE_DETAILS_RETIRED`); the store's own columns beside it (`STORE_OWN_NAMES`); a column of any
  * table's own, its index included, which would keep the identity from that table. Nor a name
  * quote_details' sample row already holds a value under, as no column's is (`sampleHolds`).
- * Its own name in another case is no other column's, so it fits. The first four are the
+ * Its own name in another case is no other column's, so it fits. The first five are the
  * server's refusals too (`reference_problem`, in its words where it has them).
  */
 export function referenceNameProblem(spec: FormSpec, name: string): string | null {
@@ -3573,6 +3662,7 @@ export function referenceNameProblem(spec: FormSpec, name: string): string | nul
   if (name.startsWith(STORE_PREFIX)) return `${refused}: it starts ${STORE_PREFIX}, which the quote store keeps for its own names`
   const lower = folded(name)
   if (QUOTE_DETAILS_AFTER_REFERENCE.some(([held]) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} holds a column of that name`
+  if (isHauteColumn({ name: TRANSACTION_NAME }, lower)) return `${refused}: ${TRANSACTION_NAME} holds a column of that name`
   if ([...QUOTE_DETAILS_RETIRED].some((held) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} held a column of that name in an earlier Haute, which a form drops`
   if (STORE_OWN_NAMES.has(lower)) return `${refused}: the quote store keeps a column of that name beside it`
   for (const table of spec.schema.tables) {

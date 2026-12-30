@@ -8,6 +8,7 @@ limits.
 
 from __future__ import annotations
 
+import polars as pl
 import pytest
 from structlog.testing import capture_logs
 
@@ -633,6 +634,36 @@ class TestGlmInputSchemaGate:
         detail = str(raised.value.detail)
         assert "Training input schema could not be resolved" in detail
         assert "No input data available" in detail
+        assert not store.list_jobs()
+
+    def test_memory_refused_while_the_schema_is_resolved_is_not_the_users_to_fix(
+        self, glm_collision_data, monkeypatch
+    ):
+        from haute.schemas import TrainRequest
+
+        def short_of_memory(*_args, **_kwargs):
+            raise pl.exceptions.ComputeError("Cannot allocate memory (os error 12)")
+
+        body = TrainRequest(
+            graph=_glm_schema_gate_graph(
+                glm_collision_data,
+                {
+                    "algorithm": "glm",
+                    "target": "y",
+                    "family": "gaussian",
+                    "terms": {"x": {"type": "linear"}},
+                    "evaluation": _random_evaluation_config(),
+                },
+            ),
+            target=_TRAIN_TARGET,
+        )
+        store, service = self._service()
+        monkeypatch.setattr(
+            "haute.routes._training_lifecycle.resolve_training_input_schema", short_of_memory
+        )
+
+        with pytest.raises(MemoryError):
+            service.start(_resolved(body))
         assert not store.list_jobs()
 
     @pytest.mark.parametrize(

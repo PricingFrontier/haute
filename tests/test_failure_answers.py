@@ -11,10 +11,14 @@ import errno
 import sqlite3
 import stat
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
+import pyarrow as pa
 import pytest
+from pyarrow import parquet
+from pyarrow.dataset import dataset
 from sqlalchemy.exc import OperationalError
 from structlog.testing import capture_logs
 
@@ -26,6 +30,8 @@ from haute._failure_answers import (
     answer_from_payload,
     classify_failure,
     failure_payload,
+    node_failed_error,
+    own_failing_node,
     pipeline_failure,
 )
 from haute._file_ops import PathTooLongError
@@ -56,8 +62,25 @@ class TestMemory:
             MemoryError(),
             OSError(errno.ENOMEM, "Cannot allocate memory"),
             pl.exceptions.ComputeError("Cannot allocate memory (os error 12)"),
+            # As Polars raises what the system refuses it while a file is read: with no number
+            # but the one in its text, the system's language, and the path.
+            OSError("Mémoire insuffisante pour l'opération. (os error 14): C:/data/quotes.parquet"),
+            OSError("Allocation error : not enough memory"),
+            OSError("out of memory"),
+            pl.exceptions.ComputeError(
+                "File out of specification: OOM: memory allocation failed because the memory "
+                "allocator returned an error"
+            ),
         ],
-        ids=["memory_error", "os_enomem", "polars_allocation"],
+        ids=[
+            "memory_error",
+            "os_enomem",
+            "polars_allocation",
+            "polars_file",
+            "decompressor",
+            "buffer",
+            "parquet",
+        ],
     )
     def test_an_allocation_refused_in_any_form_is_a_memory_outcome(
         self, exc: BaseException
@@ -78,6 +101,48 @@ class TestMemory:
 
     def test_a_users_error_mentioning_memory_is_not_one(self) -> None:
         assert memory_error_in(ValueError("out of memory in my lookup")) is None
+        assert memory_error_in(OSError("out of memory in my lookup")) is None
+
+    @pytest.mark.parametrize(
+        "fails",
+        [
+            lambda text: pl.DataFrame({"n": [text]}).select(pl.col("n").cast(pl.Int64)),
+            lambda text: pl.DataFrame({"n": [text]}).select(pl.col("n").str.to_date("%Y-%m-%d")),
+            lambda text: pl.DataFrame({text: ["x"]}).select(pl.col(text).cast(pl.Int64)),
+            lambda text: pl.DataFrame({"n": [1]}).select(text),
+            lambda text: pl.read_csv(f"n\n{text}\n".encode(), schema={"n": pl.Int64}),
+            lambda text: pl.DataFrame({"n": [{"a": 1}]}).select(pl.col("n").struct.field(text)),
+            lambda text: pl.scan_parquet(f"no-such-folder/{text}.parquet").collect(),
+            lambda text: pa.array([text]).cast(pa.int64()),
+            lambda text: dataset(pa.table({"n": [1]})).to_table(columns=[text]),
+            lambda text: parquet.read_table(f"no-such-folder/{text}.parquet"),
+        ],
+        ids=[
+            "value",
+            "date",
+            "column",
+            "missing column",
+            "csv",
+            "struct field",
+            "path",
+            "arrow value",
+            "arrow column",
+            "arrow path",
+        ],
+    )
+    @pytest.mark.parametrize(
+        "text",
+        ["out of memory", "it's out of memory", "it said (os error 12)", "no room (os error 14)"],
+    )
+    def test_nor_is_what_a_library_says_of_data_that_mentions_it(
+        self, fails: Callable[[str], object], text: str
+    ) -> None:
+        """As the library's own errors hold it, whatever it is: a value, a name or a path."""
+        with pytest.raises((pl.exceptions.PolarsError, pa.ArrowException, OSError)) as raised:
+            fails(text)
+
+        assert text in str(raised.value).replace("\\'", "'")
+        assert memory_error_in(raised.value) is None
 
     def test_an_admission_refused_for_the_process_cap_names_the_setting_that_raises_it(
         self, monkeypatch: pytest.MonkeyPatch
@@ -169,6 +234,17 @@ class TestNamedFailures:
         assert (answer.status, answer.code) == (422, "node_failed")
         assert answer.message == "'rate_step' failed: division by zero"
         assert answer.detail["node_id"] == "rate_step"  # type: ignore[index]
+
+    @pytest.mark.parametrize(
+        "exc",
+        [MemoryError(), pl.exceptions.ComputeError("Cannot allocate memory (os error 12)")],
+        ids=["memory_error", "polars_allocation"],
+    )
+    def test_memory_refused_in_a_node_is_the_runs_not_the_nodes(self, exc: Exception) -> None:
+        mark_failing_node(exc, "rate_step")
+
+        assert own_failing_node(exc) is None
+        assert node_failed_error(exc) is None
 
     def test_a_contract_mismatch_in_a_node_is_the_runs_not_the_nodes(self) -> None:
         exc = ContractMismatchError("columns differ")
@@ -276,7 +352,21 @@ class TestQuoteStore:
 
         assert answer is not None
         assert (answer.status, answer.code) == (503, "quote_store_connection_lost")
-        assert answer.message.endswith("Send it again.")
+        assert answer.message.endswith("nothing was saved. Send it again.")
+
+    def test_a_connection_lost_at_the_commit_never_says_nothing_was_saved(self) -> None:
+        lost = OperationalError(
+            None,
+            None,
+            Exception("server closed the connection unexpectedly"),
+            connection_invalidated=True,
+        )
+
+        answer = classify_failure(lost)
+
+        assert answer is not None
+        assert (answer.status, answer.code) == (503, "quote_store_connection_lost")
+        assert answer.message.endswith("may have been saved. Check before you send it again.")
 
     def test_a_statement_the_database_refuses_is_said_with_an_incident(self) -> None:
         refused = OperationalError("UPDATE quote_details ...", {}, Exception("trigger said no"))

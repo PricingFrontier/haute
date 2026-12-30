@@ -21,15 +21,22 @@ from haute._quote_store import (
 )
 from haute._quote_store import _store as store_module
 from haute._quote_store._catalogue import CatalogueMovedError
-from haute._quote_store._store import RERUN_WAITS, make_engine, read_store, rerun_asked, writing
-from haute._workbench_form import FormSpec, with_quote_details
+from haute._quote_store._store import (
+    RERUN_WAITS,
+    make_engine,
+    read_store,
+    rerun_asked,
+    run_again,
+    writing,
+)
+from haute._workbench_form import FormSpec, with_own_tables
 from tests._store_servers import Target
 
 PROJECT = "motor"
 
 
 def form(*tables: dict[str, Any]) -> FormSpec:
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": PROJECT,
@@ -84,7 +91,13 @@ def test_a_database_opens_from_its_catalogue_alone_in_any_environment(url: str) 
 
     # Nothing records the shape, the project or the environment: a copy of one environment's
     # tables serves another as it stands, dev's as any other's.
-    assert tables(url) == {"quote_details", "policy", "vehicles", "haute_activity"}
+    assert tables(url) == {
+        "quote_details",
+        "transaction_details",
+        "policy",
+        "vehicles",
+        "haute_activity",
+    }
     for environment in ("dev", "test", "prod"):
         open_book(url, form(POLICY, VEHICLES), environment=environment, haute_version="1").close()
 
@@ -115,7 +128,7 @@ def test_the_list_and_the_people_are_read_while_a_table_only_a_quote_reads_misfi
 
     with open_book(url, form(POLICY, VEHICLES), environment="test", haute_version="1") as book:
         assert book.unfit("list") == ()
-        assert book.page(actor="uw@example.com").quotes == []
+        assert book.policies(actor="uw@example.com").policies == []
         assert book.people() == []
         assert [m.text for m in book.unfit("quote")] == ["vehicles.value is missing"]
 
@@ -259,6 +272,34 @@ def test_a_transaction_the_database_asks_to_run_again_is_told_from_other_errors(
     # Refused before any statement, it is a database not reached, never run again.
     assert not rerun_asked(_ended(psycopg.errors.SerializationFailure("x"), statement=None))
     assert not rerun_asked(ValueError("not the database's"))
+
+
+def test_a_piece_of_work_is_run_again_only_as_the_database_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waited: list[float] = []
+    monkeypatch.setattr(store_module.time, "sleep", waited.append)
+    ends: list[Exception] = [_deadlock_victim(), _deadlock_victim()]
+
+    def work() -> str:
+        if ends:
+            raise ends.pop()
+        return "done"
+
+    assert run_again(work) == "done"
+    assert waited == list(RERUN_WAITS[:2])
+
+    # Ended every time, it raises what the database said; refused, it is not run again.
+    waited.clear()
+    ends[:] = [_deadlock_victim() for _ in range(9)]
+    with pytest.raises(OperationalError, match="deadlock victim"):
+        run_again(work)
+    assert waited == list(RERUN_WAITS)
+    waited.clear()
+    ends[:] = [_ended(ValueError("permission denied"))]
+    with pytest.raises(OperationalError, match="permission denied"):
+        run_again(work)
+    assert waited == []
 
 
 def test_a_read_the_database_ends_as_a_deadlock_s_victim_is_run_again(

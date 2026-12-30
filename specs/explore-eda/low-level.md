@@ -168,8 +168,8 @@
   `uses unavailable source fields: <fields>`. An error while the grouped query runs with formulas
   selected names every selected formula and the cause: a Polars error's first line, or a Python
   error a formula's callback raised (for example inside `map_elements`) as `<Type>: <message>`.
-  Cancellation (`ExecutionCancelledError`) and admission and memory limits (`MemoryError`) are
-  never attributed to formulas and keep their own states.
+  Cancellation (`ExecutionCancelledError`) and memory refused, whatever error carries it
+  (`memory_error_in`), are never attributed to formulas and keep their own states.
   Each expression is physically aliased to a reserved name derived from its stable placement id,
   so a public formula reference may safely equal a grouped source-field name. Formula and ordinary
   Value outputs follow the pivot's combined `value_order` and use the existing value-cell

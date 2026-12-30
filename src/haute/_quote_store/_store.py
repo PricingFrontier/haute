@@ -35,12 +35,20 @@ from haute._logging import get_logger
 from haute._quote_store._catalogue import (
     CATALOGUE_MOVED,
     Catalogue,
+    CatalogueColumn,
     CatalogueMovedError,
     column_problems,
     read_catalogue,
+    read_columns,
     table_problems,
 )
-from haute._quote_store._providers import SignIn, make_server_engine, missing_privileges
+from haute._quote_store._providers import (
+    VIEW_DEFINITION,
+    SignIn,
+    hiding,
+    make_server_engine,
+    missing_privileges,
+)
 from haute._quote_store._schema import StoreSchema, store_schema, with_kept_columns
 from haute._workbench_config import (
     STORE_DATABASE_ENV,
@@ -59,12 +67,12 @@ HOST_VARIABLES = (
 SQLITE_MINIMUM = (3, 35, 0)
 #: The execution option that begins a transaction as a write: ``BEGIN IMMEDIATE`` on SQLite.
 _WRITE = "haute_write"
-#: How long a read the database ends as one to run again waits before each run again, in
+#: How long what the database ends as one to run again waits before each run again, in
 #: seconds: three more at most, half a second the longest.
 RERUN_WAITS = (0.05, 0.2, 0.5)
 
 logger = get_logger(component="quote_store")
-_Read = TypeVar("_Read")
+_Done = TypeVar("_Done")
 
 
 class QuoteStoreError(WorkbenchError):
@@ -86,16 +94,22 @@ class StaleQuoteError(QuoteStoreError):
 
 
 class QuoteLockedError(QuoteStoreError):
-    """The quote does not take this change as it stands, final or archived: the message says
-    what would let it."""
+    """The quote does not take this change as it stands, final, bound, actioned or archived: the
+    message says what would let it."""
 
     error_code = "quote_locked"
 
 
+class QuoteOutOfDateError(QuoteLockedError):
+    """An MTA or a cancellation that would undo a change made since: the message says which."""
+
+    error_code = "quote_out_of_date"
+
+
 class QuoteNotReadyError(QuoteStoreError):
-    """A quote cannot be marked final yet: each check it fails is said in *failing*
-    (``haute._workbench_checks.check_text``), or the message names the release its price is
-    not."""
+    """A quote cannot be marked final, actioned or exported yet, or a change of a policy made:
+    each check it fails is said in *failing* (``haute._workbench_checks.check_text``), or the
+    message says what is missing, as the release its price is not of."""
 
     error_code = "quote_not_ready"
 
@@ -117,6 +131,13 @@ class WriteSupersededError(QuoteStoreError):
         self.landed_at = landed_at
         self.changed_by = changed_by
         self.changed_at = changed_at
+
+
+class QuoteNotOpenedError(QuoteStoreError):
+    """A quote another app's store holds is not opened by this app's form, as what it will hold once
+    that store has this form is not known: the message names tables and columns and no value."""
+
+    error_code = "quote_not_opened"
 
 
 class ReferenceTakenError(QuoteStoreError):
@@ -173,9 +194,9 @@ class QuoteStoreUnreachableError(QuoteStoreEnvironmentError):
 
 class QuoteStoreChangedError(QuoteStoreError):
     """The database's tables are no longer as the store found them when it opened: a column of
-    an input table added, renamed or dropped since, which the store must know of before it
-    reads a quote's rows or writes them again. Raised before anything is written, for the
-    store to be opened again and the work done once more."""
+    one added, renamed, dropped or given another type since, which the store must know of before
+    it reads a quote's rows or writes them again. Raised with nothing written, for the store to
+    be opened again and the work done once more."""
 
     error_code = "quote_store_changed"
 
@@ -243,6 +264,11 @@ def store_url(path: Path) -> str:
     return f"sqlite:///{path.resolve().as_posix()}"
 
 
+def _lower(value: object) -> object:
+    """SQL's ``lower`` of text in any alphabet, as a server database's is."""
+    return value.lower() if isinstance(value, str) else value
+
+
 def make_engine(url: str, *, sign_in: SignIn | None = None) -> Engine:
     """An engine for the store at *url*: on SQLite with the store's transactions, on a server
     database signed in as *sign_in* says (:func:`._providers.make_server_engine`)."""
@@ -260,6 +286,8 @@ def make_engine(url: str, *, sign_in: SignIn | None = None) -> Engine:
     def _connect(dbapi_connection: Any, _record: Any) -> None:
         # SQLAlchemy begins every transaction itself, so DDL is transactional too.
         dbapi_connection.isolation_level = None
+        # SQLite's own knows the 26 letters alone; a search is whatever the case of any other.
+        dbapi_connection.create_function("lower", 1, _lower, deterministic=True)
         cursor = dbapi_connection.cursor()
         try:
             cursor.execute("PRAGMA foreign_keys=ON")
@@ -341,28 +369,40 @@ def rerun_asked(exc: BaseException) -> bool:
     )
 
 
-def read_store(engine: Engine, read: Callable[[Connection], _Read]) -> _Read:
-    """*read*, which writes nothing, on a connection of *engine*: run again on a fresh one
-    after each of :data:`RERUN_WAITS` while the database ends it as one to run again
-    (:func:`rerun_asked`) or the catalogue moves under it (:class:`CatalogueMovedError`), so
-    DDL run beside a reading app is neither a failed request nor a refusal. Once the runs
-    again are spent, the tables are still moving: a :class:`CatalogueMovedError` is raised,
-    never the database's last error, which a reader would take for a refusal. Any other
-    error is raised at once."""
+def run_again(work: Callable[[], _Done], asked: Callable[[Exception], bool] = rerun_asked) -> _Done:
+    """What *work* returns, run again after each of :data:`RERUN_WAITS` while it raises what
+    *asked* says to run it again for: unless told otherwise, a transaction the database ended
+    for it to be run again (:func:`rerun_asked`), of which nothing was kept. Any other error is
+    raised at once, and the last one once the runs again are spent."""
     waits = list(RERUN_WAITS)
     while True:
         try:
-            with engine.connect() as connection:
-                return read(connection)
+            return work()
         except Exception as exc:
-            if not (isinstance(exc, CatalogueMovedError) or rerun_asked(exc)):
+            if not waits or not asked(exc):
                 raise
-            if not waits:
-                if isinstance(exc, CatalogueMovedError):
-                    raise
-                raise CatalogueMovedError(CATALOGUE_MOVED) from exc
-            logger.info("quote_store_read_rerun", runs_left=len(waits))
+            logger.info("quote_store_run_again", runs_left=len(waits))
         time.sleep(waits.pop(0))
+
+
+def read_store(engine: Engine, read: Callable[[Connection], _Done]) -> _Done:
+    """*read*, which writes nothing, on a connection of *engine*: run again on a fresh one
+    (:func:`run_again`) while the database asks it, or the catalogue moves under it
+    (:class:`CatalogueMovedError`), so DDL run beside a reading app is neither a failed request
+    nor a refusal. Once the runs again are spent, the tables are still moving: a
+    :class:`CatalogueMovedError` is raised, never the database's last error, which a reader
+    would take for a refusal."""
+
+    def once() -> _Done:
+        with engine.connect() as connection:
+            return read(connection)
+
+    try:
+        return run_again(once, lambda exc: isinstance(exc, CatalogueMovedError) or rerun_asked(exc))
+    except Exception as exc:
+        if rerun_asked(exc):
+            raise CatalogueMovedError(CATALOGUE_MOVED) from exc
+        raise
 
 
 @contextmanager
@@ -393,6 +433,11 @@ def _column_misfit(table: str, column: str, problem: str) -> StoreMisfit:
     return StoreMisfit(table, column, problem, f"{table}.{column} {problem}")
 
 
+def _ungranted(on: str, kind: str) -> StoreMisfit:
+    problem = f"needs {kind} granted to the identity the app signs in as"
+    return StoreMisfit(on, None, problem, f"{kind} on {on}", privilege=kind)
+
+
 def _catalogue_misfits(
     catalogue: Catalogue, schema: StoreSchema, dialect: Dialect
 ) -> list[StoreMisfit]:
@@ -408,8 +453,12 @@ def _catalogue_misfits(
     for table in [*(stored.table for stored in schema.tables), schema.activity]:
         found = catalogue.table(table.name)
         if found is None:
+            absent = "is missing"
+            if dialect.name == "mssql":
+                # SQL Server shows a sign-in no table it holds no permission on.
+                absent += ", or the app's sign-in has no permission on it"
             misfits.append(
-                StoreMisfit(table.name, None, "is missing", f"the table {table.name} is missing")
+                StoreMisfit(table.name, None, absent, f"the table {table.name} {absent}")
             )
             continue
         for column in table.columns:
@@ -474,45 +523,36 @@ def open_engine(
     """An engine on the database at *url*, signed in as *sign_in* says, with *form*'s store
     schema in the SQL schema *sql_schema*, and each way the database does not fit it: each
     table and column its own catalogue does not hold as the store reads and writes it, then
-    each privilege the sign-in lacks on the tables it holds, which the app refuses only the
-    uses that need them for (:meth:`QuoteBook.unfit`). A database not reached is refused,
+    each privilege the sign-in lacks on the tables it holds, and the one it lacks to be shown
+    every table there is, which the app refuses only the uses that need them for
+    (:meth:`QuoteBook.unfit`). A database not reached is refused,
     naming *named_by*.
     A database is judged by its catalogue alone: nothing in it says which environment it is or
     what made its tables."""
     schema = store_schema(form, sql_schema=sql_schema)
     names = [*(stored.table.name for stored in schema.tables), schema.activity.name]
 
-    def checked(connection: Connection) -> tuple[Catalogue, list[StoreMisfit]]:
+    def checked(
+        connection: Connection,
+    ) -> tuple[dict[str, tuple[CatalogueColumn, ...]], list[StoreMisfit]]:
+        # Read first, so a change made while the rest is read is one the first use finds.
+        held = read_columns(connection, sql_schema, names)
         catalogue = read_catalogue(connection, sql_schema, names)
         misfits = _catalogue_misfits(catalogue, schema, connection.dialect)
-        misfits.extend(
-            StoreMisfit(
-                table,
-                None,
-                f"needs {kind} granted to the identity the app signs in as",
-                f"{kind} on {table}",
-                privilege=kind,
-            )
-            for table, kind in missing_privileges(
-                connection, schema, tables={found.name for found in catalogue.tables}
-            )
-        )
-        return catalogue, misfits
+        present = {found.name for found in catalogue.tables}
+        lacked = missing_privileges(connection, schema, tables=present)
+        misfits.extend(_ungranted(table, kind) for table, kind in lacked)
+        if (hidden_in := hiding(connection, sql_schema)) is not None:
+            misfits.append(_ungranted(f"the schema {hidden_in}", VIEW_DEFINITION))
+        return held, misfits
 
     engine = make_engine(url, sign_in=sign_in)
     try:
         with reaching(url, environment, named_by):
-            catalogue, misfits = read_store(engine, checked)
+            held, misfits = read_store(engine, checked)
         if engine.dialect.name == "sqlite":
             _refuse_unwritable(engine)
     except Exception:
         engine.dispose()
         raise
-    kept = with_kept_columns(
-        schema,
-        {
-            found.name: [(column.name, column.kind) for column in found.columns]
-            for found in catalogue.tables
-        },
-    )
-    return engine, kept, tuple(misfits)
+    return engine, with_kept_columns(schema, held), tuple(misfits)

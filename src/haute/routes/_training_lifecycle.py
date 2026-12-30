@@ -103,6 +103,7 @@ from haute.routes._contract_errors import (
     is_pipeline_error,
     memory_error_refusal,
     pipeline_error_message,
+    raise_memory_behind,
 )
 from haute.routes._job_lifecycle import (
     JobLifecycle,
@@ -1329,7 +1330,9 @@ class TrainService:
             # raises a bare ValueError before the resolver's own guard) is the
             # user's to fix, exactly like a parse or schema failure: name the
             # cause in a 422 rather than let it escape as a 500. Same reasoning
-            # as evaluation_preview's (TypeError, ValueError) branch above.
+            # as evaluation_preview's (TypeError, ValueError) branch above. Memory
+            # refused in one of these is not.
+            raise_memory_behind(exc)
             raise UnprocessableError(f"Training input schema could not be resolved: {exc}") from exc
         except RequestRefusedError:
             raise

@@ -46,6 +46,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -62,6 +63,8 @@ const equipment: SchemaTable = {
     column("value", { type: "float", min: 0, max: 1_000_000 }),
   ],
 }
+/** Equipment with a box, and what each is priced at. */
+const gear: SchemaTable = { ...equipment, name: "gear", inputs: [...equipment.inputs, column("hired", { type: "bool" })], outputs: [column("premium", { type: "float" })] }
 const policy: SchemaTable = {
   name: "policy",
   rows: "one",
@@ -147,6 +150,7 @@ describe("a row for each value", () => {
     table: { rows: SchemaTable["rows"]; inputs: (Partial<SchemaColumn> & { name: string })[]; outputs: (Partial<SchemaColumn> & { name: string })[] }
     rows: SampleRow[]
     read: SampleRow[]
+    cancelled?: boolean
   }
   const cases = presetCases.cases as unknown as Case[]
   const tableOf = ({ table }: Case): SchemaTable => ({
@@ -157,7 +161,7 @@ describe("a row for each value", () => {
   })
 
   it.each(cases.map((one) => [one.name, one] as const))("%s", (_, one) => {
-    expect(presetRows(tableOf(one), one.rows)).toEqual(one.read)
+    expect(presetRows(tableOf(one), one.rows, one.cancelled)).toEqual(one.read)
   })
 
   it("names a table's index of values, which gives its rows, and no other index", () => {
@@ -298,6 +302,12 @@ describe("quoteProblems", () => {
     // A one-row table with nothing typed still owes its required cells.
     expect(quoteProblems({ tables: [policy] }, {})).toEqual({ [cellKey("policy", 0, "state")]: "Required" })
   })
+
+  it("marks nothing a cancellation holds of its policy's, which takes no typing on it", () => {
+    const held = { policy: [{ years: "500" }] }
+    expect(quoteProblems({ tables: [policy] }, held)).not.toEqual({})
+    expect(quoteProblems({ tables: [policy] }, { ...held, transaction_details: [{ transaction_type: "cancellation" }] })).toEqual({})
+  })
 })
 
 describe("typedIndexProblems", () => {
@@ -354,11 +364,17 @@ describe("typedIndexProblems", () => {
 })
 
 describe("valuesBasis", () => {
-  it("is what pricing the sample depends on, the schema, the columns hidden and the values", () => {
-    const form = { version: 1 as const, name: "x", theme: { ...BLANK_THEME }, schema: { tables: [policy] }, pages: [], sample: { policy: [{ state: "NY" }] } }
-    expect(pricingBasis(form)).toBe(valuesBasis(form.schema, new Set(), form.sample))
-    expect(valuesBasis(form.schema, new Set(), { policy: [{ state: "CA" }] })).not.toBe(pricingBasis(form))
-    expect(valuesBasis(form.schema, new Set(["policy:state"]), form.sample)).not.toBe(pricingBasis(form))
+  it("is what pricing the sample depends on, the schema, the columns hidden and the values, beside when cover ends and the version it changes", () => {
+    const form = { version: 1 as const, name: "x", theme: { ...BLANK_THEME }, schema: { tables: [policy] }, pages: [], cover_ends: "end_of_day" as const, amend_days: 30, previous: null, sample: { policy: [{ state: "NY" }] } }
+    const basis = valuesBasis(form.schema, new Set(), form.sample)
+    expect(valuesBasis(form.schema, new Set(), { policy: [{ state: "CA" }] })).not.toBe(basis)
+    expect(valuesBasis(form.schema, new Set(["policy:state"]), form.sample)).not.toBe(basis)
+    expect(valuesBasis({ tables: [equipment] }, new Set(), form.sample)).not.toBe(basis)
+    expect(pricingBasis(form)).toBe(`${basis}|end_of_day|null`)
+    expect(pricingBasis({ ...form, cover_ends: "start_of_day" })).not.toBe(pricingBasis(form))
+    // For how long a bound quote is amended changes no price.
+    expect(pricingBasis({ ...form, amend_days: 0 })).toBe(pricingBasis(form))
+    expect(pricingBasis({ ...form, previous: { inputs: {}, charges: [] } })).not.toBe(pricingBasis(form))
     // The columns hidden are a set: the order they were found in changes nothing.
     expect(valuesBasis(form.schema, new Set(["b", "a"]), {})).toBe(valuesBasis(form.schema, new Set(["a", "b"]), {}))
   })
@@ -423,6 +439,9 @@ describe("a table of both blocks lined up by its key", () => {
     schema: { tables },
     pages: [],
     sample,
+    cover_ends: "end_of_day" as const,
+    amend_days: 30,
+    previous: null,
   })
 
   it("lines its own answer up by the key value of each typed row, whatever order the answer comes in", () => {
@@ -436,6 +455,35 @@ describe("a table of both blocks lined up by its key", () => {
     // A typed row the answer gives no row has no outputs.
     const partial = linedUpOutputs([schedule], [schedule], { equipment: grid }, 3, { ...price, tables: { equipment: [{ row_number: 3, premium: 30 }] } }, { tables: [schedule] })
     expect(partial.get("equipment")).toEqual([undefined, undefined, { row_number: 3, premium: 30 }])
+  })
+
+  it("lines a row the sheets send nothing of up by its number, as one of the policy an MTA changes showing an unticked box alone", () => {
+    const grid: SampleRow[] = [{ item: "Crane" }, { hired: false }, { item: "Paver" }, { hired: false }, {}]
+    const price = {
+      sample: { gear: [{ row_number: 1, item: "Crane", hired: false }, { row_number: 3, item: "Paver", hired: false }] },
+      tables: { gear: [4, 3, 2, 1].map((number) => ({ row_number: number, premium: number * 10 })) },
+    }
+    const lined = (rows: SampleRow[], entry: SampleRow = { transaction_type: "mta" }) =>
+      linedUpOutputs([gear], [gear], { transaction_details: [entry], gear: rows }, rows.length, price, { tables: [gear] })
+        .get("gear")
+        ?.map((row) => row?.premium)
+    expect(lined(grid)).toEqual([10, 20, 30, 40, undefined])
+    expect(lined(grid, { transaction_type: "cancellation" })).toEqual([10, 20, 30, 40, undefined])
+    // Rows moved down since it was priced keep their own, and one with nothing typed takes none of theirs.
+    expect(lined([{}, { item: "Crane" }, { hired: false }, { item: "Paver" }])).toEqual([undefined, 10, undefined, 30])
+    expect(lined(grid, {})).toEqual([10, 20, 30, 40, undefined])
+  })
+
+  it.each([
+    ["hides", { ...gear, inputs: gear.inputs.filter((each) => each.name !== "item") }, [{ item: "Crane" }, { item: "Paver", hired: true }, { item: "Drill" }]],
+    ["takes off the form", gear, [{ [KEPT_KEY]: { item: "Crane" } }, { hired: true }, { [KEPT_KEY]: { item: "Drill" } }]],
+  ] as unknown as [string, SchemaTable, SampleRow[]][])("lines a saved quote's outputs up with its rows after a release %s what was typed on them", (_what, quoted, rows) => {
+    const price = {
+      sample: { gear: [{ row_number: 2, hired: true }] },
+      tables: { gear: [1, 2, 3].map((number) => ({ row_number: number, premium: number * 10 })) },
+    }
+    const lined = linedUpOutputs([gear], [gear], { gear: rows }, rows.length, price, { tables: [quoted] }).get("gear")
+    expect(lined?.map((row) => row?.premium)).toEqual([10, 20, 30])
   })
 
   it("lines a table keyed by its index of values up by that value, a row holding its value alone and one typed lining up as the server's rows do", () => {
@@ -606,6 +654,13 @@ describe("an Import's rows landing", () => {
     const held: SampleRow[] = [{ item: "Crane" }, kept]
     expect(landedRows(equipment, held, { mode: "append", rows: [{ item: "Van" }] })).toEqual([{ item: "Crane" }, kept, { item: "Van" }])
     expect(replacesTyped(equipment, [kept], { mode: "replace", rows: [] })).toBe(true)
+  })
+
+  it("counts a box said to be unticked as a row, as one of the policy an MTA changes can show nothing else", () => {
+    const held: SampleRow[] = [{ item: "Crane" }, { hired: false }, {}]
+    expect(landedRows(gear, held, { mode: "append", rows: [{ item: "Van" }] })).toEqual([{ item: "Crane" }, { hired: false }, { item: "Van" }])
+    expect(landedRows(gear, held, { mode: "update", rows: [{ row_number: "9", item: "Van" }] })).toEqual([{ item: "Crane" }, { hired: false }, { item: "Van" }])
+    expect(replacesTyped(gear, [{ hired: false }], { mode: "replace", rows: [] })).toBe(true)
   })
 
   it("clears a cell with an empty one, in a one-row table and an update", () => {

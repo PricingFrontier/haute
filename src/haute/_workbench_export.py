@@ -20,6 +20,7 @@ from urllib.parse import quote as url_quoted
 
 from haute._json_safe import MAX_SAFE_INTEGER, to_json_safe
 from haute._json_values import JsonValueError, json_value
+from haute._workbench_change import ChargedAmounts
 from haute._workbench_checks import quote_checks
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
@@ -28,22 +29,19 @@ from haute._workbench_form import (
     ExcelCellsExport,
     ExportBlock,
     ExportCell,
+    ExportDates,
     ExportWidget,
     FormSpec,
     SchemaColumn,
     SchemaTable,
     TrueFalseText,
-    with_quote_details,
+    column_label,
+    with_own_tables,
 )
 from haute._workbench_input import with_stand_in
-from haute._workbench_tables import (
-    COLUMN_DTYPES,
-    finite_tables,
-    input_tables,
-    quote_request_rows,
-    sample_quote,
-    stored_quote,
-)
+from haute._workbench_tables import COLUMN_DTYPES, cell_said, input_tables
+from haute._workbench_transaction import TRANSACTION_NAME
+from haute._workbench_versions import entry_rows, sample_request
 from haute._workbench_visibility import visibility
 
 #: The custom property of a workbook the app exports naming the release that priced it.
@@ -114,17 +112,6 @@ def sheet_name_problem(name: str) -> str | None:
     if name.lower() == "history":
         return "is a name Excel keeps for itself"
     return None
-
-
-def column_label(column: SchemaColumn) -> str:
-    """*column*'s label as the sheets label it, which heads it in a block headed by labels:
-    its own, else its name made readable as ``readableName`` in the view makes it, each run
-    of underscores a space, the ends trimmed and the first character in capitals
-    (``sum_insured`` as ``Sum insured``)."""
-    if column.label:
-        return column.label
-    readable = re.sub(r"_+", " ", column.name).strip()
-    return readable[:1].upper() + readable[1:]
 
 
 def _own_column(spec: FormSpec, cell: ExportCell) -> tuple[SchemaTable, SchemaColumn] | None:
@@ -376,7 +363,7 @@ def number_format(column: SchemaColumn, value: float) -> str:
 
 def _text(value: Any) -> str:
     """A ``quote_details`` value as a file name says it: a whole number without a point, a
-    date as ``yyyy-mm-dd``, text as it is, nothing for none."""
+    date as ``yyyymmdd``, text as it is, nothing for none."""
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -384,7 +371,7 @@ def _text(value: Any) -> str:
     if isinstance(value, float):
         return str(int(value)) if value.is_integer() else repr(value)
     if isinstance(value, date):
-        return value.isoformat()
+        return value.isoformat().replace("-", "")
     return str(value)
 
 
@@ -443,9 +430,10 @@ def _write_true_false(cell: Any, text: TrueFalseText, value: Any, field: str) ->
     _write_text(cell, written, f"The True/False text of {field}", "the Export's settings")
 
 
-def _is_empty(value: Any) -> bool:
-    """Whether *value* is empty, as an empty text counts it: none, or text that is blank."""
-    return value is None or (isinstance(value, str) and value.strip() == "")
+def _date_text(value: date, dates: ExportDates) -> str:
+    """*value* as the format *dates* shows it."""
+    year, month, day = value.isoformat()[:10].split("-")
+    return dates.replace("yyyy", year).replace("mm", month).replace("dd", day)
 
 
 def _write(
@@ -457,19 +445,22 @@ def _write(
     empty_text: str = "",
     *,
     formatted: bool = True,
+    dates: ExportDates = "yyyy-mm-dd",
+    dates_as_text: bool = False,
 ) -> None:
     """*value*, of *column*'s type, into the openpyxl *cell*: text held as text, so neither a
     leading ``=`` nor an error value is read; a whole number Excel cannot hold exactly (past
     2**53, as its numbers are doubles) written as its digits, as text, so none is lost; a
-    date shown ``yyyy-mm-dd``; a number in its column's format while *formatted*, else in
+    date shown in the format *dates*, or that text while
+    *dates_as_text*; a number in its column's format while *formatted*, else in
     Excel's General format, as it is; a True/false value given
     *true_false* that text (:func:`_write_true_false`), even when it is none; an empty
-    value (:func:`_is_empty`) given an *empty_text* that is not blank that text, as text;
-    none else leaving the cell empty."""
+    value (:func:`haute._workbench_tables.cell_said`) given an *empty_text* that is not blank
+    that text, as text; none else leaving the cell empty."""
     if true_false is not None and column.type == "bool":
         _write_true_false(cell, true_false, value, field)
         return
-    if empty_text.strip() and _is_empty(value):
+    if empty_text.strip() and not cell_said(value):
         _write_text(cell, empty_text, f"The text of {field} when empty", "the Export's settings")
         return
     if value is None:
@@ -481,9 +472,12 @@ def _write(
     if column.type == "str":
         _write_text(cell, str(value), field, "the sample")
         return
+    if column.type == "date" and dates_as_text:
+        _write_text(cell, _date_text(value, dates), field, "the sample")
+        return
     cell.value = value
     if column.type == "date":
-        cell.number_format = "yyyy-mm-dd"
+        cell.number_format = dates
     elif column.type in ("int", "float") and formatted:
         cell.number_format = number_format(column, value)
 
@@ -503,9 +497,9 @@ def cells_workbook(
     sheets in the order their names are first given; *target* has no :func:`cells_problems`.
     An empty value holds its cell's, or its column's, empty text where it has one.
     Its numbers are in their columns' formats while its ``values`` are ``formatted``, and as
-    they are, in General, while ``raw``. A block whose rows run past the sheet's last row is
-    refused, naming it. *release*, the release that priced the quote, is the workbook's
-    :data:`RELEASE_PROPERTY`."""
+    they are, in General, while ``raw``; its dates are shown as its ``dates`` says. A block
+    whose rows run past the sheet's last row is refused, naming it. *release*, the release
+    that priced the quote, is the workbook's :data:`RELEASE_PROPERTY`."""
     # Imported here: only an export loads openpyxl.
     from openpyxl import Workbook
     from openpyxl.packaging.custom import StringProperty
@@ -542,6 +536,8 @@ def cells_workbook(
             cell.true_false,
             cell.empty_text,
             formatted=formatted,
+            dates=target.dates,
+            dates_as_text=target.dates_as_text,
         )
         if cell.label_cell.strip() == "":
             continue
@@ -595,6 +591,8 @@ def cells_workbook(
                     block.true_false,
                     empty_texts.get(column.name, ""),
                     formatted=formatted,
+                    dates=target.dates,
+                    dates_as_text=target.dates_as_text,
                 )
             row += 1
     buffer = io.BytesIO()
@@ -657,8 +655,10 @@ def _typed_value(
     outputs: Mapping[str, Any],
 ) -> Any:
     """*column*'s value in a row of *table*, an input's from *inputs* and an output's from
-    *outputs*, typed by the column; a value not of its type refused, naming it."""
-    if table.is_output(column.name):
+    *outputs*, typed by the column, as is an input's the pipeline filled, which only its answer
+    holds; a value not of its type refused, naming it."""
+    priced = {each.name for each in table.priced_inputs()} & outputs.keys()
+    if table.is_output(column.name) or column.name in priced:
         held = outputs.get(column.name)
         if column.type == "int" and isinstance(held, str) and _WHOLE_TEXT.fullmatch(held):
             # A whole number past what JSON holds exactly, as the wire carries it.
@@ -676,14 +676,14 @@ def _typed_value(
 def preview_export(
     form: FormSpec,
     component: str,
-    sample: Mapping[str, Any],
+    priced: Mapping[str, Any],
     tables: Mapping[str, list[Any]],
+    charge: ChargedAmounts,
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run on what
-    Preview's last pricing gave: *sample*, the server's typing of the sample it priced
-    (``sample_quote``), and *tables*, the priced rows by table, read as the quote store would
-    keep them (:func:`~haute._workbench_tables.finite_tables`: an output that is no finite
-    number is empty, as on a saved quote).
+    Preview's last pricing gave: *priced*, the request it priced
+    (:func:`haute._workbench_versions.sample_request`), *tables*, the priced rows by table, and
+    *charge*, what the sample charges, its amounts in the columns the store keeps them in.
 
     The sample is no saved quote, so of the details only the app sets its ``quote_details``
     holds the stand-in identity and ``validation_passed``, what the checks come to on the
@@ -691,68 +691,82 @@ def preview_export(
 
     Refuses (:class:`ExportRefusedError`) a component that is not an Export to an Excel
     workbook of cells, one with problems, each named, and a value not of its column's type;
-    refuses (:class:`StaleExportError`) a *sample* the form does not give now, so a
+    refuses (:class:`StaleExportError`) one *priced* that the form's sample is not now, so a
     workbook never holds one sample's outputs beside another's inputs.
     """
-    spec = with_quote_details(form)
-    tables = finite_tables(tables)
-    typed = sample_quote(spec)
-    if to_json_safe(typed) != to_json_safe(dict(sample)):
+    spec = with_own_tables(form)
+    request = sample_request(spec)
+    if to_json_safe(request) != to_json_safe(dict(priced)):
         raise StaleExportError(
             "The sample changed after it was priced: export once it is priced again."
         )
     target = _target(spec, component)
-    # The server's own typing of the sample priced, a whole number past what JSON holds
+    # The server's own reading of the sample priced, a whole number past what JSON holds
     # exactly kept whole, rather than the text the wire carries it as.
-    quote = with_stand_in(input_tables(spec), typed)
+    quote = with_stand_in(input_tables(spec), request)
     details = quote.get(QUOTE_DETAILS_NAME)
+    quote = _charging(quote, charge)
     quote[QUOTE_DETAILS_NAME] = {
         **(details if isinstance(details, dict) else {}),
-        QUOTE_DETAILS_CHECKED: _sample_passes(spec, tables),
+        QUOTE_DETAILS_CHECKED: _sample_passes(spec, request, tables, charge),
     }
     return _written(spec, target, quote, tables, None)
 
 
-def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]]) -> bool:
-    """Whether *spec*'s sample and *tables*, the rows its price gave, pass every check
-    marking a quote final makes (:func:`haute._workbench_checks.quote_checks`): what
-    Preview's sheets show in ``validation_passed`` (``withValidationPassed`` in the view).
+def _charging(quote: Mapping[str, Any], charge: ChargedAmounts) -> dict[str, Any]:
+    """*quote*, as a request holds it, with the amounts of *charge* in its
+    ``transaction_details``, as a save keeps them."""
+    held = quote.get(TRANSACTION_NAME)
+    typed = held if isinstance(held, Mapping) else {}
+    return {**quote, TRANSACTION_NAME: {**typed, **charge.model_dump()}}
 
-    The checks read the rows a save of the sample would write: each table's inputs as a
-    request holds them whatever is typed, a new quote's defaults among them, as the sheets
-    hold them and a save stores them, beside its outputs as priced, lined up and typed as the
+
+def _sample_passes(
+    spec: FormSpec,
+    request: Mapping[str, Any],
+    tables: Mapping[str, list[Any]],
+    charge: ChargedAmounts,
+) -> bool:
+    """Whether *spec*'s sample, priced as *request*, and *tables*, the rows its price gave, pass
+    every check marking a quote final makes (:func:`haute._workbench_checks.quote_checks`):
+    what Preview's sheets show in ``validation_passed``.
+
+    The checks read the rows a save of the sample would write: each table's inputs as they were
+    priced, or, of a sample nothing is typed in, whose request is empty, the defaults its sheets
+    hold, which a save stores; beside its outputs as priced, lined up and typed as the
     workbook's are (:func:`_table_rows`, :func:`_typed_value`, which refuses a value not of
     its column's type); the rules of an input the sheets hide for the sample are not
     checked."""
-    request, _ = quote_request_rows(spec, spec.sample)
+    held = _charging(request or entry_rows(spec, spec.sample, None).request, charge)
     rows = {
         table.name: [
             {column.name: _typed_value(table, column, inputs, outputs) for column in table.columns}
-            for inputs, outputs in _table_rows(table, request, tables)
+            for inputs, outputs in _table_rows(table, held, tables)
         ]
         for table in spec.data_schema.tables
     }
-    hidden = visibility(spec, spec.sample).hidden
-    return all(check.passed for check in quote_checks(spec, rows, hidden))
+    shown = visibility(spec, spec.sample)
+    checks = quote_checks(spec, rows, shown.hidden, shown.left_out)
+    return all(check.passed for check in checks)
 
 
 def quote_export(
     form: FormSpec,
     component: str,
-    values: Mapping[str, Any],
+    inputs: Mapping[str, Any],
     tables: Mapping[str, list[Any]],
-    release: str,
+    release: str | None,
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run in the
-    underwriter app on a saved quote: *values*, the quote's values as the sheets hold them,
-    typed as its pricing typed them, its identity among them and the details the quote
-    store keeps alone with them, which no request holds
-    (:func:`haute._workbench_tables.stored_quote`), *tables* its priced rows as the store
-    keeps them, and *release* the release that priced them, which the workbook names.
+    underwriter app on a saved quote: *inputs*, all it holds in its tables' inputs, whatever its
+    sheets show of that, its identity and the details no request holds among them
+    (:func:`haute._quote_store.stored_inputs`), *tables* its priced rows as the store
+    keeps them, and *release* the release that priced them, which the workbook names; None for a
+    cancellation, which no release prices.
     Refused as :func:`preview_export` refuses an Export."""
-    spec = with_quote_details(form)
+    spec = with_own_tables(form)
     target = _target(spec, component)
-    return _written(spec, target, stored_quote(spec, values), tables, release)
+    return _written(spec, target, inputs, tables, release)
 
 
 def _target(spec: FormSpec, component: str) -> ExcelCellsExport:
@@ -797,5 +811,12 @@ def _written(
         ]
 
     data = cells_workbook(spec, target, value_of, rows_of, release=release)
-    details = quote.get(QUOTE_DETAILS_NAME)
-    return export_file_name(target.file_name, details if isinstance(details, dict) else {}), data
+    held = quote.get(QUOTE_DETAILS_NAME)
+    details = dict(held) if isinstance(held, dict) else {}
+    # A request holds a date as its ISO text, which the file name writes as a date.
+    for table in spec.data_schema.tables:
+        if table.name == QUOTE_DETAILS_NAME:
+            for column in table.columns:
+                if column.type == "date" and column.name in details:
+                    details[column.name] = _typed_value(table, column, details, {})
+    return export_file_name(target.file_name, details), data

@@ -1,6 +1,7 @@
 /** Plain-language actions for a field's current database comparison (specs/workbench). */
 import type { SchemaColumn, SchemaTable, WorkbenchCatalogueTable, WorkbenchStoreCompareResponse, WorkbenchStoreDifference } from "../api/types"
-import { isQuoteKey, QUOTE_DETAILS_NAME, QUOTE_OPTION, tableReference } from "../utils/quoteIdentity"
+import { keptWhole } from "../utils/entryTyping"
+import { isQuoteKey, QUOTE_OPTION, tableReference } from "../utils/quoteIdentity"
 import { COLUMN_TYPES } from "./columnTypes"
 
 interface FieldDatabaseIssue {
@@ -118,10 +119,10 @@ export function fieldDatabaseIssues(
         const narrow = DATABASE_TYPES[found.kind] === expectedType
         const retype = answer.changes.find((each) => each.kind === "retype column" && each.table === table.name && each.column === column.name)
         const action = retype?.disposition === "sql"
-          ? `Export SQL ${narrow ? "widens" : "converts"} this column. Run the query on this database; a value that cannot convert stops it, changing nothing.`
-          : retype !== undefined ? "SQLite cannot change a column's type in place: rebuild the column and copy its values manually."
+          ? `Export SQL ${narrow ? "widens" : "converts"} this column. Run the query on this database; a value that cannot convert, or that the new type would change, stops it, changing nothing.`
+          : retype !== undefined ? retype.description
             : narrow ? "Widen the database column as SQL details shows. Export SQL leaves its type unchanged."
-              : identity || table.name === QUOTE_DETAILS_NAME
+              : identity || keptWhole(table, column)
                 ? `Convert this database column to ${expectedType} manually after checking its values; Haute has a fixed type.`
                 : "Change the type in Haute to match, or convert the data manually. Export SQL leaves its type unchanged."
         issues.push(narrow

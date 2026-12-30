@@ -1,5 +1,5 @@
 {
-  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it.",
+  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, and hold transaction_details, whose outputs are asked for on the entries they are charged on, and what each field charges (`charged`, null when nothing is worked out); a period's check holds its first and last day, and a case may lay the form's sheets out otherwise (`pages`) or hold the version of the policy its MTA changes (`policy`), where that holds more than the sheets show. The cases of which rows what is priced is checked on are on a third form, with a table of each kind of index, and say which rows the entry holds of each (`rows_held`), those kept on a release that allowed other values among them (`dropped`).",
   "form": {
     "version": 1,
     "name": "checks",
@@ -11,6 +11,8 @@
       "input_cell_color": null,
       "output_cell_color": null
     },
+    "cover_ends": "end_of_day",
+    "amend_days": 30,
     "schema": {
       "tables": [
         {
@@ -33,6 +35,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -53,6 +56,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -76,6 +80,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -96,6 +101,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -116,6 +122,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -139,6 +146,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -159,6 +167,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -179,6 +188,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -201,6 +211,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -221,6 +232,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -247,6 +259,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -267,6 +280,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -287,6 +301,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -307,6 +322,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -327,6 +343,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -347,6 +364,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -369,6 +387,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -389,6 +408,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -416,6 +436,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -436,6 +457,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -456,6 +478,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -476,6 +499,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -502,6 +526,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -522,6 +547,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -548,6 +574,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -568,6 +595,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -595,6 +623,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -615,6 +644,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -635,6 +665,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -655,6 +686,7 @@
               "help": "",
               "placeholder": "",
               "default_value": "",
+              "cancellation_default": "",
               "number_format": "general",
               "decimal_places": null,
               "use_grouping": true
@@ -888,7 +920,8 @@
         ]
       }
     ],
-    "sample": {}
+    "sample": {},
+    "previous": null
   },
   "cases": [
     {
@@ -2230,7 +2263,7 @@
       ]
     },
     {
-      "name": "a required output the price leaves not a finite number fails, as the store keeps it empty",
+      "name": "a required output the price leaves out fails, as one that is no finite number is left out",
       "values": {
         "policy": [
           {
@@ -2243,10 +2276,6 @@
       "tables": {
         "policy": [
           {
-            "premium": {
-              "__haute_type__": "non_finite_float",
-              "value": "nan"
-            },
             "premium_ok": true
           }
         ]
@@ -2549,6 +2578,13 @@
           }
         ]
       },
+      "rows_held": {
+        "drivers": [
+          1,
+          2,
+          3
+        ]
+      },
       "expected": [
         {
           "kind": "required",
@@ -2711,6 +2747,12 @@
             "loading": 1.1,
             "licence_ok": false
           }
+        ]
+      },
+      "rows_held": {
+        "drivers": [
+          1,
+          3
         ]
       },
       "expected": [
@@ -3427,6 +3469,11 @@
           }
         ]
       },
+      "rows_held": {
+        "drivers": [
+          1
+        ]
+      },
       "expected": [
         {
           "kind": "required",
@@ -3582,6 +3629,12 @@
           }
         ]
       },
+      "rows_held": {
+        "drivers": [
+          1,
+          2
+        ]
+      },
       "expected": [
         {
           "kind": "required",
@@ -3701,6 +3754,7117 @@
           "kind": "range",
           "table": "items",
           "column": "value",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "the same row of the policy an MTA changes, which was priced, is asked for nothing, but what was priced of it is checked",
+      "policy": {
+        "policy": {
+          "region": "south",
+          "age": 40,
+          "agreed": true
+        },
+        "drivers": [
+          {
+            "row_number": 1,
+            "name": "Ana"
+          },
+          {
+            "row_number": 2,
+            "points": 3
+          }
+        ]
+      },
+      "values": {
+        "policy": [
+          {
+            "region": "south",
+            "age": "40",
+            "agreed": true
+          }
+        ],
+        "drivers": [
+          {
+            "name": "Ana"
+          },
+          {
+            "points": "3"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 250,
+            "premium_ok": true
+          }
+        ],
+        "drivers": [
+          {
+            "row_number": 1,
+            "loading": 1,
+            "licence_ok": true
+          },
+          {
+            "row_number": 2,
+            "loading": 1,
+            "licence_ok": false
+          }
+        ]
+      },
+      "rows_held": {
+        "drivers": [
+          1,
+          2
+        ]
+      },
+      "charged": {
+        "premium_charged": 0.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "policy",
+          "column": "band",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "agreed",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "policy",
+          "column": "premium_ok",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "loading",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "drivers",
+          "column": "licence_ok",
+          "passed": false,
+          "rows": [
+            "2"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "summary",
+          "column": "within_line",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "limit",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "items",
+          "column": "value",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "the same row the pipeline gives nothing at all is checked as one it was asked for",
+      "policy": {
+        "policy": {
+          "region": "south",
+          "age": 40,
+          "agreed": true
+        },
+        "drivers": [
+          {
+            "row_number": 1,
+            "name": "Ana"
+          },
+          {
+            "row_number": 2,
+            "points": 3
+          }
+        ]
+      },
+      "values": {
+        "policy": [
+          {
+            "region": "south",
+            "age": "40",
+            "agreed": true
+          }
+        ],
+        "drivers": [
+          {
+            "name": "Ana"
+          },
+          {
+            "points": "3"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 250,
+            "premium_ok": true
+          }
+        ],
+        "drivers": [
+          {
+            "row_number": 1,
+            "loading": 1,
+            "licence_ok": true
+          }
+        ]
+      },
+      "rows_held": {
+        "drivers": [
+          1,
+          2
+        ]
+      },
+      "charged": {
+        "premium_charged": 0.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "policy",
+          "column": "band",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "agreed",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "policy",
+          "column": "premium_ok",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "loading",
+          "passed": false,
+          "rows": [
+            "2"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "drivers",
+          "column": "licence_ok",
+          "passed": false,
+          "rows": [
+            "2"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "summary",
+          "column": "within_line",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "limit",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "items",
+          "column": "value",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    }
+  ],
+  "change_form": {
+    "version": 1,
+    "name": "changes",
+    "theme": {
+      "sheet_color": null,
+      "background_color": null,
+      "border_color": null,
+      "font_color": null,
+      "input_cell_color": null,
+      "output_cell_color": null
+    },
+    "cover_ends": "end_of_day",
+    "amend_days": 30,
+    "schema": {
+      "tables": [
+        {
+          "name": "quote_details",
+          "rows": "one",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_name",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": true,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "insured",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "broker",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "inception_date",
+              "type": "date",
+              "label": "Inception",
+              "group": "",
+              "required": true,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "expiry_date",
+              "type": "date",
+              "label": "Expiry",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "is_renewal",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "stage",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "assignee",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "archived",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "created_date",
+              "type": "date",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "created_by",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "modified_date",
+              "type": "date",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "modified_by",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "haute_version",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "validation_passed",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "name": "transaction_details",
+          "rows": "one",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "transaction_type",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "effective_date",
+              "type": "date",
+              "label": "Effective from",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "rates_basis",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [
+                "Inception",
+                "Effective date"
+              ],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "rating_date",
+              "type": "date",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "cancelled_from_inception",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "cancellation_reason",
+              "type": "str",
+              "label": "Reason",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [
+                "Sold",
+                "Unpaid"
+              ],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "fee",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": 0.01,
+              "max": 25.0,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true
+            },
+            {
+              "name": "premium_override",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true
+            },
+            {
+              "name": "override_reason",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "refund_fees",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "premium_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true
+            },
+            {
+              "name": "fee_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true
+            },
+            {
+              "name": "total_charged",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true
+            },
+            {
+              "name": "surcharge",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": 0.0,
+              "max": 500.0,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": [
+            {
+              "name": "full_term_premium",
+              "type": "float",
+              "label": "Full-term premium",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": 2,
+              "use_grouping": true
+            }
+          ]
+        },
+        {
+          "name": "policy",
+          "rows": "one",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "region",
+              "type": "str",
+              "label": "Region",
+              "group": "",
+              "required": true,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "sum_insured",
+              "type": "float",
+              "label": "Sum insured",
+              "group": "",
+              "required": false,
+              "min": 1.0,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": [
+            {
+              "name": "premium",
+              "type": "float",
+              "label": "Premium",
+              "group": "",
+              "required": true,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ]
+        },
+        {
+          "name": "drivers",
+          "rows": "many",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "row_number",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": "numbered",
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "age",
+              "type": "int",
+              "label": "Age",
+              "group": "",
+              "required": true,
+              "min": 17.0,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": []
+        }
+      ]
+    },
+    "pages": [
+      {
+        "id": "p",
+        "title": "Sheet 1",
+        "width": 1280,
+        "show_when": {
+          "match": "all",
+          "conditions": []
+        },
+        "sections": [
+          {
+            "id": "s",
+            "title": "s",
+            "height": 200,
+            "show_when": {
+              "match": "all",
+              "conditions": []
+            },
+            "collapse": "never",
+            "description": "",
+            "widgets": []
+          }
+        ]
+      }
+    ],
+    "sample": {},
+    "previous": null
+  },
+  "change_cases": [
+    {
+      "name": "an MTA in its policy's period, whose name and dates are its version's to check",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA holds what its sheets show on a quote alone, and is held to none of its rules",
+      "pages": [
+        {
+          "id": "p",
+          "title": "Sheet 1",
+          "width": 1280,
+          "show_when": {
+            "match": "all",
+            "conditions": []
+          },
+          "sections": [
+            {
+              "id": "s",
+              "title": "s",
+              "height": 400,
+              "show_when": {
+                "match": "all",
+                "conditions": []
+              },
+              "collapse": "never",
+              "description": "",
+              "widgets": [
+                {
+                  "id": "w0",
+                  "name": "w0",
+                  "type": "collection",
+                  "x": 0,
+                  "y": 0,
+                  "w": 400,
+                  "h": 80,
+                  "fields": [
+                    {
+                      "table": "transaction_details",
+                      "column": "transaction_type"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": []
+                  },
+                  "column_looks": []
+                },
+                {
+                  "id": "w1",
+                  "name": "w1",
+                  "type": "collection",
+                  "x": 0,
+                  "y": 100,
+                  "w": 400,
+                  "h": 80,
+                  "fields": [
+                    {
+                      "table": "policy",
+                      "column": "sum_insured"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": []
+                  },
+                  "column_looks": []
+                },
+                {
+                  "id": "w2",
+                  "name": "w2",
+                  "type": "collection",
+                  "x": 0,
+                  "y": 200,
+                  "w": 400,
+                  "h": 80,
+                  "fields": [
+                    {
+                      "table": "policy",
+                      "column": "region"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": [
+                      {
+                        "table": "transaction_details",
+                        "column": "transaction_type",
+                        "op": "equals",
+                        "values": [
+                          "quote"
+                        ],
+                        "field": null,
+                        "days": 0
+                      }
+                    ]
+                  },
+                  "column_looks": []
+                },
+                {
+                  "id": "w3",
+                  "name": "w3",
+                  "type": "tableInput",
+                  "x": 0,
+                  "y": 300,
+                  "w": 400,
+                  "h": 80,
+                  "fields": [
+                    {
+                      "table": "drivers",
+                      "column": "age"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": [
+                      {
+                        "table": "transaction_details",
+                        "column": "transaction_type",
+                        "op": "equals",
+                        "values": [
+                          "quote"
+                        ],
+                        "field": null,
+                        "days": 0
+                      }
+                    ]
+                  },
+                  "column_looks": []
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "16"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA without a date is in its period, and without the value it needs",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA on the first day its policy covers",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-01-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA before its policy begins",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2025-12-31",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": false,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA after its policy ends",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2027-01-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": false,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA on the expiry date, where cover ends as that day starts",
+      "cover_ends": "start_of_day",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-12-31",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": false,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-30"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA on the last day covered, where cover ends as the expiry date starts",
+      "cover_ends": "start_of_day",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-12-30",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-30"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA of a policy without dates is held to none, and is asked for none of them",
+      "values": {
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            null,
+            null
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation's reason is one of its allowed values, and nothing it takes from its version is checked",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-08-08",
+            "cancellation_reason": "Moved"
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation in its period with a reason",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-12-31",
+            "cancellation_reason": "Sold"
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation from inception is dated by its policy, so held to no period",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-01-01",
+            "cancellation_reason": "Sold",
+            "cancelled_from_inception": true
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation from inception of a policy covering no day, as cover may be said to end sooner than when it was bound",
+      "cover_ends": "start_of_day",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-01-01",
+            "cancellation_reason": "Sold",
+            "cancelled_from_inception": true
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation without a reason",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-12-31"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a new quote has no check of a change",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "quote"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0,
+            "fee": 20.0
+          }
+        ]
+      },
+      "charged": null,
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "quote_name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "inception_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a new quote's fee is the pipeline's, held to none of the rules of what is typed",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "quote"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0,
+            "fee": 900.0
+          }
+        ]
+      },
+      "charged": null,
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "quote_name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "inception_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a new quote needs every amount the pipeline charges it, its fee among them, none being 0",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "quote"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 0.0,
+            "fee": null
+          }
+        ]
+      },
+      "charged": null,
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "quote_name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "inception_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a new quote whose pipeline fills no amounts, and what is typed as an MTA's fee held to no rule",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "quote",
+            "fee": "900"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ]
+      },
+      "charged": null,
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "quote_name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "inception_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA needs its premium, and none of the fee the pipeline fills on a new quote",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a fee typed on an MTA is held to its rules as it is rounded, within them",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception",
+            "fee": "25.004"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a fee typed on an MTA is held to its rules as it is rounded, outside them",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception",
+            "fee": "0.004"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA that does not say whose rates it is priced at",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA whose premium could not be worked out",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": null,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA that is not priced needs its premium, and is not asked for what it charges",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": null,
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA the pipeline leaves without a premium is asked for that alone",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": null,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA the pipeline leaves without a premium still needs it once what it charges is typed over",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception",
+            "premium_override": "40",
+            "override_reason": "Agreed"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": null
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 40.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "override_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "anything typed over on an MTA needs its reason",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception",
+            "premium_override": "10"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 10.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "override_reason",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a reason of spaces alone is none, and an amount typed over as 0 is typed over",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception",
+            "premium_override": "0",
+            "override_reason": "  "
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 0.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "override_reason",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA typed over with its reason",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception",
+            "premium_override": "10",
+            "override_reason": "Agreed"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 10.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "override_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation refunding fees of a policy that holds no amounts has neither refund",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-12-31",
+            "cancellation_reason": "Sold",
+            "refund_fees": true
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": null,
+        "fee_charged": null
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a cancellation with a fee typed and its premium typed over",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-12-31",
+            "cancellation_reason": "Sold",
+            "premium_override": "-30",
+            "override_reason": "Agreed",
+            "fee": "20"
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -30.0,
+        "fee_charged": 20.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "override_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a fee typed on a cancellation is held to its rules as it is typed, since what it gives back may have been charged to more places",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-12-31",
+            "cancellation_reason": "Sold",
+            "premium_override": "-30",
+            "override_reason": "Agreed",
+            "fee": "25.004"
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -30.0,
+        "fee_charged": 25.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "override_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a column the project adds beside Haute's is held to its rules as any other table's is",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception",
+            "surcharge": "600"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_details": [
+          {
+            "full_term_premium": 120.0
+          }
+        ]
+      },
+      "charged": {
+        "premium_charged": 8.0,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "rates_basis",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "full_term_premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a column the project adds is held to its rules on a cancellation too, where it is typed as on any entry",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation",
+            "effective_date": "2026-12-31",
+            "cancellation_reason": "Sold",
+            "surcharge": "600"
+          }
+        ],
+        "policy": [
+          {
+            "region": "",
+            "sum_insured": "0"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "12"
+          }
+        ]
+      },
+      "tables": null,
+      "charged": {
+        "premium_charged": -39.73,
+        "fee_charged": 0.0
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "transaction_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "required",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "transaction_details",
+          "column": "cancellation_reason",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "premium_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "charged",
+          "table": "transaction_details",
+          "column": "fee_charged",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "passed": false,
+          "rows": []
+        }
+      ]
+    }
+  ],
+  "rows_form": {
+    "version": 1,
+    "name": "rows",
+    "theme": {
+      "sheet_color": null,
+      "background_color": null,
+      "border_color": null,
+      "font_color": null,
+      "input_cell_color": null,
+      "output_cell_color": null
+    },
+    "cover_ends": "end_of_day",
+    "amend_days": 30,
+    "schema": {
+      "tables": [
+        {
+          "name": "voyage",
+          "rows": "one",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "days",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "name": "perils",
+          "rows": "many",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "peril",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [
+                "Fire",
+                "Storm"
+              ],
+              "options_source": {
+                "file": "perils.csv",
+                "column": "peril"
+              },
+              "validation": false,
+              "validation_message": "",
+              "index": "values",
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "excess",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": 1,
+              "max": 500,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": [
+            {
+              "name": "premium",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": true,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "safe",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": true,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ]
+        },
+        {
+          "name": "berths",
+          "rows": "many",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "berth",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": "typed",
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "length",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": [
+            {
+              "name": "safe",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": true,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ]
+        },
+        {
+          "name": "tugs",
+          "rows": "many",
+          "inputs": [
+            {
+              "name": "quote_reference",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "quote_option",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "tug",
+              "type": "int",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": "numbered",
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "length",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ],
+          "outputs": [
+            {
+              "name": "safe",
+              "type": "bool",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": true,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "cancellation_default": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            }
+          ]
+        }
+      ]
+    },
+    "pages": [
+      {
+        "id": "p",
+        "title": "Sheet 1",
+        "width": 1280,
+        "show_when": {
+          "match": "all",
+          "conditions": []
+        },
+        "sections": [
+          {
+            "id": "s",
+            "title": "s",
+            "height": 480,
+            "show_when": {
+              "match": "all",
+              "conditions": []
+            },
+            "collapse": "never",
+            "description": "",
+            "widgets": [
+              {
+                "id": "w_0",
+                "name": "w_0",
+                "x": 0,
+                "y": 0,
+                "w": 400,
+                "h": 100,
+                "type": "collection",
+                "title": "",
+                "fields": [
+                  {
+                    "table": "voyage",
+                    "column": "days"
+                  }
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": []
+                },
+                "collapse": "never",
+                "columns": 3,
+                "labels": "above",
+                "density": "comfortable",
+                "frame": true,
+                "font_size": 12,
+                "header": "plain",
+                "header_font_size": null,
+                "header_bold": false,
+                "header_wrap": false,
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "label_width": null,
+                "box_style": "solid",
+                "box_weight": "thin",
+                "box_color": null,
+                "box_align": "auto",
+                "box_width": null,
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": [],
+                "spacers": []
+              },
+              {
+                "id": "w_1",
+                "name": "w_1",
+                "x": 0,
+                "y": 120,
+                "w": 400,
+                "h": 100,
+                "type": "tableInput",
+                "title": "",
+                "fields": [
+                  {
+                    "table": "perils",
+                    "column": "excess"
+                  }
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": []
+                },
+                "collapse": "never",
+                "rows": 3,
+                "row_numbers": true,
+                "density": "compact",
+                "gridlines": "rows",
+                "striped": true,
+                "fixed_rows": false,
+                "header": "plain",
+                "frame": true,
+                "transposed": false,
+                "groups": false,
+                "font_size": 12,
+                "header_font_size": null,
+                "header_bold": true,
+                "header_wrap": false,
+                "header_orientation": "horizontal",
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "grid_color": null,
+                "grid_weight": "thin",
+                "grid_style": "solid",
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": []
+              },
+              {
+                "id": "w_2",
+                "name": "w_2",
+                "x": 0,
+                "y": 240,
+                "w": 400,
+                "h": 100,
+                "type": "tableInput",
+                "title": "",
+                "fields": [
+                  {
+                    "table": "berths",
+                    "column": "berth"
+                  },
+                  {
+                    "table": "berths",
+                    "column": "length"
+                  }
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": [
+                    {
+                      "table": "voyage",
+                      "column": "days",
+                      "op": "above",
+                      "values": [
+                        "9"
+                      ],
+                      "field": null,
+                      "days": 0
+                    }
+                  ]
+                },
+                "collapse": "never",
+                "rows": 3,
+                "row_numbers": true,
+                "density": "compact",
+                "gridlines": "rows",
+                "striped": true,
+                "fixed_rows": false,
+                "header": "plain",
+                "frame": true,
+                "transposed": false,
+                "groups": false,
+                "font_size": 12,
+                "header_font_size": null,
+                "header_bold": true,
+                "header_wrap": false,
+                "header_orientation": "horizontal",
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "grid_color": null,
+                "grid_weight": "thin",
+                "grid_style": "solid",
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": []
+              },
+              {
+                "id": "w_3",
+                "name": "w_3",
+                "x": 0,
+                "y": 360,
+                "w": 400,
+                "h": 100,
+                "type": "tableInput",
+                "title": "",
+                "fields": [
+                  {
+                    "table": "tugs",
+                    "column": "length"
+                  }
+                ],
+                "show_when": {
+                  "match": "all",
+                  "conditions": [
+                    {
+                      "table": "voyage",
+                      "column": "days",
+                      "op": "above",
+                      "values": [
+                        "9"
+                      ],
+                      "field": null,
+                      "days": 0
+                    }
+                  ]
+                },
+                "collapse": "never",
+                "rows": 3,
+                "row_numbers": true,
+                "density": "compact",
+                "gridlines": "rows",
+                "striped": true,
+                "fixed_rows": false,
+                "header": "plain",
+                "frame": true,
+                "transposed": false,
+                "groups": false,
+                "font_size": 12,
+                "header_font_size": null,
+                "header_bold": true,
+                "header_wrap": false,
+                "header_orientation": "horizontal",
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "grid_color": null,
+                "grid_weight": "thin",
+                "grid_style": "solid",
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": []
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sample": {},
+    "previous": null
+  },
+  "rows_cases": [
+    {
+      "name": "a value allowed since an MTA's policy was sold has no row, so nothing priced is asked of it",
+      "policy": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": 5
+          }
+        ]
+      },
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire"
+        ]
+      },
+      "charged": {
+        "premium_charged": 1,
+        "fee_charged": 0
+      },
+      "expected": [
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "the same row with something typed in it is priced, and held to what was given it",
+      "policy": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": 5
+          }
+        ]
+      },
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          },
+          {
+            "peril": "Storm",
+            "excess": "7"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          },
+          {
+            "peril": "Storm",
+            "premium": 2,
+            "safe": false
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire",
+          "Storm"
+        ]
+      },
+      "charged": {
+        "premium_charged": 1,
+        "fee_charged": 0
+      },
+      "expected": [
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "the same row typed in that the pipeline gives nothing fails all that is asked of it",
+      "policy": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": 5
+          }
+        ]
+      },
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          },
+          {
+            "peril": "Storm",
+            "excess": "7"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire",
+          "Storm"
+        ]
+      },
+      "charged": {
+        "premium_charged": 1,
+        "fee_charged": 0
+      },
+      "expected": [
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "every value has its row on a quote, so one with nothing typed is priced too",
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire",
+          "Storm"
+        ]
+      },
+      "expected": [
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a quote not priced yet is asked for what is priced on every value's row",
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ]
+      },
+      "tables": null,
+      "expected": [
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": false,
+          "rows": [
+            "Fire",
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Fire",
+            "Storm"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA is held to what was priced on every row of its policy, however the row is known, on sheets that show none of them",
+      "policy": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": 5
+          }
+        ],
+        "berths": [
+          {
+            "berth": "Hull",
+            "length": 5
+          },
+          {
+            "berth": "Goole",
+            "length": 6
+          }
+        ],
+        "tugs": [
+          {
+            "tug": 1,
+            "length": 5
+          },
+          {
+            "tug": 3,
+            "length": 6
+          }
+        ]
+      },
+      "values": {
+        "voyage": [
+          {
+            "days": "2"
+          }
+        ],
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ],
+        "berths": [
+          {
+            "berth": "Hull",
+            "length": "5"
+          },
+          {
+            "berth": "Goole",
+            "length": "6"
+          }
+        ],
+        "tugs": [
+          {
+            "length": "5"
+          },
+          {},
+          {
+            "length": "6"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08",
+            "rates_basis": "Inception"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          }
+        ],
+        "berths": [
+          {
+            "berth": "Hull",
+            "safe": true
+          },
+          {
+            "berth": "Goole",
+            "safe": false
+          }
+        ],
+        "tugs": [
+          {
+            "tug": 1,
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire"
+        ],
+        "berths": [
+          "Hull",
+          "Goole"
+        ],
+        "tugs": [
+          1,
+          3
+        ]
+      },
+      "charged": {
+        "premium_charged": 1,
+        "fee_charged": 0
+      },
+      "expected": [
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "Goole"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
+          "passed": false,
+          "rows": [
+            "3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a row held for a value no longer allowed is held to what was priced of it, and asked for nothing typed, as the sheets show none of it",
+      "dropped": {
+        "perils": [
+          {
+            "peril": "War",
+            "excess": 900
+          }
+        ]
+      },
+      "values": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "excess": "5"
+          }
+        ]
+      },
+      "tables": {
+        "perils": [
+          {
+            "peril": "Fire",
+            "premium": 1,
+            "safe": true
+          },
+          {
+            "peril": "Storm",
+            "premium": 2,
+            "safe": true
+          },
+          {
+            "peril": "War",
+            "safe": true
+          }
+        ]
+      },
+      "rows_held": {
+        "perils": [
+          "Fire",
+          "Storm",
+          "War"
+        ]
+      },
+      "expected": [
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "perils",
+          "column": "premium",
+          "passed": false,
+          "rows": [
+            "War"
+          ]
+        },
+        {
+          "kind": "validation",
+          "table": "perils",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "berths",
+          "column": "safe",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "tugs",
+          "column": "safe",
           "passed": true,
           "rows": []
         }

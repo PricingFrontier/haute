@@ -1,0 +1,282 @@
+{
+  "about": "What transaction_details holds and who types what, which haute._workbench_transaction and the view's transactionDetails.ts both answer (tests/test_workbench_transaction.py, transactionDetails.test.ts).",
+  "table": {
+    "given": {
+      "inputs": [
+        {
+          "name": "laid_up_days",
+          "type": "int"
+        },
+        {
+          "name": "survey_charged",
+          "type": "float",
+          "default_value": "40"
+        },
+        {
+          "name": "fee",
+          "default_value": "25",
+          "cancellation_default": "50"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "levy",
+          "type": "float",
+          "label": "Fire levy",
+          "decimal_places": 3
+        },
+        {
+          "name": "full_term_premium",
+          "decimal_places": 0,
+          "number_format": "currency_gbp"
+        }
+      ]
+    },
+    "inputs": [
+      "transaction_type",
+      "effective_date",
+      "rates_basis",
+      "rating_date",
+      "cancelled_from_inception",
+      "cancellation_reason",
+      "fee",
+      "premium_override",
+      "override_reason",
+      "refund_fees",
+      "premium_charged",
+      "fee_charged",
+      "total_charged",
+      "laid_up_days",
+      "survey_charged"
+    ],
+    "outputs": [
+      "full_term_premium",
+      "levy"
+    ],
+    "own": [
+      "laid_up_days",
+      "survey_charged",
+      "levy"
+    ],
+    "worked_out": [
+      "premium_charged",
+      "fee_charged",
+      "total_charged"
+    ],
+    "shown_as": {
+      "full_term_premium": {
+        "number_format": "currency_gbp",
+        "decimal_places": 0
+      },
+      "fee": {
+        "number_format": "currency_gbp",
+        "decimal_places": 0
+      },
+      "premium_override": {
+        "number_format": "currency_gbp",
+        "decimal_places": 0
+      },
+      "premium_charged": {
+        "number_format": "currency_gbp",
+        "decimal_places": 0
+      },
+      "fee_charged": {
+        "number_format": "currency_gbp",
+        "decimal_places": 0
+      },
+      "total_charged": {
+        "number_format": "currency_gbp",
+        "decimal_places": 0
+      },
+      "survey_charged": {
+        "number_format": "general",
+        "decimal_places": null
+      },
+      "levy": {
+        "number_format": "general",
+        "decimal_places": 3
+      }
+    },
+    "typed_on": {
+      "transaction_type": null,
+      "effective_date": [
+        "mta",
+        "cancellation"
+      ],
+      "rates_basis": [
+        "mta"
+      ],
+      "rating_date": null,
+      "cancelled_from_inception": [
+        "cancellation"
+      ],
+      "cancellation_reason": [
+        "cancellation"
+      ],
+      "full_term_premium": [],
+      "fee": [
+        "mta",
+        "cancellation"
+      ],
+      "premium_override": [
+        "mta",
+        "cancellation"
+      ],
+      "override_reason": [
+        "mta",
+        "cancellation"
+      ],
+      "refund_fees": [
+        "cancellation"
+      ],
+      "premium_charged": [],
+      "fee_charged": [],
+      "total_charged": [],
+      "laid_up_days": null,
+      "survey_charged": null,
+      "levy": null,
+      "quote_reference": null,
+      "quote_option": null
+    }
+  },
+  "quote_details": {
+    "typed_on": {
+      "insured": null,
+      "inception_date": null,
+      "stage": null,
+      "validation_passed": null
+    }
+  },
+  "rounded": [
+    {
+      "value": 0.005,
+      "places": 2,
+      "is": 0.01
+    },
+    {
+      "value": -0.005,
+      "places": 2,
+      "is": -0.01
+    },
+    {
+      "value": 1.005,
+      "places": 2,
+      "is": 1.01
+    },
+    {
+      "value": -1.005,
+      "places": 2,
+      "is": -1.01
+    },
+    {
+      "value": 2.675,
+      "places": 2,
+      "is": 2.68
+    },
+    {
+      "value": 0.5,
+      "places": 0,
+      "is": 1
+    },
+    {
+      "value": -0.5,
+      "places": 0,
+      "is": -1
+    },
+    {
+      "value": 1.4999,
+      "places": 0,
+      "is": 1
+    },
+    {
+      "value": 100.004,
+      "places": 2,
+      "is": 100
+    },
+    {
+      "value": 100.006,
+      "places": 2,
+      "is": 100.01
+    },
+    {
+      "value": -0.001,
+      "places": 2,
+      "is": 0
+    },
+    {
+      "value": 1e+22,
+      "places": 2,
+      "is": 1e+22
+    },
+    {
+      "value": 1e-07,
+      "places": 2,
+      "is": 0
+    },
+    {
+      "value": 1234567.891,
+      "places": 3,
+      "is": 1234567.891
+    },
+    {
+      "value": 0.12499999999999999,
+      "places": 2,
+      "is": 0.12
+    },
+    {
+      "value": 0.024999999999999998,
+      "places": 2,
+      "is": 0.02
+    },
+    {
+      "value": 0.13949999999999999,
+      "places": 3,
+      "is": 0.139
+    },
+    {
+      "value": 2.4999999999999998e-06,
+      "places": 6,
+      "is": 2e-06
+    },
+    {
+      "value": 2.5e-06,
+      "places": 6,
+      "is": 3e-06
+    },
+    {
+      "value": -0.13949999999999999,
+      "places": 3,
+      "is": -0.139
+    },
+    {
+      "value": 4e-09,
+      "places": 2,
+      "is": 0
+    },
+    {
+      "value": 0.005,
+      "places": 2,
+      "is": 0.01
+    },
+    {
+      "value": 0.5,
+      "places": 0,
+      "is": 1
+    },
+    {
+      "value": 1.5e+21,
+      "places": 2,
+      "is": 1.5e+21
+    },
+    {
+      "value": 123456789012.345,
+      "places": 2,
+      "is": 123456789012.35
+    },
+    {
+      "value": 9.995,
+      "places": 2,
+      "is": 10
+    }
+  ]
+}

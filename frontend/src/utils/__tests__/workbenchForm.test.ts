@@ -157,6 +157,8 @@ import {
   withSampleCell,
   withSampleRows,
   tablePorts,
+  columnUses,
+  takesImport,
   withIndexAsNeeded,
   exportFileName,
   referenceNameProblem,
@@ -169,6 +171,7 @@ import {
   textBoxColumns,
 } from "../workbenchForm"
 import {
+  TRANSACTION_NAME,
   DEFAULT_REFERENCE,
   detailsColumns,
   identityCount,
@@ -189,6 +192,9 @@ import {
   withIdentityPlaced,
 } from "../quoteIdentity"
 import { columnKey, sheetVisibility, testableColumns } from "../sheetVisibility"
+import { transactionTable } from "../../workbench/__tests__/fixtures"
+import policyChange from "./fixtures/policyChange.json"
+import policyHidden from "./fixtures/policyHidden.json"
 
 
 /** A section `height` tall holding `widgets`, always shown unless `showWhen` says otherwise. */
@@ -210,6 +216,9 @@ const blank = (): FormSpec => ({
   schema: { tables: [] },
   pages: [{ id: "p", title: "Sheet 1", width: 1280, show_when: { match: "all", conditions: [] }, sections: [section("s", "Section 1", 560)] }],
   sample: {},
+  cover_ends: "end_of_day",
+  amend_days: 30,
+  previous: null,
 })
 
 /** The components of a sheet's section, the first of the first sheet unless said otherwise. */
@@ -231,6 +240,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -281,6 +291,115 @@ describe("Haute's own table", () => {
     expect(managedDetails(DEFAULT_REFERENCE).has(DEFAULT_REFERENCE)).toBe(true)
     // The same set for the same name, so what holds it compares equal from one reading to the next.
     expect(managedDetails("policy_number")).toBe(managed)
+  })
+})
+
+describe("Haute's transaction_details", () => {
+  const LEVY = column("levy", { type: "float" })
+  const LAID_UP = column("laid_up_days", { type: "int" })
+  /** A form of Haute's two tables and a project's `policy`, `laid_up_days` and `levy` the project's own columns of `transaction_details`. */
+  const charging = (): FormSpec => {
+    const details = table(QUOTE_DETAILS_NAME, { inputs: detailsColumns().map(([name, type]) => column(name, { type })) })
+    const policy = table("policy", { inputs: [column("quote_reference"), column("quote_option", { type: "int" }), column("state")] })
+    return { ...blank(), schema: { tables: [details, transactionTable({ inputs: [LAID_UP], outputs: [LEVY] }), policy] } }
+  }
+  const transactionOf = (spec: FormSpec) => spec.schema.tables.find((t) => t.name === TRANSACTION_NAME)!
+  const held = (spec: FormSpec, block: "inputs" | "outputs") => transactionOf(spec)[block].map((c) => c.name)
+  /** The project's own columns of a block, after Haute's. */
+  const own = (spec: FormSpec, block: "inputs" | "outputs") => held(spec, block).slice(block === "inputs" ? held(transactionForm(), "inputs").length : 1)
+  const transactionForm = (): FormSpec => ({ ...blank(), schema: { tables: [transactionTable()] } })
+  const columnOf = (spec: FormSpec, name: string) => fieldColumn(spec, { table: TRANSACTION_NAME, column: name })?.column
+
+  it("stays whole and in its place: neither renamed, removed, moved, given many rows nor passed by another table", () => {
+    const spec = charging()
+    expect(updateSchemaTable(spec, TRANSACTION_NAME, { name: "charges" })).toBe(spec)
+    expect(removeSchemaTable(spec, TRANSACTION_NAME)).toBe(spec)
+    expect(setSchemaTableRows(spec, TRANSACTION_NAME, "many")).toBe(spec)
+    expect(moveSchemaTable(spec, 1, 2)).toBe(spec)
+    expect(moveSchemaTable(spec, 2, 1)).toBe(spec)
+    expect(updateSchemaTable(spec, "policy", { name: "Transaction_Details" })).toBe(spec)
+  })
+
+  it("takes a new column in either block, after Haute's, as any other table does", () => {
+    let spec = transactionForm()
+    for (const block of ["outputs", "outputs", "inputs"] as const) spec = addSchemaColumn(spec, TRANSACTION_NAME, block, createSchemaColumn(spec, TRANSACTION_NAME, block))
+    expect([own(spec, "outputs"), own(spec, "inputs")]).toEqual([["column", "column_2"], ["column_3"]])
+    // Text, as the first of any table is, whatever Haute's above it.
+    expect([columnOf(spec, "column")?.type, columnOf(spec, "column_3")?.type]).toEqual(["str", "str"])
+    const typed = held(charging(), "inputs").indexOf("laid_up_days")
+    expect(own(addSchemaColumn(charging(), TRANSACTION_NAME, "inputs", column("early"), typed), "inputs")).toEqual(["early", "laid_up_days"])
+  })
+
+  it("keeps Haute's columns as they are and at the head of their blocks, and lets the project label them", () => {
+    const spec = charging()
+    for (const name of ["full_term_premium", "fee", "effective_date", "total_charged"]) {
+      for (const patch of [{ name: "price" }, { type: "int" as const }]) expect(updateSchemaColumn(spec, TRANSACTION_NAME, name, patch)).toBe(spec)
+      expect(changeSchemaColumnType(spec, TRANSACTION_NAME, name, "int")).toBe(spec)
+      expect(removeSchemaColumn(spec, TRANSACTION_NAME, name)).toBe(spec)
+      expect(moveSchemaColumn(spec, TRANSACTION_NAME, name, "outputs", 1)).toBe(spec)
+      expect(columnOf(updateSchemaColumn(spec, TRANSACTION_NAME, name, { label: "Annual premium" }), name)?.label).toBe("Annual premium")
+    }
+    expect(moveSchemaColumn(spec, TRANSACTION_NAME, "levy", "outputs", 0)).toBe(spec)
+  })
+
+  it("shows every amount as the premium shows, and the project's own as each is set", () => {
+    const spec = updateSchemaColumn(charging(), TRANSACTION_NAME, "levy", { decimal_places: 3 })
+    expect(updateSchemaColumn(spec, TRANSACTION_NAME, "fee", { decimal_places: 0 })).toBe(spec)
+    expect(updateSchemaColumn(spec, TRANSACTION_NAME, "full_term_premium", { decimal_places: null })).toBe(spec)
+    const whole = updateSchemaColumn(spec, TRANSACTION_NAME, "full_term_premium", { decimal_places: 0, number_format: "currency_gbp" })
+    for (const name of ["fee", "premium_override", "premium_charged", "fee_charged", "total_charged"]) expect(columnOf(whole, name)).toMatchObject({ decimal_places: 0, number_format: "currency_gbp" })
+    expect(columnOf(whole, "levy")).toMatchObject({ decimal_places: 3, number_format: "general" })
+  })
+
+  it("gives the fee alone a default for cancellations, held to the fee's rules", () => {
+    const spec = updateSchemaColumn(charging(), TRANSACTION_NAME, "fee", { max: 40, default_value: "25", cancellation_default: "50" })
+    expect(messages(spec)).toEqual(['Column "fee" in Table "transaction_details" has a cancellation default its rules refuse: At most 40'])
+    expect(updateSchemaColumn(spec, TRANSACTION_NAME, "laid_up_days", { default_value: "30" })).not.toBe(spec)
+    expect(updateSchemaColumn(spec, TRANSACTION_NAME, "premium_override", { cancellation_default: "50" })).toBe(spec)
+  })
+
+  /** `charging` with a Collection for each of `columns`, `w_0` on, and its own input typed in its sample. */
+  const placed = (...columns: string[]): FormSpec => {
+    let spec = charging()
+    for (const [at, name] of columns.entries()) {
+      const collection = createWidget("collection", { x: 0, y: at * 48, w: 384, h: 40 }, spec) as FieldsWidget
+      spec = addWidget(spec, "s", { ...collection, id: `w_${at}`, fields: [{ table: TRANSACTION_NAME, column: name }] } as Widget)
+    }
+    return { ...spec, sample: { [TRANSACTION_NAME]: [{ fee: "10", laid_up_days: "30" }] } }
+  }
+  const shown = (spec: FormSpec) => widgetsOf(spec).flatMap((w) => ("fields" in w ? w.fields.map((field) => field.column) : []))
+
+  it("renames, retypes, moves and removes the project's own as any other table's, wherever each is used", () => {
+    const spec = placed("levy", "laid_up_days", "premium_charged")
+    const renamed = updateSchemaColumn(updateSchemaColumn(spec, TRANSACTION_NAME, "levy", { name: "levy_charged" }), TRANSACTION_NAME, "laid_up_days", { name: "laid_up" })
+    expect([shown(renamed), renamed.sample[TRANSACTION_NAME]]).toEqual([["levy_charged", "laid_up", "premium_charged"], [{ fee: "10", laid_up: "30" }]])
+    expect([own(renamed, "outputs"), own(renamed, "inputs")]).toEqual([["levy_charged"], ["laid_up"]])
+    // None the table has already.
+    for (const name of ["premium_charged", "Fee", "laid_up_days"]) expect(updateSchemaColumn(spec, TRANSACTION_NAME, "levy", { name })).toBe(spec)
+
+    expect(columnOf(changeSchemaColumnType(spec, TRANSACTION_NAME, "laid_up_days", "str"), "laid_up_days")?.type).toBe("str")
+    const head = held(spec, "inputs").indexOf("laid_up_days")
+    expect(moveSchemaColumn(spec, TRANSACTION_NAME, "levy", "inputs", head - 1)).toBe(spec)
+    const moved = moveSchemaColumn(spec, TRANSACTION_NAME, "levy", "inputs", head)
+    expect([own(moved, "outputs"), own(moved, "inputs"), shown(moved)]).toEqual([[], ["levy", "laid_up_days"], ["levy", "laid_up_days", "premium_charged"]])
+
+    expect(columnUses(spec, TRANSACTION_NAME, "laid_up_days").flatMap((use) => use.components.map((w) => w.id))).toEqual(["w_1"])
+    const without = removeSchemaColumn(spec, TRANSACTION_NAME, "laid_up_days")
+    expect([shown(without), own(without, "inputs"), without.sample[TRANSACTION_NAME]]).toEqual([["levy", "premium_charged"], [], [{ fee: "10" }]])
+  })
+
+  it("is filled by an Import in the project's own inputs alone, and gives a Workbench Input its port", () => {
+    const filled = (spec: FormSpec) => {
+      const made = addWidget(spec, "s", { ...createWidget("import", { x: 0, y: 0, w: 176, h: 40 }, spec), id: "w_in" })
+      return setImportTable(made, "w_in", TRANSACTION_NAME)
+    }
+    expect(importColumns(transactionOf(charging())).map((c) => c.name)).toEqual(["laid_up_days"])
+    expect(charging().schema.tables.filter(takesImport).map((t) => t.name)).toEqual([QUOTE_DETAILS_NAME, TRANSACTION_NAME, "policy"])
+    expect(transactionForm().schema.tables.filter(takesImport)).toEqual([])
+    const refused = expect.stringContaining("fills transaction_details, which has only Haute's own inputs")
+    expect(widgetProblems(filled(transactionForm())).map((problem) => problem.message)).toContainEqual(refused)
+    expect(widgetProblems(filled(charging())).map((problem) => problem.message)).not.toContainEqual(refused)
+    expect(tablePorts(transactionOf(charging()))).toEqual(["transaction_details_input", "transaction_details_output"])
   })
 })
 
@@ -570,6 +689,10 @@ describe("problems", () => {
     ])
     // Outputs take no rules but Required: the same columns among a table's outputs are no problem.
     expect(messages(asOutputs(spec))).toEqual([])
+    // Nor are the choices of a column of Haute's own, in a form as the server makes it.
+    const made = policyChange.form as unknown as FormSpec
+    expect(made.schema.tables[1].inputs.find((each) => each.name === "rates_basis")?.options).toEqual(["Inception", "Effective date"])
+    expect(messages(made)).toEqual([])
   })
 
   it("tells an Integer's allowed value is whole from its digits, as the server does", () => {
@@ -916,6 +1039,46 @@ describe("what the sheets show", () => {
     expect(spec.schema.tables.map((t) => t.name)).toEqual(["equipment"])
     expect(fields(spec, "w_boxes")).toEqual([])
     expect(Object.keys(spec.sample)).toEqual(["equipment"])
+  })
+
+  it("carries a rename, a removal and a move out of the inputs to what the version the sample changes was typed", () => {
+    const equipment = [{ table_index: 1, item: "A", value: 100 }, { table_index: 2, item: "B", value: null }]
+    const previous = { inputs: { policy: { state: "NY" }, equipment }, charges: [] }
+    const spec = { ...sheet(), previous }
+    const inputs = (changed: FormSpec) => changed.previous?.inputs
+
+    expect(updateSchemaTable(spec, "equipment", { name: "plant" }).previous).toEqual({ ...previous, inputs: { policy: { state: "NY" }, plant: equipment } })
+    expect(inputs(updateSchemaColumn(spec, "equipment", "value", { name: "sum_insured" }))?.equipment).toEqual([{ table_index: 1, item: "A", sum_insured: 100 }, { table_index: 2, item: "B", sum_insured: null }])
+    expect(inputs(removeSchemaColumn(spec, "policy", "state"))).toEqual({ equipment })
+    expect(inputs(removeSchemaTable(spec, "equipment"))).toEqual({ policy: { state: "NY" } })
+    // An output is typed no longer, so what was typed in it goes, as the sample's does; an input again starts empty.
+    const moved = moveSchemaColumn(spec, "equipment", "value", "outputs", 0)
+    expect(inputs(moved)?.equipment).toEqual([{ table_index: 1, item: "A" }, { table_index: 2, item: "B" }])
+    expect(inputs(moveSchemaColumn(spec, "policy", "state", "outputs", 0))).toEqual({ equipment })
+    // A name its rows hold a value under takes no other column's, as the sample's does not.
+    const kept = { ...spec, previous: { ...previous, inputs: { ...previous.inputs, policy: { state: "NY", region: "East" } } } }
+    expect(updateSchemaColumn(kept, "policy", "state", { name: "region" })).toBe(kept)
+    expect(spec.previous).toEqual(previous)
+  })
+
+  it("leaves what the version the sample changes was charged as it is, whatever the form's columns become", () => {
+    const base = policyChange.changed.previous as unknown as NonNullable<FormSpec["previous"]>
+    const spec = { ...(policyChange.form as unknown as FormSpec), previous: base }
+    const { transaction_details: entry, ...others } = base.inputs as Record<string, Record<string, unknown>>
+    const { laid_up_days: days, ...rest } = entry
+    expect(updateSchemaColumn(spec, "transaction_details", "laid_up_days", { name: "days_laid_up" }).previous).toEqual({ ...base, inputs: { ...others, transaction_details: { ...rest, days_laid_up: days } } })
+    expect(removeSchemaColumn(spec, "transaction_details", "laid_up_days").previous).toEqual({ ...base, inputs: { ...others, transaction_details: rest } })
+  })
+
+  it("starts the sample again with no version to change, and prices one changing another as another sample", () => {
+    const fresh = newQuoteSample(sheet())
+    const previous = { inputs: { equipment: [] }, charges: [] }
+    const changing = { ...fresh, previous }
+
+    expect(isNewQuoteSample(fresh)).toBe(true)
+    expect(isNewQuoteSample(changing)).toBe(false)
+    expect(newQuoteSample(changing)).toEqual(fresh)
+    expect(pricingBasis(changing)).not.toBe(pricingBasis(fresh))
   })
 
   it("renames a table or a column in every use of its old name, and refuses a name taken whatever its case", () => {
@@ -1447,6 +1610,10 @@ describe("what the sheets show", () => {
     // A value in a column the grid does not show is typed too.
     expect(setTableRows(withSampleRows(spec, { equipment: [{}, { gone: "x" }, {}] }), "w_grid", 1).sample.equipment).toEqual([{}, { gone: "x" }])
 
+    // A box said to be unticked is a row of the policy an MTA changes, whatever else it shows.
+    const unticked = withSampleRows(spec, { equipment: [{ item: "A" }, { hired: false }, {}] })
+    expect(setTableRows(unticked, "w_grid", 4).sample.equipment).toEqual([{ item: "A" }, { hired: false }, {}, {}])
+
     // With nothing typed it holds no rows, so the grid shows those it starts with; the policy's row stays.
     spec = withSampleRows(spec, { equipment: [{}, { value: "" }] })
     expect(setTableRows(spec, "w_grid", 4).sample).toEqual({ policy: [{ state: "NY" }] })
@@ -1463,6 +1630,36 @@ describe("what the sheets show", () => {
     expect(pricingBasis(typed)).not.toBe(pricingBasis(spec))
     expect(pricingBasis(retyped)).not.toBe(pricingBasis(spec))
     expect(pricingBasis(spec)).toBe(pricingBasis(spec))
+  })
+
+  describe("of an MTA, prices on what the sheets hide of the policy too", () => {
+    const high = { table: "policy", column: "limit", op: "at_least", values: ["10"], field: null, days: 0 }
+    const uncovered = { table: "policy", column: "cover", op: "not_ticked", values: [], field: null, days: 0 }
+    /** The MTA in Preview whose sheets hide what the policy is worth, its limit now 5 and its cover ticked, with that shown while each condition of `worth` holds, and an empty Collection while each of `beside` does; swapped, the two change fields. */
+    const mta = (worth: unknown[], beside: unknown[] = [], swapped = false): FormSpec => {
+      const spec = structuredClone(policyHidden.form) as unknown as FormSpec
+      spec.sample.policy = [{ limit: "5", cover: true, worth: "100" }]
+      const { widgets } = spec.pages[0].sections[0]
+      const holding = widgets[1] as CollectionWidget
+      const showing = (conditions: unknown[]) => ({ match: "all", conditions }) as CollectionWidget["show_when"]
+      const other: CollectionWidget = { ...holding, id: "w_other", name: "w_other", show_when: showing(beside), fields: swapped ? holding.fields : [] }
+      widgets[1] = { ...holding, show_when: showing(worth), fields: swapped ? [] : holding.fields }
+      widgets.push(other)
+      return spec
+    }
+
+    // Either condition hides it on the MTA, and only the first on the policy, whose cover is not ticked: under the second the MTA takes it off.
+    it.each([
+      ["a condition", mta([high]), mta([uncovered])],
+      ["the component a field is on", mta([high], [uncovered]), mta([high], [uncovered], true)],
+    ])("%s", (_what, before, after) => {
+      expect(pricingBasis(after)).not.toBe(pricingBasis(before))
+    })
+
+    it("and on none of them for a new quote, which holds what it shows alone", () => {
+      const quote = (spec: FormSpec): FormSpec => ({ ...spec, sample: { policy: [{ limit: "5", cover: true }] }, previous: null })
+      expect(pricingBasis(quote(mta([uncovered])))).toBe(pricingBasis(quote(mta([high]))))
+    })
   })
 
   it("names a component by its kind and title, and says what stops it showing what it should", () => {
@@ -2921,7 +3118,11 @@ describe("Imports and Exports", () => {
     const noLayers = removeSchemaTable(spec, "layers")
     expect(imported(noLayers)).toMatchObject({ table: null, column_names: [] })
     expect(exported(noLayers)).toMatchObject({ tables: [] })
-    expect(parameters(removeSchemaTable(spec, QUOTE_DETAILS_NAME))).toEqual([])
+    // Haute's own table stays, and what it gives an Import with it; a project's takes it out.
+    expect(removeSchemaTable(spec, QUOTE_DETAILS_NAME)).toBe(spec)
+    const given = bindParameter(setImportQuery(addSchemaTable(spec, table("policy", { inputs: [column("state")] })), "w_in", "select :st"), "w_in", "st", { table: "policy", column: "state" })
+    expect(parameters(given).map((p) => p.name)).toEqual(["st"])
+    expect(parameters(removeSchemaTable(given, "policy"))).toEqual([])
   })
 
   it("counts an Import as using each column it reads, by its own name or another, and an Export each column of a table it exports", () => {
@@ -3608,7 +3809,9 @@ describe("the quote's reference under the project's own name", () => {
       expect(identityCount(details)).toBe(0)
       expect(ownInputs(details)).toEqual(details.inputs)
       expect(details.inputs.filter((held) => isQuoteKey(details, held)).map((held) => held.name)).toEqual(["policy_number", "quote_option"])
-      expect(details.inputs.filter((held) => !isManagedDetail(details, held)).map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
+      expect(details.inputs.filter((held) => !isManagedDetail(details, held)).map((held) => held.name)).toEqual([
+        "quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal",
+      ])
       expect(isManagedDetail(table("policy", { inputs: identity("policy_number") }), { name: "policy_number" })).toBe(false)
       // What an Import fills and a Text Box takes leave the app's own out under that name.
       expect(importColumns(details).map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
@@ -3687,6 +3890,8 @@ describe("the quote's reference under the project's own name", () => {
           // Its token twice, beside others' and beside text that only looks like it.
           file_name: `{${reference}}_{insured}_{${reference}}-${reference}-{${reference}_2}-{${kept}_old}`,
           values: "formatted",
+          dates: "yyyy-mm-dd",
+          dates_as_text: false,
           cells: [
             { ...ref, sheet: "Slip", cell: "B3", label_cell: "A3", label: "", empty_text: "", true_false: null },
             { ...own, sheet: "Slip", cell: "B4", label_cell: "", label: "", empty_text: "", true_false: null },
@@ -3766,6 +3971,9 @@ describe("the quote's reference under the project's own name", () => {
       ["saved_at", "The quote's reference cannot be named saved_at: the quote store keeps a column of that name beside it"],
       ["actor", "The quote's reference cannot be named actor: the quote store keeps a column of that name beside it"],
       ["Source_Reference", "The quote's reference cannot be named Source_Reference: the quote store keeps a column of that name beside it"],
+      ["charge", "The quote's reference cannot be named charge: the quote store keeps a column of that name beside it"],
+      ["effective_date", "The quote's reference cannot be named effective_date: transaction_details holds a column of that name"],
+      ["Premium_Charged", "The quote's reference cannot be named Premium_Charged: transaction_details holds a column of that name"],
       ["currency", "The quote's reference cannot be named currency: quote_details held a column of that name in an earlier Haute, which a form drops"],
       ["Valid_Until", "The quote's reference cannot be named Valid_Until: quote_details held a column of that name in an earlier Haute, which a form drops"],
       ["class", "The quote's reference cannot be named with a Python keyword"],

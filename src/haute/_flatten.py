@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -17,7 +16,7 @@ from haute._workbench_nodes import with_form_tables
 from haute.errors import ParseError
 
 if TYPE_CHECKING:
-    from haute._workbench_form import Cell, FormSpec
+    from haute._workbench_form import FormSpec, HeldSample
 
 
 def flatten_graph(
@@ -43,7 +42,7 @@ def flatten_executable_graph(
     graph: PipelineGraph,
     *,
     form: FormSpec | None = None,
-    sample: Mapping[str, list[dict[str, Cell]]] | None = None,
+    sample: HeldSample | None = None,
 ) -> PipelineGraph:
     """Refuse a browser graph with an executable-name violation, flatten it, and give its
     workbench nodes their tables.

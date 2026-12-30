@@ -32,6 +32,8 @@ const READERS = new Set(["frontend/src/utils/typedNumbers.ts", "frontend/src/uti
 
 /** `path::scope::rule` -> why the text it reads is not typed by anyone. */
 const NOT_TYPED: Record<string, string> = {
+  "frontend/src/app/openRelease.ts::changeEntry::parse::Number(details[QUOTE_DETAILS.quote_option])":
+    "a quote's option number the app put on its sheets, where the cell takes no typing",
   "frontend/src/app/route.ts::routeOf::parse::Number(params.get(\"option\"))":
     "the app's address: a quote's option number Haute wrote into it",
   "frontend/src/app/route.ts::routeOf::parse::Number(quote[2])":
@@ -160,8 +162,12 @@ const NOT_TYPED: Record<string, string> = {
     "a time's digits, matched by its pattern",
   "frontend/src/utils/polarsDtypes.ts::decimalScale::parse::Number(match[1])":
     "a Decimal type's scale, matched by its pattern from the type's name",
-  "frontend/src/utils/sheetValues.ts::pythonFloat::parse::Number(exponentText)":
+  "frontend/src/utils/indexText.ts::pythonFloat::parse::Number(exponentText)":
     "the exponent of a number's own text",
+  "frontend/src/utils/transactionDetails.ts::roundedAmount::parse::Number(`${cut}e-${places}`)":
+    "an amount's own digits, already cut to its decimal places",
+  "frontend/src/utils/transactionDetails.ts::roundedAmount::parse::Number(exponent)":
+    "a number's own exponent, as String writes it",
   "frontend/src/utils/sheetVisibility.ts::dayNumber::parse::Number(day.slice(0, 4))":
     "a day's digits, held to YYYY-MM-DD",
   "frontend/src/utils/sheetVisibility.ts::dayNumber::parse::Number(day.slice(5, 7))":

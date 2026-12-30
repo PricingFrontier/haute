@@ -147,8 +147,8 @@ const side = (name: string, which: WorkbenchTable["side"], rows: WorkbenchTable[
 })
 
 const WORKBENCH_TABLES: WorkbenchTable[] = [
-  side("pricing", "output", "one", [{ name: "premium", type: "float" }]),
-  side("layers", "output", "many", [{ name: "layer", type: "int" }]),
+  side("pricing", "output", "one", [{ name: "premium", type: "float", decimal_places: null }]),
+  side("layers", "output", "many", [{ name: "layer", type: "int", decimal_places: null }]),
 ]
 
 /** A Workbench Output, which holds none of its tables. */
@@ -363,8 +363,8 @@ describe("usePipelineAPI - previews and the node-data epoch", () => {
         useWorkbenchStore.setState({
           tables: {
             tables: [
-              side("quotes", "input", "one", [{ name: "premium", type: "float" }]),
-              side("claims", "input", "many", [{ name: "premium", type: "float" }]),
+              side("quotes", "input", "one", [{ name: "premium", type: "float", decimal_places: null }]),
+              side("claims", "input", "many", [{ name: "premium", type: "float", decimal_places: null }]),
             ],
             sample: {},
             responseTables: [],
@@ -420,7 +420,7 @@ describe("usePipelineAPI - previews and the node-data epoch", () => {
   it("fetches the displayed preview again after a fetch that changes the workbench's tables or sample, never after one that brings the same", async () => {
     // What a Workbench Input is given changes what everything below it previews, though
     // nothing in the graph changes with it.
-    const policy: WorkbenchTable = side("policy", "input", "one", [{ name: "exposure", type: "float" }])
+    const policy: WorkbenchTable = side("policy", "input", "one", [{ name: "exposure", type: "float", decimal_places: null }])
     await fetchTables({ tables: [policy], sample: {}, response_tables: [] })
     mockPreview.mockResolvedValue(envelope())
     const quote = makeNode("quote", "workbenchInput", {

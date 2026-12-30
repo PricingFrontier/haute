@@ -53,7 +53,6 @@ from haute._graph_utils import is_frame_label
 from haute._node_address_schemas import (
     FrameTargetPayload,
     NodeAddressEntry,
-    NodeFrameTargetPayload,
     NodeTargetRequest,
     OccurrencePortProvenance,
     RuntimeNodeKey,
@@ -70,7 +69,15 @@ from haute._types import GraphNode as GraphNode
 from haute._types import NodeData as GraphNodeData  # noqa: F401
 from haute._types import NodeEditorState, NodeType
 from haute._types import PipelineGraph as Graph
-from haute._workbench_form import Cell, FormSpec
+from haute._workbench_change import ChargedAmounts, EntryCharge
+from haute._workbench_form import (
+    Cell,
+    FormSpec,
+    HeldSample,
+    MadeVersion,
+    PreviousVersion,
+    TermEntry,
+)
 from haute._workbench_tables import WorkbenchTable
 
 
@@ -284,9 +291,10 @@ class WorkbenchStatusResponse(BaseModel):
 class WorkbenchTablesResponse(BaseModel):
     """The workbench's tables, as the pipeline holds them, as its form defines them now.
 
-    ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while
-    building, as a request holds it: ``{}`` for none; ``response_tables`` are the tables a
-    priced quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
+    ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while building,
+    as the pipeline is sent it: ``{}`` for none, and why alone, under ``haute_refused``, for one
+    that cannot be priced; ``response_tables`` are the tables a priced quote fills in, in the same
+    shape, which a Workbench Output fills: ``[]`` for none.
     """
 
     tables: list[WorkbenchTable]
@@ -296,16 +304,17 @@ class WorkbenchTablesResponse(BaseModel):
 
 class WorkbenchExportRequest(BaseModel):
     """An Export of a form the Workbench view holds, saved or not, run on what Preview's last
-    pricing gave: the Export by its id (``component``), the sample as the server typed it for
-    that pricing (``WorkbenchTablesResponse.sample``) and the priced rows of each table, by
-    its name (``tables``)."""
+    pricing gave: the Export by its id (``component``), what was priced
+    (``WorkbenchPriceResponse.priced``), the priced rows of each table, by its name
+    (``tables``), and what the sample charges (``charge``)."""
 
     form: FormSpec
     component: BoundedName
-    sample: dict[BoundedName, Any] = Field(max_length=MAX_REQUEST_ITEMS)
+    priced: dict[BoundedName, Any] = Field(max_length=MAX_REQUEST_ITEMS)
     tables: dict[
         BoundedName, Annotated[list[RequestEntry], Field(max_length=MAX_REQUEST_ITEMS)]
     ] = Field(max_length=MAX_REQUEST_ITEMS)
+    charge: ChargedAmounts
 
 
 #: The most of a file an Import is sent, as base64 text: 10 MiB of the file's bytes.
@@ -541,10 +550,15 @@ class WorkbenchFormSaveResponse(WorkbenchFormFile, SaveCapture):
     """The form as written, with its new revision and the save's version capture."""
 
 
-class WorkbenchFormTablesRequest(BaseModel):
-    """A form as the view holds it, saved or not, whose tables and sample are asked for."""
+class WorkbenchPriceRequest(DocumentRequest):
+    """The sample of a form the Workbench view holds, saved or not, priced and charged on the
+    pipeline open in the editor: its document (``graph``) and the data source it is on."""
 
+    model_config = ConfigDict(extra="forbid")
+
+    graph: Graph
     form: FormSpec
+    source: BoundedName = "live"
 
 
 class WorkbenchParamFileResponse(BaseModel):
@@ -559,6 +573,10 @@ class WorkbenchParamFileResponse(BaseModel):
 WorkbenchValues = dict[str, list[dict[str, Cell]]]
 #: Priced output tables: each table's rows by its name, as Preview's pricing gives them.
 WorkbenchPricedTables = dict[str, list[dict[str, Any]]]
+#: What the index holds of each row an entry holds, by the name of each many-row table with both
+#: inputs and outputs: the rows what is priced is checked on, one the pipeline gave nothing and one
+#: its sheets show nothing of among them, which the two above leave out.
+WorkbenchRowsHeld = dict[str, list[Any]]
 #: The two as a request carries them: every table, row, cell and text bounded.
 _RequestCell = Annotated[BoundedText, Strict()] | StrictBool
 RequestWorkbenchValues = dict[
@@ -577,16 +595,46 @@ RequestWorkbenchPricedTables = dict[
 ]
 
 
+class WorkbenchPriceResponse(BaseModel):
+    """What pricing a form's sample gave: the sample as the server typed what its sheets send,
+    whose rows are theirs (``sample``), what was priced (``priced``), which is all the sample
+    holds, on an MTA or a cancellation what its sheets do not show of the policy and the version
+    it changes among it, that in the cells a change of it opens with (``cells``), each output
+    table's rows by its name (``tables``), none for a cancellation, which no pipeline prices, the
+    rows it holds of each table with both inputs and outputs (``rows_held``), and what it charges
+    (``charge``). Where the pipeline could not price it they are empty and ``error`` says why."""
+
+    sample: dict[str, Any] = Field(default_factory=dict)
+    priced: dict[str, Any] = Field(default_factory=dict)
+    cells: WorkbenchValues = Field(default_factory=dict)
+    tables: WorkbenchPricedTables = Field(default_factory=dict)
+    rows_held: WorkbenchRowsHeld = Field(default_factory=dict)
+    charge: EntryCharge | None = None
+    error: str | None = None
+
+
+class WorkbenchHeldPreviousVersion(PreviousVersion):
+    """The version a sample changes as a request carries it, its tables bounded."""
+
+    inputs: RequestEntry
+    charges: list[TermEntry] = Field(max_length=MAX_REQUEST_ITEMS)
+
+
+class WorkbenchHeldSample(HeldSample):
+    """The sample the view holds as a request carries it, every table, row and cell bounded."""
+
+    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    previous: WorkbenchHeldPreviousVersion | None
+
+
 class EditorSampleRequest(BaseModel):
     """A pipeline editor's read of the pipeline's data, which carries the sample the workbench
     view holds (specs/workbench, Live sample)."""
 
-    #: The sample the view holds, saved or not: the Workbench Input takes it in place of the
-    #: saved sample, over the saved form. None reads the form folder's. In the cache identity
-    #: through the node's config.
-    workbench_sample: RequestWorkbenchValues | None = Field(
-        default=None, max_length=MAX_REQUEST_ITEMS
-    )
+    #: The sample the view holds, saved or not, with the version it changes: the Workbench
+    #: Input takes it in place of the saved sample, over the saved form. None reads the form
+    #: folder's. In the cache identity through the node's config.
+    workbench_sample: WorkbenchHeldSample | None = None
 
 
 class WorkbenchTestQuoteSummary(BaseModel):
@@ -637,9 +685,10 @@ class WorkbenchTestQuoteOpenRequest(BaseModel):
 
 
 class WorkbenchTestQuoteOpenResponse(BaseModel):
-    """A test quote's values as the sheets hold them, and each value it could not place."""
+    """A test quote as the sheets hold one, the version it changes with it, and each value it
+    could not place."""
 
-    values: WorkbenchValues
+    sample: HeldSample
     not_opened: list[str]
 
 
@@ -736,72 +785,208 @@ class WorkbenchAppFormResponse(BaseModel):
 
 
 class WorkbenchImportRequest(BaseModel):
-    """An Import of a form the Workbench view holds, saved or not, run in Preview on the
-    sample: the Import by its id (``component``), the sample's values (``values``), which its
-    parameters read, and, for a file, the file the underwriter picked, as base64 (``file``)."""
+    """An Import of a form the Workbench view holds, saved or not, run in Preview on its
+    sample, which the Import's parameters read: the Import by its id (``component``), and, for a
+    file, the file the underwriter picked, as base64 (``file``)."""
 
     form: FormSpec
     component: BoundedName
-    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
     file: str | None = Field(default=None, max_length=MAX_IMPORT_FILE_TEXT)
 
 
+class WorkbenchAppMadeVersion(MadeVersion):
+    """A version of a policy's term as a request carries it, its tables bounded."""
+
+    inputs: RequestEntry
+
+
+class WorkbenchAppPreviousVersion(BaseModel):
+    """The version of the policy an MTA or a cancellation changes, as a request holds it under
+    ``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's
+    under its name, and what each entry of its term charged, with every version of the term for an
+    MTA dated before one of them. ``haute app test`` gives a test quote's, and no page any."""
+
+    inputs: RequestEntry
+    charges: list[TermEntry] = Field(max_length=MAX_REQUEST_ITEMS)
+    versions: list[WorkbenchAppMadeVersion] = Field(
+        default_factory=list, max_length=MAX_REQUEST_ITEMS
+    )
+
+
+#: A value a database holds, as JSON holds it: a day or a time its ISO text, and a whole number too
+#: large for a browser its digits.
+_HeldValue = _RequestCell | StrictInt | StrictFloat | None
+#: All the rows a database holds of a quote, by table, each by its columns' names.
+RequestHeldRows = dict[
+    BoundedName,
+    Annotated[
+        list[Annotated[dict[BoundedName, _HeldValue], Field(max_length=MAX_REQUEST_ITEMS)]],
+        Field(max_length=MAX_REQUEST_ITEMS),
+    ],
+]
+
+
+class WorkbenchAppHeldVersion(MadeVersion):
+    """A version of a policy's term as its database holds it, its inputs all its rows."""
+
+    inputs: RequestHeldRows
+
+
+class WorkbenchAppHeldPrevious(BaseModel):
+    """The version of the policy that a held MTA or cancellation changes, as
+    :class:`WorkbenchAppPreviousVersion` is one, but each version's inputs all its rows."""
+
+    inputs: RequestHeldRows
+    charges: list[TermEntry] = Field(max_length=MAX_REQUEST_ITEMS)
+    versions: list[WorkbenchAppHeldVersion] = Field(
+        default_factory=list, max_length=MAX_REQUEST_ITEMS
+    )
+
+
+class WorkbenchAppHeldQuote(BaseModel):
+    """All an app's database holds of a quote, whatever its own form shows of that, for another
+    app to open by its own (:meth:`haute._quote_store.QuoteBook.opens`): the engine it is on
+    (``provider``), its tables as it has them, why the rows of each asked for cannot be given
+    (``unread``), its rows in the others, and the version of the policy an MTA or a cancellation
+    changes. The impact report alone reads it, and no browser."""
+
+    provider: Literal["sqlite", "sqlserver", "postgresql"]
+    tables: list[WorkbenchCatalogueTable] = Field(max_length=MAX_REQUEST_ITEMS)
+    unread: dict[BoundedName, BoundedText] = Field(max_length=MAX_REQUEST_ITEMS)
+    rows: RequestHeldRows = Field(max_length=MAX_REQUEST_ITEMS)
+    previous: WorkbenchAppHeldPrevious | None = None
+
+
+class WorkbenchAppQuoteEntry(BaseModel):
+    """A quote the app keeps, by its reference and option."""
+
+    reference: str = Field(min_length=1, max_length=400)
+    option: int = Field(ge=1)
+
+
 class WorkbenchAppImportRequest(BaseModel):
-    """An Import run in the app on the quote typed: as :class:`WorkbenchImportRequest`, named
-    by the form revision and the release the page was drawn from in place of a form."""
+    """An Import run in the app on the quote typed, which its parameters read: the Import by its
+    id (``component``) on the form revision and the release the page was drawn from, the quote's
+    values, an MTA's with the quote it is (``entry``), as a price's are, and the file picked, as
+    :class:`WorkbenchImportRequest` holds one."""
 
     form_revision: BoundedName
     release: BoundedName
     component: BoundedName
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    entry: WorkbenchAppQuoteEntry | None = None
     file: str | None = Field(default=None, max_length=MAX_IMPORT_FILE_TEXT)
 
 
 class WorkbenchAppPriceRequest(BaseModel):
     """A quote typed into the app's sheets, with the form revision and the release the page
-    was drawn from."""
+    was drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store
+    holds the version it changes; a test quote's, which the app does not keep, gives that version
+    (``previous``)."""
 
     form_revision: BoundedName
     release: BoundedName
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    entry: WorkbenchAppQuoteEntry | None = None
+    previous: WorkbenchAppPreviousVersion | None = None
+
+    @model_validator(mode="after")
+    def _names_one_version(self) -> Self:
+        if self.entry is not None and self.previous is not None:
+            raise ValueError("a price names the quote it is of or gives the version it changes")
+        return self
+
+
+class WorkbenchAppHeldPriceRequest(BaseModel):
+    """A quote as an app's database holds it, this one's or another's, to be priced as this app
+    opens it: the impact report has production's app and staging's price one, and compares them."""
+
+    form_revision: BoundedName
+    release: BoundedName
+    held: WorkbenchAppHeldQuote
 
 
 class WorkbenchAppPriceResponse(BaseModel):
-    """The quote priced: each output table's rows by name, and the request that was priced."""
+    """The quote priced: each output table's rows by name, none for a cancellation, which nothing
+    prices, the request its sheets send, whose rows are theirs, the rows it holds of each table
+    with both inputs and outputs, and what the quote charges."""
 
     tables: WorkbenchPricedTables
     request: dict[str, Any]
+    rows_held: WorkbenchRowsHeld
+    charge: EntryCharge
 
 
-WorkbenchAppQuoteStage = Literal["draft", "final"]
-WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative"]
+WorkbenchAppQuoteStage = Literal[
+    "draft", "final", "bound", "quote", "actioned", "declined", "not_taken_up"
+]
+WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
+WorkbenchAppTransactionType = Literal["quote", "mta", "cancellation"]
+WorkbenchAppPolicyStatus = Literal[
+    "draft", "final", "bound", "cancelled", "declined", "not_taken_up"
+]
 
 
 class WorkbenchAppQuote(BaseModel):
-    """An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
-    with who marked it final or archived it and when. Times are ISO 8601, in UTC."""
+    """An app quote as its policy's page and its own bar show it: its ``quote_details`` row
+    and what kind of entry it is, with who marked it final, bound or actioned it, closed it or
+    archived it and when. Times are ISO 8601, in UTC."""
 
     reference: str
     #: Which of the quotes offered under its reference it is, from 1.
     option: int
     #: The quote as the app shows it: its reference and option, ``Q-000123/2``.
     label: str
-    #: What the list shows as the quote: its name, else its insured, else its label.
-    title: str
-    #: The ``quote_details`` row, by column name: dates as ISO text, blanks left out.
+    #: The ``quote_details`` row, by column name, with the ``transaction_type``,
+    #: ``effective_date`` and ``cancelled_from_inception`` its ``transaction_details`` says:
+    #: dates as ISO text, blanks left out.
     details: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
     stage: WorkbenchAppQuoteStage
+    #: Saved-state refusals keyed by command. The write validates current state again.
+    blocked_actions: dict[str, str] = Field(default_factory=dict)
     assignee: str
     archived: bool = False
     #: The version a change names: every write that changes the quote moves it on.
     version: int
+    #: Its version when what it holds last changed, which an MTA or a cancellation made of it
+    #: names.
+    content_version: int
     saved_at: str
     saved_by: str
     #: Whether the output tables hold a pricing, and the release that priced it.
     priced: bool = False
     priced_release: str | None = None
+    #: Which of its reference's terms it is of, from 1.
+    term: int
+    #: The option of its term that is bound, itself among them; null while none is.
+    bound_option: int | None = None
+    #: The option its term stands at, bound or the newest actioned, itself among them; null
+    #: while none is bound.
+    current_option: int | None = None
+    #: The option of another in use under its reference, which took it once this one was archived
+    #: with all that was in use with it; null while none is.
+    taken_by: int | None = None
+    #: The quote its term was renewed from, whichever option of the term it is and whatever change
+    #: of it; null where no Renew made the term.
+    renewed_from_reference: str | None = None
+    renewed_from_option: int | None = None
+    #: The first day the term before its own does not cover, the earliest its own begins; null in
+    #: the first term, and while that one has none bound.
+    earliest_inception: str | None = None
+    #: The option bound in the term after its own; null while none is.
+    next_bound: int | None = None
+    #: What was done since an MTA or a cancellation at quote was made that it would undo, said
+    #: as a clause; null while it can still be priced, saved and actioned, and for any other.
+    out_of_date: str | None = None
     final_by: str | None = None
     final_at: str | None = None
+    #: Who bound or actioned it, and when.
+    locked_by: str | None = None
+    locked_at: str | None = None
+    #: Who marked it declined or not taken up, when and why.
+    closed_by: str | None = None
+    closed_at: str | None = None
+    closed_reason: str | None = None
     archived_by: str | None = None
     archived_at: str | None = None
     note: str = ""
@@ -815,25 +1000,138 @@ class WorkbenchAppQuote(BaseModel):
 
 
 class WorkbenchAppQuotesResponse(BaseModel):
-    """A page of a list of quotes, the cursor of the next, and each list's and stage's
-    count."""
+    """A page of a list of quotes, and the cursor of the next."""
 
     quotes: list[WorkbenchAppQuote]
+    next_cursor: str | None = None
+
+
+class WorkbenchAppPolicyEntry(BaseModel):
+    """An entry in progress under a reference, as the Quotes page names it."""
+
+    option: int
+    #: Which of its reference's terms it is of, from 1.
+    term: int
+    kind: WorkbenchAppTransactionType
+    stage: WorkbenchAppQuoteStage
+    assignee: str
+
+
+class WorkbenchAppPolicyRow(BaseModel):
+    """A reference as the Quotes page lists it: what its leading entry holds, where it stands,
+    what is in progress under it, and when any entry of it was last saved, and by whom."""
+
+    reference: str
+    title: str
+    insured: str | None = None
+    broker: str | None = None
+    inception_date: str | None = None
+    #: The term it stands in, its leading entry's.
+    term: int
+    status: WorkbenchAppPolicyStatus
+    #: Its cancellation is from inception: the term was never in force.
+    cancelled_from_inception: bool = False
+    #: The day its next term, bound and not cancelled from inception, begins; null while there
+    #: is none.
+    renews_on: str | None = None
+    #: Every entry of it is archived.
+    archived: bool = False
+    in_progress: list[WorkbenchAppPolicyEntry]
+    saved_at: str
+    saved_by: str
+    #: Moves with every change of anything under it: what archiving it whole names, so that it
+    #: archives what is listed.
+    version: int
+
+
+class WorkbenchAppPoliciesResponse(BaseModel):
+    """A page of the list of references, the cursor of the next, and how many are at each status,
+    ``archived`` whole, and ``mine``, with an entry in progress the signed-in underwriter has."""
+
+    policies: list[WorkbenchAppPolicyRow]
     next_cursor: str | None = None
     counts: dict[str, int]
 
 
+class WorkbenchAppPolicyStep(BaseModel):
+    """An entry of a policy from one step of its life to the next."""
+
+    stage: WorkbenchAppQuoteStage
+    #: What was done to it; null where its history does not say.
+    action: (
+        Literal[
+            "created",
+            "saved",
+            "finalised",
+            "reopened",
+            "bound",
+            "actioned",
+            "undone",
+            "amended",
+            "declined",
+            "not_taken_up",
+        ]
+        | None
+    )
+    #: When, and by whom: its last save's, while it took them.
+    at: str
+    by: str
+    reason: str | None = None
+    #: The policy's premium with it, without fees: for the full term, which a cancellation has
+    #: none of, and what is charged of the whole term so far. Null where it is not known.
+    full_term_premium: float | None = None
+    premium_charged: float | None = None
+    #: What the premium charged differs by: an MTA's and a cancellation's from the version it
+    #: changes, so its own charge, and an option's from the step before.
+    charged_difference: float | None = None
+
+
+class WorkbenchAppPolicyQuote(WorkbenchAppQuote):
+    """An entry of a policy, as the policy's page shows it."""
+
+    #: Server time left to amend a bound option. Only present while amendment is available.
+    amend_remaining_ms: int | None = None
+    kind: WorkbenchAppTransactionType
+    #: Every step of its life, in order, the last as it stands.
+    steps: list[WorkbenchAppPolicyStep]
+    #: How many of the form's checks it fails, null for one not saved as failing any.
+    failing: int | None
+
+
+class WorkbenchAppPolicyRenewal(BaseModel):
+    """A reference a policy was renewed to, in use as that renewal, and which of the policy's
+    entries was, by its option."""
+
+    reference: str
+    source_option: int
+
+
+class WorkbenchAppPolicyResponse(WorkbenchAppPolicyRow):
+    """Everything under one reference: its entries in the order they were made, the option that
+    leads it, and the references it was renewed to."""
+
+    entries: list[WorkbenchAppPolicyQuote]
+    leads: int
+    renewed_to: list[WorkbenchAppPolicyRenewal]
+
+
 class WorkbenchAppQuoteResponse(BaseModel):
     """A quote with what it holds: its values as on the release's sheets, its output tables
-    as the pricing rendered them (null while unpriced), the request its values price as, and
-    each row that no longer fits the sheets, ``table row N (value)``. ``moved`` says a save's
-    prices, made again on the server, are not the ones the page showed."""
+    as the pricing rendered them (null while unpriced), the request its values price as, the rows
+    it holds of each table with both inputs and outputs, each row whose value the sheets no longer
+    allow, ``dropped``, and each they show nothing of, ``unshown``, both ``table row N (value)``.
+    ``charge`` is what its last save worked out that it charges, null when that was nothing.
+    ``moved`` says a save's prices or charges, made again on the server, are not the ones the page
+    showed."""
 
     quote: WorkbenchAppQuote
     values: WorkbenchValues
     tables: WorkbenchPricedTables | None = None
     request: dict[str, Any]
+    rows_held: WorkbenchRowsHeld
     dropped: list[str] = Field(default_factory=list)
+    unshown: list[str] = Field(default_factory=list)
+    charge: EntryCharge | None = None
     moved: bool = False
 
 
@@ -843,13 +1141,33 @@ class WorkbenchAppQuoteSource(BaseModel):
     reference: str = Field(min_length=1, max_length=400)
     option: int = Field(ge=1)
     relation: WorkbenchAppQuoteRelation
+    #: The ``content_version`` of the source the window of an MTA or a cancellation was filled
+    #: from; none for any other.
+    content_version: int | None = Field(default=None, ge=0)
+    #: Asked of a renewal: under its source's reference, in the term after its source's.
+    continues: bool = False
+
+    @model_validator(mode="after")
+    def _continues_a_policy_it_renews(self) -> Self:
+        if self.continues and self.relation != "renewal":
+            raise ValueError("nothing but a renewal continues its source's reference")
+        return self
+
+    @model_validator(mode="after")
+    def _names_the_contents_it_changes(self) -> Self:
+        if (self.relation in ("mta", "cancellation")) != (self.content_version is not None):
+            raise ValueError(
+                "an MTA and a cancellation name the content_version of the quote they change, "
+                "and nothing else does"
+            )
+        return self
 
 
 class WorkbenchAppQuoteCreateRequest(BaseModel):
     """A new quote, made unpriced from the values on the sheets and priced as it opens.
     ``operation`` makes a repeated creation make one quote; ``reference`` is the reference the
-    underwriter keyed, which every creation but an alternative's names; an alternative takes
-    its source's."""
+    underwriter keyed, which every creation names but an alternative's, an MTA's, a
+    cancellation's and that of a renewal that continues, which take their source's."""
 
     operation: str = Field(min_length=8, max_length=64)
     form_revision: BoundedName
@@ -862,7 +1180,8 @@ class WorkbenchAppQuoteCreateRequest(BaseModel):
 class WorkbenchAppQuoteSaveRequest(BaseModel):
     """The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated
     save write once; ``shown`` is the prices the page showed for these values, priced again
-    on the server and kept, or null to save the quote unpriced."""
+    on the server and kept, or null to save the quote unpriced; ``shown_charge`` is what it showed
+    the quote charging, null when it showed nothing."""
 
     operation: str = Field(min_length=8, max_length=64)
     form_revision: BoundedName
@@ -870,6 +1189,7 @@ class WorkbenchAppQuoteSaveRequest(BaseModel):
     version: int = Field(ge=1)
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
     shown: RequestWorkbenchPricedTables | None = Field(default=None, max_length=MAX_REQUEST_ITEMS)
+    shown_charge: ChargedAmounts | None = None
 
 
 class WorkbenchAppQuoteChange(BaseModel):
@@ -884,15 +1204,102 @@ class WorkbenchAppQuoteAssign(WorkbenchAppQuoteChange):
     assignee: str = Field(min_length=1, max_length=320)
 
 
-class WorkbenchAppQuoteAmend(WorkbenchAppQuoteChange):
-    """Why a final quote is taken back to draft to amend it."""
+class WorkbenchAppQuoteReopen(WorkbenchAppQuoteChange):
+    """Why a final or a closed quote is taken back to draft."""
 
     reason: str = Field(min_length=1, max_length=1000)
 
 
+class WorkbenchAppQuoteOutcome(WorkbenchAppQuoteChange):
+    """Why a quote is declined, or was not taken up."""
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class WorkbenchAppQuoteBind(WorkbenchAppQuoteChange):
+    """A final quote bound, or an MTA or a cancellation actioned. ``operation`` makes a repeated
+    one write once."""
+
+    operation: str = Field(min_length=8, max_length=64)
+
+
+class WorkbenchAppQuoteUndo(WorkbenchAppQuoteBind):
+    """Why a bound quote is taken back to final, or an actioned change to quote."""
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class WorkbenchAppQuoteAmending(WorkbenchAppQuoteResponse):
+    """A quote opened to amend: each row of its many-row tables names the stored row it is, and
+    ``leaves`` is the label of each MTA and cancellation at quote that amending it leaves out of
+    date."""
+
+    leaves: list[str] = Field(default_factory=list)
+
+
+#: How an amendment is made: the quote given its new price, or keeping the one it has.
+WorkbenchAppAmendmentWay = Literal["change", "keep"]
+
+
+class WorkbenchAppAmendmentAnswer(BaseModel):
+    """What was answered to what an amendment was asked about: the ``confirm`` of that check, as
+    ``asked``, the ``way`` chosen of its ways, and why."""
+
+    asked: BoundedName
+    way: WorkbenchAppAmendmentWay
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class WorkbenchAppQuoteAmendRequest(BaseModel):
+    """An amendment of ``version`` of a quote: ``values`` as they stand on the sheets it was
+    opened to amend on. ``operation`` makes a repeated one write once. ``answer`` answers what
+    one sent before was asked about."""
+
+    operation: str = Field(min_length=8, max_length=64)
+    form_revision: BoundedName
+    release: BoundedName
+    version: int = Field(ge=1)
+    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    answer: WorkbenchAppAmendmentAnswer | None = None
+
+
+class WorkbenchAppQuoteChanged(BaseModel):
+    """What an amendment changed: a cell, by its ``column`` and its values ``before`` and
+    ``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is
+    its index as it was before, null in a one-row table."""
+
+    table: str
+    row: str | None = None
+    column: str | None = None
+    before: str | bool | None = None
+    after: str | bool | None = None
+    added: dict[str, str | bool] | None = None
+    removed: dict[str, str | bool] | None = None
+
+
+class WorkbenchAppAmendmentCheck(BaseModel):
+    """What an amendment is asked about before it is made: the premium and the fee it moves
+    (``charges``), what ``fails`` with it in the words of the checks, and the ``problem`` that left
+    it without a price; the ``ways`` it can be made; and ``confirm``, sent back with the answer."""
+
+    charges: list[WorkbenchAppQuoteChanged]
+    fails: list[str]
+    problem: str | None = None
+    ways: list[WorkbenchAppAmendmentWay]
+    confirm: str
+
+
+class WorkbenchAppQuoteAmendResponse(BaseModel):
+    """The quote as an amendment left it, or the ``check`` it is asked about first, with nothing
+    written."""
+
+    opened: WorkbenchAppQuoteResponse | None = None
+    check: WorkbenchAppAmendmentCheck | None = None
+
+
 class WorkbenchAppQuoteExport(WorkbenchAppQuoteChange):
-    """A final quote exported, at ``version`` of it, by its Export to an Excel workbook of
-    cells, by the Export's id (``component``)."""
+    """A quote exported, at ``version`` of it, by its Export to an Excel workbook of cells, by
+    the Export's id (``component``)."""
 
     component: BoundedName
 
@@ -903,15 +1310,44 @@ class WorkbenchAppQuoteNote(BaseModel):
     note: str = Field(max_length=4000)
 
 
+class WorkbenchAppEntryVersion(BaseModel):
+    """An entry under a reference, by its option, at a version of it."""
+
+    option: int = Field(ge=1)
+    version: int = Field(ge=1)
+
+
+class WorkbenchAppPolicyArchive(BaseModel):
+    """Everything under a reference archived, as the list had it at ``version``."""
+
+    version: int = Field(ge=1)
+
+
+class WorkbenchAppPolicyEntries(BaseModel):
+    """Entries of one reference: those archiving it whole archived, as they then are, which its
+    Undo sends back to be restored."""
+
+    entries: list[WorkbenchAppEntryVersion] = Field(min_length=1, max_length=MAX_REQUEST_ITEMS)
+
+
 class WorkbenchAppQuoteChangeResponse(BaseModel):
     """The quote as the change left it."""
 
     quote: WorkbenchAppQuote
 
 
+class WorkbenchAppSavedCharge(BaseModel):
+    """What a save worked out that the quote charges in all, null where that is not known, with
+    what was typed over its premium and why."""
+
+    total: float | None = None
+    premium_override: float | None = None
+    reason: str | None = None
+
+
 class WorkbenchAppQuoteActivityEntry(BaseModel):
-    """One thing done to a quote: what, by whom and when, the version it left the quote at
-    (none for a note or an export), and what it carried."""
+    """One thing done to a quote: what, by whom and when, the version it left the quote at (the
+    version exported for an export, none for a note), and what it carried."""
 
     action: Literal[
         "created",
@@ -920,7 +1356,13 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
         "archived",
         "restored",
         "finalised",
+        "reopened",
+        "bound",
+        "actioned",
+        "undone",
         "amended",
+        "declined",
+        "not_taken_up",
         "noted",
         "exported",
     ]
@@ -931,6 +1373,15 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
     note: str | None = None
     reason: str | None = None
     priced_release: str | None = None
+    #: What a save, or an amendment that gave the quote a new price, worked out that it charges;
+    #: null when that was nothing.
+    charge: WorkbenchAppSavedCharge | None = None
+    #: An amendment's: what it changed, the premium and the fee it kept though they came to
+    #: something else, what failed with it and why it had no price.
+    changes: list[WorkbenchAppQuoteChanged] = Field(default_factory=list)
+    kept: list[WorkbenchAppQuoteChanged] = Field(default_factory=list)
+    fails: list[str] = Field(default_factory=list)
+    problem: str | None = None
 
 
 class WorkbenchAppRelatedQuote(BaseModel):
@@ -2187,17 +2638,6 @@ class SchemaWarning(BaseModel):
         return self
 
 
-class PortPreview(BaseModel):
-    """One frame's preview of a multi-frame target asked for several (``port_labels``):
-    what a preview of that frame alone (``port_label``) answers in its ``row_count``,
-    ``columns``, ``preview`` and ``preview_truncated``."""
-
-    row_count: int = 0
-    columns: list[ColumnInfo] = Field(default_factory=list)
-    preview: list[dict[str, Any]] = Field(default_factory=list)
-    preview_truncated: bool = False
-
-
 class NodeResult(BaseModel):
     status: NodeExecutionStatus
     row_count: int = 0
@@ -2216,9 +2656,6 @@ class NodeResult(BaseModel):
     preview_row_count: int = 0
     preview_row_limit: int | None = None
     preview_truncated: bool = False
-    # Each frame asked for (``port_labels``) of a multi-frame target, by label, all from
-    # one run; empty otherwise.
-    port_previews: dict[str, PortPreview] = Field(default_factory=dict)
     error: str | None = None
     error_line: int | None = None
     timing_ms: float = 0
@@ -2324,10 +2761,7 @@ class PreviewNodeRequest(EditorSampleRequest, DocumentRequest):
     graph: Graph
     # The frame previewed, by address (specs/server-api/low-level.md, "Node addresses"). A
     # node target's ``port_label`` picks one frame of a multi-frame node and is part of
-    # the preview cache identity; its ``port_labels`` previews several frames from one run
-    # into ``port_previews`` (the workbench's Preview, a Workbench Output's tables), part of
-    # the supersession identity, not the cache's: every frame of the target is computed and
-    # kept whichever are previewed.
+    # the preview cache identity.
     target: FrameTargetPayload
     row_limit: int = Field(default=100, ge=1, le=10000)
     source: BoundedName = "live"
@@ -2337,25 +2771,6 @@ class PreviewNodeRequest(EditorSampleRequest, DocumentRequest):
     # Chosen by the client so it can poll this request's step progress. Not part
     # of any cache or supersession identity.
     request_id: BoundedName | None = Field(default=None, pattern=PREVIEW_REQUEST_ID_PATTERN)
-    # The form the workbench view holds, saved or not: the workbench nodes run on its
-    # tables and sample in this request rather than the form folder's (the workbench's
-    # Preview pricing its sample). In the cache identity through the nodes' configs. Not
-    # with ``workbench_sample``.
-    workbench_form: FormSpec | None = None
-    # False asks for the target's own result only, as the workbench's pricing does: no
-    # per-node maps, timings, memory, node addresses or execution metrics, and no
-    # diagnostic re-plan. The canvas takes those from its own previews. Part of the
-    # supersession identity, not the cache's or the worker's.
-    canvas_details: bool = True
-
-    @model_validator(mode="after")
-    def _one_form_or_a_sample(self) -> PreviewNodeRequest:
-        if self.workbench_form is not None and self.workbench_sample is not None:
-            raise ValueError(
-                "Give workbench_form for a whole form or workbench_sample for a sample over "
-                "the saved one, not both."
-            )
-        return self
 
 
 class PreviewProgressResponse(BaseModel):
@@ -2438,9 +2853,7 @@ class PreviewNodeResponse(NodeResult):
     and adds ``timings``, ``memory``, and ``node_statuses`` for the full graph
     context. It names nodes by runtime key, each addressed in ``node_addresses``
     (specs/server-api/low-level.md, "Node addresses"); it belongs to its request's
-    target, so it does not name that again. A request with ``canvas_details`` false
-    is answered with the target's own fields, its port previews and seed plan only:
-    the graph-wide lists and maps are empty and there are no execution metrics.
+    target, so it does not name that again.
     """
 
     timings: list[NodeTimingInfo] = Field(default_factory=list)
@@ -2512,8 +2925,7 @@ class TraceRequest(EditorSampleRequest, DocumentRequest):
     # The frame the traced row is from, by address (specs/server-api/low-level.md, "Node
     # addresses"): the target of the preview the row was shown in. A node target's
     # ``port_label`` is one frame of a multi-frame node, or a Workbench Output's table (the
-    # cell is traced from the node connected to it); a trace reads one frame, so never
-    # ``port_labels``.
+    # cell is traced from the node connected to it).
     target: FrameTargetPayload
     row_index: int = Field(default=0, ge=0)
     column: BoundedName | None = None
@@ -2523,12 +2935,6 @@ class TraceRequest(EditorSampleRequest, DocumentRequest):
     # The ``seed_plan`` of the preview this trace explains: the trace reads
     # exactly those generations and nothing else, even if snapshots now exist.
     seed_plan: list[TraceSeedPlanEntry] = Field(max_length=MAX_REQUEST_ITEMS)
-
-    @model_validator(mode="after")
-    def _one_frame(self) -> TraceRequest:
-        if isinstance(self.target, NodeFrameTargetPayload) and self.target.port_labels is not None:
-            raise ValueError("A trace reads one frame: name it with port_label, not port_labels.")
-        return self
 
 
 class SchemaDiffResponse(BaseModel):

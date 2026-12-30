@@ -167,6 +167,28 @@
       },
       "rows": [{ "limit": "5" }],
       "read": [{ "limit": "5" }]
+    },
+    {
+      "name": "a cancellation holds the rows its version did: a value allowed since gives none",
+      "cancelled": true,
+      "table": {
+        "rows": "many",
+        "inputs": [{ "name": "peril", "options": ["AOP", "EQ", "NW"], "index": "values", "options_source": { "file": "perils.csv", "column": "peril" } }, { "name": "limit" }],
+        "outputs": []
+      },
+      "rows": [{ "peril": "NW", "limit": "3" }, { "peril": "AOP" }],
+      "read": [{ "peril": "AOP" }, { "peril": "NW", "limit": "3" }]
+    },
+    {
+      "name": "a cancellation's row for no value, or for one no longer allowed, fills none",
+      "cancelled": true,
+      "table": {
+        "rows": "many",
+        "inputs": [{ "name": "peril", "options": ["AOP", "EQ", "NW"], "index": "values", "options_source": { "file": "perils.csv", "column": "peril" } }, { "name": "limit" }],
+        "outputs": []
+      },
+      "rows": [{ "limit": "9" }, { "peril": "WD", "limit": "8" }, { "peril": "EQ", "limit": "7" }],
+      "read": [{ "peril": "EQ", "limit": "7" }]
     }
   ]
 }

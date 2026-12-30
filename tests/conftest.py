@@ -1370,7 +1370,7 @@ REPOSITORY_SCAN_TIMEOUT_SECONDS = 180
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Give every repository scan the scan budget, unless it names its own timeout."""
+    """Give every repository scan the scan budget unless it names its own timeout."""
     for item in items:
         if item.get_closest_marker("meta") and not item.get_closest_marker("timeout"):
             item.add_marker(pytest.mark.timeout(REPOSITORY_SCAN_TIMEOUT_SECONDS))

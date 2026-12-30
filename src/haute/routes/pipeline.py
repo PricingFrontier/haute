@@ -235,7 +235,6 @@ from haute.schemas import (
     ExecutionMetricsPayload,
     FreeCodeColumns,
     NodeMemoryInfo,
-    NodeResult,
     NodeTimingInfo,
     OutputDestinationRequest,
     OutputDestinationResponse,
@@ -642,8 +641,6 @@ def _ensure_printable_target(target: NodeAddressPayload | FrameTargetPayload) ->
     for field_name in ("occurrence", "node_id", "port", "port_label"):
         value = getattr(target, field_name, None)
         _ensure_printable_lookup_id(value, f"target.{field_name}")
-    for label in getattr(target, "port_labels", None) or ():
-        _ensure_printable_lookup_id(label, "target.port_labels")
 
 
 def _validate_runtime_input_paths(graph: PipelineGraph) -> None:
@@ -758,10 +755,8 @@ def _preview_supersession_key(
     row_limit: int,
     requested_preview_columns: list[str] | None,
     port_label: str | None,
-    port_labels: list[str] | None = None,
     *,
     memo: GraphFingerprintMemo | None = None,
-    canvas_details: bool = True,
 ) -> tuple[str, ...]:
     requested_columns = tuple(requested_preview_columns or ())
     return (
@@ -773,15 +768,9 @@ def _preview_supersession_key(
         "requested_preview_columns",
         *requested_columns,
         # A different frame selection is a distinct request, not a newer
-        # version of the same one: several frames, in their order, too.
+        # version of the same one.
         "port_label",
         repr(port_label),
-        "port_labels",
-        repr(None if port_labels is None else tuple(port_labels)),
-        # A recalculation of the workbench's tables and a canvas preview of the same
-        # target are different requests: neither is a newer version of the other.
-        "canvas_details",
-        repr(canvas_details),
     )
 
 
@@ -875,16 +864,24 @@ _Result = TypeVar("_Result")
 
 
 class _InteractiveRun:
-    """One preview, trace, OUTPUT dry run or free-code resolution.
+    """One preview, trace, OUTPUT dry run, free-code resolution or pricing of a sample.
 
     It holds the run's cancellation token and the admission its work takes when it
     starts, given back when the request settles or, for a thread the response stopped
-    waiting for, when that thread ends.
+    waiting for, when that thread ends. *one_quote* says its work is a request of one
+    quote, which keeps its frames in memory whatever the project's previews do.
     """
 
-    def __init__(self, operation: str, token: ExecutionCancellationToken | None = None) -> None:
+    def __init__(
+        self,
+        operation: str,
+        token: ExecutionCancellationToken | None = None,
+        *,
+        one_quote: bool = False,
+    ) -> None:
         self.operation = operation
         self.token = token if token is not None else ExecutionCancellationToken()
+        self._one_quote = one_quote
         # Until it starts, a request queued for a work slot holds nothing.
         self.started = False
         self._context: ExecutionContext | None = None
@@ -895,6 +892,7 @@ class _InteractiveRun:
             operation=self.operation,
             profile=ExecutionProfile.PREVIEW_EAGER,
             cancellation_token=self.token,
+            one_quote=self._one_quote,
         )
         return self._context
 
@@ -1474,8 +1472,6 @@ def _preview_response_from_results(
     node_result = results.get(target.key)
     if not node_result:
         raise _PreviewTargetNotReturnedError(f"Node '{target.key}' not found in results")
-    if not body.canvas_details:
-        return _tables_answer(graph, target, node_result, execution_context)
 
     node_map = graph.node_map
     pruned = prune_source_switch_edges(
@@ -1541,10 +1537,6 @@ def _preview_response_from_results(
         preview_row_count=node_result.preview_row_count,
         preview_row_limit=node_result.preview_row_limit,
         preview_truncated=node_result.preview_truncated,
-        port_previews={
-            label: port.model_copy(update={"preview": rows_to_json_safe(port.preview)})
-            for label, port in node_result.port_previews.items()
-        },
         error=node_result.error,
         error_line=node_result.error_line,
         timing_ms=node_result.timing_ms,
@@ -1563,45 +1555,6 @@ def _preview_response_from_results(
         ),
         seed_plan=_preview_seed_plan_entries(graph, execution_context.preview_seed_plan),
         occurrence_ports=occurrence_ports(graph),
-    )
-
-
-def _tables_answer(
-    graph: PipelineGraph,
-    target: ResolvedTarget,
-    node_result: NodeResult,
-    execution_context: ExecutionContext,
-) -> PreviewNodeResponse:
-    """The target's own result and its tables, for a request that asked for no canvas
-    details: the graph-wide lists and maps stay empty and no metrics are sent, though the
-    run's metrics are still recorded (estimate calibration, terminal telemetry)."""
-    execution_context.metrics_payload(status="completed")
-    # With several frames asked for, the frames are in the ports, not the flat preview.
-    flat = target.port_labels is None
-    return PreviewNodeResponse(
-        status=node_result.status,
-        row_count=node_result.row_count,
-        column_count=node_result.column_count,
-        columns=node_result.columns,
-        available_columns=node_result.available_columns,
-        preview=rows_to_json_safe(node_result.preview) if flat else [],
-        preview_columns=node_result.preview_columns if flat else [],
-        preview_row_count=node_result.preview_row_count if flat else 0,
-        preview_row_limit=node_result.preview_row_limit if flat else None,
-        preview_truncated=node_result.preview_truncated if flat else False,
-        port_previews={
-            label: port.model_copy(update={"preview": rows_to_json_safe(port.preview)})
-            for label, port in node_result.port_previews.items()
-        },
-        error=node_result.error,
-        error_line=node_result.error_line,
-        timing_ms=node_result.timing_ms,
-        memory_bytes=node_result.memory_bytes,
-        schema_warnings=node_result.schema_warnings,
-        notes=node_result.notes,
-        seed_plan=_preview_seed_plan_entries(graph, execution_context.preview_seed_plan),
-        node_addresses={},
-        occurrence_ports=[],
     )
 
 
@@ -1657,13 +1610,11 @@ def _preview_response(
             source=body.source,
             target_preview_only=True,
             requested_preview_columns=body.requested_preview_columns,
-            include_schema_metadata=body.canvas_details,
+            include_schema_metadata=True,
             port_label=target.port_label,
-            port_labels=None if target.port_labels is None else list(target.port_labels),
             execution_context=context,
             shared_snapshots=True,
             staging_token=staging_token,
-            diagnose=body.canvas_details,
         )
         return _preview_response_from_results(graph, body, target, results, context)
     except PUBLIC_CONTRACT_ERROR_TYPES:
@@ -1868,9 +1819,7 @@ async def _preview_canonical_graph(
                 # handle) is shown on the node, as a graph-shape issue the run meets
                 # is; every other route that takes a graph answers it 400.
                 _ensure_printable_target(body.target)
-                graph = flatten_executable_graph(
-                    body.graph, form=body.workbench_form, sample=body.workbench_sample
-                )
+                graph = flatten_executable_graph(body.graph, sample=body.workbench_sample)
                 _ensure_source_file(graph)
                 if not graph.nodes:
                     raise InvalidRequestError("Empty graph")
@@ -1892,9 +1841,7 @@ async def _preview_canonical_graph(
                         body.row_limit,
                         body.requested_preview_columns,
                         target.port_label,
-                        None if target.port_labels is None else list(target.port_labels),
                         memo=fingerprint_memo,
-                        canvas_details=body.canvas_details,
                     )
                 )
                 return await await_until_disconnected(
@@ -2260,7 +2207,6 @@ def _plan_recovery_preview(
             occurrence=None,
             node_id=target.recovery_id,
             port_label=body.port_label,
-            port_labels=None,
         ),
         row_limit=body.row_limit,
         source=body.source,

@@ -31,6 +31,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
@@ -2083,6 +2084,7 @@ _FIXED_WIDTH_BYTES: Mapping[str, int] = MappingProxyType(
 )
 
 
+@lru_cache(maxsize=1024)
 def _fixed_width_bytes(type_name: str) -> int | None:
     """Bytes per value of a fixed-width type, or None for a variable-width one.
 

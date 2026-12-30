@@ -4,18 +4,21 @@
  * basis it was priced for, or why there is no price. The quote is priced as soon as a value
  * is entered, whatever its cells hold, and as it opens while it may change and has no price; a
  * quote with nothing typed in the cells the sheets show, the details the app sets and the
- * defaults a new quote starts with aside, is not priced. The app opens a saved quote into it, with its price, holds it read only while
- * the quote may not change, and locks the columns it sets itself.
+ * defaults a new quote starts with aside, is not priced. The app opens a saved quote into it, with its price, and holds it read only while
+ * the quote may not change. What takes no typing follows from what the quote is, its
+ * transaction_type (`lockedColumns`). A quote being amended is priced as any other, by a pricer
+ * of its own (`amend`).
  */
 import { create } from "zustand"
 import { apiErrorMessage } from "../api/errors"
 import type { CellsExporter } from "../api/workbench"
 import type { RowsImporter } from "../api/workbenchImport"
-import { basisOf, columnKey, quoteEligible, quoteIndexProblems, withLocked } from "../utils/sheetVisibility"
-import { withCell, type SampleRow, type SampleValue } from "../utils/workbenchForm"
+import { transactionType } from "../utils/quoteIdentity"
+import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, withLocked } from "../utils/sheetVisibility"
+import { withCell, withTyped, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 import useWorkbenchFormStore from "./useWorkbenchFormStore"
 import { pricingLoop } from "./pricingLoop"
-import useWorkbenchPricingStore, { type SamplePrice } from "./useWorkbenchPricingStore"
+import useWorkbenchPricingStore, { type QuotePricer, type SamplePrice } from "./useWorkbenchPricingStore"
 import { answer, newest, requestKind, watch } from "../utils/answers"
 
 interface WorkbenchPreviewState {
@@ -28,11 +31,10 @@ interface WorkbenchPreviewState {
   pricing: boolean
   /** The quote may not change: its cells take no typing and it is not priced. */
   readOnly: boolean
-  /**
-   * The columns, by `columnKey`, whose cells take no typing: the underwriter app sets them
-   * itself. They are not what makes a quote typed.
-   */
-  locked: ReadonlySet<string>
+  /** What prices the quote in place of the host's quote pricer, as it does one being amended; null for any other. */
+  ownPricer: QuotePricer | null
+  /** Whether the quote is a renewal whatever is typed, as one made with Renew is (`lockedColumns`). */
+  renews: boolean
   /**
    * How many quotes have been opened (`open`, never `adopt`): what the view keeps for one
    * quote, the sections the underwriter opened and closed, starts again at the next.
@@ -53,10 +55,13 @@ interface WorkbenchPreviewState {
    * draft restored leaves them, so the view keeps what it keeps for it (`opened` unmoved).
    */
   adopt: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean) => void
+  /** As `adopt`, for the quote open to be amended, priced by `ownPricer`, at once where `price` is not for these values; by the host's where it is null. */
+  amend: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, ownPricer: QuotePricer | null) => void
   /** Hold the quote read only, or let it change, pricing it then if it has no price. */
   setReadOnly: (readOnly: boolean) => void
-  setLocked: (locked: ReadonlySet<string>) => void
-  /** What runs an Export of the quote the sheets show, which the app sets while it may be exported, a final quote; null while none may run. */
+  /** Say whether the quote is a renewal whatever is typed, which its cells do not. */
+  setRenews: (renews: boolean) => void
+  /** What runs an Export of the quote the sheets show, which the app sets while it may be exported; null while none may run. */
   exporter: CellsExporter | null
   setExporter: (exporter: CellsExporter | null) => void
   /** What runs an Import on a quote's values, which the app sets for its release; null while none may run. */
@@ -66,7 +71,7 @@ interface WorkbenchPreviewState {
   schedule: () => void
   /**
    * Price the quote as it is now, through the quote pricer the host set, the underwriter
-   * app's, unless it is read only, already priced for these values, or holds nothing typed
+   * app's, or its own, unless it is read only, already priced for these values, or holds nothing typed
    * in the cells the sheets show, the details the app sets and the defaults aside, when it has no price and
    * nothing to say: a deployed request never holds a blank quote. While a typed index has a
    * problem (`quoteIndexProblems`) it has no price and its first message as the error. The
@@ -97,9 +102,9 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
   const priceOnce = async () => {
     const { form, status } = useWorkbenchFormStore.getState()
     const { quotePricer } = useWorkbenchPricingStore.getState()
-    const { quote, locked, readOnly, price } = get()
+    const { quote, readOnly, ownPricer, price } = get()
     if (readOnly || form === null || status !== "ready" || quotePricer === null) return
-    if (!quoteEligible(form, quote, locked)) {
+    if (!quoteEligible(form, quote, appSetColumns(form, transactionType(quote)))) {
       set({ price: null, error: null })
       return
     }
@@ -114,18 +119,24 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     // Another quote opened meanwhile, or the host left: the answer is nobody's.
     const belongsTo = [newest(pricings), watch(useWorkbenchPricingStore, (state) => state.quotePricer)] as const
     set({ error: null })
-    await answer(belongsTo, () => quotePricer(form, quote), {
+    await answer(belongsTo, () => (ownPricer ?? quotePricer)(form, quote), {
       ok: (priced) => set({ price: { basis, ...priced } }),
       failed: (error) => set({ price: null, error: `Pricing failed: ${apiErrorMessage(error)}` }),
     }, { pending: (pricing) => set({ pricing }) })
   }
   const loop = pricingLoop(priceOnce)
   // A quote put on the sheets, another than the one there (`opened` counting it) or its own values back.
-  const put = (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean, another: boolean) => {
+  const put = (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean, another: boolean, ownPricer: QuotePricer | null = null) => {
     pricings.bump()
     loop.cancel()
-    set((s) => ({ quote, price, error: null, pricing: false, readOnly, opened: another ? s.opened + 1 : s.opened }))
-    if (!readOnly && price === null) get().schedule()
+    set((s) => ({ quote, price, error: null, pricing: false, readOnly, ownPricer, opened: another ? s.opened + 1 : s.opened }))
+    // An amendment put back on its sheets is of other values than its price.
+    if (!readOnly && (price === null || ownPricer !== null)) get().schedule()
+  }
+  /** The columns whose cells take no typing in the quote as it is now. */
+  const lockedNow = (): ReadonlySet<string> => {
+    const { quote, renews } = get()
+    return lockedColumns(useWorkbenchFormStore.getState().form, quote, renews)
   }
 
   return {
@@ -134,28 +145,34 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     error: null,
     pricing: false,
     readOnly: false,
-    locked: NOTHING_LOCKED,
+    ownPricer: null,
+    renews: false,
     opened: 0,
     exporter: null,
     importer: null,
     setCell: (tableId, row, columnId, value) => {
-      const { quote, readOnly, locked } = get()
-      if (readOnly || locked.has(columnKey(tableId, columnId))) return
-      set({ quote: { ...quote, [tableId]: withCell(quote[tableId] ?? [], row, columnId, value) } })
+      const { quote, readOnly } = get()
+      if (readOnly || lockedNow().has(columnKey(tableId, columnId))) return
+      const { form } = useWorkbenchFormStore.getState()
+      const typed = form === null ? { [tableId]: withCell(quote[tableId] ?? [], row, columnId, value) } : withTyped(form.schema, quote, tableId, row, columnId, value)
+      set({ quote: { ...quote, ...typed } })
       get().schedule()
     },
     setRows: (rowsByTable) => {
-      if (get().readOnly) return
-      set((s) => ({ quote: { ...s.quote, ...withLocked(s.quote, rowsByTable, s.locked) } }))
+      const { form } = useWorkbenchFormStore.getState()
+      const { readOnly, quote } = get()
+      if (readOnly || form === null) return
+      set({ quote: { ...quote, ...withLocked(form.schema, quote, rowsByTable, lockedNow()) } })
       get().schedule()
     },
     open: (quote, price, readOnly) => put(quote, price, readOnly, true),
     adopt: (quote, price, readOnly) => put(quote, price, readOnly, false),
+    amend: (quote, price, ownPricer) => put(quote, price, false, false, ownPricer),
     setReadOnly: (readOnly) => {
       set({ readOnly })
       if (!readOnly) get().schedule()
     },
-    setLocked: (locked) => set({ locked }),
+    setRenews: (renews) => set({ renews }),
     setExporter: (exporter) => set({ exporter }),
     setImporter: (importer) => set({ importer }),
     schedule: loop.schedule,

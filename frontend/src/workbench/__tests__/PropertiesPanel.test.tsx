@@ -18,7 +18,7 @@ import { answerQuestion, asked } from "../../test-utils/question"
 import PropertiesPanel from "../PropertiesPanel"
 import type { ExcelCellsExport, ExportBlock, ExportWidget, FieldRef, FormSpec, HttpImport, ImportWidget, Section, TextBoxWidget } from "../../api/types"
 import { COMPONENT_COLOR } from "../widgetKinds"
-import { addTo, chartWidget, chooseColour, column, coverForm, currentForm, fieldsWidget, headingWidget, loadForm, openColour, openFold, sectionedForm, sheetForm, table, widgetsOf } from "./fixtures"
+import { transactionTable, addTo, chartWidget, chooseColour, column, coverForm, currentForm, fieldsWidget, headingWidget, loadForm, openColour, openFold, sectionedForm, sheetForm, table, widgetsOf } from "./fixtures"
 
 const grid = () => fieldsWidget(currentForm(), "w_grid")
 const select = (id: string | null) => useWorkbenchViewStore.setState({ selectedId: id })
@@ -1395,6 +1395,16 @@ describe("PropertiesPanel", () => {
     expect(useWorkbenchViewStore.getState().sectionId).toBe("s_p1")
   })
 
+  it("offers an Import every input table but what an entry charges", () => {
+    const form = sheetForm()
+    form.schema.tables.push(transactionTable())
+    addTo(form, { ...createWidget("import", { x: 16, y: 380, w: 160, h: 40 }, form), id: "w_in" })
+    loadForm(form)
+    select("w_in")
+    render(<PropertiesPanel />)
+    expect(choices(screen.getByRole("combobox", { name: "Into" })).map(([value]) => value)).toEqual(["", "policy", "equipment"])
+  })
+
   it("sets an Import's format and its settings, the table it fills and where its columns are read from, and its label in Display", () => {
     const form = sheetForm()
     addTo(form, { ...createWidget("import", { x: 16, y: 380, w: 160, h: 40 }, form), id: "w_in" })
@@ -1555,6 +1565,12 @@ describe("PropertiesPanel", () => {
     expect(screen.getByRole("combobox", { name: "Values" })).toHaveValue("formatted")
     fireEvent.change(screen.getByRole("combobox", { name: "Values" }), { target: { value: "raw" } })
     expect(exported().target).toMatchObject({ format: "excel_cells", values: "raw" })
+    // Its Dates, year first to start; a CSV or a sheet per table has none.
+    expect(screen.getByRole("combobox", { name: "Dates" })).toHaveValue("yyyy-mm-dd")
+    fireEvent.change(screen.getByRole("combobox", { name: "Dates" }), { target: { value: "mm/dd/yyyy" } })
+    expect(exported().target).toMatchObject({ values: "raw", dates: "mm/dd/yyyy", dates_as_text: false })
+    fireEvent.click(screen.getByRole("checkbox", { name: "Dates as text" }))
+    expect(exported().target).toMatchObject({ dates: "mm/dd/yyyy", dates_as_text: true })
     expect(screen.queryByRole("checkbox", { name: "policy" })).not.toBeInTheDocument()
     expect(screen.queryByRole("group", { name: /^Sheet / })).not.toBeInTheDocument()
 
@@ -1767,7 +1783,7 @@ describe("PropertiesPanel", () => {
     addTo(form, { ...createWidget("export", { x: 16, y: 380, w: 160, h: 40 }, form), id: "w_out" })
     const widget = findWidget(form, "w_out")!.widget as ExportWidget
     const cell = (column: string, sheet: string, address: string) => ({ table: "policy", column, sheet, cell: address, label_cell: "", label: "", empty_text: "", true_false: null })
-    widget.target = { format: "excel_cells", file_name: "slip", values: "formatted", cells: [cell("state", "Slip", "B1"), cell("year", "Other", "B1"), cell("year", "SLIP", "B2")], blocks: [] }
+    widget.target = { format: "excel_cells", file_name: "slip", values: "formatted", dates: "yyyy-mm-dd", dates_as_text: false, cells: [cell("state", "Slip", "B1"), cell("year", "Other", "B1"), cell("year", "SLIP", "B2")], blocks: [] }
     form.schema.tables.find((held) => held.name === "policy")!.inputs.find((held) => held.name === "state")!.label = "Risk state"
     loadForm(form)
     select("w_out")
@@ -1797,6 +1813,8 @@ describe("PropertiesPanel", () => {
     widget.target = {
       format: "excel_cells",
       values: "formatted",
+      dates: "yyyy-mm-dd",
+      dates_as_text: false,
       file_name: "slip",
       cells: [{ table: "policy", column: "state", sheet: "Slip", cell: "B1", label_cell: "", label: "", empty_text: "", true_false: null }],
       blocks: [block("Sheet1", "A1"), block("Slip", "D1")],
@@ -1841,6 +1859,8 @@ describe("PropertiesPanel", () => {
     widget.target = {
       format: "excel_cells",
       values: "formatted",
+      dates: "yyyy-mm-dd",
+      dates_as_text: false,
       file_name: "slip",
       cells: [
         { table: "policy", column: "state", sheet: "First", cell: "B1", label_cell: "", label: "", empty_text: "", true_false: null },

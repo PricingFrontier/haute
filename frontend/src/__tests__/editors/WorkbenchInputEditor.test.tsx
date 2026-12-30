@@ -11,7 +11,7 @@ import type { WorkbenchColumn, WorkbenchTable } from "../../api/types"
 
 const RESERVED = new Set(["class", "pl", "pipeline"])
 
-const column = (name: string, type: WorkbenchColumn["type"]) => ({ name, type })
+const column = (name: string, type: WorkbenchColumn["type"]) => ({ name, type, decimal_places: null })
 /** A table's input side, as a fetch gives it. */
 const inputSide = (name: string, rows: WorkbenchTable["rows"], columns: WorkbenchColumn[], key: string | null = null): WorkbenchTable => ({
   name,
@@ -35,9 +35,7 @@ const tables: WorkbenchTable[] = [
 /** The newest fetch of the workbench's tables, with the sample quote it gave. */
 const fetched = (sample: Record<string, unknown> = {}) =>
   useWorkbenchStore.setState({ tables: { tables, sample, responseTables: [], fetch: 1 } })
-function renderEditor() {
-  return render(<WorkbenchInputEditor reservedFrameLabels={RESERVED} />)
-}
+const renderEditor = () => render(<WorkbenchInputEditor reservedFrameLabels={RESERVED} />)
 
 describe("WorkbenchInputEditor", () => {
   beforeEach(() => {

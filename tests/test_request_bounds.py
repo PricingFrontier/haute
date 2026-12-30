@@ -12,7 +12,9 @@ from pydantic import BaseModel, ValidationError
 from haute.schemas import (
     MAX_REQUEST_ITEMS,
     CreateNodeInstanceRequest,
+    WorkbenchAppPolicyArchive,
     WorkbenchAppPriceRequest,
+    WorkbenchAppQuoteAmendRequest,
     WorkbenchAppQuoteChange,
     WorkbenchAppQuoteCreateRequest,
     WorkbenchAppQuoteNote,
@@ -83,8 +85,10 @@ def test_every_request_body_bounds_its_strings_lists_and_mappings() -> None:
     # The underwriter app reads its bodies itself, so its models are named here.
     app_models: list[type[BaseModel]] = [
         WorkbenchAppPriceRequest,
+        WorkbenchAppPolicyArchive,
         WorkbenchAppQuoteCreateRequest,
         WorkbenchAppQuoteSaveRequest,
+        WorkbenchAppQuoteAmendRequest,
         WorkbenchAppQuoteNote,
         *_subclasses(WorkbenchAppQuoteChange),
     ]

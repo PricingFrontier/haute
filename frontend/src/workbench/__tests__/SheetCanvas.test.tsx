@@ -1403,7 +1403,7 @@ describe("SheetCanvas", () => {
     const large = { table: "premiums", rows: "any" as const, where: [{ column: "premium", op: "above" as const, values: ["1000"], field: null, days: 0 }] }
     addTo(form, headingWidget("w_refer", "Refer to underwriting", { show_when: { match: "all", conditions: [large] } }))
     loadForm(form)
-    const priced = (premium: number) => ({ basis: "", sample: {}, tables: { premiums: [{ item: "Crane", premium }] } })
+    const priced = (premium: number) => ({ basis: "", sample: {}, tables: { premiums: [{ item: "Crane", premium }] }, rows_held: {}, charge: null })
 
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: false })
     useWorkbenchPricingStore.setState({ price: null })

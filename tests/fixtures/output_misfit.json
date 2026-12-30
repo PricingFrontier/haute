@@ -1,5 +1,5 @@
 {
-  "about": "Whether a pricing's answer fits the rows of a many-row output side's table: each case's table (a WorkbenchTable's output side, its key the index, the name it leads with the quote's reference under; a table with inputs carrying its index, a table of outputs alone saying how its index gets its values), the index value of each answer row (null for none), the index value of each of the request's rows (a table with inputs'), and the message, or null when the answer fits. frontend/src/utils/__tests__/workbenchTables.test.ts holds outputMisfit to every case and tests/test_workbench_tables.py holds output_misfit to them: one rule in two languages.",
+  "about": "Whether a pricing's answer fits the rows of a many-row output side's table: each case's table (a WorkbenchTable's output side, its key the index, the name it leads with the quote's reference under; a table with inputs carrying its index, a table of outputs alone saying how its index gets its values), the index value of each answer row (null for none), the index value of each of the request's rows (a table with inputs'), and the message, or null when the answer fits. tests/test_workbench_tables.py holds output_misfit to every case.",
   "cases": [
     {
       "name": "fitting: every answer row holds a key of a row priced, once, in any order, a row answered nothing left out",

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { openEdit } from "../../components/form/useCommittedDraft"
 import { hasModifier, inModalDialog, isFormControl, isTextField, isTypingTarget, saveCommittingField } from "../keyboardTargets"
 
 function element(html: string): HTMLElement {
@@ -63,6 +64,30 @@ describe("keyboardTargets", () => {
     expect(save).toHaveBeenCalledTimes(1)
     vi.runAllTimers()
     expect(save).toHaveBeenCalledTimes(2)
+  })
+
+  it("commits what a blur leaves typed, a date box's while its own calendar button has the focus, and saves after", () => {
+    vi.useFakeTimers()
+    const done: string[] = []
+    const committed = () => {
+      done.push("committed")
+      return true
+    }
+    const field = element('<input type="date" data-target />')
+    // As Chromium's does from there: the focus stays and the page is told nothing.
+    field.blur = () => undefined
+    openEdit(committed)
+    saveCommittingField(field, () => done.push("saved"))
+    expect(done).toEqual(["committed"])
+    vi.runAllTimers()
+    expect(done).toEqual(["committed", "saved"])
+
+    // From a control that takes no typing too, an edit still open is committed first.
+    openEdit(committed)
+    saveCommittingField(element("<button data-target />"), () => done.push("saved"))
+    expect(done).toEqual(["committed", "saved", "committed"])
+    vi.runAllTimers()
+    expect(done).toEqual(["committed", "saved", "committed", "saved"])
   })
 
   it("blurs a code editor's focused content first and saves after, as it commits on blur", () => {

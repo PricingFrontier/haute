@@ -3,10 +3,12 @@
 Before production is approved, the workbench's CI prices a sample of the quotes production
 keeps on both apps, the release staging runs and the release production runs, and compares
 the answers on the output fields the two releases share, for whoever approves production. It
-changes nothing: production's quotes are listed and opened, and each one's values are priced
-through the apps' own routes (a pricing saves nothing), signed in as the CI service principal
-``haute app rollout`` signs in as. A price that moves never fails the run; staging failing on
-a quote production prices does, once the report is written.
+changes nothing: production's quotes are listed and read, and each is priced through the apps' own
+routes (a pricing saves nothing), what each charges compared with its tables, signed in as the CI
+service principal ``haute app rollout`` signs in as. Each app is given a quote as production's
+database holds it, with the version of the policy a change is made of, and opens it by its own form,
+as staging's would once production's store is its own. A price that moves never fails the run;
+staging failing on a quote production prices does, once the report is written.
 
 The apps are reached through :class:`AppReader`, which
 :class:`~haute._workbench_rollout.AzureContainerApps` implements, and their routes through
@@ -28,12 +30,13 @@ from haute import _workbench_rollout as rollouts
 from haute._workbench_compare import (
     Move,
     SharedFields,
+    compare_charges,
     compare_quote,
     is_number,
     shared_fields,
 )
 from haute._workbench_config import WorkbenchError
-from haute._workbench_form import QUOTE_DETAILS_NAME, raw_reference
+from haute._workbench_form import raw_tables
 from haute._workbench_rollout import (
     CLOCK,
     RECORD_TAGS,
@@ -43,6 +46,7 @@ from haute._workbench_rollout import (
     HttpAnswer,
     Post,
 )
+from haute._workbench_transaction import FEE_CHARGED, PREMIUM_CHARGED, TOTAL_CHARGED
 
 #: The whole run, every request and wait included.
 IMPACT_TIMEOUT_SECONDS = 600
@@ -75,6 +79,9 @@ _QUOTE_FAILURES: Mapping[int, str] = {
     504: "pricing the quote took too long",
     507: "the quote needed more memory than the app has",
 }
+#: An app's code for a quote whose rows its form cannot open, not knowing what its release's script
+#: would make of them. Its words name tables and columns alone, so they are said as they are.
+_NOT_OPENED = "quote_not_opened"
 
 #: An incident as an app names one, the one part of its answer to a failed quote said.
 _INCIDENT = re.compile(r"[0-9a-f]{12}")
@@ -209,13 +216,22 @@ def _reason(answer: HttpAnswer) -> str:
     return f"HTTP {answer.status}: {detail}" if isinstance(detail, str) else f"HTTP {answer.status}"
 
 
+def _refusal(answer: HttpAnswer) -> Mapping[str, Any]:
+    """What an app says of a request it refused, by name; nothing where it says it in words."""
+    detail = _body(answer).get("detail")
+    return detail if isinstance(detail, Mapping) else {}
+
+
 def _quote_reason(answer: HttpAnswer, side: Side) -> str:
     """Why *side*'s app refused or failed a quote, said without the app's own words, which
-    may quote the values typed: its status and what the status means, and for a pipeline
-    failing on the quote the incident under which that app's log holds what failed."""
+    may quote the values typed, but for a refusal that never does (:data:`_NOT_OPENED`): its
+    status and what the status means, and for a pipeline failing on the quote the incident
+    under which that app's log holds what failed."""
+    detail = _refusal(answer)
+    if detail.get("error_code") == _NOT_OPENED and isinstance(detail.get("message"), str):
+        return str(detail["message"])
     said = f"HTTP {answer.status}: " + _QUOTE_FAILURES.get(answer.status, "the app's own error")
-    detail = _body(answer).get("detail")
-    incident = detail.get("incident") if isinstance(detail, Mapping) else None
+    incident = detail.get("incident")
     if answer.status == 500 and isinstance(incident, str) and _INCIDENT.fullmatch(incident):
         said += f" (incident {incident} in {side.environment}'s log)"
     return said
@@ -223,6 +239,10 @@ def _quote_reason(answer: HttpAnswer, side: Side) -> str:
 
 class _StoppedError(WorkbenchError):
     """An app that stopped answering as the impact needs, mid-run."""
+
+
+class _NoBaselineError(Exception):
+    """Nothing of production's to compare the release with, and why."""
 
 
 class _OutOfTimeError(Exception):
@@ -359,20 +379,21 @@ def _named(value: Any) -> TypeGuard[str]:
 def _listed(
     side: Side, sample: int, get: Fetch, budget: _Budget, listed: list[tuple[str, int]]
 ) -> None:
-    """Production's final quotes, archived ones left out, newest saved first, *sample* at
-    most, by reference and option, added to *listed* page by page, so a run that stops keeps
-    those listed before it stopped."""
+    """Production's final, bound and actioned quotes, archived ones left out, newest saved first,
+    *sample* at most, by reference and option, added to *listed* page by page, so a run that
+    stops keeps those listed before it stopped."""
     cursor: str | None = None
     while len(listed) < sample:
         query = {
             "view": "team",
-            "stage": "final",
+            # Final last: an app from before Bind takes one stage, the last named.
+            "stage": ("actioned", "bound", "final"),
             "sort": "saved",
             "limit": str(min(_PAGE_LIMIT, sample - len(listed))),
         }
         if cursor is not None:
             query["cursor"] = cursor
-        url = side.url("/api/app/quotes?" + urllib.parse.urlencode(query))
+        url = side.url("/api/app/quotes?" + urllib.parse.urlencode(query, doseq=True))
         answer = budget.ask(lambda url=url: get(url, side.signed()))  # type: ignore[misc]
         if answer.status != 200:
             raise ImpactError(f"prod's app listed its quotes with {_reason(answer)}.")
@@ -400,11 +421,12 @@ def _checked(side: Side, answer: HttpAnswer) -> HttpAnswer:
     return answer
 
 
-def _priced(side: Side, values: Any, send: Post, budget: _Budget) -> HttpAnswer:
-    body = json.dumps(
-        {"form_revision": side.form_revision, "release": side.release, "values": values}
-    ).encode("utf-8")
-    return _checked(side, budget.ask(lambda: send(side.url("/api/app/price"), side.signed(), body)))
+def _priced(side: Side, held: Mapping[str, Any], send: Post, budget: _Budget) -> HttpAnswer:
+    """A quote, all production's database *held* of it, priced on *side*'s app."""
+    drawn = {"form_revision": side.form_revision, "release": side.release}
+    body = json.dumps({**drawn, "held": held}).encode("utf-8")
+    url = side.url("/api/app/held/price")
+    return _checked(side, budget.ask(lambda: send(url, side.signed(), body)))
 
 
 def _tables(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
@@ -421,30 +443,19 @@ def _tables(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
     raise _StoppedError(f"{side.environment}'s app answered a pricing without its tables.")
 
 
-def _reference_name(form: Mapping[str, Any]) -> str:
-    """The name a release's form document gives the quote's reference."""
-    schema = form.get("schema")
-    tables = schema.get("tables") if isinstance(schema, Mapping) else None
-    return raw_reference(tables if isinstance(tables, list) else [])
-
-
-def _named_for(values: Mapping[str, Any], baseline: Side, candidate: Side) -> Mapping[str, Any]:
-    """*values*, as production's app opened them, as staging's form names the quote's
-    reference: that one key of ``quote_details`` renamed where the two forms name it
-    differently, its value and every other value as they were. Each app builds its request
-    by its own form, so a release that renames the reference would refuse every quote."""
-    was, now = _reference_name(baseline.form), _reference_name(candidate.form)
-    part = values.get(QUOTE_DETAILS_NAME)
-    if was == now or part is None:
-        return values
-
-    def renamed(row: Any) -> Any:
-        if not isinstance(row, Mapping) or was not in row:
-            return row
-        return {(now if name == was else name): value for name, value in row.items()}
-
-    rows = [renamed(row) for row in part] if isinstance(part, list) else renamed(part)
-    return {**values, QUOTE_DETAILS_NAME: rows}
+def _charge(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
+    """What a pricing says the quote charges, by the ``transaction_details`` column each amount
+    is kept in; a 200 that does not say stops the run, as one without its tables does."""
+    charge = _body(answer).get("charge")
+    if isinstance(charge, Mapping):
+        premium, fee = charge.get("premium"), charge.get("fee")
+        if isinstance(premium, Mapping) and isinstance(fee, Mapping):
+            return {
+                PREMIUM_CHARGED: premium.get("charged"),
+                FEE_CHARGED: fee.get("charged"),
+                TOTAL_CHARGED: charge.get("total"),
+            }
+    raise _StoppedError(f"{side.environment}'s app answered a pricing without its charges.")
 
 
 def _quote(
@@ -457,29 +468,36 @@ def _quote(
     send: Post,
     budget: _Budget,
 ) -> QuoteImpact:
-    """One quote opened on production, priced on both apps and compared."""
-    path = "/api/app/quotes/{}/{}".format(urllib.parse.quote(reference, safe=""), option)
-    opened = _checked(baseline, budget.ask(lambda: get(baseline.url(path), baseline.signed())))
-    if opened.status == 404:
+    """One quote as production's database holds it, priced on both apps and compared."""
+    path = "/api/app/quotes/{}/{}/held".format(urllib.parse.quote(reference, safe=""), option)
+    # A table the release has and production's app does not, its database may still hold.
+    ours = _table_names(baseline.form)
+    if beside := [name for name in _table_names(candidate.form) if name not in ours]:
+        path += "?" + urllib.parse.urlencode({"table": beside}, doseq=True)
+    given = _checked(baseline, budget.ask(lambda: get(baseline.url(path), baseline.signed())))
+    if given.status == 404:
+        _gives_quotes(given)
         return QuoteImpact(reference, option, "not_compared", reason="gone since it was listed")
-    if opened.status != 200:
+    if given.status != 200:
         return QuoteImpact(
-            reference, option, "baseline_failed", reason=_quote_reason(opened, baseline)
+            reference, option, "baseline_failed", reason=_quote_reason(given, baseline)
         )
-    values = _body(opened).get("values")
-    if not isinstance(values, Mapping):
-        raise _StoppedError("prod's app answered a quote it opened without its values.")
-    before = _priced(baseline, values, send, budget)
+    held = _body(given)
+    if not isinstance(held.get("rows"), Mapping):
+        raise _StoppedError("prod's app answered a quote without its rows.")
+    before = _priced(baseline, held, send, budget)
     if before.status != 200:
         return QuoteImpact(
             reference, option, "baseline_failed", reason=_quote_reason(before, baseline)
         )
     # Production's answer is held to its shape before staging is asked: whatever staging
     # answers, a malformed baseline stops the run.
-    baseline_tables = _tables(baseline, before)
-    after = _priced(candidate, _named_for(values, baseline, candidate), send, budget)
+    baseline_tables, baseline_charge = _tables(baseline, before), _charge(baseline, before)
+    after = _priced(candidate, held, send, budget)
     if after.status == 422:
-        return QuoteImpact(reference, option, "refused", reason=_quote_reason(after, candidate))
+        opened = _refusal(after).get("error_code") != _NOT_OPENED
+        refused: Outcome = "refused" if opened else "not_compared"
+        return QuoteImpact(reference, option, refused, reason=_quote_reason(after, candidate))
     if after.status != 200:
         return QuoteImpact(reference, option, "failed", reason=_quote_reason(after, candidate))
     compared = compare_quote(
@@ -487,8 +505,28 @@ def _quote(
     )
     if compared.why is not None:
         return QuoteImpact(reference, option, "no_longer_compares", reason=compared.why)
-    outcome: Outcome = "moved" if compared.moves else "unchanged"
-    return QuoteImpact(reference, option, outcome, moves=compared.moves)
+    moves = (*compared.moves, *compare_charges(baseline_charge, _charge(candidate, after)))
+    outcome: Outcome = "moved" if moves else "unchanged"
+    return QuoteImpact(reference, option, outcome, moves=moves)
+
+
+def _table_names(form: Mapping[str, Any]) -> list[str]:
+    """The names of the tables of a form's document."""
+    return [str(table.get("name")) for table in raw_tables(form) if isinstance(table, Mapping)]
+
+
+def _gives_quotes(answer: HttpAnswer) -> None:
+    """Told from production's 404 *answer* for a quote whether its app gives them: one that holds no
+    such quote does. The app of a release built with an earlier Haute has no such address, and says
+    so; any other 404 is not the app's."""
+    if _refusal(answer).get("error_code") == "quote_not_found":
+        return
+    detail = _body(answer).get("detail")
+    if isinstance(detail, str) and detail.startswith("No such route"):
+        raise _NoBaselineError(
+            "production's app was built with an earlier Haute, which gives no quote to compare"
+        )
+    raise _StoppedError(f"prod's app answered {_reason(answer)}.")
 
 
 def _post_pricing(url: str, headers: Mapping[str, str], body: bytes) -> HttpAnswer:
@@ -548,8 +586,9 @@ def impact(
     clock: Clock = CLOCK,
 ) -> ImpactReport:
     """Production's app (*baseline*) and staging's (*candidate*) compared on up to *sample*
-    of production's final quotes (specs/workbench, Control flow 36). Never raises for an app:
-    one that cannot be reached or used stops the run, which the report's ``verdict`` says."""
+    of production's final, bound and actioned quotes (specs/workbench, Control flow 36). Never
+    raises for an app: one that cannot be reached or used stops the run, which the report's
+    ``verdict`` says."""
     run = _Run(sample)
     budget = _Budget(clock, clock.now() + IMPACT_TIMEOUT_SECONDS)
     # The transport is looked up when the run starts, the rollout's own unless given.
@@ -557,6 +596,8 @@ def impact(
     send = _post_pricing if send is None else send
     try:
         _measure(run, baseline, candidate, say, get, send, budget)
+    except _NoBaselineError as error:
+        run.verdict, run.why = "no_baseline", str(error)
     except _OutOfTimeError:
         if run.verdict == "compared" and run.listed_all:
             run.timed_out = True
@@ -590,9 +631,7 @@ def _measure(
     run.candidate = Released("staging", staging.release, staging.commit)
     say(f"  ✓ staging runs release {staging.release}")
     if RELEASE_TAG not in production_state.tag_names:
-        run.verdict = "no_baseline"
-        run.why = "production records no release: it has never been rolled out"
-        return
+        raise _NoBaselineError("production records no release: it has never been rolled out")
     if production_state.recorded is None:
         raise ImpactError(
             "prod's app records its release incompletely: haute app rollout sets its "
@@ -610,11 +649,11 @@ def _measure(
     _listed(production, run.sample, get, budget, run.listed)
     run.listed_all = True
     if not run.listed:
-        run.verdict, run.why = "no_baseline", "production holds no final quote"
-        return
-    say(f"  ✓ {len(run.listed)} of prod's final quotes listed")
+        raise _NoBaselineError("production holds no final, bound or actioned quote")
+    say(f"  ✓ {len(run.listed)} of prod's final, bound and actioned quotes listed")
     for reference, option in run.listed:
-        run.quotes.append(_quote(reference, option, production, staging, fields, get, send, budget))
+        quote = _quote(reference, option, production, staging, fields, get, send, budget)
+        run.quotes.append(quote)
     priced = sum(1 for quote in run.quotes if quote.outcome in _PRICED_ON_BOTH)
     say(f"  ✓ {priced} quotes priced on both apps")
 
@@ -694,8 +733,8 @@ def render_report(report: ImpactReport) -> str:
         lines += ["**The run fails:** staging failed on a quote production prices.", ""]
     priced = sum(1 for quote in report.quotes if quote.outcome in _PRICED_ON_BOTH)
     lines.append(
-        f"Sample: up to {report.sample:,} of production's final quotes, newest saved first; "
-        f"{report.listed:,} listed, {priced:,} priced on both apps."
+        f"Sample: up to {report.sample:,} of production's final, bound and actioned quotes, "
+        f"newest saved first; {report.listed:,} listed, {priced:,} priced on both apps."
     )
     if report.timed_out:
         lines.append(
@@ -739,8 +778,12 @@ def render_report(report: ImpactReport) -> str:
     ):
         named = [quote for quote in report.quotes if quote.outcome == outcome]
         if named:
+            # What a release does to a table is one reason for every quote.
+            labels: dict[str | None, list[str]] = {}
+            for quote in named:
+                labels.setdefault(quote.reason, []).append(f"`{quote.label}`")
             lines += [f"## {title}", ""]
-            lines += [f"- `{quote.label}`: {_cell(quote.reason)}" for quote in named]
+            lines += [f"- {', '.join(these)}: {_cell(why)}" for why, these in labels.items()]
             lines.append("")
     return "\n".join(lines).rstrip("\n") + "\n"
 

@@ -115,6 +115,7 @@ from haute.routes.rating import router as rating_router
 from haute.routes.submodel import router as submodel_router
 from haute.routes.utility import router as utility_router
 from haute.routes.workbench import router as workbench_router
+from haute.routes.workbench_price import router as workbench_price_router
 from haute.schemas import SessionStatusResponse
 
 # Windows registry often maps .js to text/plain, causing browsers to reject
@@ -1381,6 +1382,7 @@ def create_app(context: ProjectContext) -> FastAPI:
     app.include_router(utility_router)
     app.include_router(git_router)
     app.include_router(workbench_router)
+    app.include_router(workbench_price_router)
     # The JSON 404 guards come after every router and before the SPA catch-all.
     app.router.routes.append(
         Route("/api/{rest:path}", _api_ws_not_found, methods=["GET"], include_in_schema=False)

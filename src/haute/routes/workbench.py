@@ -54,7 +54,7 @@ from haute._workbench_folder import (
     read_folder_unlocked,
     read_form_document,
 )
-from haute._workbench_form import FormDocument, FormSpec, WorkbenchFormError, with_quote_details
+from haute._workbench_form import FormDocument, FormSpec, WorkbenchFormError, with_own_tables
 from haute._workbench_params import read_param_file
 from haute._workbench_tables import (
     WorkbenchTable,
@@ -73,6 +73,7 @@ from haute._workbench_test_quotes import (
     check_name,
     check_test_quote,
     effective_request,
+    numbered_anew,
     opened_values,
     price_request,
     read_test_quote,
@@ -82,6 +83,7 @@ from haute._workbench_test_quotes import (
     test_quote_file,
     too_large,
 )
+from haute._workbench_versions import UnplacedRowsError
 from haute.errors import (
     ConflictError,
     HauteError,
@@ -106,7 +108,6 @@ from haute.schemas import (
     WorkbenchFormResponse,
     WorkbenchFormSaveRequest,
     WorkbenchFormSaveResponse,
-    WorkbenchFormTablesRequest,
     WorkbenchImportRequest,
     WorkbenchImportResponse,
     WorkbenchParamFileResponse,
@@ -165,10 +166,10 @@ def _browser_table(table: WorkbenchTable) -> WorkbenchTable:
     )
 
 
-def _tables_response(spec: FormSpec) -> WorkbenchTablesResponse:
-    """The tables, sample and response tables of *spec*, holding Haute's ``quote_details``
+def _tables_response(config: WorkbenchConfig) -> WorkbenchTablesResponse:
+    """The tables, sample and response tables of the form as saved, holding Haute's own tables
     as every form read or saved does, the tables checked as the pipeline's."""
-    spec = with_quote_details(spec)
+    spec = with_own_tables(_read_document(config).spec)
     try:
         tables = workbench_tables(spec)
     except WorkbenchTablesError as exc:
@@ -187,10 +188,6 @@ def _read_document(config: WorkbenchConfig) -> FormDocument:
     switch holds, as well as the form folder's, which every save holds."""
     with repository_mutation(config.project_root):
         return read_form_document(config)
-
-
-def _saved_tables_response(config: WorkbenchConfig) -> WorkbenchTablesResponse:
-    return _tables_response(_read_document(config).spec)
 
 
 def _stale(
@@ -222,7 +219,7 @@ def _save_form(
 def _write_form(
     config: WorkbenchConfig, body: WorkbenchFormSaveRequest
 ) -> WorkbenchFormSaveResponse:
-    form = with_quote_details(body.form)
+    form = with_own_tables(body.form)
     try:
         files = folder_files(form, config.form_folder)
     except FormFolderNameError as exc:
@@ -303,14 +300,7 @@ async def workbench_status() -> WorkbenchStatusResponse:
 async def get_workbench_tables() -> WorkbenchTablesResponse:
     """The workbench's tables, sample and response tables as its form defines them now."""
     config = await _enabled_config()
-    return await run_in_threadpool(_saved_tables_response, config)
-
-
-@router.post("/tables", response_model=WorkbenchTablesResponse)
-async def post_workbench_tables(body: WorkbenchFormTablesRequest) -> WorkbenchTablesResponse:
-    """The tables, sample and response tables of a form as the view holds it, saved or not."""
-    await _enabled_config()
-    return await run_in_threadpool(_tables_response, body.form)
+    return await run_in_threadpool(_tables_response, config)
 
 
 def _default_branch_form(config: WorkbenchConfig) -> tuple[str, FormSpec] | None:
@@ -342,7 +332,7 @@ def _checked_form(form: FormSpec) -> FormSpec:
     """*form* as the SQL is written for it: holding quote_details as every form holds it once
     read, whatever the view sent of it, and each name checked as the tables' are, so the SQL
     holds none a database cannot."""
-    spec = with_quote_details(form)
+    spec = with_own_tables(form)
     try:
         input_tables(spec)
         output_tables(spec)
@@ -397,7 +387,7 @@ async def export_workbench_file(body: WorkbenchExportRequest) -> Response:
     await _enabled_config()
     try:
         file_name, data = await run_in_threadpool(
-            preview_export, body.form, body.component, body.sample, body.tables
+            preview_export, body.form, body.component, body.priced, body.tables, body.charge
         )
     except ExportRefusedError as exc:
         raise UnprocessableError(exc.message) from None
@@ -428,10 +418,10 @@ def file_sent(text: str | None) -> bytes | None:
 
 @router.post("/import", response_model=WorkbenchImportResponse)
 async def import_workbench_rows(body: WorkbenchImportRequest) -> WorkbenchImportResponse:
-    """An Import of a form the view holds, saved or not, run on Preview's sample: the rows it
-    gives its table as the sheets hold them, which the view lands as typing does. Its
-    connections are the project's ``connections.toml``, signed in from ``.env``; a source's
-    own failure is said in its words, the analyst's to read."""
+    """An Import of a form the view holds, saved or not, run on its sample: the rows it gives
+    its table as the sheets hold them, which the view lands as typing does. Its connections are
+    the project's ``connections.toml``, signed in from ``.env``; a source's own failure is said
+    in its words, the analyst's to read."""
     from haute._connections import project_environ
     from haute._workbench_import import (
         ImportRefusedError,
@@ -439,6 +429,7 @@ async def import_workbench_rows(body: WorkbenchImportRequest) -> WorkbenchImport
         project_source,
         run_import,
     )
+    from haute._workbench_versions import sample_request
 
     config = await _enabled_config()
     environ = await run_in_threadpool(project_environ, config.project_root)
@@ -448,7 +439,7 @@ async def import_workbench_rows(body: WorkbenchImportRequest) -> WorkbenchImport
             lambda: run_import(
                 body.form,
                 body.component,
-                body.values,
+                sample_request(with_own_tables(body.form)),
                 source=lambda name: project_source(config.project_root, name, environ),
                 upload=upload,
             )
@@ -775,7 +766,10 @@ async def save_test_quote(body: WorkbenchTestQuoteSaveRequest) -> WorkbenchTestQ
                 "saved it: save the project "
                 "again to save this quote.",
             )
-        request = effective_request(release.form)
+        try:
+            request = effective_request(release.form)
+        except UnplacedRowsError as exc:
+            raise _RefusedError(422, f"The quote cannot be kept: {exc.problem}.") from None
         if not request:
             raise _RefusedError(422, "Type the quote first.")
         large = too_large(request)
@@ -861,8 +855,10 @@ async def open_test_quote(
             path = _named_file(config, _test_quote_folder(config), file)
             _, quote = _held(path)
         assert quote.input is not None
-        values, not_opened = opened_values(with_quote_details(body.form), quote.input)
-        return WorkbenchTestQuoteOpenResponse(values=values, not_opened=not_opened)
+        form = with_own_tables(body.form)
+        sample, not_opened = opened_values(form, quote.input)
+        not_opened += numbered_anew(form, quote.input)
+        return WorkbenchTestQuoteOpenResponse(sample=sample, not_opened=not_opened)
 
     try:
         return await run_in_threadpool(read)

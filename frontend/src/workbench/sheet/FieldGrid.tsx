@@ -1,14 +1,14 @@
 /** A Table on a sheet: its fields as a grid of rows, or on its side, with its groups, drawn as its look says (specs/workbench). */
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type MouseEvent } from "react"
 import { flushSync } from "react-dom"
-import { draftPart } from "../../components/form/useCommittedDraft"
+import { commitOpenDrafts, draftPart } from "../../components/form/useCommittedDraft"
 import { pastedCells } from "../../panels/editors/shared/tableClipboard"
 import useToastStore from "../../stores/useToastStore"
 import { answer as whenAnswered } from "../../utils/answers"
 import { isOutputColumn } from "../../utils/quoteIdentity"
 import { inputRowLayout } from "../../utils/sheetRowAlignment"
 import { cellKey, formattedNumber, valuesIndex } from "../../utils/sheetValues"
-import { columnKey } from "../../utils/sheetVisibility"
+import { columnKey, rowsLocked } from "../../utils/sheetVisibility"
 import {
   answeredOutputs,
   gridInputTables,
@@ -205,8 +205,8 @@ export function FieldGrid({
     found.table.rows === "one" ? price?.tables[found.table.name]?.[0]?.[found.column.name] : matched.get(found.table.name)?.[row]?.[found.column.name]
 
   const { row_numbers: numbered, gridlines, striped, transposed } = options
-  // Rows are not inserted or deleted in a grid of fixed rows, of rows a column gives or of no input table, or while the values are read only.
-  const fixed = options.fixed_rows || given || readOnly || inputTables.length === 0
+  // Rows are not inserted or deleted in a grid of fixed rows, of rows a column gives, of no input table or of one no input of which takes typing, or while the values are read only.
+  const fixed = options.fixed_rows || given || readOnly || inputs.length === 0 || inputs.some((table) => rowsLocked(table, locked))
   // The fields in the order they are drawn, transposed the indexes heading the columns first.
   const drawn = transposed ? [...fields.filter(headsColumns), ...fields.filter((field) => !headsColumns(field))] : fields
   /**
@@ -223,7 +223,10 @@ export function FieldGrid({
     if (readOnly || text === "" || (!isRange(text) && takesText)) return
     event.preventDefault()
     // Left first, so a draft in the cell is committed before the paste writes over it.
-    flushSync(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+    flushSync(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      commitOpenDrafts()
+    })
     const range = pastedCells(text)
     // The grid as it stands before the paste, which its stored values land on again.
     const land = landing.current

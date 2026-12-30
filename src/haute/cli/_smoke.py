@@ -327,24 +327,42 @@ def _other_build(health: object, checked_out: str | None, endpoint_url: str) -> 
 
 def _smoke_files(json_files: list[Path], price: Callable[[dict[str, Any]], list[Any]]) -> bool:
     """Price every file's test quotes, each a request of its own, and check their expected
-    outputs as deploy does; report each file, and whether every one passed."""
-    from haute.deploy._validators import price_test_quotes_live
+    outputs as deploy does; report each file, how many the endpoint does not price, and whether
+    every one it does passed, none to price failing as no file does."""
+    from haute.deploy._config import DeployConfig
+    from haute.deploy._validators import (
+        asks_a_workbench,
+        left_out_text,
+        price_test_quotes_live,
+    )
 
+    pipeline = DeployConfig.from_settings(require_command_settings()).pipeline_file
+    workbench = asks_a_workbench(current_project().root / pipeline)
     all_ok = True
+    priced = left_out = 0
     for jf in json_files:
         try:
-            result = price_test_quotes_live(jf, price)
+            result = price_test_quotes_live(jf, price, workbench=workbench)
         except (OSError, ValueError) as exc:
             click.echo(f"  \u2717 {jf.name}: {exc}", err=True)
             all_ok = False
             continue
+        priced += result.priced
+        left_out += result.left_out
         for error in result.errors:
             click.echo(f"  \u2717 {jf.name}: {error}", err=True)
         if result.errors:
             all_ok = False
             continue
+        if result.left_out and not result.priced:
+            continue
         click.echo(
             f"  \u2713 {jf.name}: {result.priced} quote(s) priced, {result.checked} checked "
             "against expected outputs"
         )
+    if left_out:
+        click.echo(f"  ! {left_out_text(left_out)}")
+    if left_out and all_ok and not priced:
+        click.echo("Error: No test quote the endpoint prices.", err=True)
+        return False
     return all_ok

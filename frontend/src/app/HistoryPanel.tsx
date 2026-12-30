@@ -5,13 +5,20 @@
  */
 import { History } from "lucide-react"
 import { useState } from "react"
-import type { WorkbenchAppQuote } from "../api/types"
+import type { WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry } from "../api/types"
 import { halfWindowWidth, SidePanel } from "../haute-ui"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
+import { columnLabel, columnOf, valueText } from "../utils/changeWords"
+import { turned } from "../utils/chargeRows"
+import { TRANSACTION_NAME } from "../utils/quoteIdentity"
 import { relativeTime } from "../utils/relativeTime"
+import { PREMIUM_OVERRIDE, TOTAL_CHARGED } from "../utils/transactionDetails"
+import { changeText, keptText, problemText } from "./amending"
+import { quoteKind } from "./quoteActions"
 import { RELATION_TEXT as RELATION, activityText, fullTime } from "./quoteValues"
 import { followLink, quotePath } from "./route"
 import { BUTTON, Collapsible } from "./ui"
+import useAppStore from "./useAppStore"
 import useOpenQuoteStore, { busy, readOnlyReason, takesChanges } from "./useOpenQuoteStore"
 
 const MIN_WIDTH = 300
@@ -49,6 +56,51 @@ function NoteEditor({ quote }: { quote: WorkbenchAppQuote }) {
         </button>
       </div>
     </div>
+  )
+}
+
+/** What a save worked out that the quote charges in all, or a cancellation gives back, with the premium typed over what was worked out and why. */
+function Charged({ entry, quote }: { entry: WorkbenchAppQuoteActivityEntry; quote: WorkbenchAppQuote }) {
+  const form = useAppStore((s) => s.form)
+  if (form === null || entry.charge === null) return null
+  const { total, premium_override: override, reason } = entry.charge
+  const refunds = quoteKind(quote) === "cancellation"
+  const said = (name: string, amount: number | null) => valueText(columnOf(form, TRANSACTION_NAME, name), refunds ? turned(amount) : amount)
+  if (total === null && override === null) return null
+  return (
+    <ul className="flex flex-col pl-2 text-[11px] break-words" style={{ color: "var(--text-secondary)" }} data-testid="saved-charge">
+      {total !== null && <li>{refunds && total <= 0 ? `Refunds ${said(TOTAL_CHARGED, total)}` : `Charges ${valueText(columnOf(form, TRANSACTION_NAME, TOTAL_CHARGED), total)}`}</li>}
+      {override !== null && (
+        <li>
+          {columnLabel(form, TRANSACTION_NAME, PREMIUM_OVERRIDE)}: {said(PREMIUM_OVERRIDE, override)}
+        </li>
+      )}
+      {override !== null && reason !== null && <li>{reason}</li>}
+    </ul>
+  )
+}
+
+/** What an amendment changed, and what it was asked about before it was applied: the premium it kept, what failed with it and why it had no price. */
+function Amended({ entry }: { entry: WorkbenchAppQuoteActivityEntry }) {
+  const form = useAppStore((s) => s.form)
+  if (form === null) return null
+  const lists = [
+    { of: "changes", lines: entry.changes.map((changed) => changeText(form, changed)), color: "var(--text-secondary)" },
+    {
+      of: "asked",
+      lines: [...entry.kept.map((kept) => keptText(form, kept)), ...entry.fails, ...(entry.problem === null ? [] : [problemText(entry.problem)])],
+      color: "var(--warning)",
+    },
+  ]
+  return lists.map(
+    ({ of, lines, color }) =>
+      lines.length > 0 && (
+        <ul key={of} className="flex flex-col pl-2 text-[11px] break-words" style={{ color }} data-testid={`amended-${of}`}>
+          {lines.map((line, at) => (
+            <li key={at}>{line}</li>
+          ))}
+        </ul>
+      ),
   )
 }
 
@@ -117,8 +169,10 @@ export default function HistoryPanel() {
                   .map(({ entry, at }) => (
                     <li key={at} className="flex flex-col" data-testid={`activity-${entry.action}`}>
                       <span style={{ color: "var(--text-primary)" }}>
-                        {entry.actor} {activityText(entry, source)}
+                        {entry.actor} {activityText(entry, quote, source)}
                       </span>
+                      <Charged entry={entry} quote={quote} />
+                      <Amended entry={entry} />
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }} title={fullTime(entry.at)}>
                         {relativeTime(new Date(entry.at))}
                       </span>

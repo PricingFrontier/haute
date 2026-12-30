@@ -75,7 +75,8 @@ On an Import from SQL or an API, **Lookup** offers the Import a second time, as 
 Most Exports don't run yet: in Preview and the underwriter app they are greyed out, and pressing one does nothing. The exception is an Export to Excel laid out as **Cells**:
 
 - In Preview, press it and your browser downloads the workbook of the sample as it was last priced. It is greyed out from the moment you change the sample until its new price arrives.
-- In the underwriter app, it runs on a final quote. The workbook holds the quote as it was saved and records the release that priced it as the workbook's **Haute release** property, and the quote's history shows who exported it. It is greyed out while the quote is a draft.
+- In the underwriter app, it runs on a quote that is final, bound or not taken up. The workbook holds the quote as it was saved and records the release that priced it as the workbook's **Haute release** property, and the quote's history shows who exported it. It is greyed out while the quote is a draft, is declined or is being amended.
+- An [MTA or a cancellation](underwriter-app.md#mtas-and-cancellations) exports once it is actioned, and before that whenever **Action** could be pressed, so you can send the insured what it charges. A cancellation's workbook has no **Haute release**, as no release priced it.
 
 It is greyed out anywhere while the Export has a problem.
 
@@ -92,7 +93,7 @@ An Export to **Excel** has a **Layout**: **Sheet per table**, as above, or **Cel
 
 ## An Export of cells
 
-**Cells** writes chosen fields into chosen cells of a workbook Haute makes. The workbook's name is the file **Name** with `.xlsx`; a character a file name can't hold becomes `_`.
+**Cells** writes chosen fields into chosen cells of a workbook Haute makes. The workbook's name is the file **Name** with `.xlsx`; a character a file name can't hold becomes `_`, and a date is written without dashes, as in `20270101`.
 
 ### The workbook's sheets
 
@@ -117,7 +118,8 @@ Under each sheet, the pane lists the fields that go on it. Each row of the list 
 Each cell of the workbook holds the field's value as the workbench's sheets hold it:
 
 - Numbers stay numbers, in the field's number format while **Values** is **Formatted**, or plain while it is **Raw** (10000 rather than US$10,000, for a system that reads the workbook).
-- Dates are dates, and text is always text, even if it starts with `=`.
+- Dates are real dates. **Dates**, under **File**, chooses how they are shown: **yyyy-mm-dd**, **mm/dd/yyyy (US)** or **dd/mm/yyyy (UK)**. It applies to every date in the workbook, raw or formatted, and not to the file name. Tick **Dates as text** to write them as text in that format instead, for a system that reads the date as typed.
+- Text is always text, even if it starts with `=`.
 - Ticks are TRUE or FALSE. Under a True/false field, **True/False** chooses what its tick writes instead:
     - **X / blank**
     - **blank / X**: an X when the box is not ticked, for a "not provided" box
@@ -127,7 +129,7 @@ Each cell of the workbook holds the field's value as the workbench's sheets hold
 - A whole number too long for Excel to hold exactly (over 9,007,199,254,740,992) is written as its digits, as text, so none is lost.
 - A field that holds nothing leaves its cell empty, or writes its **When empty** text, as text. A 0 is a value, so it is written as 0.
 - In the underwriter app, the `quote_details` columns the app sets ([Quote details](schema.md#quote-details)) hold what the saved quote holds: its **stage**, its **assignee**, whether it passed its checks, and the rest.
-- In Preview the sample is not a saved quote, so the columns the app sets are empty, and a True/false one with a **True/False** text writes its False text. The exceptions are the quote's reference and option, which are `PREVIEW` and 1, and **validation_passed**, which is written as its box shows on the sheet.
+- In Preview the sample is not a saved quote, so the columns the app sets are empty, and a True/false one with a **True/False** text writes its False text. The exceptions are the quote's reference and option, which are `12345` and 1, and **validation_passed**, which is written as its box shows on the sheet.
 
 ### Whole tables
 
@@ -148,7 +150,7 @@ Taking a column out of the table takes its texts with it.
 
 Which rows are written depends on the table:
 
-- A table of many rows writes the rows the quote has, each output beside the inputs of its row. A table with a row for each value writes every value's row.
+- A table of many rows writes the rows the quote has, each output beside the inputs of its row. In a table with a row for each value, a quote has one for every value allowed when it was saved. An MTA has none for a value allowed since its policy was sold, unless something was typed in it.
 - A one-row table writes its one row.
 
 A quote can have any number of rows, so a table takes up its columns from its top row to the foot of the sheet. Put anything else above it, beside it, or on another sheet.

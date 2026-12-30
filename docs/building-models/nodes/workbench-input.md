@@ -7,7 +7,7 @@ When your quotes are keyed in through the project's [workbench](../../building-t
 
 A Workbench Input has no inputs: nothing connects into it. Its outputs come from the workbench's schema.
 
-- Each table of the schema that has inputs is a separate output, holding the table's inputs. The output is named by the table's name with `_input` (`ce_equipment_input`). Connect each output to the node that uses it.
+- Each table of the schema that has inputs is a separate output, holding the table's inputs. Of Haute's `transaction_details` it holds only what the transaction is: Haute reads the typed amounts itself. The output is named by the table's name with `_input` (`ce_equipment_input`). Connect each output to the node that uses it.
 - A pipeline has only one Quote Input or Workbench Input. Once it has either, the palette entry is greyed out with "Only one Quote Input or Workbench Input allowed per pipeline".
 - Enabling or disabling the workbench changes only what the palette offers. To swap a Quote Input for a Workbench Input, delete the Quote Input and drag in the Workbench Input.
 
@@ -15,7 +15,7 @@ The panel has no tabs.
 
 ## TABLES FROM THE WORKBENCH
 
-The section lists the workbench's tables that have inputs, each holding its inputs. You can't edit them here:
+The section lists those tables, each holding its inputs. You can't edit them here:
 
 | Shown | What it means |
 |---|---|
@@ -45,6 +45,17 @@ Schema changes not yet saved in the Workbench are priced on the Workbench's own 
 A Workbench Input inside a submodel takes the same tables.
 
 A Workbench Input needs the project's workbench: in a project whose workbench is not enabled, its previews and runs stop with "The Workbench Input reads its tables from the project's workbench, which haute.toml does not enable."
+
+## MTAs and cancellations
+
+The node reads one quote, whatever change it is part of. Haute prices a mid-term adjustment (MTA) by running the pipeline on the policy as changed and as it was, each for the full term, and works out what to charge from the two. It never runs the pipeline for a cancellation. So the pipeline prices every quote for the full term and needs no steps of its own for either.
+
+The `transaction_details_input` output says what a pipeline may need to know:
+
+- **transaction_type** is `quote`, on a renewal too, or `mta`.
+- **rating_date** is the day whose rates price the quote. Use it, not today's date, to choose the rates.
+
+[MTAs and Cancellations](../../building-the-workbench/mtas-and-cancellations.md) covers what Haute charges.
 
 ## The sample quote
 
@@ -87,6 +98,8 @@ A value that doesn't fit its column, such as text in a number column, stops the 
 
 A live request never uses the sample. It holds one quote the same way, each table under its name: an object for a table with one row per quote, a list of objects for one with many. It is read into the tables the same way.
 
+A live request prices a new quote, and needn't hold `transaction_details`. One that asks for an MTA or a cancellation, or that gives an amount or an override there, is refused: the underwriter app prices those.
+
 ## The quote's reference and option
 
 `quote_details` is Haute's own table in every workbench's schema ([Quote details](../../building-the-workbench/schema.md#quote-details)). Every table but `quote_details` leads with the quote's reference (**quote_reference**, or the name the schema gives it) and **quote_option**.
@@ -95,7 +108,7 @@ A live request never uses the sample. It holds one quote the same way, each tabl
     - A request without them, or giving them in another table, is refused, and the message names the spot ("quote_details.quote_reference is None: the request names the quote's reference, a text").
     - A request with no `quote_details` at all is told what to add.
     - A request may leave out the other columns of `quote_details`, and they are then null. That includes the ones the underwriter app sets: its stage and who made and last changed the quote.
-- **In the sample.** The sample is read as quote `PREVIEW`, option 1.
+- **In the sample.** The sample is read as quote `12345`, option 1.
 
 To join the tables, see [Joining the schema's tables](../../building-the-workbench/schema.md#joining-the-schemas-tables).
 
@@ -103,8 +116,8 @@ To join the tables, see [Joining the schema's tables](../../building-the-workben
 
 A quote and its rating tables are small, so pricing one gains nothing from writing intermediate data to disk to save memory.
 
-- **A request of one quote is always priced in memory.** That is a test quote, the underwriter app's price and a deployed pipeline's request, wherever they run. There is nothing to switch on.
-- **A workbench project's previews keep their data in memory too.** **In memory** in [Pipeline settings](../pipeline-settings.md#memory) (the toolbar's **Pipeline** button) is on unless you switch it off.
+- **A request of one quote is always priced in memory.** That is the sample priced in [Preview](../../building-the-workbench/preview.md#live-pricing), a test quote, the underwriter app's price and a deployed pipeline's request, wherever they run. There is nothing to switch on.
+- **A workbench project's node previews keep their data in memory too.** **In memory** in [Pipeline settings](../pipeline-settings.md#memory) (the toolbar's **Pipeline** button) is on unless you switch it off.
 - **Switch it off for a pipeline whose previews read large data.** With it on, such a preview holds all its data in memory, and a preview that outgrows its memory limit stops.
 - **In a project without a workbench, In memory starts off**, since its previews may read large data.
 
@@ -120,7 +133,7 @@ A quote and its rating tables are small, so pricing one gains nothing from writi
 
     A sidecar holding `tables` or `sample`, as one an earlier Haute wrote holds copies of them, is refused naming them ("workbenchInput config contains the removed tables and sample fields."); open the pipeline in the editor and repair the node, or delete the two keys.
 
-    The pipeline reads a request, and its previews and `run()` the sample, into one dataframe per table. `haute deploy` and `haute app build` read the workbench's files once and carry the tables in what they build, never the sample. Deploying takes the request's shape from the tables too, so it needs no sample file, and never reads `sample`: it checks the pipeline on one quote with nothing filled in, one row of nulls per table under the reference `PREVIEW` and option 1, so a node that can't take a null stops the deploy as it stops a preview of a table with no values. A served request is read from the records as they were sent, so a value that doesn't fit answers the request with a 422 naming it, and a quote may leave a table out.
+    The pipeline reads a request, and its previews and `run()` the sample, into one dataframe per table. `haute deploy` and `haute app build` read the workbench's files once and carry the tables in what they build, never the sample. Deploying takes the request's shape from the tables too, so it needs no sample file, and never reads `sample`: it checks the pipeline on one quote with nothing filled in, one row of nulls per table under the reference `12345` and option 1, so a node that can't take a null stops the deploy as it stops a preview of a table with no values. A served request is read from the records as they were sent, so a value that doesn't fit answers the request with a 422 naming it, and a quote may leave a table out.
 
     <!-- config-keys:start -->
 

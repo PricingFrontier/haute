@@ -109,6 +109,14 @@
   background: var(--haute-table-hover-bg);
 }
 
+/* ── Charts ──────────────────────────────────────────────── */
+
+.mermaid {
+  --md-mermaid-node-bg-color: var(--haute-card-bg);
+  --md-mermaid-node-fg-color: var(--haute-text-muted);
+  --md-mermaid-edge-color: var(--haute-text-muted);
+}
+
 /* ── Grid cards ──────────────────────────────────────────── */
 
 .md-typeset .grid.cards > ul > li {

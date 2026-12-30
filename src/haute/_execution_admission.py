@@ -652,8 +652,9 @@ def _keeps_frames_in_memory(
     """Whether a run keeps in memory a frame it would otherwise stage.
 
     A request of one quote (*one_quote*, which its admission says, never its profile)
-    always does. It is priced the same way wherever it is served: a deployed app's
-    project is its release, which holds no settings file to ask. The profile a quote
+    always does. It is priced the same way wherever it is asked for: a deployed app's
+    project is its release, which holds no settings file to ask, and an editor's sample
+    is priced as that app will price it. The profile a quote
     runs under does not say it: the build's lookup check runs under ``DEPLOY_LIVE`` and
     reads a whole dataset. A preview does while the ``in_memory`` pipeline setting is
     on, as it is automatically in a workbench project (``project_preview_in_memory``),
@@ -682,8 +683,8 @@ def create_admitted_execution_context(
     """Construct an ``ExecutionContext`` after a small memory admission check.
 
     ``one_quote`` says the work is a request of one quote, which keeps its frames in
-    memory (:func:`_keeps_frames_in_memory`); a deploy request says it through
-    ``admit_deploy_execution``.
+    memory (:func:`_keeps_frames_in_memory`): a deploy request says it through
+    ``admit_deploy_execution``, and the editor's pricing of a sample itself.
 
     The pipeline settings are read first, so an invalid settings file refuses
     the run before anything is sampled or reserved.

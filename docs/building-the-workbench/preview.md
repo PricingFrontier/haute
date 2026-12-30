@@ -75,11 +75,12 @@ The sample is priced live. There is no **Price** to press.
 
 - Haute prices it as soon as the schema or the sample changes, and each time you open Preview.
 - It is priced on the pipeline open in the editor, as the pipeline stands, saved or not.
-- It is priced exactly as a deployed pipeline would price it, as quote `PREVIEW`, option 1.
+- It is priced exactly as a deployed pipeline would price it, as quote `12345`, option 1. Whichever source is chosen in the toolbar, its [Model Score](../building-models/nodes/model-score.md) nodes score as they do live, and it is priced [in memory](../building-models/nodes/workbench-input.md#pricing-in-memory).
 - A value counts once it is entered: press Enter or Tab, or leave a text or number cell. A tick, a choice or a date counts as you make it.
 - Every output column shows its value. A Collection shows its table's one row. In a Table, each grid row shows the row of the answer that has the same key. Values are dimmed while a newer answer is on its way, and every Chart plots the sample with the prices it gave.
 - A Table of output columns alone, such as a premium by peril, shows a row for each row of the answer, as a Chart of them does. Until it is priced (or while its table has nothing connected) it shows its starting rows of dashes.
 - A sample with nothing typed isn't priced, and its outputs show dashes.
+- An answer with more than 10,000 rows in a table isn't shown: the toolbar says pricing failed, and names the table.
 - A table's outputs with nothing connected, or an output the pipeline doesn't fill, are priced all the same and show dashes ([Workbench Output](../building-models/nodes/workbench-output.md#filling-the-tables)).
 
 Once anything is typed, a cell that breaks its column's rules is outlined, and names the problem when you hover.
@@ -99,6 +100,28 @@ Pricing fails when a cell holds a value its column's type can't take, and the to
 A typed index is outlined too when it is left blank on a row holding anything, is repeated, or is beyond either Text index length limit ([The index](schema.md#the-index)). It stops the pricing until it is put right.
 
 When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a value that doesn't fit its column, or output rows that don't fit their table's rows (an index value missing, repeated or on no row).
+
+## An MTA or a cancellation
+
+Make the sample a change to the policy it holds, to see what a mid-term adjustment (MTA) or a cancellation charges ([MTAs and Cancellations](mtas-and-cancellations.md) works through an example):
+
+1. In Preview, type a quote with its inception and expiry dates, and wait for its price.
+2. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the policy's [last day of cover](schema.md#when-cover-ends). An MTA asks for its **Rates basis** too, which starts on **Effective date**, and a cancellation can be **Cancelled from inception** instead.
+3. For an MTA, type the change. The sheets show the changed policy's price for the full term, and the panel above them [what the change charges](underwriter-app.md#what-it-charges), as in the app.
+
+The quote as it was priced becomes the policy being changed. The button you pressed now says **Close MTA** or **Close cancellation**. Press it to make the sample a new quote again, with everything you've typed kept. To go back to the quote as it was before the change, press **Undo** instead.
+
+| | What you can type |
+|---|---|
+| **MTA** | Everything but the inception date, the expiry date and the quote's name |
+| **Cancel policy** | What is in the panel, its date, its reason and what it refunds, and any [columns you added to `transaction_details`](schema.md#columns-of-your-own) |
+
+- Press **Cancel policy** on a priced MTA to cancel the policy as the MTA left it. A cancellation can't be changed.
+- The sample holds one MTA at a time. To see what one charges after another, make them in the app.
+- **Reset** clears the sheets as well, for an empty new quote.
+- Renaming, moving or removing a table or a column does the same to the policy being changed. After another change to the schema, such as a column's type, that policy may no longer fit it, and pricing says where. Press **Reset** and make the change again.
+
+**MTA** and **Cancel policy** are greyed out until the sample is priced with both its dates.
 
 ## Validation
 
@@ -137,7 +160,7 @@ Test quotes are priced on the project as saved, exactly as the app's build price
 | Action | What it does |
 |---|---|
 | **Save as test quote** | Keeps the quote typed on the sheets under the name you give it: letters, digits, spaces, hyphens and underscores. Its answer as the pipeline prices it now is what it is compared with from then on |
-| **Open** (the folder button) | Puts the test quote's values on the sheets in place of what you typed; **Undo** brings back what you had. Anything the sheets can no longer take, such as a column you removed, is listed |
+| **Open** (the folder button) | Puts the test quote's values on the sheets, with the version it changes if it is an MTA or a cancellation, in place of what you typed; **Undo** brings back what you had. Anything the sheets can no longer take, such as a column you removed, is listed |
 | **Replace** | Saves what is on the sheets over the test quote you opened last |
 | **Run all**, or **Run** with quotes ticked | Prices each one again, one at a time, and marks it **Unchanged**, **Moved**, **No longer compares** or **Failed**. Click a quote to see what moved: each field, with the value it was accepted at beside the new one. A schedule's rows are matched by its index's value. **Stop** ends a run after the quote being priced |
 | **Accept** (the tick), or **Accept all** | Prices it again and keeps the new answer as the one it is compared with. A quote changed since the run, or a pipeline changed since, isn't accepted until you run again |
@@ -155,3 +178,17 @@ When you build the app (`haute app build`, which CI runs on every pull request),
 - One whose answer moved is listed, and the build still passes. The move is the change the pull request makes. Its reviewers read it in `test_quotes_report.md`, which CI keeps with the run.
 - One that no longer compares is listed too, with the reason, and the build still passes.
 - One that doesn't price fails the build.
+
+Deploying to an endpoint prices the test quotes too, but for the MTAs and cancellations, which an endpoint doesn't price. The deploy says how many it left out. Keep at least one test quote that is neither.
+
+### A test quote of an MTA or a cancellation
+
+A test quote saved from an MTA or a cancellation keeps the version of the policy it changes, so it is always priced from that same version. What it charges is compared as its outputs are.
+
+When that version lacks something, such as a field you have added or renamed, make the MTA or cancellation again. Typed on the MTA's own sheets, it would be charged as part of the change.
+
+1. Open the test quote. Note its date and what else is typed in its panel, and what the MTA changes, which the panel lists under **What changed**.
+2. Press **Close MTA** or **Close cancellation**. The sheets now hold a new quote, with the MTA's changes in it.
+3. Type the policy as it was before the change, with what it lacks.
+4. Once it is priced, press **MTA** or **Cancel policy**, enter the date, and type the rest of what you noted. For a cancellation made after an MTA, make that MTA first.
+5. Press **Replace**. It saves over the test quote you opened last, so open no other in between.

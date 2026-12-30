@@ -15,6 +15,7 @@ import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore, { type SchemaDetails } from "../../stores/useWorkbenchViewStore"
 import useStoreCompareStore from "../../stores/useStoreCompareStore"
 import { type Block, isManagedDetail, isQuoteKey, tableColumns, tableReference } from "../../utils/quoteIdentity"
+import { isHauteColumn } from "../../utils/transactionDetails"
 import {
   buttonUses,
   keptUses,
@@ -93,14 +94,15 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
   // The quote's reference and option are Haute's: they take no label or rule, and stay.
   const identity = isQuoteKey(table, column)
   const keyColumn = identity || column.index !== null
-  // Its type stays, and it stays: in quote_details, the quote's identity, and in Preview.
-  const fixed = locked || readOnly || identity
+  // A column of Haute's own in transaction_details, which stays.
+  const standard = isHauteColumn(table, column.name)
+  // Its type stays, and it stays: in quote_details, the quote's identity, a column of Haute's, and in Preview.
+  const fixed = locked || readOnly || identity || standard
   // The quote's reference is named once, in quote_details: its name there takes typing while
   // building, and every table's head follows. Every other fixed column's name stays as well.
   const reference = locked && column.name === tableReference(table)
   const nameFixed = fixed && !(reference && !readOnly)
-  const summary = columnSummary(table, column)
-  const length = table[block].length
+  const summary = columnSummary(form, table, column)
   // The index is an Integer or Text alone.
   const typeOptions = column.index === null ? COLUMN_TYPE_OPTIONS : INDEX_TYPE_OPTIONS
   const set = (patch: Partial<SchemaColumn>) => change((f) => updateSchemaColumn(f, table.name, column.name, patch))
@@ -125,10 +127,10 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
     if (fixed || filtering) return
     if (e.key === "Enter") {
       e.preventDefault()
-      if (index === length - 1) onInsertAfter()
+      if (index === table[block].length - 1) onInsertAfter()
       return
     }
-    const to = altArrowMove(e, "vertical", index, length)
+    const to = altArrowMove(e, "vertical", index, table[block].length)
     if (to === null) return
     // Its name field takes the focus again in its new place.
     refocus.moved(column.name)
@@ -175,12 +177,9 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
               nameReference(name)
               return
             }
-            if (nameTaken(tableColumns(table).map((other) => other.name), name, column.name)) {
-              addToast("error", `${table.name} already has a column named ${name}`)
-              return
-            }
-            if (sampleHolds(form, table.name, name)) {
-              addToast("error", `The sample already holds values under ${name} in ${table.name}`)
+            const taken = nameTaken(tableColumns(table).map((other) => other.name), name, column.name)
+            if (taken || sampleHolds(form, table.name, name)) {
+              addToast("error", taken ? `${table.name} already has a column named ${name}` : `The sample already holds values under ${name} in ${table.name}`)
               return
             }
             set({ name })
@@ -189,9 +188,9 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
           {...fresh}
           readOnly={nameFixed}
           onKeyDown={onKeyDown}
-          title={identity && nameFixed ? "Haute's column" : undefined}
+          title={(identity || standard) && nameFixed ? "Haute's column" : undefined}
           className={`${COMPACT_FIELD_CLASS} ${COLUMN_NAME_WIDTH} font-mono`}
-          style={{ ...(nameFixed && (identity || locked) ? LOCKED_FIELD_STYLE : INPUT_STYLE), border: keyColumn ? KEY_BORDER : INPUT_STYLE.border }}
+          style={{ ...(nameFixed && (identity || locked || standard) ? LOCKED_FIELD_STYLE : INPUT_STYLE), border: keyColumn ? KEY_BORDER : INPUT_STYLE.border }}
         />
         {identity ? (
           // The quote's identity has no label or rules to open.

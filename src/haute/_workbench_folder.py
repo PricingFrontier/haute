@@ -33,7 +33,7 @@ import os
 import re
 import stat
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -52,6 +52,17 @@ from haute._hashing import content_hash_bytes
 from haute._json_files import ANY, JsonPath, at, render_json_bytes
 from haute._temp_folder import haute_temp_root
 from haute._workbench_config import WorkbenchConfig
+from haute._workbench_transaction import (
+    AMOUNT_DECIMALS,
+    ENTRY_OPTIONS,
+    FEE,
+    FULL_TERM_PREMIUM,
+    FULL_TERM_PREMIUM_LABEL,
+    HAUTE_NAMES,
+    MONEY,
+    SHOWN_AS,
+    TRANSACTION_NAME,
+)
 
 if TYPE_CHECKING:
     from haute._workbench_params import ParamValues
@@ -60,6 +71,7 @@ from haute._workbench_folder_files import (
     COMPONENT_FILES,
     DETAILS_ANY,
     DETAILS_TYPED,
+    FEE_ALONE,
     INDEX_VALUES_SETTINGS,
     INPUT_ONLY,
     NAME_PATTERN,
@@ -71,6 +83,7 @@ from haute._workbench_folder_files import (
     SheetFile,
     ShowWhenFile,
     TableFile,
+    TransactionFile,
 )
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
@@ -80,6 +93,7 @@ from haute._workbench_form import (
     FormSpec,
     HttpImport,
     ImportWidget,
+    PreviousVersion,
     SchemaColumn,
     SchemaTable,
     SqlImport,
@@ -87,9 +101,10 @@ from haute._workbench_form import (
     WorkbenchFormError,
     _condition_kind,
     _grown_to_hold,
+    kept_whole,
     quote_details_table,
     sheet_name,
-    with_quote_details,
+    with_own_tables,
 )
 from haute._workbench_tables import store_name_problems
 
@@ -99,6 +114,8 @@ SCHEMA_DIR = "schema"
 SHEETS_DIR = "sheets"
 COMPONENTS_DIR = "components"
 SAMPLE_DIR = "sample"
+#: The version of the policy the sample changes, while it is an MTA or a cancellation.
+PREVIOUS_FILE = "previous.json"
 #: The folder format: what each file holds and each setting's default. Version 1 kept each
 #: sheet's components in its file, by their numbers in their sections, and where they sat in
 #: a layout file beside it.
@@ -291,7 +308,7 @@ def render_folder_file(value: BaseModel | list[Any]) -> bytes:
         else _a_condition
         if isinstance(value, COMPONENT_FILES)
         else _schema_one_line
-        if isinstance(value, TableFile | QuoteDetailsFile)
+        if isinstance(value, TableFile | QuoteDetailsFile | TransactionFile)
         else _never
     )
     return render_json_bytes(data, one_line=one_line)
@@ -463,13 +480,21 @@ def _sheet_file(page: Any) -> SheetFile:
 
 
 def _table_file_model(table: SchemaTable, problems: list[str]) -> TableFile:
-    """*table*'s file but its name. The quote's identity at its first block's head is
+    """*table*'s file but its name (:func:`_blocks`)."""
+    return TableFile.model_validate({"rows": table.rows, **_blocks(table, problems)})
+
+
+def _blocks(table: SchemaTable, problems: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """The project's own columns of *table* as its file holds them, by block, none of Haute's
+    among them. The quote's identity at its first block's head is
     Haute's and not written; a column of either name elsewhere is the project's own and is.
     An output is written without what only an input takes, which it holds only at its
     defaults; one set is a problem."""
     inputs: list[dict[str, Any]] = []
     for column in table.own_inputs:
-        data = column.model_dump(mode="json")
+        if kept_whole(table.name, column.name):
+            continue
+        data = column.model_dump(mode="json", exclude={*FEE_ALONE})
         if column.options_source is not None:
             # Its values are its params file's, read with the form (READ-25): only the
             # reference is written.
@@ -477,7 +502,9 @@ def _table_file_model(table: SchemaTable, problems: list[str]) -> TableFile:
         inputs.append(data)
     outputs: list[dict[str, Any]] = []
     for column in table.own_outputs:
-        data = column.model_dump(mode="json")
+        if kept_whole(table.name, column.name):
+            continue
+        data = column.model_dump(mode="json", exclude={*FEE_ALONE})
         # A table of outputs alone's index of values holds its allowed values as an input
         # does, written as its params file's reference alone.
         held = INDEX_VALUES_SETTINGS if column.index == "values" else ()
@@ -494,25 +521,56 @@ def _table_file_model(table: SchemaTable, problems: list[str]) -> TableFile:
                     "input takes"
                 )
         outputs.append(data)
-    return TableFile.model_validate({"rows": table.rows, "inputs": inputs, "outputs": outputs})
+    return {"inputs": inputs, "outputs": outputs}
 
 
 def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
-    columns: list[dict[str, Any]] = []
-    for column in table.columns:
+    # The reference's name is the table's first column's; written only when the project
+    # gave it one (the files hold only what is set).
+    return QuoteDetailsFile.model_validate(
+        {"reference": table.columns[0].name, "columns": _details_given(table.columns)}
+    )
+
+
+def _details_given(columns: Iterable[SchemaColumn]) -> list[dict[str, Any]]:
+    """What the project gives each of *columns*, Haute's own, that it gives something."""
+    details: list[dict[str, Any]] = []
+    for column in columns:
         given = {
             key: value
             for key, value in column.model_dump(mode="json").items()
-            if key in (*DETAILS_ANY, *DETAILS_TYPED)
+            if key in (*DETAILS_ANY, *DETAILS_TYPED, *(FEE_ALONE if column.name == FEE else ()))
             and value != SchemaColumn.model_fields[key].get_default(call_default_factory=True)
-            # Sourced values are its params file's, read with the form (READ-25).
-            and not (key == "options" and column.options_source is not None)
+            # Sourced values are its params file's, read with the form (READ-25), and Haute's
+            # own are not the project's.
+            and not (
+                key == "options"
+                and (column.options_source is not None or column.name in ENTRY_OPTIONS)
+            )
         }
         if given:
-            columns.append({"name": column.name, **given})
-    # The reference's name is the table's first column's; written only when the project
-    # gave it one (the files hold only what is set).
-    return QuoteDetailsFile.model_validate({"reference": table.columns[0].name, "columns": columns})
+            details.append({"name": column.name, **given})
+    return details
+
+
+def _transaction_file(table: SchemaTable, problems: list[str]) -> TransactionFile:
+    """*table*'s, ``transaction_details``', file: what the project gives each of Haute's columns,
+    one given nothing left out, and the columns it adds. How the amounts show is written of the
+    premium alone, which gives it them."""
+    held = {column.name: column for column in table.columns}
+    columns = _details_given(held[name] for name in HAUTE_NAMES)
+    for given in columns:
+        premium = given["name"] == FULL_TERM_PREMIUM
+        if premium and given.get("label") == FULL_TERM_PREMIUM_LABEL:
+            del given["label"]
+        if premium and given.get("decimal_places") == AMOUNT_DECIMALS:
+            del given["decimal_places"]
+        if given["name"] in MONEY and not premium:
+            for key in SHOWN_AS:
+                given.pop(key, None)
+    return TransactionFile.model_validate(
+        {"columns": [given for given in columns if len(given) > 1], **_blocks(table, problems)}
+    )
 
 
 def _sample_rows(table: SchemaTable, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -535,7 +593,7 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
     hold the form's names, and when an output column holds an input's rule or the sample holds
     rows of no input table.
     """
-    spec = with_quote_details(spec)
+    spec = with_own_tables(spec)
     problems = folder_name_problems(spec, folder)
     if problems:
         raise FormFolderNameError(problems)
@@ -547,6 +605,8 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
                     "version": FOLDER_VERSION,
                     "name": spec.name,
                     "theme": spec.theme.model_dump(mode="json"),
+                    "cover_ends": spec.cover_ends,
+                    "amend_days": spec.amend_days,
                     "schema": [table.name for table in tables],
                     "sheets": [sheet_name(page.title) for page in spec.pages],
                 }
@@ -557,6 +617,8 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
         model: BaseModel = (
             _quote_details_file(table)
             if table.name == QUOTE_DETAILS_NAME
+            else _transaction_file(table, problems)
+            if table.name == TRANSACTION_NAME
             else _table_file_model(table, problems)
         )
         files[_table_file(table.name)] = render_folder_file(model)
@@ -574,6 +636,8 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
             problems.append(f"the sample holds rows for {table_name!r}, which is no input table")
             continue
         files[_sample_file(sampled.name)] = render_folder_file(_sample_rows(sampled, rows))
+    if spec.previous is not None:
+        files[PREVIOUS_FILE] = render_folder_file(spec.previous)
     if problems:
         raise FormFolderNameError(list(dict.fromkeys(problems)))
     return files
@@ -944,8 +1008,8 @@ def _refuse_missing(
 
 def _check_listed(config: WorkbenchConfig, files: Mapping[str, bytes], index: IndexFile) -> None:
     """Refuse a name the index gives twice, a schema that does not start with quote_details,
-    and a schema or sheet file the index names that the folder does not hold as named, before
-    any of them is read."""
+    one with Haute's transaction_details anywhere but next, and a schema or sheet file the
+    index names that the folder does not hold as named, before any of them is read."""
     for things, listed in (
         ("table", [name.casefold() for name in index.tables]),
         ("sheet", index.sheets),
@@ -961,6 +1025,11 @@ def _check_listed(config: WorkbenchConfig, files: Mapping[str, bytes], index: In
         raise WorkbenchFormError(
             f"{config.form}/{INDEX_FILE}'s schema must start with {QUOTE_DETAILS_NAME}, "
             "Haute's own table"
+        )
+    if TRANSACTION_NAME in index.tables[2:]:
+        raise WorkbenchFormError(
+            f"{config.form}/{INDEX_FILE}'s schema must have {TRANSACTION_NAME}, Haute's own table, "
+            f"straight after {QUOTE_DETAILS_NAME}"
         )
     for path in [
         *(_table_file(name) for name in index.tables),
@@ -1000,7 +1069,8 @@ def _check_inventory(
 ) -> None:
     """Refuse the folder unless it holds exactly the files its index and its sheets name,
     each named in lower case: each component placed once and its file there, no component
-    file no sheet places, and samples only of tables the index names."""
+    file no sheet places, samples only of tables the index names, and the version the sample
+    changes, there or not."""
     placed: dict[str, _Placement] = {}
     for name, sheet in sheets.items():
         for section in sheet.sections:
@@ -1022,12 +1092,12 @@ def _check_inventory(
         *(_sheet_path(name) for name in index.sheets),
         *components,
     }
-    samples = {_sample_file(name) for name in index.tables}
+    optional = {PREVIOUS_FILE, *(_sample_file(name) for name in index.tables)}
     for path in sorted(files):
-        if path in expected or path in samples:
+        if path in expected or path in optional:
             continue
         lowered = path.lower()
-        if lowered != path and (lowered in expected or lowered in samples):
+        if lowered != path and (lowered in expected or lowered in optional):
             raise WorkbenchFormError(
                 f"{config.form}/{path} must be named in lower case: rename it "
                 f"{lowered.rsplit('/', 1)[-1]}"
@@ -1088,9 +1158,23 @@ def form_from_files(
     }
     for column in quote_details["inputs"]:
         column.update(given.get(column["name"], {}))
-    tables: list[dict[str, Any]] = [quote_details]
+    # A project from before Haute's table of what each quote is and charges takes it as it is
+    # read, and is written with it at its next save.
+    transaction: TransactionFile = (
+        _parse(config, files, _table_file(TRANSACTION_NAME), TransactionFile)
+        if TRANSACTION_NAME in index.tables
+        else TransactionFile()
+    )
+    given_there = transaction.model_dump(mode="json", exclude_unset=True)
+    # Haute's one output is told from its inputs by its name.
+    for column in reversed(given_there.pop("columns", [])):
+        block = "outputs" if column["name"] == FULL_TERM_PREMIUM else "inputs"
+        given_there[block] = [column, *given_there.get(block, [])]
+    tables: list[dict[str, Any]] = [quote_details, {"name": TRANSACTION_NAME, **given_there}]
     parsed_tables: list[tuple[str, TableFile]] = []
     for name in index.tables[1:]:
+        if name == TRANSACTION_NAME:
+            continue
         table: TableFile = _parse(config, files, _table_file(name), TableFile)
         parsed_tables.append((name, table))
         tables.append(
@@ -1114,7 +1198,7 @@ def form_from_files(
         path = _sample_file(name)
         if path not in files:
             continue
-        if name == QUOTE_DETAILS_NAME or name in typed:
+        if name in (QUOTE_DETAILS_NAME, TRANSACTION_NAME) or name in typed:
             sample[name] = [dict(row) for row in _parse(config, files, path, SAMPLE)]
         else:
             raise WorkbenchFormError(
@@ -1126,16 +1210,21 @@ def form_from_files(
         "version": 1,
         "name": index.name,
         "theme": index.theme.model_dump(mode="json"),
+        "cover_ends": index.cover_ends,
+        "amend_days": index.amend_days,
         "schema": {"tables": tables},
         "pages": pages,
         "sample": sample,
+        "previous": _parse(config, files, PREVIOUS_FILE, PreviousVersion).model_dump(mode="json")
+        if PREVIOUS_FILE in files
+        else None,
     }
     repairs = _grown_to_hold(document)
     try:
         spec = FormSpec.model_validate(document)
     except ValidationError as exc:
         first = exc.errors()[0]
-        place = _place(first["loc"], folder)
+        place = _place(first["loc"], folder, [table["name"] for table in tables])
         raise WorkbenchFormError(
             f"{config.form} is not a workbench form: {place}: {first['msg']}",
             path=str(config.form_folder),
@@ -1173,21 +1262,19 @@ def _place_in_sheet(name: str, sheet: SheetFile, rest: list[Any]) -> str:
     )
 
 
-def _place(loc: tuple[Any, ...], folder: FolderIndex) -> str:
-    """A ``FormSpec`` error's place as the folder spells it: the file, then the place in it."""
+def _place(loc: tuple[Any, ...], folder: FolderIndex, tables: Sequence[str]) -> str:
+    """A ``FormSpec`` error's place as the folder spells it: the file, then the place in it.
+    *tables* are the form's, by name, in its order."""
     parts = list(loc)
     names = list(folder.sheets)
     if parts[:1] == ["pages"] and len(parts) > 1 and isinstance(parts[1], int):
         if parts[1] < len(names):
             name = names[parts[1]]
             return _place_in_sheet(name, folder.sheets[name], parts[2:])
-    index = folder.index
     if parts[:2] == ["schema", "tables"] and len(parts) > 2 and isinstance(parts[2], int):
         position = parts[2]
-        if position < len(index.tables):
-            return f"{_table_file(index.tables[position])}: " + ".".join(
-                str(part) for part in parts[3:]
-            )
+        if position < len(tables):
+            return f"{_table_file(tables[position])}: " + ".".join(str(part) for part in parts[3:])
     return ".".join(str(part) for part in parts) or "the form"
 
 

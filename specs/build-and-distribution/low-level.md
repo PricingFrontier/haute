@@ -83,7 +83,12 @@ package input validated by `hatch_build.py`, not hand-edited source.
   `docs/stylesheets/extra.css`, and `mkdocs.yml`; `exclude_docs` prevents the
   internal engineering documents and dated audit records from entering the
   site output. Component specs and roadmaps live outside the MkDocs source
-  tree.
+  tree. A `mermaid` fence is written out as its text, which the reader's browser draws
+  with the Mermaid library. Material's `privacy` plugin fetches that from `unpkg.com`
+  as the site is built and publishes it with the site, so the charts show where the
+  reader's network blocks that host. A build that cannot fetch it warns, which strict
+  mode fails; one fetched before is kept in the git-ignored `.cache/`. The plugin is
+  held to that one library: fonts and links stay as they were.
 
 ## Control flow
 

@@ -3,8 +3,10 @@
 A test quote is one JSON file in the project's test-quote folder, ``tests/quotes`` unless
 ``[test_quotes] dir`` names another, in the one-row shape deploy's test quotes take:
 ``[{"input": request, "expected": answer}]``. ``input`` is the request Preview prices (the
-sample's request, under the stand-in identity), ``expected`` the Workbench Output's answer
-as the underwriter app's price route gives it, accepted by the analyst. A test quote is
+sample's request, under the stand-in identity, with what is typed of its charges and the
+version an MTA or a cancellation changes), ``expected`` the Workbench Output's answer as the
+underwriter app's price route gives it and, under ``haute_charge``, what the quote charges by
+the ``transaction_details`` columns that hold it, accepted by the analyst. A test quote is
 priced on the project as saved, as ``haute app build`` prices it in CI, and always from its
 stored request, so Preview and CI price the same request and agree on what moved.
 """
@@ -14,39 +16,60 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from pydantic import ValidationError
+
 from haute._input_files import without_bom
 from haute._json_files import render_json_bytes
-from haute._output_assembler import render_output_document
+from haute._workbench_change import (
+    Pricer,
+    charged_amounts,
+    entry_of,
+    failure_text,
+    price_entry,
+    work_out,
+)
 from haute._workbench_compare import (
     Move,
     SharedFields,
+    compare_charges,
     compare_quote,
     form_fields,
     is_number,
 )
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
+    CHARGE_KEY,
+    PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     FormSpec,
+    HeldSample,
+    PreviousVersion,
     SchemaColumn,
     SchemaTable,
+    cancels,
+    changes_policy,
     identity_names,
 )
-from haute._workbench_input import with_stand_in
+from haute._workbench_input import WorkbenchInputError, with_stand_in
+from haute._workbench_output import priced_document
 from haute._workbench_tables import (
+    RowGapsError,
     allowed_values,
-    finite_document,
     input_tables,
+    numbered_places,
+    numbered_value,
     preset_rows,
     priced_tables,
-    quote_request,
     sheet_cell,
 )
+from haute._workbench_transaction import TRANSACTION_NAME, WORKED_OUT
+from haute._workbench_versions import sample_request
 
 if TYPE_CHECKING:
     from haute._workbench_app import ResolvedRelease
@@ -123,11 +146,20 @@ def revision_of(data: bytes) -> str:
 
 
 def is_answer(value: Any) -> bool:
-    """Whether *value* is an answer in the price route's shape: an object of tables, each a
-    list of rows."""
-    return isinstance(value, dict) and all(
-        isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
-        for rows in value.values()
+    """Whether *value* is an answer as a test quote holds one: an object of tables, each a list
+    of rows, and what the quote charges, an object of numbers, each null where it is not
+    known."""
+    if not isinstance(value, dict):
+        return False
+    charge = value.get(CHARGE_KEY, {})
+    return (
+        isinstance(charge, dict)
+        and all(amount is None or is_number(amount) for amount in charge.values())
+        and all(
+            isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
+            for name, rows in value.items()
+            if name != CHARGE_KEY
+        )
     )
 
 
@@ -283,35 +315,47 @@ def too_large(request: Mapping[str, Any]) -> str | None:
 
 
 def effective_request(form: FormSpec) -> dict[str, Any]:
-    """The request Preview prices for the form's sample: the request its values build, under
-    the stand-in identity; empty when nothing is typed."""
-    request = quote_request(form, form.sample)
-    if not request:
-        return {}
-    return with_stand_in(input_tables(form), request)
+    """The request Preview prices for the form's sample
+    (:func:`haute._workbench_versions.sample_request`), under the stand-in identity; empty when
+    nothing is typed."""
+    request = sample_request(form)
+    return with_stand_in(input_tables(form), request) if request else {}
 
 
 def price_request(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[str, Any]:
-    """*request* priced on *release* through the scorer the underwriter app prices with, its
-    answer rendered as the app's price route renders it, whole."""
+    """*request* priced and charged on *release* as the underwriter app prices and charges a
+    quote (:mod:`haute._workbench_change`): its answer rendered as the app's price route renders
+    it, whole, and what it charges. An MTA or a cancellation dated a day it cannot take effect on
+    is refused, as the app refuses to make one."""
+    entry = entry_of(release.form, request)
+    if entry.version is not None and isinstance(entry.dates, str):
+        raise WorkbenchInputError(f"The change cannot be charged: {entry.dates}")
+    priced = price_entry(entry, Pricer(partial(_scored, release), failure_text))
+    charge = charged_amounts(work_out(entry, priced).answer).model_dump()
+    return {**priced_tables(priced.document), CHARGE_KEY: charge}
+
+
+def _scored(release: ResolvedRelease, request: Mapping[str, Any]) -> dict[str, Any]:
+    """*request*, a quote's details, priced for the full term on *release* through the scorer
+    the underwriter app prices with, as the document it answers."""
     from haute.deploy._scorer import QuoteRequest, admit_deploy_execution, score_graph
 
     resolved = release.resolved
     context = admit_deploy_execution(operation="workbench_test_quote", row_count=1)
     failed = False
     try:
-        result = score_graph(
-            graph=resolved.pruned_graph,
-            input_df=QuoteRequest((dict(request),)),
-            input_node_ids=resolved.input_node_ids,
-            output_node_id=resolved.output_node_id,
-            artifact_paths={name: str(path) for name, path in resolved.artifacts.items()},
-            output_fields=resolved.config.output_fields,
-            execution_context=context,
-            retain_admission_on_success=True,
+        return priced_document(
+            score_graph(
+                graph=resolved.pruned_graph,
+                input_df=QuoteRequest((dict(request),), of_change=True),
+                input_node_ids=resolved.input_node_ids,
+                output_node_id=resolved.output_node_id,
+                artifact_paths={name: str(path) for name, path in resolved.artifacts.items()},
+                output_fields=resolved.config.output_fields,
+                execution_context=context,
+                retain_admission_on_success=True,
+            )
         )
-        [document] = render_output_document(result)
-        return priced_tables(finite_document(document))
     except BaseException:
         failed = True
         raise
@@ -324,16 +368,14 @@ def basis(release: ResolvedRelease) -> str:
     the allowed values its params files give, ``[deploy] output_fields``, each artifact's
     content digest as resolution recorded it, and the bundled ``utility`` code. A run's basis
     that differs from the project's now means the pricing may have changed."""
-    from haute._workbench_form import form_revision, render_form
+    from haute._workbench_form import form_revision, render_form, without_sample
     from haute.deploy._utils import shipped_graph
 
     resolved = release.resolved
     held = {
         "graph": shipped_graph(resolved.pruned_graph),
         # The sample is left out: typing in Preview changes no pricing a test quote replays.
-        "form": form_revision(
-            render_form(release.form.model_copy(update={"sample": {}})).encode("utf-8")
-        ),
+        "form": form_revision(render_form(without_sample(release.form)).encode("utf-8")),
         "output_fields": resolved.config.output_fields,
         "artifacts": dict(sorted(resolved.artifact_digests.items())),
         "utility": _utility_digest(resolved.project_modules.utility),
@@ -373,10 +415,12 @@ def _removed(
     fields: SharedFields, expected: Mapping[str, Any], identity: frozenset[str]
 ) -> tuple[str, ...]:
     """The tables and columns *expected* holds that the form's output tables no longer
-    have."""
+    have, those it charges aside (:func:`_uncharged`)."""
     tables = {table.name: table for table in fields.tables}
     removed: list[str] = []
     for name, rows in expected.items():
+        if name == CHARGE_KEY:
+            continue
         table = tables.get(name)
         if table is None:
             removed.append(name)
@@ -391,14 +435,15 @@ def _removed(
     return tuple(removed)
 
 
-def _said(error: BaseException) -> str:
-    message = getattr(error, "message", None)
-    return str(message or error) or type(error).__name__
+def _uncharged(charge: Mapping[str, Any]) -> tuple[str, ...]:
+    """The columns of *charge*, what a test quote expects to be charged, that no entry is
+    charged in."""
+    return tuple(f"{TRANSACTION_NAME}.{name}" for name in charge if name not in WORKED_OUT)
 
 
 def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:
     """*quote* priced on *release* from its stored request and compared with its expected
-    answer on the form's output fields, with its tolerance."""
+    answer on the form's output fields and on the charges it expects, with its tolerance."""
     assert quote.input is not None and quote.expected is not None
     large = too_large(quote.input)
     if large is not None:
@@ -407,7 +452,7 @@ def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:
         answer = price_request(release, quote.input)
     # A pipeline's own code can raise anything on a request: the quote fails, saying why.
     except Exception as error:
-        return Checked(quote.name, quote.file, "failed", why=_said(error))
+        return Checked(quote.name, quote.file, "failed", why=failure_text(error))
     fields = _fields(release.form)
     compared = compare_quote(
         fields, quote.expected, answer, sides=_SIDES, tolerance=quote.tolerance
@@ -416,16 +461,20 @@ def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:
         return Checked(
             quote.name, quote.file, "no_longer_compares", why=compared.why, answer=answer
         )
-    removed = _removed(fields, quote.expected, identity_names(release.form.reference))
-    outcome: Outcome = "moved" if compared.moves or removed else "unchanged"
-    return Checked(
-        quote.name, quote.file, outcome, moves=compared.moves, removed=removed, answer=answer
+    charge = quote.expected.get(CHARGE_KEY) or {}
+    moves = (*compared.moves, *compare_charges(charge, answer[CHARGE_KEY], quote.tolerance))
+    removed = (
+        *_removed(fields, quote.expected, identity_names(release.form.reference)),
+        *_uncharged(charge),
     )
+    outcome: Outcome = "moved" if moves or removed else "unchanged"
+    return Checked(quote.name, quote.file, outcome, moves=moves, removed=removed, answer=answer)
 
 
 def check_folder(release: ResolvedRelease, directory: Path | None) -> tuple[Checked, ...]:
     """Every file of the test-quote folder priced: a Preview test quote checked, any other
-    scored as deploy scores it, a file that does not read as test quotes failed."""
+    scored as deploy scores it, a file that does not read as test quotes failed, and one that
+    keeps an MTA or a cancellation another way than Preview keeps one, which nothing prices."""
     from haute.deploy._validators import score_test_quote_file
 
     results: list[Checked] = []
@@ -435,7 +484,10 @@ def check_folder(release: ResolvedRelease, directory: Path | None) -> tuple[Chec
             continue
         assert directory is not None
         scored = score_test_quote_file(release.resolved, directory / quote.file)
-        if scored["status"] == "ok":
+        if scored["status"] == "ok" and scored["left_out"]:
+            why = "it holds an MTA or a cancellation: save each from Preview, in a file of its own"
+            results.append(Checked(quote.name, quote.file, "failed", why=why))
+        elif scored["status"] == "ok":
             results.append(Checked(quote.name, quote.file, "unchanged"))
         else:
             results.append(Checked(quote.name, quote.file, "failed", why=str(scored["error"])))
@@ -464,11 +516,12 @@ def _fits(column: SchemaColumn, value: Any) -> bool:
 
 
 def _row_values(
-    table: SchemaTable, row: Any, where: str, not_opened: list[str]
+    table: SchemaTable, row: Any, where: str, not_opened: list[str], *, whole: bool
 ) -> dict[str, str | bool] | None:
     """*row* as the sheets hold its values, each it cannot place named in *not_opened*, none
     when it is no row; None, the row named whole, when its index of values' value is no
-    longer allowed, since its other values would land on another value's row."""
+    longer allowed, since its other values would land on another value's row. With *whole*, as a
+    change's do, its cells say which boxes are unticked."""
     columns = {column.name: column for column in table.inputs}
     cells: dict[str, str | bool] = {}
     if not isinstance(row, Mapping):
@@ -486,26 +539,88 @@ def _row_values(
             not_opened.append(f"{where}.{name}")
             continue
         if column.index == "numbered":
-            # The sheets number the rows; a typed index or an index of values is a value.
+            # Where the row is (:func:`_lines`); a typed index or an index of values is a value.
             continue
         if value is not None and not _fits(column, value):
             not_opened.append(f"{where}.{name}")
             continue
-        cell = sheet_cell(column, value)
+        cell = sheet_cell(column, value, whole=whole)
         if cell is not None:
             cells[column.name] = cell
     return cells
 
 
-def opened_values(
+def _numbers(index: SchemaColumn, rows: Sequence[Any]) -> list[Any]:
+    """What each of *rows*, a request's of a numbered table, holds in its *index*."""
+    return [row.get(index.name) if isinstance(row, Mapping) else None for row in rows]
+
+
+def _lines(table: SchemaTable, index: SchemaColumn, rows: Sequence[Any]) -> list[int | None] | None:
+    """Which of *rows*, a request's, each line of a numbered *table*'s sheet has, at the numbers
+    the request gave them, None for one it left empty, as the pipeline may read a row's number; and
+    None for the sheet where they are further apart than one takes."""
+    try:
+        return numbered_places(table, index, _numbers(index, rows))
+    except RowGapsError:
+        return None
+
+
+def _numbered_rows(
     form: FormSpec, request: Mapping[str, Any]
-) -> tuple[dict[str, list[dict[str, str | bool]]], list[str]]:
+) -> Iterator[tuple[SchemaTable, SchemaColumn, list[Any]]]:
+    """Each numbered table of *form* that *request* holds rows of, its index and those rows."""
+    for table in form.data_schema.tables:
+        index, rows = table.index, request.get(table.name)
+        if index is not None and index.index == "numbered" and table.has_inputs:
+            if isinstance(rows, list):
+                yield table, index, rows
+
+
+def _too_far_apart(form: FormSpec, request: Mapping[str, Any]) -> list[str]:
+    """The index of each numbered table whose rows in *request* are further apart than a sheet
+    takes, named: the app opens no quote that holds such rows, nor makes a change of a policy that
+    does."""
+    return [
+        f"{table.name}.{index.name}"
+        for table, index, rows in _numbered_rows(form, request)
+        if _lines(table, index, rows) is None
+    ]
+
+
+def numbered_anew(form: FormSpec, request: Mapping[str, Any]) -> list[str]:
+    """The index of each row of *request* that *form*'s sheets number otherwise than it is kept,
+    named: one kept by a name, before its index was numbered, goes on a line as that of a quote the
+    app keeps does, with all else it holds."""
+    anew: list[str] = []
+    for table, index, rows in _numbered_rows(form, request):
+        held = _numbers(index, rows)
+        for number, place in enumerate(_lines(table, index, rows) or (), 1):
+            if place is not None and held[place] not in (None, numbered_value(index, number)):
+                anew.append(f"{table.name}[{place + 1}].{index.name}")
+    return anew
+
+
+def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSample, list[str]]:
     """*request* put back on *form*'s sheets: each input table's rows by table and column
-    name as the sheets hold values, and each value it cannot place, named."""
+    name as the sheets hold values, the version it changes as it is held, and each value it
+    cannot place, named, but for what a row now numbered was kept by (:func:`numbered_anew`). Rows
+    of either further apart than a sheet takes (:func:`_too_far_apart`) are among those, its own
+    being on the sheet in the order held."""
     tables = {table.name: table for table in form.data_schema.tables if table.has_inputs}
     values: dict[str, list[dict[str, str | bool]]] = {}
-    not_opened: list[str] = []
+    not_opened = _too_far_apart(form, request)
+    previous: PreviousVersion | None = None
+    cancelled, whole = cancels(request), changes_policy(request)
     for name, held in request.items():
+        if name == PREVIOUS_KEY:
+            try:
+                previous = PreviousVersion.model_validate(held)
+            except ValidationError:
+                not_opened.append(name)
+            else:
+                apart = _too_far_apart(form, previous.inputs)
+                not_opened += [f"{name}.{index}" for index in apart]
+            continue
         table = tables.get(name)
         if table is None:
             not_opened.append(name)
@@ -517,13 +632,18 @@ def opened_values(
         else:
             not_opened.append(name)
             continue
-        read = (
-            _row_values(table, row, name if table.rows == "one" else f"{name}[{place}]", not_opened)
-            for place, row in enumerate(rows, 1)
-        )
-        cells = [row for row in read if row is not None]
-        values[table.name] = [dict(row) for row in preset_rows(table, cells)]
-    return values, not_opened
+        cells = []
+        for place, row in enumerate(rows, 1):
+            where = name if table.rows == "one" else f"{name}[{place}]"
+            read = _row_values(table, row, where, not_opened, whole=whole)
+            if read is not None:
+                cells.append(read)
+        if table.index is not None and table.index.index == "numbered":
+            lines = _lines(table, table.index, rows)
+            if lines is not None:
+                cells = [{} if place is None else cells[place] for place in lines]
+        values[table.name] = [dict(row) for row in preset_rows(table, cells, cancelled)]
+    return HeldSample(values=values, previous=previous), not_opened
 
 
 # ---------------------------------------------------------------------------

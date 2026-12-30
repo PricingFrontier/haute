@@ -9,14 +9,21 @@ import sys
 # Windows' refusals of an allocation: ERROR_NOT_ENOUGH_MEMORY, ERROR_OUTOFMEMORY and
 # ERROR_COMMITMENT_LIMIT (the paging file too small for the commit).
 _WINDOWS_OUT_OF_MEMORY = frozenset({8, 14, 1455})
-# The text a native library gives the same refusal, a Polars error's included: the
-# operating system's own message, or its error number as Rust prints it.
-# The base error types of the native libraries whose errors carry the operating system's
-# own text, by the module that defines each and its name there.
-_NATIVE_ERROR_TYPES = (("polars.exceptions", "PolarsError"), ("pyarrow.lib", "ArrowException"))
-_OUT_OF_MEMORY_TEXT = re.compile(
-    r"cannot allocate memory|not enough memory|out of memory|\(os error (?:12|8|14|1455)\)",
-    re.IGNORECASE,
+# How Polars says that memory was refused, read from the start of its message: past there, or
+# in quotes, are the names and values of the user's data.
+_REFUSED = re.compile(
+    r"(?:File out of specification: )?(?:OOM: )?(?:"
+    # The operating system's error as Rust, which Polars is written in, prints it: "Cannot
+    # allocate memory (os error 12)". Its number says what it is in any language the system
+    # speaks, whose words may hold an apostrophe.
+    r"""(?:[^"'`:(\n]|(?<=\w)'(?=\w))*\(os error """
+    rf"(?:{'|'.join(map(str, sorted({errno.ENOMEM, *_WINDOWS_OUT_OF_MEMORY})))})\)"
+    # Rust's own words for one, of a buffer it could not make as large as it needed, and the
+    # decompressor's.
+    r"|out of memory(?=[:\n]|\Z)"
+    r"|memory allocation failed because the memory allocator returned an error"
+    r"|Allocation error : not enough memory"
+    r")"
 )
 
 
@@ -26,9 +33,10 @@ def memory_error_in(exc: BaseException) -> MemoryError | None:
     A native cap's refusal surfaces as ``MemoryError`` wherever the allocation
     happened, and the layers above often re-raise it as their own error type.
     An allocation the operating system refuses arrives instead as an ``OSError``
-    (``ENOMEM``, or Windows' commit limit) or as a native library's error carrying
-    that refusal's text, as Polars gives "Cannot allocate memory (os error 12)":
-    for one of those a ``MemoryError`` standing for it is returned, caused by it.
+    (``ENOMEM``, or Windows' commit limit), which Polars raises with no number but the
+    one in its text, or as Polars' ``ComputeError`` that says so: for one of those a
+    ``MemoryError`` standing for it is returned, caused by it. A value or a name of the
+    user's in a library's message says nothing, whatever it holds.
     Code that records failures as diagnostics or as generic errors checks this
     first, so running out of memory is never mistaken for anything else.
     """
@@ -50,17 +58,14 @@ def memory_error_in(exc: BaseException) -> MemoryError | None:
 
 
 def _refused_allocation(exc: BaseException) -> bool:
-    if isinstance(exc, OSError) and (
-        exc.errno == errno.ENOMEM or getattr(exc, "winerror", None) in _WINDOWS_OUT_OF_MEMORY
-    ):
-        return True
-    # Only a native library's errors carry the operating system's text: a Haute error or
-    # a user's own exception that mentions memory is not an allocation refused.
-    return isinstance(exc, _native_error_types()) and bool(_OUT_OF_MEMORY_TEXT.search(str(exc)))
-
-
-def _native_error_types() -> tuple[type[BaseException], ...]:
-    """The native libraries' error types, of those loaded: an error of a library not loaded
-    cannot have been raised, so the check imports nothing."""
-    found = (getattr(sys.modules.get(module), name, None) for module, name in _NATIVE_ERROR_TYPES)
-    return tuple(kind for kind in found if isinstance(kind, type))
+    if isinstance(exc, OSError) and exc.errno is not None:
+        refused = getattr(exc, "winerror", None) in _WINDOWS_OUT_OF_MEMORY
+        return refused or exc.errno == errno.ENOMEM
+    # Polars alone says it only in words, and in these types alone. Its other errors, a missing
+    # file's among them, are of a name or a value; Arrow's refusal is a ``MemoryError``; and a
+    # Haute error or a user's own exception that mentions memory is not an allocation refused.
+    # Polars not loaded cannot have raised one, so the check imports nothing.
+    polars = sys.modules.get("polars.exceptions")
+    if type(exc) not in (OSError, getattr(polars, "ComputeError", OSError)):
+        return False
+    return _REFUSED.match(str(exc)) is not None

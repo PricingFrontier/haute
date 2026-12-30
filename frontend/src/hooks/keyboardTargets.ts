@@ -3,6 +3,7 @@
  * editor's (`useKeyboardShortcuts`) and the workbench's (`useWorkbenchShortcuts`) leave
  * the same keys to the same controls.
  */
+import { commitOpenDrafts, isDraftOpen } from "../components/form/useCommittedDraft"
 
 /** Ctrl, or Cmd on a Mac. */
 export const hasModifier = (event: KeyboardEvent): boolean => event.ctrlKey || event.metaKey
@@ -64,16 +65,16 @@ function fieldCommittingOnBlur(target: EventTarget | null): HTMLElement | null {
 }
 
 /**
- * Run `save` with a focused field's edit included. Editor fields and code editors
- * commit on blur, so the focused one is blurred first and the save runs once React has
- * rendered that commit; otherwise the value being typed would be left out of the save.
+ * Run `save` with what is being typed included. Editor fields and code editors commit on
+ * blur, so the focused one is blurred first, any edit still open is committed
+ * (`commitOpenDrafts`), and the save runs once React has rendered that commit; otherwise the
+ * value being typed would be left out of the save.
  */
 export function saveCommittingField(target: EventTarget | null, save: () => void): void {
   const field = fieldCommittingOnBlur(target)
-  if (field) {
-    field.blur()
-    window.setTimeout(save, 0)
-    return
-  }
-  save()
+  const typing = field !== null || isDraftOpen()
+  field?.blur()
+  commitOpenDrafts()
+  if (typing) window.setTimeout(save, 0)
+  else save()
 }

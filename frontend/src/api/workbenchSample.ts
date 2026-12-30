@@ -8,7 +8,11 @@
  */
 import type { FormSpec } from "./types"
 
-export type WorkbenchSample = FormSpec["sample"]
+/** The sample, and the version of the policy it changes when it is an MTA or a cancellation. */
+export interface WorkbenchSample {
+  values: FormSpec["sample"]
+  previous: FormSpec["previous"]
+}
 
 let sample: WorkbenchSample | null = null
 

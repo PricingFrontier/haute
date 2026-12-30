@@ -164,7 +164,7 @@ def handle_deploy(config: DeployCliConfig) -> None:
 
     from haute._workbench_config import WorkbenchConfigError, read_workbench_config
     from haute.deploy._config import resolve_config
-    from haute.deploy._validators import validate_deploy
+    from haute.deploy._validators import left_out_text, quotes_left_out, validate_deploy
 
     # 0. A workbench project hosts no scoring API: what it releases is the underwriter app.
     try:
@@ -329,6 +329,8 @@ def handle_deploy(config: DeployCliConfig) -> None:
             if r["status"] != "ok":
                 click.echo(f"      Error: {r['error']}", err=True)
                 all_ok = False
+        if left_out := quotes_left_out(tq_results):
+            click.echo(f"  ! {left_out_text(left_out)}")
         if not all_ok:
             click.echo(
                 "\n  \u2717 Test quote scoring failed. Fix errors before deploying.",

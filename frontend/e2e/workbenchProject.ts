@@ -50,8 +50,11 @@ export function enableWorkbench(files: Record<string, unknown> = FORM_FILES): vo
 /**
  * Replace the scaffold's Quote Input and Quote Response with a workbench pipeline: a
  * Workbench Input whose policy table's port, `policy_input`, a Transform prices, filling a
- * Workbench Output's pricing table through its port, `pricing_output`. Saved through the API, as a developer's own edits would be. Neither
- * workbench node's config holds anything: both read their tables from the form folder.
+ * Workbench Output's pricing table through its port, `pricing_output`, and a second Transform
+ * says what a new quote is charged, the premium and no fee, filling `transaction_details`
+ * through its port, `transaction_details_output`. Saved through the
+ * API, as a developer's own edits would be. Neither workbench node's config holds anything:
+ * both read their tables from the form folder.
  */
 export async function buildWorkbenchPipeline(page: Page): Promise<void> {
   const status = await page.evaluate(
@@ -119,6 +122,17 @@ export async function buildWorkbenchPipeline(page: Page): Promise<void> {
           },
         },
         {
+          id: "amounts",
+          type: "custom",
+          position: { x: 540, y: 840 },
+          data: {
+            label: "amounts",
+            description: "",
+            nodeType: "polars",
+            config: { code: "df = premium.with_columns(full_term_premium=pl.col('premium'), fee=pl.lit(0.0))" },
+          },
+        },
+        {
           id: "workbench_output",
           type: "custom",
           position: { x: 700, y: 720 },
@@ -128,6 +142,8 @@ export async function buildWorkbenchPipeline(page: Page): Promise<void> {
       edges.push(
         { id: "e_workbench_input_premium", source: "workbench_input", target: "premium", sourceHandle: "policy_input", targetHandle: null },
         { id: "e_premium_workbench_output", source: "premium", target: "workbench_output", sourceHandle: null, targetHandle: "pricing_output" },
+        { id: "e_premium_amounts", source: "premium", target: "amounts", sourceHandle: null, targetHandle: null },
+        { id: "e_amounts_workbench_output", source: "amounts", target: "workbench_output", sourceHandle: null, targetHandle: "transaction_details_output" },
       )
       const saved = await fetch("/api/pipeline/save", {
         method: "POST",

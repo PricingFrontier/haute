@@ -135,7 +135,6 @@ def _node_target(occurrence: str | None, node_id: str, **ports: object) -> NodeF
             "occurrence": occurrence,
             "node_id": node_id,
             "port_label": ports.get("port_label"),
-            "port_labels": ports.get("port_labels"),
         }
     )
 
@@ -168,12 +167,12 @@ class TestResolution:
         assert (owner.key, copy.key) == (OWNER_FINISH, COPY_FINISH)
         assert {owner.key, copy.key} <= set(flat.node_map)
 
-    def test_a_node_frame_keeps_its_port_or_ports(self, flat: PipelineGraph) -> None:
+    def test_a_node_frame_keeps_its_port(self, flat: PipelineGraph) -> None:
         one = resolve_target(flat, _node_target("pricing", "finish", port_label="scored"))
-        several = resolve_target(flat, _node_target(None, "upstream", port_labels=["a", "b"]))
+        whole = resolve_target(flat, _node_target(None, "upstream"))
 
         assert one == ResolvedTarget(key=OWNER_FINISH, port_label="scored")
-        assert several == ResolvedTarget(key="upstream", port_labels=("a", "b"))
+        assert whole == ResolvedTarget(key="upstream", port_label=None)
 
     def test_an_input_card_reads_the_endpoint_feeding_its_port(self, flat: PipelineGraph) -> None:
         owner = resolve_target(flat, _input_card("pricing", "policy"))

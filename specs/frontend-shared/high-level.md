@@ -244,7 +244,9 @@ after ~3 seconds (enforced by `Toast.tsx`, not the store).
 
 **Chrome widgets.** `ErrorBoundary` wraps the root and each independently
 recoverable panel in `App.tsx`, so one feature's crash doesn't take down the
-whole editor. `ModalShell` is the shared dialog primitive — backdrop click,
+whole editor. `ModalShell` is the shared dialog primitive — backdrop click (one whose
+press began on the backdrop: text selected past the panel's edge, and the second click of a
+double click on the button that opened the dialog, leave it open with what was typed),
 Escape-to-close (except an Escape a field inside has consumed, such as a search
 box clearing its text), and a full focus trap (Tab wraps inside the dialog, focus
 returns to the triggering element on close) — used by `KeyboardShortcuts`

@@ -32,7 +32,7 @@
 | `src/haute/graph_utils.py` | Canonical outward re-export facade for graph models, execution helpers, topo helpers, and IO helpers used by generated pipeline code and application modules. Low-level engine modules import canonical graph models from `_types.py` and pure helpers from `_graph_utils.py` directly; importing back through this heavyweight facade would re-enter `_execute_lazy.py` and create an execution/RAM-estimation cycle. |
 | `src/haute/_graph_utils.py` | Pure-function graph helpers decoupled from the Pydantic models: `build_parents_of`, `upstream_node_ids` (the one ancestor walk, over any parents mapping, in depth-first preorder from the node's parents; `ancestors`, the trace waterfall's lineage check, the recovery route's ancestor closure and the optimiser's upstream node-type search all use it), `_sanitize_func_name`, `edge_input_name` (the single edge->input-name derivation: apiInput-frame edge -> its frame label verbatim, submodel-output edge -> its sanitised public output port name from an owner and, from an instance, the instance's sanitised name (one output) or `<instance>_<port>` (several), else sanitised source-node label; consumed by the executor, codegen, projection, and the deploy scorer so all four agree byte-for-byte), `resolve_orig_source_names`, and edge-id construction (`_edge_id`, the injective four-field encoding the browser's `edgeId` mints identically; frontend-graph-canvas, Failure model). |
 | `src/haute/_worker_isolation.py` | `run_isolated_worker()` — spawn a child process for one function call with an optional address-space resource cap, timeout, and cooperative stop-reason polling; it raises the `_worker_failures.py` family for every terminal state. |
-| `src/haute/_worker_failures.py` | The one worker-failure family every worker mechanism raises — the one-shot isolated worker, the warm interactive pool, the dedicated worker and the version-1 job transport: `WorkerError` (its `terminal_reason` the job's end state) and `WorkerStartError`, `WorkerHostError`, `WorkerRemoteError` (type, module, message, traceback, the child's curated public payload, whether it was a memory error), `WorkerCrashedError`, `WorkerRestartedError` (the warm pool's worker had stopped while idle and was started again before the request reached it), `WorkerTimeoutError`, `WorkerStoppedError`, `WorkerMemoryLimitError`, `WorkerMemoryLimitUnsupportedError`, `WorkerTerminationError`, `WorkerProtocolError`, `WorkerBusyError` and `WorkerPreemptedError`; `remote_failure_terminal_reason()` and `exitcode_looks_memory_limited()`, the two rules every parent classifies a child's end by; and the shared supervisor helpers `worker_failure_is_memory()` (RSS breach, unsupported cap, memory-looking crash exit code, or a remote exception the child found to be a memory error or whose native cap was unavailable) and `worker_memory_detail()` (the closed memory-limit payload whose reason is one of worker_rss_limit_exceeded, native_memory_cap_unavailable, worker_may_have_exceeded_memory_limit, or worker_memory_limit). |
+| `src/haute/_worker_failures.py` | The one worker-failure family every worker mechanism raises — the one-shot isolated worker, the warm interactive pool, the dedicated worker and the version-1 job transport: `WorkerError` (its `terminal_reason` the job's end state) and `WorkerStartError`, `WorkerHostError`, `WorkerRemoteError` (type, module, message, traceback, the child's curated public payload, whether the child found memory refused behind it), `WorkerCrashedError`, `WorkerRestartedError` (the warm pool's worker had stopped while idle and was started again before the request reached it), `WorkerTimeoutError`, `WorkerStoppedError`, `WorkerMemoryLimitError`, `WorkerMemoryLimitUnsupportedError`, `WorkerTerminationError`, `WorkerProtocolError`, `WorkerBusyError` and `WorkerPreemptedError`; `remote_failure_terminal_reason()` and `exitcode_looks_memory_limited()`, the two rules every parent classifies a child's end by; and the shared supervisor helpers `worker_failure_is_memory()` (RSS breach, unsupported cap, memory-looking crash exit code, or a remote exception the child found memory refused behind or whose native cap was unavailable) and `worker_memory_detail()` (the closed memory-limit payload whose reason is one of worker_rss_limit_exceeded, native_memory_cap_unavailable, worker_may_have_exceeded_memory_limit, or worker_memory_limit). |
 | `src/haute/_native_memory_limit.py` | Required/best-effort native memory enforcement for isolated workers: aggregate Linux cgroup and Windows Job Object leases, single-process RLIMIT compatibility, fork-safe ownership, and the context-local active-backend proof used to prevent unaccounted descendant parallelism. |
 | `src/haute/routes/_isolated_worker_async.py` | Async route bridge for cancellable isolated-worker transactions: runs the blocking supervisor off-loop, propagates route cancellation/timeout without thread-compute fallback, drains the supervisor to termination, preserves the primary failure when cleanup also fails, and provides the shared linearizable cancellation/publication gate. |
 | `src/haute/chunking.py` | The chunk-local classifiers only: the receiver-aware AST row-local user-code classifier (`classify_chunk_local_polars_code()` returning a `ChunkLocalDecision`; `is_chunk_local_polars_code()` is its boolean view) with its frame-method, expression-method, namespace-method, and Polars-function allowlists, admitting only chunk-proven operations; lazy execution's input-sliced write recipe (`_execute_lazy.py`) and trace edge alignment (`_trace_correlation.py`) use it. `classify_row_local_expression()` runs the same walk and argument guards over one expression in a row-semantics mode, admitting every operation the operation registry classes as row-local (and a `when` chained on a conditional) rather than only the chunk-proven ones; trace formula evaluation (`_expression_parser.py`) uses it. There is no chunk planner or runner. |
@@ -44,9 +44,9 @@
 | `src/haute/_step_progress.py` | A preview's step progress: `StepProgress(done, total, label)`, the `ProgressCell` a warm worker writes (shared memory under its own lock; the parent only ever tries the lock without blocking), and the job binding (`bind_job_progress`, `current_job_progress_reporter`). |
 | `src/haute/_dedicated_workers.py` | `DedicatedWorker`: one long-lived spawn worker pinned to a single owner (the optimiser's solver session), whose native cap is re-applied per command and never lifted, with parent-process death watching, shutdown fencing, never-replaced deaths (`WorkerDeath`) and limit evidence (`LimitEvidenceCounter`, `record_job_notification`, `read_limit_evidence`). See "Dedicated workers" below. |
 | `src/haute/_parent_watch.py` | Workers that end with their server: the worker-isolation spawn helper records the server's pid in the environment variable named by `PARENT_PID_ENV` for every spawn, and each worker entrypoint (one-shot isolated, job protocol, warm pool, dedicated) calls `exit_with_parent`, whose daemon thread waits on the parent *process* (Windows process handle, Linux pidfd, else a `getppid` poll) and exits the worker when it is gone. |
-| `src/haute/_memory_errors.py` | `memory_error_in`: the memory error behind any chain of translated exceptions, so running out of memory is never recorded as something else: a memory error, or one standing for (and caused by) an allocation the operating system refused, an OS error for no memory (ENOMEM) or Windows' commit limit, or a Polars or PyArrow error carrying the operating system's refusal ("Cannot allocate memory (os error 12)"). A Haute error or a user's own exception that mentions memory is none. |
+| `src/haute/_memory_errors.py` | `memory_error_in`: the memory error behind any chain of translated exceptions, so running out of memory is never recorded as something else: a memory error, or one standing for (and caused by) an allocation the operating system refused, an OS error for no memory (ENOMEM) or Windows' commit limit, or one Polars raises saying so in its text alone. Polars says it in a plain OSError or its ComputeError, never in another type, and at the start of the message: the system's words with that number ("Cannot allocate memory (os error 12)", then perhaps a path), or its own ("Allocation error : not enough memory"). PyArrow's refusal is a memory error already. So a Haute error or a user's own exception that mentions memory is none, nor is any error of a library's that holds a value, a name or a path that does, in quotes or not. |
 | `src/haute/_interactive_workers.py` | Warm, killable spawn-worker pool for interactive preview and trace execution (and the optimiser input estimate): validates process/thread mode, resolves the per-worker Polars thread cap (`resolve_interactive_polars_threads()`), runs affinity-bound serialisable jobs, supervises readiness, timeout, cancellation and RSS limits, and replaces failed workers without leaking stale results. |
-| `src/haute/_process_memory.py` | The one process-memory probe, read through psutil on every platform: this process's resident, private (Windows commit) and virtual bytes and thread count, another process's resident bytes, and liveness. A figure the operating system will not give is unobservable (no value), never zero. The execution context, worker supervision, the native caps' baselines and the modelling memory log all read it. |
+| `src/haute/_process_memory.py` | The one process-memory probe, read through psutil on every platform: this process's resident, private (Windows commit) and virtual bytes and thread count, another process's resident bytes, and liveness. A figure the operating system will not give is unobservable (no value), never zero. It keeps one handle on this process, by its id, as a run reads its memory at every step. The execution context, worker supervision, the native caps' baselines and the modelling memory log all read it. |
 
 ## Key types and data structures
 
@@ -461,16 +461,8 @@ frame, so that frame remains the node's ordinary preview without requiring
 frame to preview. Its `NodeResult` is therefore `status="ok"` with empty flat
 `columns` and `preview`, while `frame_columns` carries every labelled frame schema.
 Supplying `port_label` selects exactly that frame for the flat preview; a label the
-target does not emit fails the target as an unknown `port_labels` label does, naming the
-tables it has, and never falls back to an arbitrary first frame. Supplying
-`port_labels` instead previews each of those frames from the same run into the
-target's `port_previews` (a `PortPreview` each, its rows through `_frame_preview`, as
-the flat preview's are, and its columns through the same column reading, read from the
-frame since a bundle records no flat schema of its own), so each is
-what a `port_label` preview of that frame alone answers; a label the target does not
-emit fails the target ("<node> has no table '<label>' to preview; its tables are
-'<a>', '<b>'."). The frames asked
-for are not in the cache key: the bundle holds every frame whichever are previewed.
+target does not emit fails the target ("<node> has no table '<label>' to preview; its
+tables are '<a>', '<b>'.") and never falls back to an arbitrary first frame.
 
 Before fingerprinting or building functions,
 `canonical_dataframe_execution_graph()` resolves every local runtime input field
@@ -564,7 +556,8 @@ snapshot, so the lineage stops at it, and a frame the analysis cannot classify i
 recomputed. A shared frame reaches every edge through one `cache()` per source frame,
 picked by port. Polars scopes a cache to one query, so separate collections never share
 one; consumers of a collected node share its DataFrame instead, when it holds every row and
-column they need. A sink or measuring walk shares nothing.
+column they need. A measuring walk shares nothing, and a sink walk only what one quote holds
+(**What one quote holds**, below).
 
 Under a leased `snapshot_plan` (`haute._seed_plans`, resolved for this exact execution
 by `_check_snapshot_plan`) a display walk runs only the plan's seeds and executed nodes,
@@ -588,11 +581,15 @@ collection, so every capture holds the node's full output — the only builder t
 consumes the limit is Model Score, whose row-local scan scores every row a consumer pulls.
 A capture's `SourceCacheError` or `OSError` is the store's failure and propagates even
 when the walk records failures; any other failure while capturing is the node's own computation
-failing and is recorded at the node like any other. A bare `MemoryError` is never recorded: it
-is native code (CatBoost's `bad allocation`) failing an allocation the process's memory cap
-refused, which is the run exceeding its budget rather than a fault of the node that happened to
-allocate. Under a context with a memory limit and a working sampler it ends the walk as
-`ExecutionMemoryLimitExceededError` naming the budget; otherwise it propagates as it is.
+failing and is recorded at the node like any other. Memory refused is never recorded, however it is
+said: a `MemoryError` of any kind (CatBoost's bare `bad allocation`, NumPy's and Arrow's own), the
+operating system's error for it or a library's that carries it, or one of those behind a translation
+(`memory_error_in`, `_memory_refused`). It is an
+allocation the process's memory cap or the machine refused, which is the run exceeding its budget
+rather than a fault of the node that happened to
+allocate. Under a context with a memory limit and a working sampler it ends the walk (`_end_on_memory`) as
+`ExecutionMemoryLimitExceededError` naming the budget; otherwise as the `MemoryError` it is. Another
+run turned away for want of room (`ExecutionAdmissionError`) is no such refusal.
 
 A recorded failure's message (`WalkResult.errors`, which the preview response carries as
 `error`, and which a node below it quotes after `Upstream node(s) failed:`) is the exception's
@@ -966,6 +963,21 @@ checkpointed. `gc.collect()`/`_malloc_trim()` run every
 `_GC_BATCH_INTERVAL` (3) materialisations, not every one, since Polars/Arrow buffers are
 freed immediately on `del` and full GC only matters for cyclic Python garbage.
 
+**What one quote holds.** A sink walk without a plan whose run keeps its frames in memory
+(`ExecutionContext.in_memory`: a request of one quote) works out a node once, as it reaches
+it, when the node is below the request input and more than one edge of the run reads it
+(`_nodes_to_hold`); its readers then start from its rows (`_hold`). Nothing else is held: a
+node one edge reads, one worked out from reference tables alone, anything in a schema-only
+walk, and anything in a run that bounds its memory, a caller that names its profile among
+them. The held frame has the columns its readers' planned demands name (every column where
+one of them reads the frame whole), and `column_cache` keeps all the node puts out, so a
+reader that lacks a column is told a similar one it does have. It is collected on the
+streaming engine under the run's context, so a cancellation, a sample over the memory
+limit, or memory refused ends the walk there. Any other failure leaves the node a plan (`frame_not_held`, its
+error's type alone): the query that reads what failed raises it as it does of any lazy frame,
+naming no node, and one that does not read it answers. So does one of more rows than a quote's own
+tables come to (`_HELD_ROWS`, 100,000), collected no further than one row past that.
+
 When a seed plan's negotiated demand names a broader concrete column set than the
 immediate runtime request, backward projection is planned from their union, so source
 and intermediate projections retain every passthrough column a capture needs. If a
@@ -1164,7 +1176,9 @@ chunk-proven operation on a frame-derived receiver, returning a `ChunkLocalDecis
 Lazy execution's write recipe (`_execute_lazy.py`) asks it whether a single-input Polars
 node may be written `input_sliced` (its function applied to each row slice of its input);
 an ineligible decision is logged (`write_recipe_refused`) and the node is written natively.
-Trace correlation asks it whether a code edge is row-aligned. `classify_row_local_expression`
+Trace correlation asks it whether a code edge is row-aligned. It reads nothing but the code,
+the frame names and the selector aliases, the registry being fixed at import, so its decision
+is memoised per process by them (`_chunk_local_decision`). `classify_row_local_expression`
 runs the same walk in row-semantics mode for the expression parser's single-row values. No
 caller plans, sizes, or runs chunks: there is no chunk planner, runner, capability registry,
 or chunked map-reduce profile.
@@ -1573,9 +1587,10 @@ staging). Two kinds of run therefore keep in
 memory a frame they would otherwise stage (`_keeps_frames_in_memory`):
 
 - **A request of one quote, always.** Its admission says so (`one_quote`):
-  `admit_deploy_execution` given exactly one row and no profile. A test quote, the
-  underwriter app's price, a deployed pipeline's `/quote` and a served model's one-row
-  request price the same way wherever they run, and a release needs to carry no setting
+  `admit_deploy_execution` given exactly one row and no profile, or the editor's pricing
+  of the workbench's sample (`_InteractiveRun` in `src/haute/routes/pipeline.py`). That
+  sample, a test quote, the underwriter app's price, a deployed pipeline's `/quote` and a
+  served model's one-row request price the same way wherever they run, and a release needs to carry no setting
   (the settings file is this clone's alone, and two clones building one commit build one
   release). No setting turns it off. The profile a quote runs under, `DEPLOY_LIVE`, does
   not say it: the build's lookup check (`check_lookups`) names that profile and reads a
@@ -1671,8 +1686,8 @@ ways:
   threads. The module
   registry holds every live worker; the server lifespan and `atexit` set shutdown fencing
   (new starts refused) and terminate them.
-- **A memory failure ends the worker.** A remote exception the child found a
-  `MemoryError` leaves the worker's state suspect, so it is terminated with
+- **A memory failure ends the worker.** A remote exception the child found memory refused
+  behind (`memory_error_in`) leaves the worker's state suspect, so it is terminated with
   `memory_evidence` `watchdog` for the child's own sampled checkpoint
   (`ExecutionMemoryLimitExceededError`), otherwise `cap_confirmed` when the limiter
   recorded a refusal during the command, or `suspected`.
@@ -1972,6 +1987,8 @@ present a structural or schema result as execution evidence.
   loads no file, and a malformed value is a `ConfigError`. A ratebook apply, which passes its input through, an apply with several
   inputs, and an artifact that cannot be loaded or names no string columns keep the
   generic contract; the apply then reports a load failure on its own node when it runs.
+  Memory refused in loading one ends the run there (`memory_error_in`), as loading it again would only
+  ask for more.
   An Explore node with no code and an empty step list is an empty program and passes its
   demand through like any passthrough; code or a non-empty step list stays opaque.
 - **Data Input post-load code participates in projection planning.** A Data Input's `code`
@@ -2072,7 +2089,9 @@ present a structural or schema result as execution evidence.
   single-input Polars node whose static lineage fails only with `selector_schema_unknown` or
   `selector_dtypes_unknown`, `_runtime_lineage_demands` resolves the demand from the input
   frame's runtime names and dtypes, projects the input, and records a runtime-inferred
-  edge demand through `with_runtime_inferred_streaming_edges`. The cardinality analysis
+  edge demand through `with_runtime_inferred_streaming_edges`. The walk records every demand
+  it infers on the run's diagnostic at once, when it ends or fails
+  (`_Walk._refine_strategy`): nothing reads the diagnostic before then. The cardinality analysis
   accepts selector-bearing outputs without their names and treats `nth`, `first`, and
   `last` as row-count-safe.
 - **Unsupported syntax stays visible.** Non-literal selectors/keys, dataframe-dependent
@@ -2103,16 +2122,6 @@ present a structural or schema result as execution evidence.
   keeps its full-width boundary and diagnostic, as does any node that failed to build. Full
   materialisation, trace, and non-preview profiles keep the pre-execution plan because their
   collections and checkpoints consume it.
-- **A preview that reads no diagnostic skips the re-plan.** `execute_graph(diagnose=False)`
-  (the preview route's `canvas_details=false`, which returns no execution metrics) walks
-  under `CollectPolicy.display(diagnose=False)`, so `_replan_target_preview` keeps the
-  pre-execution strategy. It still makes the re-plan's check that the executed plan's
-  materialisation boundaries were reached (`ensure_boundaries_reached`, seeds aside), so a
-  run that fails it with a diagnosis fails it without one. The run's preview cache entry
-  records `diagnosed: False`; a request that diagnoses (the default) is not satisfied by
-  such an entry and runs as a miss, replacing it, while a request that does not diagnose
-  accepts either. The terminal telemetry of a run without diagnosis describes the
-  pre-execution strategy. Every other caller of the executor and walker diagnoses as before.
 - **The re-planned diagnostic describes the nodes the execution read.** It is planned over
   the execution's own order, so under a seed plan it stops at the seeds: a node above one is
   absent from the plan, its boundaries and demands, because this execution never opened it,
@@ -2702,7 +2711,8 @@ present a structural or schema result as execution evidence.
   never from a generation another run published meanwhile, and every capture is
   written by the bounded sink, never from collected batches.
 - **Materialisation is a capture, never in memory.** No execution path performs an
-  in-memory `.collect().lazy()` materialisation, and a run without a seed plan captures
+  in-memory `.collect().lazy()` materialisation but a request of one quote, of the frames
+  several nodes read (**What one quote holds**), and a run without a seed plan captures
   nothing and writes no checkpoint.
 - **A capture's path is never a node id.** Captures are stored under their slot's
   identity digest, so no node-id spelling can escape or alias the store.
@@ -2847,7 +2857,9 @@ present a structural or schema result as execution evidence.
   snapshot seams make the state deterministic.
 - **Version-1 strategy diagnostics are strictly bounded.** Boundary/reason collections
   retain at most 32 entries, provenance at most 128, and remediation/messages at most
-  512 characters with deterministic truncation. Missing/malformed required fields,
+  512 characters with deterministic truncation: entries are ordered by what names them, and
+  those named alike by their content, and only what is retained is checked to be
+  serialisable, as a plan can explain hundreds of columns. Missing/malformed required fields,
   unknown version-1 enums, and higher schema versions are invalid; callers may ignore
   only additive fields within version 1. When a plan contains more than one kind of
   boundary, `blocking_node_id` and `blocking_operator` identify the first boundary of
@@ -2924,7 +2936,7 @@ present a structural or schema result as execution evidence.
   states that the run continued under its full envelope because the estimate was
   unavailable, repeats the proof gap, and asks for readable source metadata or a
   provable rewrite of the blocking operator. The lazy executor's runtime projection
-  rebuilds pass the previous `full-width-conservative` strategy, reason, and
+  rebuild passes the previous `full-width-conservative` strategy, reason, and
   remediation through unchanged; every other strategy is re-derived from the refined
   plan as before. Estimate calibration ignores conservative runs because they carry
   no estimate. Without an active backend the unavailable estimate is the typed
@@ -3187,12 +3199,14 @@ present a structural or schema result as execution evidence.
 - `WorkerError` hierarchy (`_worker_isolation.py`) —
   `WorkerStartError` (process failed to start), `WorkerRemoteError`
   (child raised a Python exception; carries `remote_type`/`remote_message`/
-  `remote_traceback` and `is_memory`, the child's own `isinstance(exc, MemoryError)`.
+  `remote_traceback` and `is_memory`, whether the child found memory refused behind it by
+  the rule its public payload is worded by, `memory_error_in`).
   `remote_failure_terminal_reason` is the one rule the one-shot, pool and dedicated
-  parents apply, and the protocol child applies the same `isinstance`: a
+  parents apply, and the protocol child asks the same `memory_error_in`: a
   `NativeMemoryLimit*` type is `contract_error`, a `MemoryError` of any name
-  (`ExecutionAdmissionError`, `ExecutionMemoryLimitExceededError`) `memory_limited`,
-  anything else `error`; an exception caused by a path Windows refused for its length is
+  (`ExecutionAdmissionError`, `ExecutionMemoryLimitExceededError`), one that another error
+  carries and a library's own error for the same refusal `memory_limited`,
+  anything else `error` (an exception caused by a path Windows refused for its length is
   reported as the `PathTooLongError` behind it, with the original traceback, see
   [io-layer](../io-layer/low-level.md)), `WorkerCrashedError` (child exited without a result;
   reclassified to `terminal_reason="memory_limited"` when the exit code looks like
@@ -3471,7 +3485,10 @@ present a structural or schema result as execution evidence.
 Tests live in `tests/` (flat layout, no package-per-component subdirectories).
 
 - **`test_graph_walker.py`** — also that a display walk computes a producer two branches of
-  one collected query read once, with no `cache()` in its consumers' plans.
+  one collected query read once, with no `cache()` in its consumers' plans; and that one quote,
+  and no other run, works out a frame several nodes read once, of what they read, below its
+  request only, leaving one that cannot be worked out, or is longer than a quote's, a plan, and
+  ends where memory is refused, trying nothing again.
 - **`test_execute_lazy.py`** — the core suite: a Model Score reading the exposure optionally
   prices without it while a Polars node beside it that requires it is refused at its edge by
   name, `_prune_live_switch_edges`, shared

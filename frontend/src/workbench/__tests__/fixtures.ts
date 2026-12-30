@@ -24,6 +24,8 @@ import {
   type FieldsWidget,
   type Widget,
 } from "../../utils/workbenchForm"
+import { TRANSACTION_NAME, identityColumns, ENTRY_COLUMNS, ENTRY_DETAILS, RATES_BASES } from "../../utils/quoteIdentity"
+import { withAmountsShown } from "../../utils/transactionDetails"
 
 const ALWAYS: ShowWhen = { match: "all", conditions: [] }
 
@@ -82,6 +84,7 @@ export const column = (name: string, overrides: Partial<SchemaColumn> = {}): Sch
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -105,6 +108,31 @@ export const detailsTable = (labels: Record<string, string> = {}, reference: str
   table(QUOTE_DETAILS_NAME, {
     inputs: detailsColumns(reference).map(([name, type]) => column(name, { type, label: labels[name] ?? "" })),
   })
+
+/** What an entry charges, among the inputs of `transaction_details` after what it is, and each one's type. */
+const CHARGE_INPUTS = [
+  ["fee", "float"],
+  ["premium_override", "float"],
+  ["override_reason", "str"],
+  ["refund_fees", "bool"],
+  ["premium_charged", "float"],
+  ["fee_charged", "float"],
+  ["total_charged", "float"],
+] as const
+
+/** Haute's transaction_details table, as every form holds it: what an entry is and what it charges, the project's own after Haute's in each block. */
+export const transactionTable = ({ inputs = [], outputs = [] }: Partial<Pick<SchemaTable, "inputs" | "outputs">> = {}): SchemaTable =>
+  withAmountsShown(
+    table(TRANSACTION_NAME, {
+      inputs: [
+        ...identityColumns(DEFAULT_REFERENCE).map(([name, type]) => column(name, { type })),
+        ...ENTRY_COLUMNS.map(([name, type]) => column(name, { type, options: name === ENTRY_DETAILS.rates_basis ? [...RATES_BASES] : [] })),
+        ...CHARGE_INPUTS.map(([name, type]) => column(name, { type })),
+        ...inputs,
+      ],
+      outputs: [column("full_term_premium", { type: "float", decimal_places: 2 }), ...outputs],
+    }),
+  )
 
 export const sheetForm = (): FormSpec => ({
   version: 1,
@@ -144,6 +172,9 @@ export const sheetForm = (): FormSpec => ({
     sheet("p2", "Sheet 2"),
   ],
   sample: {},
+  cover_ends: "end_of_day",
+  amend_days: 30,
+  previous: null,
 })
 
 /**

@@ -865,9 +865,9 @@ def test_deploy_resolves_a_workbench_input_without_a_sample_file(project: Path) 
     workbench_project(project, [form_table("quote", ("state", "str"), ("limit", "int"))])
     resolved = resolve_config(DeployConfig(pipeline_file=main, model_name="m"))
 
-    # The form's tables: Haute's quote_details first, which a request names the quote in.
+    # The form's tables: Haute's two first, the first of which a request names the quote in.
     assert resolved.input_node_ids == ["workbench_input"]
-    assert list(resolved.input_schema) == ["quote_details", "quote"]
+    assert list(resolved.input_schema) == ["quote_details", "transaction_details", "quote"]
     assert resolved.input_schema["quote"] == str(pl.Struct({"state": pl.String, "limit": pl.Int64}))
     assert resolved.output_schema == {"state": "String", "limit": "Int64"}
 
@@ -1441,6 +1441,16 @@ def test_the_containers_quote_route_reads_the_request_as_sent(project: Path) -> 
                     "items": [{"row_number": 1, "item_id": "Z", "value": 7.0}],
                 },
             )
+            # What the underwriter app alone prices, which no caller asks of an endpoint.
+            changes = [
+                client.post("/quote", json={"policy": {"state": "TX", "limit": 5}, **asked})
+                for asked in (
+                    {"transaction_details": {"transaction_type": "mta"}},
+                    {"transaction_details": {"transaction_type": "cancellation"}},
+                    {"haute_previous": {}},
+                    {"transaction_details": {"fee": 25}},
+                )
+            ]
             # Rows whose outputs could not be put back on them: one holding no key, and two
             # holding one.
             unkeyed, twice = (
@@ -1487,6 +1497,18 @@ def test_the_containers_quote_route_reads_the_request_as_sent(project: Path) -> 
         "message": "The request does not fit this Workbench Input's tables: items's rows 1 and "
         "2 hold row_number 1; each row's row_number is its own.",
     }
+    for change, asked in zip(
+        changes,
+        (
+            "transaction_details.transaction_type is 'mta'",
+            "transaction_details.transaction_type is 'cancellation'",
+            "haute_previous is given",
+            "transaction_details.fee is given",
+        ),
+        strict=True,
+    ):
+        assert change.status_code == 422, change.text
+        assert f"{asked}, and this endpoint prices new quotes" in change.json()["message"]
 
 
 def test_generated_code_runs_a_workbench_input(project: Path) -> None:

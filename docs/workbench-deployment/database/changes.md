@@ -10,7 +10,11 @@ Who looks after the databases differs from company to company. This page assumes
 | Renamed a field | Adds a new, empty column. The old column and its values stay | As for a new field. Moving the values across is manual work in SQL |
 | Changed a field's type | Converts the column, each value as it stands | The script first, then the release straight away: quotes are closed in between ([Changing a field's type](#changing-a-fields-type)) |
 | Renamed a many-row table's index | Renames the key column, keeping its values and the key | The release first, then the script, as for the quote's reference: quotes are closed in between ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
+| Changed how an index gets its values | Has nothing to do | The release alone. An index you make **Numbered** has an order of its own, which keeps the values it held ([Making an index Numbered](#making-an-index-numbered)) |
+| Upgraded Haute to a version with new columns or a new table of its own | Adds them, the columns allowing blanks | As for a new field, with the script **Export SQL** writes for each environment |
 | Renamed the quote's reference | Renames it in every table and in `haute_activity` | The release first, then the script ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
+
+**Check the app's permissions when a script adds a table, and when you upgrade Haute.** The grant on the whole SQL schema shown for Azure SQL covers both. If yours were given table by table, a new table has none, and a new version of Haute can need more than the last. Compare them with [what the app's user needs](access.md#what-the-databases-owners-set-up) and grant the rest before the release goes out. Until the app has them all, it opens no quote.
 
 ---
 
@@ -34,12 +38,38 @@ The script for a type change alters a column the running release reads. In each 
 Run the script first, then roll the release out straight away, one environment at a time:
 
 1. Change the type in **Schema**, export the script and keep the file ([Exporting the SQL](#exporting-the-sql)).
-2. Run the script on the environment's database. It converts every value or none: if a value can't convert, it stops with nothing changed and no quote closed, so you can put the value right and run it again.
+2. Run the script on the environment's database. It converts every value or none: if a value can't convert, or would be another value once converted, it stops with nothing changed and no quote closed, so you can put the value right and run it again ([Exporting the SQL](#exporting-the-sql) lists what it stops at).
 3. Roll the release out to that environment. Its quotes are closed from when the script has run until the release is out.
 
 On `dev`, run the script when you make the change, so `haute app serve` opens your quotes. On staging, run it just before you merge. On production, run it just before you start the production rollout.
 
 The release could go first instead, as for a rename, and quotes would be closed for less time. But a script that then stopped on a value would leave them closed until the value was put right.
+
+## Making an index Numbered
+
+A **Typed** index, or one that gives **A row for each value**, holds a value on each row, such as a vessel's name. Once you make it **Numbered**, the sheets show 1, 2, 3 in its place and nobody sees the names again. To keep them, give them a field of their own, and rename the index in the same release. The new name closes each environment's quotes while you copy the names across, so none can be saved without them.
+
+1. In **Schema**, add a field for the names to the table, such as **vessel_name**, and put it on the sheets. Export the script and run it on every environment's database, as for any [new field](#a-new-field-without-closed-quotes). Then copy the names in each:
+
+    ```sql
+    UPDATE vessels SET vessel_name = vessel;
+    ```
+
+    You copy them again in step 3, for the quotes saved in between. Copying them now as well lets the [impact report](../releasing.md#the-impact-report) price production's quotes with their names.
+
+2. Make the index **Numbered** and rename it, to **vessel_no** for example. Leave its type as it is, because it still holds the names of the quotes already saved. Export the script again, which now renames the index, and keep the file. Open each test quote that has rows in the table in [Preview](../../building-the-workbench/preview.md#test-quotes), type its names in the new field and press **Replace**, as [the packaged app test](../releasing.md#the-packaged-app-test) fails on one that still has the old index. If it is an MTA or a cancellation, [make it again](../../building-the-workbench/preview.md#a-test-quote-of-an-mta-or-a-cancellation) instead, or the names are charged as part of the change. Then commit, push and merge as usual.
+3. Once the release is out in an environment, its quotes close, and the rollout's run fails naming the difference, with the release left running ([Rolling out](../releasing.md#rolling-out)). On that environment's database, run the `UPDATE` from step 1 again, then the script from step 2 straight away. The app opens its quotes within ten seconds, each row with its name. Then run the failed stage again.
+
+On the sheets, a row whose index held a number goes on that line, and the others go below those, in the order of their names.
+
+**If you number an index without keeping its names**, a row that held only a name has nothing left to show, so the next save, or a renewal, leaves it out. The app [names such rows](../../building-the-workbench/underwriter-app.md#saving-a-quote) as a quote opens, with the name each held. Until the quote is saved again, the row still has its name in the database. So add the field, release it, and copy the names that the quote's rows have:
+
+```sql
+UPDATE vessels SET vessel_name = vessel
+WHERE quote_reference = 'ABC-1' AND quote_option = 1 AND vessel IN ('Bristol', 'Leeds');
+```
+
+The same goes for a field you make an output, where it was all that was typed in a row.
 
 ## Changing an environment's tables
 
@@ -60,7 +90,21 @@ The script:
 
 - creates new tables and columns;
 - changes a column the database holds under the field's name to the field's type, converting each value as it stands. That works on SQL Server and PostgreSQL. SQLite can't change a column's type, so there the script says how to rebuild the column instead;
-- runs as one transaction: if a value can't convert (`n/a` in a column becoming Integer), it stops and nothing changes, additions included.
+- runs as one transaction: if a value can't convert (`n/a` in a column becoming Integer), or the new type would change it, the script stops and nothing changes, additions included.
+
+A type change stops at these values, naming the column:
+
+| The field becomes | It stops at |
+|---|---|
+| Integer | A number that isn't whole (`12.5`). A text not written like `1250`: blank, `1,250`, `007` |
+| Decimal | A text not written like `1250.5`, or of more than 15 digits |
+| True/false | A number other than 0 and 1. On SQL Server, a text other than `true`, `false`, `1` and `0` |
+| Date | A text not written like `2026-02-08`: databases differ on whether `08/02/2026` is in February or August |
+| Text | A number the database would write differently. SQL Server keeps six digits, so it stops at `1234567.89` and at a round million |
+
+Put the values right in SQL and run it again. Where you can't, add a field under a new name instead, and copy the values into it yourself.
+
+No database turns a number or a True/false into a Date, or a Date into either. The script leaves such a column as it is and says so: change the type back, or give the field a new name.
 
 A renamed field becomes a new, empty column of its type. The old column and its values stay intact, even if you chose it in **Renamed from**. Moving the values across is manual work in SQL.
 
@@ -141,8 +185,8 @@ The app starts whatever its database holds. Until the tables fit its release, it
 - a primary key, unique key or foreign key other than the one the schema's SQL makes;
 - a permission the app's identity lacks ([What the database's owners set up](access.md#what-the-databases-owners-set-up)), a database it can't reach, or no environment named.
 
-These are fine: a column holding more than the schema's SQL makes, a key or index named otherwise, and a missing index that isn't unique.
+These are fine: a column holding more than the schema's SQL makes, a key or index named otherwise, and a missing index that isn't unique. The one exception is the quote's reference on SQL Server: keep it at the length the SQL gives it, or a script that adds a table fails.
 
-Each part of the app checks only the tables it uses: the Quotes page's list needs `quote_details`, and a quote needs every table. It checks again at most every 10 seconds, so once the tables are put right, quotes open with no restart.
+Each part of the app checks only the tables it uses: the Quotes page's list needs `quote_details`, and a policy's page or a quote needs every table. It checks again at most every 10 seconds, so once the tables are put right, quotes open with no restart.
 
-The app's identity needs to read, insert and change `quote_details`, to read, insert and delete in the form's other tables, and to read and insert in `haute_activity`.
+The app's identity needs to read, insert and change `quote_details`, to read, insert, change and delete in the form's other tables, and to read and insert in `haute_activity`.

@@ -15,19 +15,19 @@ from haute._project_context import current_project
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph, SubmodelDefinition
 from haute._workbench_config import WorkbenchConfigError
 from haute._workbench_form import WorkbenchFormError
-from haute._workbench_nodes import with_form_tables
+from haute._workbench_nodes import tables_taken, with_form_tables
 from haute.deploy._config import DeployConfig, resolve_config
 from haute.deploy._utils import shipped_graph
 from haute.errors import RequestRefusedError
 from haute.routes._save_pipeline import SavePipelineService
 from tests._preview_targets import node_target
 from tests._project import project_app, use_project, work_elsewhere
-from tests._workbench_helpers import tables_form, workbench_project
+from tests._workbench_helpers import workbench_project
 from tests.test_workbench_output import FORM_SAMPLE, FORM_TABLES, _priced, _write
 
 #: The sample quote's policy as the Workbench Input's `policy_input` port gives it, priced under
 #: the stand-in identity.
-_POLICY = {"quote_reference": "PREVIEW", "quote_option": 1, "state": "NY", "limit": 1000}
+_POLICY = {"quote_reference": "12345", "quote_option": 1, "state": "NY", "limit": 1000}
 
 
 @pytest.fixture
@@ -82,23 +82,6 @@ def test_a_browser_graph_runs_on_the_forms_tables_read_anew_for_each_request(
     assert _preview_policy(client)["preview"] == [{**_POLICY, "state": "CA", "limit": 5}]
 
 
-def test_the_form_a_pricing_posts_is_run_in_place_of_the_folders(project: Path) -> None:
-    app = project_app()
-
-    folder = {path.name: path.read_bytes() for path in (project / "workbench").rglob("*.json")}
-    unsaved = tables_form(FORM_TABLES, {"policy": [{"state": "TX", "limit": "7"}]})
-
-    previewed = _preview_policy(
-        TestClient(app), workbench_form=unsaved.model_dump(mode="json", by_alias=True)
-    )
-
-    assert previewed["preview"] == [{**_POLICY, "state": "TX", "limit": 7}]
-    # Nothing is written.
-    assert {
-        path.name: path.read_bytes() for path in (project / "workbench").rglob("*.json")
-    } == folder
-
-
 def test_the_sample_the_view_holds_runs_over_the_saved_form(project: Path) -> None:
     app = project_app()
 
@@ -107,10 +90,13 @@ def test_the_sample_the_view_holds_runs_over_the_saved_form(project: Path) -> No
     previewed = _preview_policy(
         TestClient(app),
         workbench_sample={
-            # A column and a table the saved schema does not have, as a rename the view has not
-            # saved leaves them, read as nothing typed.
-            "policy": [{"state": "TX", "limit": "7", "county": "Kings"}],
-            "renamed": [{"state": "CA"}],
+            "values": {
+                # A column and a table the saved schema does not have, as a rename the view has
+                # not saved leaves them, read as nothing typed.
+                "policy": [{"state": "TX", "limit": "7", "county": "Kings"}],
+                "renamed": [{"state": "CA"}],
+            },
+            "previous": None,
         },
     )
 
@@ -123,28 +109,12 @@ def test_the_sample_the_view_holds_runs_over_the_saved_form(project: Path) -> No
 
 def test_a_sample_under_names_the_saved_schema_lacks_is_nothing_typed(project: Path) -> None:
     previewed = _preview_policy(
-        TestClient(project_app()), workbench_sample={"renamed": [{"state": "CA"}]}
+        TestClient(project_app()),
+        workbench_sample={"values": {"renamed": [{"state": "CA"}]}, "previous": None},
     )
 
     # A sample with nothing typed: one row of nulls, as a blank quote's is.
     assert previewed["preview"] == [{**_POLICY, "state": None, "limit": None}]
-
-
-def test_a_preview_takes_a_form_or_a_sample_not_both(project: Path) -> None:
-    answer = TestClient(project_app()).post(
-        "/api/pipeline/preview",
-        json={
-            "graph": _editor_graph().model_dump(mode="json"),
-            "target": node_target("workbench_input", port_label="policy_input"),
-            "workbench_form": tables_form(FORM_TABLES, FORM_SAMPLE).model_dump(
-                mode="json", by_alias=True
-            ),
-            "workbench_sample": {"policy": [{"state": "TX"}]},
-        },
-    )
-
-    assert answer.status_code == 422
-    assert "workbench_form for a whole form or workbench_sample" in answer.text
 
 
 def test_a_trace_takes_the_sample_the_view_holds(project: Path) -> None:
@@ -165,7 +135,8 @@ def test_a_trace_takes_the_sample_the_view_holds(project: Path) -> None:
 
     # The saved sample's limit is 1,000; the view's is 70, and the premium is a tenth of it.
     assert traced() == 100.0
-    assert traced(workbench_sample={"policy": [{"state": "NY", "limit": "70"}]}) == 7.0
+    held = {"values": {"policy": [{"state": "NY", "limit": "70"}]}, "previous": None}
+    assert traced(workbench_sample=held) == 7.0
 
 
 def test_a_workbench_node_inside_a_submodel_takes_the_form_too(project: Path) -> None:
@@ -181,7 +152,8 @@ def test_a_workbench_node_inside_a_submodel_takes_the_form_too(project: Path) ->
     given = with_form_tables(graph, project_root=project)
 
     nested = given.submodels["pricing"].graph.nodes[0].data.config
-    assert [table["name"] for table in nested["tables"]] == ["quote_details", "policy", "items"]
+    held = ["quote_details", "transaction_details", "policy", "items"]
+    assert [table["name"] for table in nested["tables"]] == held
     assert nested["sample"]["policy"] == {"state": "NY", "limit": 1000}
     # The graph given them is a copy: the one the request held is as it was.
     assert graph.submodels is not None
@@ -298,10 +270,12 @@ def test_deploy_bundles_the_forms_tables_without_its_sample(project: Path) -> No
 
     assert resolved.workbench_form is not None
     request = resolved.pruned_graph.node_map["workbench_input"].data.config
-    assert [table["name"] for table in request["tables"]] == ["quote_details", "policy", "items"]
+    held = ["quote_details", "transaction_details", "policy", "items"]
+    assert [table["name"] for table in request["tables"]] == held
     assert request["sample"]["policy"] == {"state": "NY", "limit": 1000}
     response = resolved.pruned_graph.node_map["workbench_output"].data.config
-    assert [table["name"] for table in response["tables"]] == ["pricing", "item_prices"]
+    filled = ["transaction_details", "pricing", "item_prices"]
+    assert [table["name"] for table in response["tables"]] == filled
     # The bundle carries the tables the deployed pipeline was validated on, never the sample.
     shipped = {
         node["id"]: node["data"]["config"] for node in shipped_graph(resolved.pruned_graph)["nodes"]
@@ -313,6 +287,35 @@ def test_deploy_bundles_the_forms_tables_without_its_sample(project: Path) -> No
         json.loads((project / "config" / "workbench_input" / "workbench_input.json").read_text())
         == {}
     )
+
+
+def test_the_tables_a_price_goes_by_are_those_a_node_takes(project: Path) -> None:
+    released = resolve_config(DeployConfig(pipeline_file=project / "main.py", model_name="m"))
+
+    # Neither of Haute's own, which no node here is connected to.
+    assert tables_taken(released.pruned_graph) == {"policy", "items"}
+
+    graph = _priced()
+    graph.edges = [edge for edge in graph.edges if edge.target != "item_premiums"]
+    assert tables_taken(graph) == {"policy"}
+    graph.edges = [edge for edge in graph.edges if edge.source != "workbench_input"]
+    assert tables_taken(graph) == frozenset()
+
+
+def test_the_tables_a_price_goes_by_are_not_told_where_one_could_be_missed(project: Path) -> None:
+    graph = _priced()
+    graph.edges.append(GraphEdge(id="e", source="workbench_input", target="priced"))
+    assert tables_taken(graph) is None
+
+    nested = SubmodelDefinition(
+        definitionId="pricing",
+        file="modules/pricing.py",
+        graph=PipelineGraph(nodes=[_node("nested", NodeType.WORKBENCH_INPUT)], pipeline_name="p"),
+        inputPorts=[],
+        outputPorts=[],
+    )
+    inside = PipelineGraph(nodes=[], submodels={"pricing": nested})
+    assert tables_taken(with_form_tables(inside, project_root=project)) is None
 
 
 def _broken_form(project: Path) -> None:

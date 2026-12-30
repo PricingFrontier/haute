@@ -53,6 +53,18 @@ def _thread_starved_worker(runtime, request):
     raise RuntimeError("can't start new thread")
 
 
+class _UnsendableError(Exception):
+    """A failure whose own payload no process can be sent."""
+
+    def to_payload(self) -> dict[str, object]:
+        return {"held": threading.Lock()}
+
+
+def _worker_refused_memory_with_nothing_to_send(runtime, request):
+    del runtime, request
+    raise _UnsendableError("the fit failed") from MemoryError()
+
+
 def _worker_recording_pid(runtime, request):
     del runtime, request
     return WorkerResultManifest(metadata={"pid": os.getpid()})
@@ -393,6 +405,33 @@ def test_a_thread_that_cannot_start_under_the_cap_is_a_memory_limit_failure(
     assert status == "error"
     assert failure.terminal_reason == "memory_limited"
     assert failure.error_type == "MemoryError"
+
+
+def test_memory_refused_behind_a_failure_with_nothing_to_send_is_memory_limited(
+    tmp_path: Path,
+) -> None:
+    """No answer crosses with it, so the end state it is sent with is all its parent is told."""
+    results: queue.Queue[object] = queue.Queue()
+
+    _protocol_entrypoint(
+        results,
+        queue.Queue(),
+        _go(),
+        _worker_refused_memory_with_nothing_to_send,
+        _request(),
+        str(tmp_path),
+        None,
+        False,
+        0,
+        (),
+        current_project(),
+    )
+
+    status, failure = _past_ready(results)  # type: ignore[misc]
+    assert status == "error"
+    assert failure.fields == {}
+    assert failure.error_type == "_UnsendableError"
+    assert failure.terminal_reason == "memory_limited"
 
 
 def test_the_protocol_worker_starts_with_its_configured_environment(tmp_path: Path) -> None:

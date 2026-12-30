@@ -8,8 +8,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "../../api/client"
 import type { FormSpec, SchemaColumn, ShowWhen, WorkbenchAppQuoteActivityEntry } from "../../api/types"
+import { ENTRY_DETAILS, TRANSACTION_NAME } from "../../utils/quoteIdentity"
+import { withPresetRows } from "../../utils/sheetValues"
 import { TABLE_OPTIONS, type Widget } from "../../utils/workbenchForm"
-import { addTo, column, coverForm, detailsTable, fieldsWidget, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
+import { addTo, column, coverForm, detailsTable, fieldsWidget, indexColumn, sheetForm, table, transactionTable } from "../../workbench/__tests__/fixtures"
 import {
   activityText,
   appDetails,
@@ -43,7 +45,7 @@ import {
   type KeptCreation,
   type Values,
 } from "../quoteValues"
-import { MISFIT, storeRefusal, UNREACHED } from "./fixtures"
+import { appQuote, changeQuote, charging, MISFIT, storeRefusal, UNREACHED } from "./fixtures"
 
 describe("values", () => {
   it("are the same quote however blank cells and trailing empty rows were left", () => {
@@ -58,13 +60,21 @@ describe("values", () => {
     expect(onSheets(sheetForm(), values)).toEqual({ equipment: [{ item: "Crane", [KEPT_KEY]: kept }, { item: "Van" }] })
   })
 
-  it("show a saved quote's price for the values as they are, and none unpriced", () => {
+  it("show a saved quote's price and what it charges for the values as they are, and none unpriced", () => {
     const form = sheetForm()
     const values = { policy: [{ state: "NY" }] }
-    const price = savedPrice(form, values, { premiums: [{ premium: 1 }] }, { policy: { state: "NY" } })
-    expect(price).toMatchObject({ tables: { premiums: [{ premium: 1 }] }, sample: { policy: { state: "NY" } } })
-    expect(price?.basis).toEqual(expect.any(String))
-    expect(savedPrice(form, values, null, {})).toBeNull()
+    const saved = { values, tables: { premiums: [{ premium: 1 }] }, request: { policy: { state: "NY" } }, rows_held: { equipment: [1, 3] }, charge: charging(1) }
+    expect(savedPrice(form, values, saved)).toEqual({ basis: expect.any(String), tables: saved.tables, sample: saved.request, rows_held: saved.rows_held, charge: saved.charge })
+    expect(savedPrice(form, values, { ...saved, tables: null, charge: null })).toBeNull()
+    // A quote saved unpriced since still names what nothing was worked out for.
+    expect(savedPrice(form, values, { ...saved, tables: null, charge: charging(null) })).toBeNull()
+  })
+
+  it("show a cancellation, which nothing prices, at what it was saved charging", () => {
+    const values = { transaction_details: [{ transaction_type: "cancellation" }] }
+    const saved = { values, tables: null, request: {}, rows_held: {}, charge: charging(-40, "cancellation") }
+    expect(savedPrice(sheetForm(), values, saved)).toMatchObject({ tables: {}, charge: saved.charge })
+    expect(savedPrice(sheetForm(), values, { ...saved, charge: null })).toBeNull()
   })
 })
 
@@ -136,6 +146,21 @@ describe("a quote's identity and the details the app sets", () => {
     expect(withHiddenCells(form, answered, sent)).toEqual({ ...answered, policy: [{ state: "NY", year: "1990" }] })
   })
 
+  it("take what a save stored of a cell the sheets hid only for what the quote is", () => {
+    // The Cover sheet's year shows on a new quote alone, so an MTA holds its version's still.
+    const form = coverForm()
+    form.schema.tables.push(transactionTable())
+    fieldsWidget(form, "w_boxes").fields.push({ table: TRANSACTION_NAME, column: ENTRY_DETAILS.transaction_type })
+    form.pages[1].show_when = {
+      match: "all",
+      conditions: [{ table: TRANSACTION_NAME, column: ENTRY_DETAILS.transaction_type, op: "equals", values: ["quote"], field: null, days: 0 }],
+    }
+    const sent = { transaction_details: [{ transaction_type: "mta" }], policy: [{ state: "NY", year: "1,990" }] }
+    const answered = { transaction_details: [{ transaction_type: "mta" }], policy: [{ state: "NY", year: "1990" }] }
+
+    expect(withHiddenCells(form, answered, sent)).toEqual(answered)
+  })
+
   // A table keyed by an index the underwriter types, whose limits show only while the policy's box is ticked.
   const keyedForm = (type: SchemaColumn["type"]): FormSpec => {
     const form = sheetForm()
@@ -189,6 +214,16 @@ describe("a quote's identity and the details the app sets", () => {
     const answered = { equipment: [{ item: "B", units: "1" }] }
 
     expect(withHiddenCells(form, answered, sent)).toEqual({ equipment: [{ item: "B", units: "1", limit: "200" }, { limit: "50" }] })
+  })
+
+  it("keep a hidden cell typed on the row an index of values gives, where an MTA's answer has none for it", () => {
+    const form = keyedForm("str")
+    // Its policy was bound with a row for A and C alone, B and D allowed since.
+    form.schema.tables[1].inputs[0] = column("item", { type: "str", index: "values", options: ["A", "B", "C", "D"] })
+    const sent: Values = { equipment: [{ item: "A", units: "1" }, { item: "B" }, { item: "C" }, { item: "D", limit: "50" }] }
+    const answered: Values = { equipment: [{ item: "A", units: "1" }, { item: "C" }] }
+
+    expect(withPresetRows(form.schema, withHiddenCells(form, answered, sent)).equipment).toEqual(sent.equipment)
   })
 
   it("keep a hidden cell of a numbered table on its own row past those answered, blank rows before it", () => {
@@ -318,6 +353,11 @@ describe("activityText", () => {
     note: null,
     reason: null,
     priced_release: null,
+    charge: null,
+    changes: [],
+    kept: [],
+    fails: [],
+    problem: null,
     ...carried,
   })
 
@@ -331,13 +371,30 @@ describe("activityText", () => {
     [entry("archived"), "archived it"],
     [entry("restored"), "restored it"],
     [entry("finalised"), "marked it final"],
-    [entry("amended", { reason: "Broker asked" }), "amended it: Broker asked"],
+    [entry("reopened", { reason: "Broker asked" }), "reopened it: Broker asked"],
+    [entry("bound"), "bound it"],
+    [entry("undone", { reason: "A slip" }), "undid the bind: A slip"],
+    [entry("declined", { reason: "Outside our appetite" }), "declined it: Outside our appetite"],
+    [entry("not_taken_up", { reason: "Went elsewhere" }), "marked it not taken up: Went elsewhere"],
+    [entry("exported"), "exported it"],
   ])("says what was done", (happened, said) => {
-    expect(activityText(happened)).toBe(said)
+    expect(activityText(happened, appQuote())).toBe(said)
+  })
+
+  it("says an MTA was actioned, and its action undone", () => {
+    expect(activityText(entry("actioned"), changeQuote({ stage: "actioned" }))).toBe("actioned it")
+    expect(activityText(entry("undone", { reason: "A slip" }), changeQuote())).toBe("undid the action: A slip")
+  })
+
+  it("says an export's values were changed since, and not of what a later change left alone", () => {
+    const exported = entry("exported", { version: 4 })
+    expect(activityText(exported, changeQuote({ content_version: 4, version: 6 }))).toBe("exported it")
+    expect(activityText(exported, changeQuote({ content_version: 5, version: 5 }))).toBe("exported it, changed since")
   })
 
   it("says what a quote was made from", () => {
-    expect(activityText(entry("created"), { reference: "Q-000001", option: 1, label: "Q-000001/1", relation: "renewal" })).toBe("made it as a renewal of Q-000001/1")
+    expect(activityText(entry("created"), changeQuote(), { reference: "ABC-1", option: 1, label: "ABC-1/1", relation: "mta" })).toBe("made it as an MTA of ABC-1/1")
+    expect(activityText(entry("created"), appQuote(), { reference: "Q-000001", option: 1, label: "Q-000001/1", relation: "renewal" })).toBe("made it as a renewal of Q-000001/1")
   })
 })
 
@@ -455,6 +512,8 @@ describe("a kept creation", () => {
     reference: "ABC-1",
     values: { quote_details: [{ insured: "Acme" }] },
     source: null,
+    kind: "quote",
+    renews: false,
     title: "New quote",
   }
 
@@ -478,11 +537,11 @@ describe("a kept creation", () => {
 })
 
 describe("asRenewal", () => {
-  it("ticks is_renewal in the details carried, the rest as they were", () => {
-    expect(asRenewal({ policy: [{ a: "1" }], quote_details: [{ insured: "Acme" }] })).toEqual({
+  it("leaves the new term's dates to key, the rest as they were", () => {
+    expect(asRenewal({ policy: [{ a: "1" }], quote_details: [{ insured: "Acme", inception_date: "2026-01-01", expiry_date: "2026-12-31" }] })).toEqual({
       policy: [{ a: "1" }],
-      quote_details: [{ insured: "Acme", is_renewal: true }],
+      quote_details: [{ insured: "Acme" }],
     })
-    expect(asRenewal({})).toEqual({ quote_details: [{ is_renewal: true }] })
+    expect(asRenewal({})).toEqual({ quote_details: [{}] })
   })
 })

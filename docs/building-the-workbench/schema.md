@@ -92,6 +92,7 @@ How you give it depends on the column:
 What a default does:
 
 - Build shows a new quote with its defaults, and the underwriter app's **New quote** window starts with them. The sample you type in Preview, and a quote made from another quote, keep their own values.
+- A field of **transaction_details** starts with its default on each kind of entry it's typed on. **fee** has one default for MTAs and one for cancellations ([What it charges](#what-it-charges)).
 - A quote holding nothing but its defaults isn't priced, marked final or saved until something is typed. A value typed equal to its default counts as the default.
 
 ### Allowed values
@@ -118,7 +119,7 @@ A CSV saved from Excel reads as it is.
 
 Every workbench has Haute's own table, `quote_details`. It is first in the schema and stays there.
 
-It is one row of the quote's administration, the same for every company and line of business. The underwriter app keeps it with each saved quote and lists it on its Quotes page.
+It is one row of the quote's administration, the same for every company and line of business. The underwriter app keeps it with each saved quote and lists quotes by it.
 
 Its columns are fixed, in this order:
 
@@ -128,7 +129,7 @@ Its columns are fixed, in this order:
 | **quote_option** | The option under the reference, set by the app |
 | **quote_name** | The quote's name, keyed in the New quote window and never changed after |
 | **insured**, **broker**, **inception_date**, **expiry_date** | Typed by the underwriter |
-| **is_renewal** | A tick box: ticked for a quote made with the app's **Renew**, and ticked by the underwriter for a renewal started any other way |
+| **is_renewal** | A tick box: always ticked on a quote made with the app's [**Renew**](underwriter-app.md#renewing-a-policy), and ticked by the underwriter for a renewal started any other way |
 | **stage**, **assignee**, **archived** | Set by the app |
 | **created_date**, **created_by** | Set by the app: when the quote was made, and by whom |
 | **modified_date**, **modified_by** | Set by the app: when the quote was last saved or changed, and by whom |
@@ -139,7 +140,7 @@ The schema pane lists nine of them: the reference and option under **Keys**, the
 
 Put the table's columns on the sheets as any other columns, with labels, groups, help and placeholders. The ones your underwriters type can have defaults and rules too. Anything else about a quote, such as its currency or how long the offer stands, goes in a table of your own.
 
-The reference and the columns the app sets take no typing on the sheets, and no rules or default. **quote_name** takes no typing on the sheets either. Preview acts as the app does: none of these takes typing there, and the reference and option show `PREVIEW` and 1.
+The reference and the columns the app sets take no typing on the sheets, and no rules or default. **quote_name** takes no typing on the sheets either. Preview acts as the app does: none of these takes typing there, and the reference and option show `12345` and 1.
 
 The pipeline receives `quote_details` as any other input, whatever the sheets hide, so a rule can read a quote's inception date or whether it is a renewal.
 
@@ -163,10 +164,27 @@ The created and modified dates are in UTC, so near midnight they can differ by a
     **A project saved by an earlier Haute** takes today's columns when opened:
 
     - **valid_until** and **currency** are taken out.
-    - The newer columns are added.
+    - The newer columns are added, and the table [`transaction_details`](#transaction-details).
     - The labels and rules you gave the other columns are kept.
 
+    Before underwriters can mark a quote final, connect a node to **transaction_details_output** in the pipeline. Before the app opens on a database, run the SQL that **Export SQL** writes for it ([Changing an environment's tables](../workbench-deployment/database/changes.md#changing-an-environments-tables)).
+
+    **A quote already final** was saved without what it charges. Before it can be bound, press **Reopen**, save it and mark it final again. It is priced again on the release that is running.
+
     A field on a column taken out shows **Missing column** while you build, for you to remove or move to a column of your own. It isn't shown in Preview or the app.
+
+### When cover ends
+
+A policy's last day of cover is either its expiry date or the day before. Choose which in the settings of **expiry_date**, under **Cover ends**:
+
+| Cover ends | Last day of cover | 1 January 2026 to 1 January 2027 |
+|---|---|---|
+| **End of the day** | The expiry date. Every project starts with this | 366 days |
+| **Start of the day** | The day before the expiry date, for cover that ends at 12:01 a.m. | 365 days |
+
+Haute counts the days of every [MTA and cancellation](mtas-and-cancellations.md) this way, and neither can be dated after the last day of cover. If your pipeline counts a policy's days, count them the same way.
+
+Choose it before the first policy is bound. A change applies to every policy, those already bound too.
 
 ### Naming the quote's reference
 
@@ -186,7 +204,7 @@ The name then shows wherever the reference does:
 
 A name is refused, and the editor says why, when:
 
-- another column of `quote_details` or of any table already has it, whatever its case;
+- another column of `quote_details`, `transaction_details` or any table of yours already has it, whatever its case;
 - the quote store keeps a column of that name beside the reference (**saved_at**, **actor** and the like);
 - it is **currency** or **valid_until**, columns an earlier Haute's `quote_details` held.
 
@@ -195,6 +213,80 @@ After a rename:
 - A step in the pipeline that names the old column, such as a join on **quote_reference**, fails until you change it. The error names the column it can't find.
 - A test quote saved before the rename fails to price, naming the new reference, until you open it and replace it.
 - A database that already holds quotes needs its columns renamed. In the schema pane, choose the environment in **Database**. The comparison marks the reference renamed in every table, and **Export SQL** writes the rename, which keeps every quote. See [Renaming the quote's reference](../workbench-deployment/database/changes.md#renaming-the-quotes-reference).
+
+## Transaction details
+
+`transaction_details` is Haute's second table, straight after `quote_details` in every workbench. In one row, it holds what each transaction is (a quote, a mid-term adjustment (MTA) or a cancellation) and what it charges. It is one place for the premium and the fees, so the app, your reports and Haute's own sums all read the same figures. You can't use the name for a table of your own.
+
+### What the transaction is
+
+The table starts with six columns:
+
+| Column | What it holds |
+|---|---|
+| **transaction_type** | Set by the app: `quote` for a quote, a renewal among them, `mta` for an MTA of a policy, `cancellation` for a cancellation of one |
+| **effective_date** | The day an MTA or a cancellation takes effect. Empty on a quote |
+| **rates_basis** | The rates an MTA is priced on: **Inception** or **Effective date**. Empty on anything else |
+| **rating_date** | Set by the app: the day whose rates price the quote. The effective date for an MTA on **Effective date**, and the inception date for everything else. [Look rates up by it](mtas-and-cancellations.md#which-days-rates) |
+| **cancelled_from_inception** | A tick box: ticked for a cancellation of a policy as if it had never begun. Its effective date is then the inception date |
+| **cancellation_reason** | Why a policy is cancelled. Empty on a quote and on an MTA |
+
+You needn't put them on a sheet: the app shows the ones to fill in above the sheets of an MTA or a cancellation. If you do, they take labels, groups, help and placeholders. **cancellation_reason** also takes allowed values, which is the only rule any of them takes. None takes a default. On a quote none of them takes typing, in the app or in Preview.
+
+The pipeline receives the six as `transaction_details_input`, whatever the sheets hide. **transaction_type** and **rating_date** are filled in on every quote that has an inception date. What the underwriter types of the charges is not among them, as Haute works the charges out itself.
+
+### How long a bound quote can be amended
+
+For 30 days after a quote is bound, an underwriter can [amend](underwriter-app.md#amending-a-quote) it, its premium too. After that, any change to the policy is an MTA.
+
+Set the number of days in the settings of **transaction_type**, under **Amend for**:
+
+- **0** means a bound quote can never be amended.
+- The days are counted from the time the quote was last bound, so 1 is 24 hours.
+- A change applies to every policy, those already bound too.
+
+### What it charges
+
+Eight columns hold what the transaction charges, the same in every workbench:
+
+| Column | What it holds | Filled by |
+|---|---|---|
+| **full_term_premium** | What the policy costs from inception to expiry, without fees | Your pipeline |
+| **fee** | The fee, charged once | On a new quote or a renewal, your pipeline. On an MTA or a cancellation, the underwriter: the fee for making it |
+| **premium_override** | The premium typed over the one Haute worked out | The underwriter, on an MTA or a cancellation |
+| **override_reason** | Why it was typed over | The underwriter |
+| **refund_fees** | Whether a cancellation refunds the fees charged | The underwriter |
+| **premium_charged** | The premium this one transaction charges: the full-term premium on a new quote, the additional or return premium on an MTA, and the return premium on a cancellation | Haute |
+| **fee_charged** | The fee it charges, less any fees it refunds | Haute |
+| **total_charged** | The two together | Haute |
+
+A refund is negative. Added up over the bound quote and its actioned changes, **premium_charged** is the policy's written premium.
+
+The schema lists the last three under **Worked out by Haute**. None of the eight can be renamed, given another type, moved or removed, and you can give each a label, a group and help. You needn't put the underwriter's on a sheet: the app shows them [above the sheets](underwriter-app.md#what-it-charges). To show the premium on a sheet, use **full_term_premium** from this table rather than keep a second one in a table of your own.
+
+The format and decimal places you set on **full_term_premium** hold for every amount here, and each is rounded to them. If you show fewer places later, a cancellation still gives back exactly what was charged.
+
+**fee** also takes these, for the fees the underwriter types:
+
+- **MTA default** and **Cancellation default**: your standard fee for each. The underwriter can change it.
+- A **Range** and **Required**, which hold on MTAs and cancellations alike.
+
+A new quote needs a fee from your pipeline before it can be marked final. If you charge none, give 0.
+
+A **Show when** can test **full_term_premium**, but none of the other seven.
+
+### Columns of your own
+
+Add inputs and outputs to the table as you would to any other. The pipeline receives your inputs in `transaction_details_input`, and fills your outputs through `transaction_details_output`.
+
+An input here belongs to the one transaction, such as who asked for it or the surveys made for it:
+
+- Each MTA, cancellation and renewal starts with its own: empty, or at the column's default. An alternative or a duplicate copies it.
+- The underwriter can type it on a cancellation too.
+- Changing it on an MTA charges nothing by itself, and it isn't listed under **What changed**. If your pipeline prices on it, Haute prices the policy as it was with the MTA's value too.
+- Put anything that belongs to the policy, and that an MTA should charge for when it changes, in a table of your own.
+
+Haute charges none of these columns. To charge a levy and show it on its own, put it inside **full_term_premium** and give it an output as well ([Levies, commission and other fees](mtas-and-cancellations.md#levies-commission-and-other-fees)).
 
 ## The quote's reference and option
 

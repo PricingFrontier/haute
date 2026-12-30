@@ -14,12 +14,12 @@ import type { RowsByTable } from "../sheetValues"
 /** The cover form's first sheet's one section, holding the policy's boxes and the equipment's Table. */
 const coverSection = (form: FormSpec) => form.pages[0].sections[0]
 
-/** The sheet's values as `sectionFill` reads them: `rows`, `problems` and `locked` as given, and what they show. */
-const valuesOf = (form: FormSpec, rows: RowsByTable, problems: Record<string, string> = {}, locked: ReadonlySet<string> = new Set()): FillValues => ({
+/** The sheet's values as `sectionFill` reads them: `rows`, `problems` and `appSet` as given, and what they show. */
+const valuesOf = (form: FormSpec, rows: RowsByTable, problems: Record<string, string> = {}, appSet: ReadonlySet<string> = new Set()): FillValues => ({
   rows,
   problems,
   visibility: sheetVisibility(form, rows),
-  locked,
+  appSet,
 })
 
 describe("sectionFill", () => {

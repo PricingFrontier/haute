@@ -16,10 +16,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from haute import _workbench_params
 from haute import _workbench_test_quotes as test_quotes
 from haute._project_context import current_project
 from haute._workbench_app import TestQuotesFailedError, build_release, resolve_release
-from haute._workbench_form import FormSpec
+from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_test_quotes import (
     TestQuoteError,
     basis,
@@ -30,8 +31,9 @@ from haute._workbench_test_quotes import (
 from haute.deploy._validators import score_test_quote_file
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
+from tests._deploy_helpers import quote_requests
 from tests._project import use_project
-from tests._workbench_helpers import form_files, write_files
+from tests._workbench_helpers import form_files, with_amounts, write_files
 from tests.test_workbench_output import (
     FORM_SAMPLE,
     FORM_TABLES,
@@ -43,9 +45,14 @@ from tests.test_workbench_routes import LEDGER, capture, form, git, init_repo
 FOLDER = Path("tests") / "quotes"
 
 
-def _sheets(project: Path, tables: list[dict[str, Any]] = FORM_TABLES, sample: Any = None) -> None:
+def _sheets(
+    project: Path,
+    tables: list[dict[str, Any]] = FORM_TABLES,
+    sample: Any = None,
+    previous: Any = None,
+) -> None:
     """The project's form folder holding *tables* and *sample* (the priced sample unless
-    given)."""
+    given), with the version it changes, *previous*, when it is an MTA."""
     import shutil
 
     spec = FormSpec.model_validate(
@@ -54,6 +61,7 @@ def _sheets(project: Path, tables: list[dict[str, Any]] = FORM_TABLES, sample: A
             "name": "motor",
             "schema": {"tables": tables},
             "sample": FORM_SAMPLE if sample is None else sample,
+            "previous": previous,
         }
     )
     folder = project / "workbench"
@@ -129,6 +137,76 @@ def _run(http: TestClient, name: str = "Fleet") -> Any:
 # ── Saving ────────────────────────────────────────────────────────────────
 
 
+YEAR = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
+MTA = {"transaction_type": "mta", "effective_date": "2026-07-01", "rates_basis": "Inception"}
+
+
+def _gear(index: str, **values: Any) -> dict[str, Any]:
+    line = {"name": "line", "type": "str", "index": index, **values}
+    return {"name": "gear", "rows": "many", "inputs": [line, {"name": "worth", "type": "float"}]}
+
+
+def _mta_of_gear(project: Path, index: str, *held: dict[str, Any], **values: Any) -> None:
+    """The project's form with gear's lines *index*, of the *values* it allows where it is one of
+    them, its sample an MTA with nothing typed on it of a policy that holds the lines *held*."""
+    policy = {"policy": {"state": "NY", "limit": 1000}, "gear": [*held]}
+    cells = {name: "" if value is None else str(value) for name, value in policy["policy"].items()}
+    allowed = values.get("options", [line["line"] for line in held])
+    gear = [
+        {name: str(value) for name, value in line.items()}
+        for line in held
+        if line["line"] in allowed
+    ]
+    _sheets(
+        project,
+        [*FORM_TABLES, _gear(index, **values)],
+        {"policy": [cells], "gear": gear, "quote_details": [YEAR], "transaction_details": [MTA]},
+        previous={
+            "inputs": {**policy, "quote_details": YEAR},
+            "charges": [
+                {"option": 1, "from": "2026-01-01", "premium_charged": 400.0, "fee_charged": 0.0}
+            ],
+        },
+    )
+
+
+def test_a_change_that_cannot_be_made_of_its_version_is_not_kept_and_says_why(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = {"line": "Leeds", "worth": 10.0}
+    # The params files are in the pipeline's own folder, which one at the project's root has not.
+    monkeypatch.setattr(_workbench_params, "pipeline_files_folder", lambda _: "motor/files")
+    source = {"file": "lines.csv", "column": "line"}
+    params = project / "motor" / "files" / "params"
+    params.mkdir(parents=True)
+    (params / source["file"]).write_text("line\nHull\n", encoding="utf-8")
+    _mta_of_gear(project, "values", held, options=["Hull"], options_source=source)
+
+    saved = _save(client())
+
+    assert saved.status_code == 422
+    assert saved.json()["detail"] == (
+        "The quote cannot be kept: the version it changes holds gear row 1 (Leeds), which the form "
+        "no longer allows, so the change would take that off the policy."
+    )
+    assert not _file(project).exists()
+
+
+def test_a_change_of_a_version_with_a_row_the_form_leaves_nothing_of_is_kept_without_it(
+    project: Path,
+) -> None:
+    """The name was all that was typed of the row before its index was numbered."""
+    _mta_of_gear(project, "numbered", {"line": "Hull", "worth": 10.0}, {"line": "Leeds"})
+
+    saved = _save(client())
+
+    assert saved.status_code == 200, saved.text
+    [row] = _rows(project)
+    of_the_policy = row["input"]["haute_previous"]["inputs"]["gear"]
+    assert (of_the_policy, row["input"]["gear"]) == ([{"line": "1", "worth": 10.0}],) * 2
+    assert _run(client()).json()["outcome"] == "unchanged"
+
+
 def test_a_saved_quote_is_one_file_in_deploys_shape_captured_on_the_ledger(
     project: Path,
 ) -> None:
@@ -142,7 +220,7 @@ def test_a_saved_quote_is_one_file_in_deploys_shape_captured_on_the_ledger(
     # The request Preview prices: the sample's, under the stand-in identity.
     assert row["input"]["policy"] == {"state": "NY", "limit": 1000}
     assert [item["item_id"] for item in row["input"]["items"]] == ["A", "B"]
-    assert row["input"]["quote_details"]["quote_reference"] == "PREVIEW"
+    assert row["input"]["quote_details"]["quote_reference"] == "12345"
     assert row["input"]["quote_details"]["quote_option"] == 1
     # The price route's shape: every table a list, a one-row table's included.
     assert [each["premium"] for each in row["expected"]["pricing"]] == [100.0]
@@ -282,8 +360,9 @@ def test_opening_puts_values_back_by_name_onto_the_form_the_view_holds(
 
     opened = http.post("/api/workbench/test-quotes/Fleet.json/open", json={"form": held}).json()
 
-    assert opened["values"]["policy"] == [{"state": "NY", "limit": "1000"}]
-    assert opened["values"]["items"] == [
+    assert opened["sample"]["values"]["policy"] == [{"state": "NY", "limit": "1000"}]
+    assert opened["sample"]["previous"] is None
+    assert opened["sample"]["values"]["items"] == [
         {"item_id": "A", "value": "10"},
         {"item_id": "B", "value": "30"},
     ]
@@ -298,7 +377,17 @@ def test_opening_puts_values_back_by_name_onto_the_form_the_view_holds(
     reopened = http.post("/api/workbench/test-quotes/Fleet.json/open", json={"form": edited}).json()
 
     assert sorted(reopened["not_opened"]) == ["policy.limit", "policy.state"]
-    assert reopened["values"]["policy"] == [{}]
+    assert reopened["sample"]["values"]["policy"] == [{}]
+
+    # Kept by names, before the table was numbered: opened on its lines, which the names are not.
+    file = project / FOLDER / "Fleet.json"
+    [kept] = json.loads(file.read_text(encoding="utf-8"))
+    for name, row in zip(("Ferry", "Tug"), kept["input"]["items"], strict=True):
+        row["row_number"] = name
+    file.write_text(json.dumps([kept]), encoding="utf-8")
+    named = http.post("/api/workbench/test-quotes/Fleet.json/open", json={"form": held}).json()
+    assert named["not_opened"] == ["items[1].row_number", "items[2].row_number"]
+    assert named["sample"]["values"]["items"] == opened["sample"]["values"]["items"]
 
 
 @pytest.mark.parametrize(
@@ -395,6 +484,107 @@ def test_a_column_the_form_dropped_is_a_removed_field(project: Path) -> None:
         ["pricing.discount"],
         [],
     )
+
+
+def _charging(project: Path, premium: float = 500.0) -> None:
+    """The project's pipeline filling ``transaction_details``, whatever it prices, with *premium*
+    and no fee."""
+    code = f"df = policy_input.select(full_term_premium=pl.lit({premium}), fee=pl.lit(0.0))"
+    _write(with_amounts(_priced(), "workbench_input", "policy_input", code=code), project, "main")
+
+
+def test_what_a_quote_charges_is_kept_and_one_that_moved_or_is_gone_is_named(
+    project: Path,
+) -> None:
+    _charging(project)
+    http = client()
+    assert _save(http).status_code == 200
+    charged = _rows(project)[0]["expected"]["haute_charge"]
+    assert charged == {
+        "premium_charged": 500.0,
+        "fee_charged": 0.0,
+        "total_charged": 500.0,
+    }
+
+    _charging(project, premium=600.0)
+    run = _run(http).json()
+
+    def move(column: str) -> dict[str, Any]:
+        table = {"table": "transaction_details", "row": None}
+        return {**table, "column": column, "before": 500.0, "after": 600.0}
+
+    assert run["moves"] == [
+        move(name) for name in ("full_term_premium", "premium_charged", "total_charged")
+    ]
+    assert _accept(http, run).status_code == 200
+    [row] = _rows(project)
+    assert row["expected"]["haute_charge"]["total_charged"] == 600.0
+
+    # Any of them may be expected alone, within the quote's tolerance, and a field the form no
+    # longer has is named as any column is.
+    row["expected"]["haute_charge"] = {"total_charged": 601.0, "levy_charged": 5.0}
+    row["tolerance_pct"] = 0.05
+    (project / FOLDER / "Fleet.json").write_text(json.dumps([row]), encoding="utf-8")
+    alone = _run(http).json()
+    assert (alone["moves"], alone["removed"]) == ([], ["transaction_details.levy_charged"])
+
+
+def test_a_kept_mta_is_replayed_as_it_was_kept_whatever_a_release_since_numbers(
+    project: Path,
+) -> None:
+    """Both sides of it hold the policy's line under the name it had then, so nothing typed on it
+    still charges nothing on a pipeline that prices a line by its number."""
+    down = "pl.col('line').cast(pl.Int64, strict=False).fill_null(40)"
+    code = (
+        f"df = gear_input.select(full_term_premium=({down} * pl.col('worth')).sum(), "
+        "fee=pl.lit(0.0))"
+    )
+    graph = with_amounts(_priced(), "workbench_input", "gear_input", code=code)
+    _write(graph, project, "main")
+    _mta_of_gear(project, "typed", {"line": "Leeds", "worth": 10.0})
+    http = client()
+    kept = _save(http)
+    assert kept.status_code == 200, kept.text
+    [row] = _rows(project)
+    assert row["expected"]["transaction_details"][0]["full_term_premium"] == 400.0
+    assert row["expected"]["haute_charge"]["total_charged"] == 0.0
+
+    _mta_of_gear(project, "numbered", {"line": "Leeds", "worth": 10.0})
+
+    assert (_run(http).json()["outcome"], _rows(project)) == ("unchanged", [row])
+
+
+def test_a_change_dated_a_day_it_cannot_take_effect_on_fails_saying_so(project: Path) -> None:
+    """As it is refused in the app: one worked out on no days would charge nothing and pass."""
+    _charging(project)
+    details = {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"}
+    _sheets(project, sample={**FORM_SAMPLE, "quote_details": [details]})
+    http = client()
+    assert _save(http).status_code == 200
+    [row] = _rows(project)
+    before = {name: held for name, held in row["input"].items() if name != "quote_details"}
+    row["input"]["transaction_details"] = {
+        "transaction_type": "cancellation",
+        "effective_date": "2025-12-31",
+    }
+    row["input"]["haute_previous"] = {
+        "inputs": {**before, "quote_details": details},
+        "charges": [
+            {
+                "option": 1,
+                "from": "2026-01-01",
+                "premium_charged": 500.0,
+                "fee_charged": 0.0,
+            }
+        ],
+    }
+    row["expected"] = {"haute_charge": {"total_charged": 0.0}}
+    (project / FOLDER / "Fleet.json").write_text(json.dumps([row]), encoding="utf-8")
+
+    result = _run(http).json()
+
+    assert result["outcome"] == "failed"
+    assert "The change cannot be charged: " in result["why"]
 
 
 def test_a_numbered_tables_rows_reordered_are_matched_by_their_places(project: Path) -> None:
@@ -763,6 +953,28 @@ def test_the_build_fails_on_a_deploy_test_quote_that_does_not_match(project: Pat
         release.close()
 
 
+def test_the_build_fails_on_a_file_of_deploys_own_shape_holding_a_change(project: Path) -> None:
+    """Deploy leaves an MTA out, so a workbench's build, which prices one, would pass it."""
+    (project / FOLDER).mkdir(parents=True)
+    new = {
+        "quote_details": {"quote_reference": "Q-1", "quote_option": 1},
+        "policy": {"state": "NY", "limit": 1000},
+    }
+    held = [{"input": new}, {"input": {**new, "haute_previous": {}}}]
+    (project / FOLDER / "golden.json").write_text(json.dumps(held), encoding="utf-8")
+
+    release = resolve_release(project)
+    try:
+        [failed] = check_folder(release, project / FOLDER)
+    finally:
+        release.close()
+
+    assert failed.outcome == "failed"
+    assert failed.why == (
+        "it holds an MTA or a cancellation: save each from Preview, in a file of its own"
+    )
+
+
 def test_a_project_with_no_test_quotes_builds(project: Path) -> None:
     built = build_release(project, project / "build" / "app")
 
@@ -995,32 +1207,166 @@ def test_an_opened_test_quotes_rows_are_placed_by_their_values_compared_as_their
         "cover": [{"code": 1, "amount": 100.0}, {"code": 2, "amount": 200.0}],
     }
 
-    values, not_opened = test_quotes.opened_values(_coded(["01", "02"]), request)
+    sample, not_opened = test_quotes.opened_values(_coded(["01", "02"]), request)
 
     assert not_opened == []
     # The limit as the sheets' choices write it, which the sheet then shows chosen.
-    assert values["policy"] == [{"limit": "1000.00"}]
-    assert values["cover"] == [{"code": "01", "amount": "100"}, {"code": "02", "amount": "200"}]
+    assert sample.values["policy"] == [{"limit": "1000.00"}]
+    assert sample.values["cover"] == [
+        {"code": "01", "amount": "100"},
+        {"code": "02", "amount": "200"},
+    ]
 
     reordered, not_opened = test_quotes.opened_values(_coded(["02", "01"]), request)
 
     assert not_opened == []
-    assert reordered["cover"] == [{"code": "02", "amount": "200"}, {"code": "01", "amount": "100"}]
+    assert reordered.values["cover"] == [
+        {"code": "02", "amount": "200"},
+        {"code": "01", "amount": "100"},
+    ]
+
+
+def _numbered(type_: str) -> FormSpec:
+    items = {
+        "name": "items",
+        "rows": "many",
+        "inputs": [
+            {"name": "row_number", "type": type_, "index": "numbered"},
+            {"name": "sum", "type": "int"},
+        ],
+    }
+    return FormSpec.model_validate({**form(), "schema": {"tables": [items]}})
+
+
+@pytest.mark.parametrize("type_", ["int", "str"])
+def test_a_numbered_tables_rows_open_at_the_numbers_they_were_kept_with(type_: str) -> None:
+    """The row left empty between them is there again, so the test quote prices as it was kept,
+    whatever the pipeline makes of a row's number."""
+    items = _numbered(type_)
+    typed = {"items": [{"sum": "10"}, {}, {"sum": "30"}]}
+    kept = test_quotes.effective_request(items.model_copy(update={"sample": typed}))
+    first, third = (1, 3) if type_ == "int" else ("1", "3")
+    assert [row["row_number"] for row in kept["items"]] == [first, third]
+
+    sample, not_opened = test_quotes.opened_values(items, kept)
+
+    assert (sample.values["items"], not_opened) == (typed["items"], [])
+    opened = items.model_copy(update={"sample": sample.values})
+    assert test_quotes.effective_request(opened) == kept
+
+
+@pytest.mark.parametrize(
+    ("numbers", "sums", "anew"),
+    [
+        # Kept before the table was numbered, by a key of the project's own.
+        (["7", "01"], ["", "", "", "", "", "", "10", "20"], ["items[2].row_number"]),
+        # Written by hand, with no number to put it back at.
+        ([None, "1"], ["20", "10"], []),
+    ],
+    ids=["no-number", "none-given"],
+)
+def test_a_number_no_sheet_gives_a_row_is_named_as_it_opens(
+    numbers: list[Any], sums: list[str], anew: list[str]
+) -> None:
+    rows = [{"row_number": number, "sum": 10 * at} for at, number in enumerate(numbers, 1)]
+
+    sample, not_opened = test_quotes.opened_values(_numbered("str"), {"items": rows})
+
+    assert [row.get("sum", "") for row in sample.values["items"]] == sums
+    assert not_opened == []
+    assert test_quotes.numbered_anew(_numbered("str"), {"items": rows}) == anew
+
+
+#: One more line than a sheet takes empty above it, beside one on the first.
+FAR = [{"row_number": "1", "sum": 10}, {"row_number": "10003", "sum": 20}]
+
+
+@pytest.mark.parametrize("held", ["both", "its own", "the policy's"])
+def test_rows_further_apart_than_a_sheet_takes_are_not_opened(held: str) -> None:
+    """As the app opens no quote that holds them, and makes no change of a version that does."""
+    own = FAR if held != "the policy's" else FAR[:1]
+    policy = FAR if held != "its own" else FAR[:1]
+    kept = {"items": own, "haute_previous": {"inputs": {"items": policy}, "charges": []}}
+    named = {"its own": "items.row_number", "the policy's": "haute_previous.items.row_number"}
+
+    sample, not_opened = test_quotes.opened_values(_numbered("str"), kept)
+
+    assert not_opened == [name for which, name in named.items() if held in (which, "both")]
+    # Those of its own are on the sheet all the same, in the order held, to be put right there.
+    assert [row["sum"] for row in sample.values["items"]] == [str(row["sum"]) for row in own]
+    assert test_quotes.numbered_anew(_numbered("str"), kept) == []
+
+
+def test_an_mtas_test_quote_opens_with_each_line_its_policy_shows_an_unticked_box_alone_on() -> (
+    None
+):
+    """As a release that took its item off the form leaves one, so that it prices as it was kept."""
+    line = {"name": "line", "type": "int", "index": "numbered"}
+    gear = {"name": "gear", "rows": "many", "inputs": [line, {"name": "hired", "type": "bool"}]}
+    spec = FormSpec.model_validate({**form(), "schema": {"tables": [gear]}})
+    sold = [{"line": 1, "hired": True}, {"line": 2, "hired": False}]
+    kept = {
+        "gear": sold,
+        "transaction_details": {"transaction_type": "mta"},
+        "haute_previous": {"inputs": {"gear": sold}, "charges": []},
+    }
+
+    sample, not_opened = test_quotes.opened_values(with_own_tables(spec), kept)
+
+    assert (sample.values["gear"], not_opened) == ([{"hired": True}, {"hired": False}], [])
+    held = {"sample": sample.values, "previous": sample.previous}
+    opened = with_own_tables(spec).model_copy(update=held)
+    assert test_quotes.effective_request(opened)["gear"] == sold
+
+
+@pytest.mark.parametrize("blank", ["", "  "], ids=["empty", "spaces"])
+@pytest.mark.parametrize("index", ["numbered", "typed"])
+def test_text_that_says_nothing_in_a_test_quote_is_on_neither_side_of_its_change(
+    index: str, blank: str
+) -> None:
+    """As one written by hand, or by a system that writes its blanks out, can hold, on a line, in a
+    table of one row, or as all there is of either."""
+    line = {"name": "line", "type": "str", "index": index}
+    typed = [{"name": "item", "type": "str"}, {"name": "note", "type": "str"}]
+    gear = {"name": "gear", "rows": "many", "inputs": [line, *typed]}
+    hull = {"name": "hull", "rows": "one", "inputs": [{"name": "yard", "type": "str"}]}
+    spec = with_own_tables(
+        FormSpec.model_validate({**form(), "schema": {"tables": [gear, hull]}}),
+    )
+    lines = [{"item": "Winch", "note": blank}, {"note": blank}, {"item": "Pump", "note": "Aft"}]
+    sold = {
+        "gear": [{"line": f"{at}", **row} for at, row in enumerate(lines, 1)],
+        "hull": {"yard": blank},
+    }
+    kept = {
+        **sold,
+        "transaction_details": {"transaction_type": "mta"},
+        "haute_previous": {"inputs": sold, "charges": []},
+    }
+
+    sample, not_opened = test_quotes.opened_values(spec, kept)
+
+    assert not_opened == []
+    held = {"sample": sample.values, "previous": sample.previous}
+    request = test_quotes.effective_request(spec.model_copy(update=held))
+    policy = request["haute_previous"]["inputs"]
+    assert {name: request.get(name, {}) for name in sold} == {name: policy[name] for name in sold}
+    # A name is what a row is known by, and a number is what its line is.
+    left = ["1", "3"] if index == "numbered" else ["1", "2", "3"]
+    assert [row["line"] for row in request["gear"]] == left
 
 
 def test_an_opened_test_quotes_row_whose_value_is_no_longer_allowed_is_left_out_whole() -> None:
     request = {"cover": [{"code": 3, "amount": 300.0}, {"code": 2, "amount": 200.0}]}
 
-    values, not_opened = test_quotes.opened_values(_coded(["01", "02"]), request)
+    sample, not_opened = test_quotes.opened_values(_coded(["01", "02"]), request)
 
     assert not_opened == ["cover[1]"]
-    assert values["cover"] == [{"code": "01"}, {"code": "02", "amount": "200"}]
+    assert sample.values["cover"] == [{"code": "01"}, {"code": "02", "amount": "200"}]
 
 
 def test_deploy_and_the_workbench_read_one_test_quote_file_alike(tmp_path: Path) -> None:
     """A file with a byte-order mark and a repeated key is one quote to both readers."""
-    from haute.deploy._validators import load_test_quote_file
-
     path = tmp_path / "north.json"
     path.write_bytes(
         b'\xef\xbb\xbf[{"input": {"region": "north", "region": "south"}, '
@@ -1030,4 +1376,4 @@ def test_deploy_and_the_workbench_read_one_test_quote_file_alike(tmp_path: Path)
     read = test_quotes.read_test_quote(path)
 
     assert read.problem is None
-    assert [read.input] == load_test_quote_file(path) == [{"region": "south"}]
+    assert [read.input] == quote_requests(path) == [{"region": "south"}]

@@ -30,7 +30,7 @@ from haute._node_apply import assemble_workbench_output_from_config
 from haute._node_specs import RESPONSE_NODE_TYPES
 from haute._output_assembler import render_output_document
 from haute._polars_utils import CollectEngine, execution_collect
-from haute._project_context import current_project
+from haute._project_context import current_project, graph_pipeline_dir
 from haute._source_cache import new_staging_token
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from haute._workbench_input import WorkbenchInputError
@@ -50,16 +50,16 @@ from haute.deploy._schema import infer_output_schema
 from haute.deploy._scorer import score_graph
 from haute.errors import ConfigError, ExecutionError, RequestRefusedError
 from haute.execution import ExecutionProfile, execute_lazy_graph
-from haute.executor import execute_graph
+from haute.executor import _compile_preamble, execute_graph
 from haute.parser import parse_pipeline_file
 from haute.routes._save_pipeline import SavePipelineService
 from haute.trace import execute_trace
-from tests._preview_targets import node_target
-from tests._project import project_app, use_project
+from tests._project import use_project
 from tests._workbench_helpers import (
     form_table,
     held_tables,
     tables_form,
+    with_amounts,
     without_form_tables,
     workbench_project,
 )
@@ -156,7 +156,7 @@ FORM_SAMPLE = {
 }
 #: The quote's identity as the sample is priced under it, which every row of a table the
 #: form makes takes in the response.
-_STAND_IN = {"quote_reference": "PREVIEW", "quote_option": 1}
+_STAND_IN = {"quote_reference": "12345", "quote_option": 1}
 #: Each node takes a Workbench Input's frame under its port, ``<table>_input``.
 _PRICED = "df = policy_input.with_columns(premium=pl.col('limit') / 10, referral=pl.lit('none'))"
 _ITEM_PREMIUMS = "df = items_input.with_columns(premium=pl.col('value') * 2)"
@@ -178,7 +178,9 @@ def _edge(
     )
 
 
-def _priced(response_tables: list[dict[str, Any]] | None = None) -> PipelineGraph:
+def _priced(
+    response_tables: list[dict[str, Any]] | None = None,
+) -> PipelineGraph:
     """The sample quote priced: a premium per policy and per item, filling the response."""
     tables = copy.deepcopy(_RESPONSE_TABLES if response_tables is None else response_tables)
     return PipelineGraph(
@@ -399,24 +401,24 @@ def test_a_workbench_output_with_nothing_connected_runs(project: Path) -> None:
     ]
     assert tables["item_prices_output"].height == 0
     assert _response(graph) == [{}]
-    # As Preview prices it, every table from one run of a saved pipeline with shared
-    # snapshots, and as the pipeline file runs.
-    previewed = execute_graph(
-        with_tables(parse_pipeline_file(pipeline_file), held_tables(graph)),
-        target_node_id="workbench_output",
-        port_labels=["pricing_output", "item_prices_output"],
-        shared_snapshots=True,
-        staging_token=new_staging_token(),
-    )["workbench_output"]
-    assert previewed.status == "ok", previewed.error
-    assert {label: each.preview for label, each in previewed.port_previews.items()} == {
+    # As the canvas previews each table of a saved pipeline with shared snapshots, and as the
+    # pipeline file runs.
+    for table, rows in {
         "pricing_output": [{"premium": None, "limit": None, "referral": None}],
         "item_prices_output": [],
-    }
+    }.items():
+        previewed = execute_graph(
+            with_tables(parse_pipeline_file(pipeline_file), held_tables(graph)),
+            target_node_id="workbench_output",
+            port_label=table,
+            shared_snapshots=True,
+            staging_token=new_staging_token(),
+        )["workbench_output"]
+        assert (previewed.status, previewed.preview) == ("ok", rows), previewed.error
     # On its own, the form's tables lead with the quote's identity, which the response gives.
     pipeline = _import(pipeline_file).pipeline
     assert render_output_document(_collected(pipeline.run(source="live"))) == [
-        {"pricing": _STAND_IN}
+        {"transaction_details": _STAND_IN, "pricing": _STAND_IN}
     ]
 
 
@@ -439,78 +441,13 @@ def test_the_editor_previews_a_table_at_a_time(project: Path) -> None:
     assert previewed.preview == _RESPONSE[0]["item_prices"]
 
 
-def _three_tables() -> PipelineGraph:
-    """`_priced` with a third table, a summary of the policy's state and premium."""
-    tables = [*_RESPONSE_TABLES, _table("summary", ("state", "str"), ("premium", "float"))]
-    graph = _priced(tables)
-    summary = "df = policy_input.select('state', premium=pl.col('limit') / 10)"
-    graph.nodes.append(_node("summarised", NodeType.POLARS, {"code": summary}))
-    graph.edges.append(_edge("workbench_input", "summarised", frame="policy_input"))
-    graph.edges.append(_edge("summarised", "workbench_output", table="summary_output"))
-    return graph
-
-
-def test_the_editor_previews_every_table_in_one_run(
-    project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Preview prices the sample in one run of the pipeline, however many tables the
-    Workbench Output fills: each table's answer is what a preview of it alone gives."""
-    import haute.executor as executor
-
-    saved = _saved(_three_tables(), project)
-    runs: list[str | None] = []
-    eager_execute = executor._eager_execute
-
-    def counted(graph: PipelineGraph, target: str | None, *args: Any, **kwargs: Any) -> Any:
-        runs.append(target)
-        return eager_execute(graph, target, *args, **kwargs)
-
-    monkeypatch.setattr(executor, "_eager_execute", counted)
-    labels = ["pricing_output", "item_prices_output", "summary_output"]
-
-    results = execute_graph(
-        saved,
-        target_node_id="workbench_output",
-        port_labels=labels,
-        shared_snapshots=True,
-        staging_token=new_staging_token(),
-    )
-
-    previewed = results["workbench_output"]
-    assert previewed.status == "ok", previewed.error
-    assert runs == ["workbench_output"]
-    assert list(previewed.port_previews) == labels
-    assert previewed.port_previews["item_prices_output"].preview == _RESPONSE[0]["item_prices"]
-    assert previewed.port_previews["summary_output"].preview == [{"state": "NY", "premium": 100.0}]
-    # Each table's own columns, as its frame holds them.
-    assert [(c.name, c.dtype) for c in previewed.port_previews["summary_output"].columns] == [
-        ("state", "String"),
-        ("premium", "Float64"),
-    ]
-    for label in labels:
-        alone = execute_graph(
-            saved,
-            target_node_id="workbench_output",
-            port_label=label,
-            shared_snapshots=True,
-            staging_token=new_staging_token(),
-        )["workbench_output"]
-        each = previewed.port_previews[label]
-        assert (each.preview, each.row_count, each.preview_truncated) == (
-            alone.preview,
-            alone.row_count,
-            alone.preview_truncated,
-        )
-        assert [column.name for column in each.columns] == [column.name for column in alone.columns]
-
-
 def test_a_preview_of_a_table_the_workbench_output_does_not_fill_says_so(project: Path) -> None:
     saved = _saved(_priced(), project)
 
     previewed = execute_graph(
         saved,
         target_node_id="workbench_output",
-        port_labels=["pricing_output", "missing"],
+        port_label="missing",
         shared_snapshots=True,
         staging_token=new_staging_token(),
     )["workbench_output"]
@@ -518,113 +455,6 @@ def test_a_preview_of_a_table_the_workbench_output_does_not_fill_says_so(project
     assert previewed.status == "error"
     assert previewed.error.startswith(
         "workbench_output has no table 'missing' to preview; its tables"
-    )
-
-
-def test_the_preview_route_answers_every_table_asked_for_from_one_request(
-    project: Path,
-) -> None:
-    from fastapi.testclient import TestClient
-
-    app = project_app()
-
-    # The graph as the editor holds it, which the route gives the tables the project's form
-    # defines: each table leads with the quote's identity, the sample's stand-in.
-    saved = parse_pipeline_file(_write(_three_tables(), project, "main"))
-    summary = form_table("summary", outputs=[("state", "str"), ("premium", "float")])
-    workbench_project(project, [*FORM_TABLES, summary], FORM_SAMPLE)
-    client = TestClient(app)
-    body = {"graph": saved.model_dump(), "row_limit": 100}
-    tables = ["pricing_output", "summary_output"]
-
-    answer = client.post(
-        "/api/pipeline/preview",
-        json={**body, "target": node_target("workbench_output", port_labels=tables)},
-    )
-
-    assert answer.status_code == 200, answer.text
-    previews = answer.json()["port_previews"]
-    assert list(previews) == ["pricing_output", "summary_output"]
-    assert previews["summary_output"]["preview"] == [
-        {"quote_reference": "PREVIEW", "quote_option": 1, "state": "NY", "premium": 100.0}
-    ]
-    assert previews["summary_output"]["row_count"] == 1
-    assert previews["summary_output"]["preview_truncated"] is False
-    # One frame, or several: never both.
-    both = client.post(
-        "/api/pipeline/preview",
-        json={
-            **body,
-            "target": node_target(
-                "workbench_output", port_label="pricing_output", port_labels=["pricing_output"]
-            ),
-        },
-    )
-    assert both.status_code == 422
-
-
-@pytest.mark.in_process
-def test_a_recalculation_answers_its_tables_without_the_canvas_details(
-    project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The workbench's pricing asks for no canvas details: the same tables and status,
-    none of the per-node maps or metrics, while the run still records its metrics."""
-    from fastapi.testclient import TestClient
-
-    import haute._execution_context as execution_context_module
-
-    saved = parse_pipeline_file(_write(_three_tables(), project, "main"))
-    summary = form_table("summary", outputs=[("state", "str"), ("premium", "float")])
-    workbench_project(project, [*FORM_TABLES, summary], FORM_SAMPLE)
-    client = TestClient(project_app())
-    tables = ["pricing_output", "summary_output"]
-    body = {
-        "graph": saved.model_dump(),
-        "row_limit": 100,
-        "target": node_target("workbench_output", port_labels=tables),
-    }
-    recorded: list[object] = []
-    metrics_payload = execution_context_module.ExecutionContext.metrics_payload
-
-    def recording(self: Any, *args: Any, **kwargs: Any) -> Any:
-        recorded.append(kwargs.get("status"))
-        return metrics_payload(self, *args, **kwargs)
-
-    monkeypatch.setattr(execution_context_module.ExecutionContext, "metrics_payload", recording)
-
-    full = client.post("/api/pipeline/preview", json=body)
-    tables_only = client.post("/api/pipeline/preview", json={**body, "canvas_details": False})
-
-    assert full.status_code == tables_only.status_code == 200, tables_only.text
-    whole, priced = full.json(), tables_only.json()
-    assert priced["port_previews"] == whole["port_previews"]
-    assert (priced["status"], priced["error"]) == (whole["status"], whole["error"])
-    assert whole["node_columns"] and whole["execution_metrics"] is not None
-    for field in (
-        "node_columns",
-        "node_available_columns",
-        "node_frame_columns",
-        "node_statuses",
-        "node_schema_warnings",
-        "node_addresses",
-    ):
-        assert priced[field] == {}, field
-    assert (priced["timings"], priced["memory"], priced["occurrence_ports"]) == ([], [], [])
-    assert priced["preview"] == [] and priced["execution_metrics"] is None
-    # Its estimate calibration and terminal telemetry are recorded all the same.
-    assert recorded == ["completed", "completed"]
-
-
-def test_a_recalculation_and_a_canvas_preview_of_one_target_never_supersede_each_other(
-    project: Path,
-) -> None:
-    from haute.routes.pipeline import _preview_supersession_key
-
-    graph = parse_pipeline_file(_write(_three_tables(), project, "main"))
-    asked = (graph, "live", "workbench_output", 100, None, None, ["pricing_output"])
-
-    assert _preview_supersession_key(*asked, canvas_details=False) != _preview_supersession_key(
-        *asked
     )
 
 
@@ -768,6 +598,7 @@ def test_generated_code_runs_a_workbench_output(project: Path) -> None:
     pipeline = _import(pipeline_file).pipeline
     assert render_output_document(_collected(pipeline.run(source="live"))) == [
         {
+            "transaction_details": _STAND_IN,
             "pricing": {**_STAND_IN, "premium": 100.0, "limit": 1000.0, "referral": "none"},
             # A table of outputs alone numbered by its index in the order it is answered.
             "item_prices": [
@@ -837,7 +668,7 @@ def test_deploy_answers_with_a_workbench_output(project: Path) -> None:
     )
     resolved = resolve_config(DeployConfig(pipeline_file=main, model_name="m"))
     assert resolved.output_node_id == "workbench_output"
-    assert list(resolved.output_schema) == ["pricing"]
+    assert list(resolved.output_schema) == ["transaction_details", "pricing"]
 
     # `[deploy].output_fields` names the response's fields, which a Workbench Output's tables
     # become.
@@ -849,6 +680,43 @@ def test_deploy_answers_with_a_workbench_output(project: Path) -> None:
         output_fields=["pricing"],
     )
     assert render_output_document(picked) == [{"pricing": {"premium": 50.0, "state": "TX"}}]
+
+
+def test_what_fills_several_of_a_quotes_tables_is_worked_out_once(project: Path) -> None:
+    alone = _one_table_quote()
+    request, priced, response = alone.nodes
+    priced.data.config["code"] += "\ndf = df.map_batches(noted)"
+    response.data.config["tables"].append(_table("location", ("state", "str")))
+    graph = PipelineGraph(
+        nodes=[
+            request,
+            priced,
+            _node("located", NodeType.POLARS, {"code": "df = priced.select('state')"}),
+            response,
+        ],
+        edges=[
+            *alone.edges,
+            _edge("priced", "located"),
+            _edge("located", "workbench_output", table="location_output"),
+        ],
+        preamble=(
+            "worked_out = []\n\n\n"
+            "def noted(frame):\n    worked_out.append(frame.height)\n    return frame\n"
+        ),
+    )
+
+    scored = score_graph(
+        graph=graph,
+        input_df=pl.DataFrame([{"quote": {"state": "TX", "limit": 500}}]),
+        input_node_ids=find_deploy_input_nodes(graph),
+        output_node_id="workbench_output",
+    )
+
+    assert render_output_document(scored) == [
+        {"pricing": {"premium": 50.0, "state": "TX"}, "location": {"state": "TX"}}
+    ]
+    names = _compile_preamble(graph.preamble, pipeline_dir=graph_pipeline_dir(graph))
+    assert names["worked_out"] == [1]
 
 
 def test_deploy_answers_with_nulls_for_what_the_pipeline_does_not_fill(project: Path) -> None:
@@ -991,7 +859,7 @@ def test_the_response_gives_every_row_the_quotes_reference_and_option(project: P
     tables = _tables(graph)
     assert (
         tables["item_prices_output"].select("quote_reference", "quote_option").to_dicts()
-        == [{"quote_reference": "PREVIEW", "quote_option": 1}] * 2
+        == [{"quote_reference": "12345", "quote_option": 1}] * 2
     )
 
 
@@ -1012,7 +880,7 @@ def test_generated_code_answers_under_the_quote_details_frame_it_has(project: Pa
     # nothing reads here, the identity is blank and left out of the answer.
     [ran] = render_output_document(_collected(pipeline.run(source="live")))
     assert ran["item_prices"][0] == {
-        "quote_reference": "PREVIEW",
+        "quote_reference": "12345",
         "quote_option": 1,
         "row_number": 1,
         "item_id": "A",
@@ -1138,6 +1006,29 @@ _FAILURES: dict[str, tuple[Callable[[PipelineGraph], None], str]] = {
         "has one row per quote, but the frame connected to it has no rows.",
     ),
 }
+
+
+@pytest.mark.parametrize(
+    ("places", "premium", "fee"), [(2, 1.01, -2.68), (0, 1.0, -3.0), (3, 1.005, -2.675)]
+)
+def test_an_amount_is_rounded_as_it_enters_the_table_half_away_from_zero(
+    places: int, premium: float, fee: float
+) -> None:
+    graph = with_amounts(_priced(), "workbench_input", "policy_input")
+    nodes = {node.id: node.data.config for node in graph.nodes}
+    # Each a half to two places as it is written, and under one as a binary float holds it.
+    nodes["amounts"]["code"] = "df = policy_input.select(full_term_premium=1.005, fee=-2.675)"
+    [amounts, *_] = nodes["workbench_output"]["tables"]
+    for column in amounts["columns"]:
+        if column["decimal_places"] is not None:
+            column["decimal_places"] = places
+
+    tables = _tables(graph)
+
+    [row] = tables["transaction_details_output"].select("full_term_premium", "fee").to_dicts()
+    assert row == {"full_term_premium": premium, "fee": fee}
+    # No other table's numbers are touched.
+    assert tables["item_prices_output"]["premium"].to_list() == [20.0, 60.0]
 
 
 @pytest.mark.parametrize(("change", "says"), list(_FAILURES.values()), ids=list(_FAILURES))
@@ -1726,13 +1617,15 @@ def test_with_no_sample_the_null_quote_prices_a_pipeline_carrying_the_key_throug
     # Run with no sample, as Preview prices it: the null quote's one row holds its index, 1
     # for a numbered or typed Integer one, and the answer carrying it through fits; its premium is
     # null, so the row holds no output.
-    assert render_output_document(_collected(_import(main).pipeline.run(source="live"))) == [{}]
+    assert render_output_document(_collected(_import(main).pipeline.run(source="live"))) == [
+        {"transaction_details": _STAND_IN}
+    ]
     # Deploy's dry run reads the null quote too, and fits.
     graph = with_tables(_equipment_pipeline(code), workbench_tables(spec))
     schema = infer_output_schema(
         graph, "workbench_output", ["workbench_input"], project_root=project
     )
-    assert list(schema) == ["equipment"]
+    assert list(schema) == ["transaction_details", "equipment"]
 
 
 @pytest.mark.meta

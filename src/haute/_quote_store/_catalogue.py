@@ -338,6 +338,38 @@ def _type_name(sql_type: TypeEngine[Any], dialect: Dialect) -> str:
         return kind_of(sql_type).upper()
 
 
+def _column(reflected: Any, dialect: Dialect) -> CatalogueColumn:
+    """The column the Inspector *reflected* on *dialect*'s engine, with no count of its quotes."""
+    held = reflected["type"]
+    return CatalogueColumn(
+        name=reflected["name"],
+        kind=kind_of(held),
+        type=_type_name(held, dialect),
+        nullable=bool(reflected["nullable"]),
+        capacity=capacity_of(held, dialect),
+        numbered=bool(reflected.get("identity")),
+        collation=getattr(held, "collation", None),
+    )
+
+
+def read_columns(
+    connection: Connection, sql_schema: str | None, names: Collection[str]
+) -> dict[str, tuple[CatalogueColumn, ...]]:
+    """The columns, in order, of each of the tables *names* that the SQL schema *sql_schema* (the
+    connection's default when None) holds as *connection* reads it, by the table's name. It is
+    what a store asks again whether its tables are as they were, so it is a statement or two for
+    all of them and answers no more: nothing is counted, and SQLite is not asked which column it
+    numbers."""
+    if not names:
+        # The multi-table read takes no names to mean every table.
+        return {}
+    found = inspect(connection).get_multi_columns(schema=sql_schema, filter_names=list(names))
+    return {
+        name: tuple(_column(column, connection.dialect) for column in columns)
+        for (_, name), columns in found.items()
+    }
+
+
 def read_catalogue(
     connection: Connection,
     sql_schema: str | None = None,
@@ -435,14 +467,9 @@ def read_catalogue(
             replace(
                 table,
                 columns=tuple(
-                    CatalogueColumn(
-                        name=column["name"],
-                        kind=kind_of(column["type"]),
-                        type=_type_name(column["type"], dialect),
-                        nullable=bool(column["nullable"]),
-                        capacity=capacity_of(column["type"], dialect),
+                    replace(
+                        _column(column, dialect),
                         numbered=column["name"] in numbered,
-                        collation=getattr(column["type"], "collation", None),
                         quotes=counted.get(column["name"]),
                     )
                     for column in reflected

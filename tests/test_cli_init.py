@@ -25,6 +25,7 @@ from haute._scaffold import (
 from haute._workbench_form import blank_form, render_form
 from haute.cli import cli
 from haute.cli._init_cmd import _ensure_haute_dependency
+from tests._deploy_helpers import quote_requests
 from tests._git_helpers import git_run, init_repo
 from tests._project import use_project
 
@@ -183,11 +184,9 @@ class TestInitCreatesProjectStructure:
         runner.invoke(cli, ["init"], catch_exceptions=False)
         quote_file = tmp_path / "tests" / "quotes" / "example.json"
         assert quote_file.exists()
-        from haute.deploy._validators import load_test_quote_file
-
-        # The deploy check's own loader reads the starter, so a new project's test
+        # The deploy check's own reader takes the starter, so a new project's test
         # quotes parse before the analyst replaces them.
-        assert load_test_quote_file(quote_file) == [{"id": 1, "field_a": "value", "field_b": 42}]
+        assert quote_requests(quote_file) == [{"id": 1, "field_a": "value", "field_b": 42}]
 
     def test_a_workbench_project_starts_with_no_test_quotes(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1434,6 +1433,7 @@ class TestInitWorkbench:
         ) == [
             "form.json",
             "schema/quote_details.json",
+            "schema/transaction_details.json",
             "sheets/sheet_1.json",
         ]
         # Written as the folder's own saves write them: LF, so a first save rewrites nothing.

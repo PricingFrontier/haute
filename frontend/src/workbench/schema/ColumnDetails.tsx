@@ -1,10 +1,15 @@
 /** A schema column's details: its label, help, rules, format, allowed values and default (specs/workbench). */
-import { useId } from "react"
+import { Fragment, useId } from "react"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
 import { COMPACT_FIELD_CLASS, CommittedTextField, ConfigCheckbox, INPUT_STYLE, NumberField } from "../../components/form"
-import { isOutputColumn, tableColumns } from "../../utils/quoteIdentity"
+import { takesRule, typedOn } from "../../utils/entryTyping"
+import { type CoverEnds, ENTRY_DETAILS, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, TRANSACTION_NAME } from "../../utils/quoteIdentity"
 import { PIVOT_DECIMAL_PLACES_MAX, PIVOT_NUMBER_FORMATS } from "../../panels/explore/pivotConfig"
 import { NUMBER_FORMAT_LABELS } from "../../panels/explore/pivotNumberFormat"
+import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
+import { DAYS_MAX } from "../../utils/sheetVisibility"
+import { FULL_TERM_PREMIUM, isMoney } from "../../utils/transactionDetails"
+import { columnDefaults, setAmendDays, setCoverEnds } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 import { AllowedField } from "./AllowedField"
 import { DefaultField } from "./DefaultField"
@@ -20,6 +25,10 @@ const DECIMAL_PLACES = Array.from({ length: PIVOT_DECIMAL_PLACES_MAX + 1 }, (_, 
  * number, how the sheets show it. The index's kind is chosen here too. Always filled, it takes no Required, range or
  * default: a typed one among the inputs takes what an empty cell shows, an index of values
  * the allowed values that give its rows, and an Integer one other than numbered its format.
+ * A column of Haute's shows the rules it takes alone (`takesRule`), and the format of every amount
+ * of `transaction_details` is chosen on the premium. Two settings of the whole form are chosen on
+ * the column each is of: when cover ends on the policy's `expiry_date`, and, on
+ * `transaction_type`, for how long a bound quote can be amended.
  * The boxes hold no hint text: the docs say what each is.
  */
 export function ColumnDetails({
@@ -42,17 +51,20 @@ export function ColumnDetails({
   // final needs true: it takes Validation in Required's place.
   const validatable = isOutputColumn(table, column) && column.type === "bool" && column.index === null && !managed
   // Required, which marking a quote final checks, an output takes too.
-  const requirable = column.index === null && !managed && !(validatable && column.validation)
+  const requirable = column.index === null && takesRule(table, column, "required") && !(validatable && column.validation)
   const takesText = column.type !== "bool" && column.type !== "date"
-  // What an empty cell shows: an input's, a typed index's among them.
-  const placeholder = takesText && (input || (column.index === "typed" && !isOutputColumn(table, column)))
+  // What an empty cell shows: an input's an underwriter types, a typed index's among them.
+  const placeholder = takesText && ((input && typedOn(table, column.name)?.length !== 0) || (column.index === "typed" && !isOutputColumn(table, column)))
   // Allowed values: an input's, and an index of values', which give its rows.
-  const allowed = takesText && (input || column.index === "values")
+  const allowed = takesText && ((input && takesRule(table, column, "options")) || column.index === "values")
   // The groups the table's columns are in, offered as one is typed.
   const groupsId = useId()
   const groups = [...new Set(tableColumns(table).map((other) => other.group).filter((group) => group !== ""))]
   // General with automatic decimal places shows a number as it is, separators and all.
   const grouped = column.number_format !== "general" || column.decimal_places !== null
+  // Every amount shows its numbers as the premium does, always to some decimal places.
+  const premium = isMoney(table, column.name) && column.name === FULL_TERM_PREMIUM
+  const formatted = isNumeric(column.type) && column.index !== "numbered" && (premium || !isMoney(table, column.name))
   return (
     <fieldset
       disabled={readOnly}
@@ -95,7 +107,7 @@ export function ColumnDetails({
         className={`${COMPACT_FIELD_CLASS} w-full`}
         style={INPUT_STYLE}
       />
-      {isNumeric(column.type) && column.index !== "numbered" && (
+      {formatted && (
         <>
           <span style={{ color: "var(--text-muted)" }}>Format</span>
           <div className="flex items-center gap-1.5">
@@ -120,7 +132,7 @@ export function ColumnDetails({
               className={COMPACT_FIELD_CLASS}
               style={INPUT_STYLE}
             >
-              <option value="automatic">Auto decimals</option>
+              {!premium && <option value="automatic">Auto decimals</option>}
               {DECIMAL_PLACES.map((places) => (
                 <option key={places} value={places}>
                   {places} {places === 1 ? "decimal" : "decimals"}
@@ -136,12 +148,27 @@ export function ColumnDetails({
           </div>
         </>
       )}
-      {input && table.rows === "one" && (
+      {table.name === QUOTE_DETAILS_NAME && column.name === QUOTE_DETAILS.expiry_date && (
         <>
-          <span style={{ color: "var(--text-muted)" }}>Default</span>
-          <DefaultField column={column} set={set} />
+          <span style={{ color: "var(--text-muted)" }}>Cover ends</span>
+          <CoverEndsSelect />
         </>
       )}
+      {table.name === TRANSACTION_NAME && column.name === ENTRY_DETAILS.transaction_type && (
+        <>
+          <span style={{ color: "var(--text-muted)" }}>Amend for</span>
+          <AmendDaysField />
+        </>
+      )}
+      {input &&
+        table.rows === "one" &&
+        takesRule(table, column, "default_value") &&
+        columnDefaults(table, column).map(([setting, name]) => (
+          <Fragment key={setting}>
+            <span style={{ color: "var(--text-muted)" }}>{name}</span>
+            <DefaultField column={column} setting={setting} name={name} set={set} />
+          </Fragment>
+        ))}
       {placeholder && (
         <>
           <span style={{ color: "var(--text-muted)" }}>Placeholder</span>
@@ -184,7 +211,7 @@ export function ColumnDetails({
           />
         </>
       )}
-      {input && isNumeric(column.type) && (
+      {input && isNumeric(column.type) && takesRule(table, column, "min") && (
         <>
           <span style={{ color: "var(--text-muted)" }}>Range</span>
           <div className="flex items-center gap-1.5">
@@ -219,5 +246,55 @@ export function ColumnDetails({
         </>
       )}
     </fieldset>
+  )
+}
+
+/** When cover ends on a policy's expiry date (`setCoverEnds`), each choice one edit; the containing fieldset turns it off in Preview. */
+function CoverEndsSelect() {
+  const coverEnds = useWorkbenchFormStore((s) => s.form?.cover_ends)
+  const change = useWorkbenchFormStore((s) => s.change)
+  return (
+    <select
+      aria-label="When cover ends on expiry_date"
+      value={coverEnds}
+      onChange={(e) => {
+        const chosen = e.target.value as CoverEnds
+        change((f) => setCoverEnds(f, chosen))
+      }}
+      className={`${COMPACT_FIELD_CLASS} w-full`}
+      style={INPUT_STYLE}
+    >
+      <option value="end_of_day">End of the day</option>
+      <option value="start_of_day">Start of the day</option>
+    </select>
+  )
+}
+
+/** For how many days after it is bound a quote can be amended (`setAmendDays`), 0 for none; the containing fieldset turns it off in Preview. */
+function AmendDaysField() {
+  const days = useWorkbenchFormStore((s) => s.form?.amend_days)
+  const change = useWorkbenchFormStore((s) => s.change)
+  return (
+    <div className="flex items-start gap-1.5">
+      <NumberField
+        aria-label="Days a bound quote can be amended for"
+        integer
+        required
+        min={0}
+        max={DAYS_MAX}
+        unit="days"
+        value={days}
+        onCommit={(next) => {
+          if (next !== null) change((f) => setAmendDays(f, next))
+        }}
+        containerClassName="w-24"
+        className={`${COMPACT_FIELD_CLASS} w-full`}
+        style={INPUT_STYLE}
+        problemClassName="mt-0.5 block text-[10px] leading-snug"
+      />
+      <span className="py-1" style={{ color: "var(--text-muted)" }}>
+        days after binding
+      </span>
+    </div>
   )
 }

@@ -76,6 +76,12 @@ const VALUES: ReadonlyArray<{ value: CsvExport["values"]; label: string }> = [
   { value: "formatted", label: "Formatted" },
 ]
 
+const DATES: ReadonlyArray<{ value: ExcelCellsExport["dates"]; label: string }> = [
+  { value: "yyyy-mm-dd", label: "yyyy-mm-dd" },
+  { value: "mm/dd/yyyy", label: "mm/dd/yyyy (US)" },
+  { value: "dd/mm/yyyy", label: "dd/mm/yyyy (UK)" },
+]
+
 const BLOCK_HEADERS: ReadonlyArray<{ value: ExportHeader; label: string }> = [
   { value: "labels", label: "Labels" },
   { value: "names", label: "Names" },
@@ -97,7 +103,7 @@ const columnLabel = (column: SchemaColumn): string => column.label || readableNa
 /**
  * An Export's panel in its panes (`ButtonPanes`), Config holding its Format, CSV or Excel;
  * to Excel, its Layout; a file's name, a CSV's delimiter and, but for a workbook of cells,
- * its headers and values; then a workbook of cells' Cells and Tables, its blocks, or the
+ * its headers; its values and a workbook of cells' dates; then a workbook of cells' Cells and Tables, its blocks, or the
  * Tables it exports.
  */
 export function ExportSettings({ form, widget }: { form: FormSpec; widget: ExportWidget }) {
@@ -124,6 +130,8 @@ export function ExportSettings({ form, widget }: { form: FormSpec; widget: Expor
           {target.format === "csv" && <SelectRow label="Delimiter" value={target.delimiter} choices={EXPORT_DELIMITERS} onChange={(delimiter) => set({ delimiter })} />}
           {target.format !== "excel_cells" && <SelectRow label="Headers" value={target.headers} choices={HEADERS} onChange={(headers) => set({ headers })} />}
           <SelectRow label="Values" value={target.values} choices={VALUES} onChange={(values) => set({ values })} />
+          {target.format === "excel_cells" && <SelectRow label="Dates" value={target.dates} choices={DATES} onChange={(dates) => set({ dates })} />}
+          {target.format === "excel_cells" && <ConfigCheckbox label="Dates as text" checked={target.dates_as_text} onChange={(dates_as_text) => set({ dates_as_text })} />}
       </Section>
       {target.format === "excel_cells" ? (
         <>

@@ -549,7 +549,7 @@ describe("Compare", () => {
     vi.mocked(fetchStoreCompare).mockResolvedValue({ ...COMPARED,
       differences: [{ table: "policy", column: "year", kind: "type", message: narrow }],
       changes: [{ kind: "retype column", table: "policy", column: "year", disposition: "sql",
-        description: "Change INTEGER to Integer. Review value conversion before running; a value that cannot convert stops the script." }],
+        description: "Change INTEGER to Integer. A value that cannot convert, or that the new type would change, stops the script." }],
     })
     open()
     choose("dev")
@@ -558,13 +558,13 @@ describe("Compare", () => {
     const details = screen.getByRole("region", { name: "Database details for policy.year" })
     expect(within(details).getByText("Database type too narrow")).toBeVisible()
     expect(within(details).getByText("Haute: year (Integer). Database: year (INTEGER), which holds less than Integer needs.")).toBeVisible()
-    expect(within(details).getByText(/Export SQL widens this column/)).toHaveTextContent("a value that cannot convert stops it, changing nothing")
+    expect(within(details).getByText(/Export SQL widens this column/)).toHaveTextContent("a value that cannot convert, or that the new type would change, stops it, changing nothing")
     expect(within(details).queryByText(/Change the type in Haute/)).not.toBeInTheDocument()
   })
 
   it("counts and lists a type change Export SQL converts, and says SQLite's is manual", async () => {
     const retype = { kind: "retype column" as const, table: "policy", column: "year", disposition: "sql" as const,
-      description: "Change TEXT to Integer. Review value conversion before running; a value that cannot convert stops the script." }
+      description: "Change TEXT to Integer. A value that cannot convert, or that the new type would change, stops the script." }
     vi.mocked(fetchStoreCompare).mockResolvedValue({ ...COMPARED, changes: [retype] })
     open()
     choose("dev")
@@ -579,9 +579,10 @@ describe("Compare", () => {
     expect(within(details).queryByText(/Change the type in Haute/)).not.toBeInTheDocument()
 
     vi.mocked(fetchStoreCompare).mockResolvedValue({ ...COMPARED, changes: [{ ...retype, disposition: "manual",
-      description: "Change TEXT to Integer. SQLite needs a table/column rebuild and data migration; this SQL does not perform it." }] })
+      description: "Change TEXT to Integer. SQLite cannot change a column's type in place: rebuild the column and copy its values manually." }] })
     act(() => useWorkbenchFormStore.getState().change((current) => ({ ...current, name: "Changed" })))
-    await waitFor(() => expect(within(details).getByText(/SQLite cannot change a column's type in place/)).toBeVisible())
+    // Why it is made by hand, in the server's own words.
+    await waitFor(() => expect(within(details).getAllByText(/SQLite cannot change a column's type in place/)[0]).toBeVisible())
     expect(screen.getByTestId("database-mark-policy-year")).toHaveTextContent("Needs attention")
   })
 

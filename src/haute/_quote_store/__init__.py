@@ -10,10 +10,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 
+from haute._quote_store._amend_check import AmendmentAnswer, AmendmentCheck
 from haute._quote_store._book import (
     ActivityEntry,
     AppQuote,
     OpenQuote,
+    Policy,
     PricedOutputs,
     QuoteActivity,
     QuoteBook,
@@ -29,15 +31,25 @@ from haute._quote_store._book import (
     without_app_details,
 )
 from haute._quote_store._environment import StoreLocation, connected_store, resolve_store
+from haute._quote_store._history import EntryStep, Premium
 from haute._quote_store._migrate import Plan, Step, offline_plan, render_sql
+from haute._quote_store._policy_list import (
+    PolicyEntry,
+    PolicyFilter,
+    PolicyPage,
+    PolicyRow,
+    PolicySort,
+    PolicyStatus,
+)
 from haute._quote_store._providers import SignIn
-from haute._quote_store._rows import input_rows
+from haute._quote_store._rows import input_rows, stored_inputs
 from haute._quote_store._store import (
     HOST_VARIABLES,
     MisfitCell,
     QuoteLockedError,
     QuoteNotFoundError,
     QuoteNotReadyError,
+    QuoteOutOfDateError,
     QuoteStoreChangedError,
     QuoteStoreEnvironmentError,
     QuoteStoreError,
@@ -91,16 +103,28 @@ def open_book(
 __all__ = [
     "HOST_VARIABLES",
     "ActivityEntry",
+    "AmendmentAnswer",
+    "AmendmentCheck",
     "AppQuote",
+    "EntryStep",
     "MisfitCell",
     "OpenQuote",
     "Plan",
+    "Policy",
+    "PolicyEntry",
+    "PolicyFilter",
+    "PolicyPage",
+    "PolicyRow",
+    "PolicySort",
+    "PolicyStatus",
+    "Premium",
     "PricedOutputs",
     "QuoteActivity",
     "QuoteBook",
     "QuoteLockedError",
     "QuoteNotFoundError",
     "QuoteNotReadyError",
+    "QuoteOutOfDateError",
     "QuotePage",
     "QuoteStoreEnvironmentError",
     "QuoteStoreError",
@@ -130,6 +154,7 @@ __all__ = [
     "render_sql",
     "resolve_store",
     "store_url",
+    "stored_inputs",
     "with_details",
     "without_app_details",
 ]

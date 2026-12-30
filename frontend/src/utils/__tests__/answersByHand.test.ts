@@ -43,6 +43,7 @@ const SHARED = new Set(["frontend/src/utils/answers.ts"])
 export const NOT_SERVER: Record<string, string> = {
   confirmed: "a question to the analyst, answered in the page",
   "useQuestionStore.getState().ask": "a question to the analyst, answered in the page",
+  askChange: "a question to the underwriter before a change of a quote, answered in the page",
   navigate: "the page moving to another address, after the leave guard's question to the underwriter",
   "navigator.clipboard.writeText": "the browser's clipboard",
   "navigator.clipboard.write": "the browser's clipboard",
@@ -68,6 +69,10 @@ export const NOT_STATE: Record<string, string> = {
     "keeps the canvas as one object while its nodes and edges are the same, so readers can compare it",
   "frontend/src/types/pipelineDocument.ts::loadEditorDocumentValidators":
     "loads the editor document's generated validators once and keeps the module",
+  "frontend/src/utils/sheetVisibility.ts::sheetVisibility":
+    "keeps what a form's sheets show for some values, so reading it again gives the same",
+  "frontend/src/utils/sheetVisibility.ts::unsentColumns":
+    "keeps the columns of a schema no request holds, so reading them again gives the same",
 }
 
 type Finding = { line: number; scope: string; text: string }

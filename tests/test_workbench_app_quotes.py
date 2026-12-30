@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 from structlog.testing import capture_logs
 
-from haute import _workbench_app_quotes, _workbench_app_store
+from haute import _workbench_app, _workbench_app_quotes, _workbench_app_store
 from haute._project_context import context_thread, current_project
 from haute._quote_store import (
     QuoteBook,
@@ -33,7 +33,7 @@ from haute._quote_store import (
     open_book,
     store_url,
 )
-from haute._quote_store._rows import cells
+from haute._quote_store._rows import cells, with_hidden_defaults
 from haute._types import PipelineGraph
 from haute._workbench_app import (
     EASY_AUTH_NAME,
@@ -45,12 +45,13 @@ from haute._workbench_app import (
     write_release,
 )
 from haute._workbench_config import ENVIRONMENT_ENV, StoreEnvironment
-from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_quote_details
+from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, with_own_tables
 from haute._workbench_tables import input_tables
 from haute.deploy._utils import shipped_graph
 from tests._failure_assertions import incident_in
 from tests._project import use_project
 from tests._store_servers import Target
+from tests._workbench_helpers import AMOUNTS, with_amounts
 from tests.test_workbench_app import _graph
 from tests.test_workbench_routes import POLICY, PRICING, form
 from tests.test_workbench_routes import column as schema_column
@@ -64,16 +65,18 @@ JO = {EASY_AUTH_NAME: "jo@example.com"}
 DETAILS = {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-11-01"}
 VALUES = {"policy_details": [{"state": "NY", "exposure": "1000"}], "quote_details": [DETAILS]}
 #: The pipeline's answer for VALUES, as the page shows it.
-PRICED = {"pricing_output": [{"premium": 500.0}]}
-FORM = with_quote_details(FormSpec.model_validate(form(POLICY, PRICING))).model_dump(
+PRICED = {"transaction_details": [AMOUNTS], "pricing_output": [{"premium": 500.0}]}
+FORM = with_own_tables(FormSpec.model_validate(form(POLICY, PRICING))).model_dump(
     mode="json", by_alias=True
 )
 
 
 def _kept(reference: str = "Q-000001", option: int = 1) -> dict[str, Any]:
-    """The pricing as the store keeps it for VALUES: the quote's identity on its row."""
+    """The pricing as the store keeps it for VALUES: the quote's identity on each row."""
+    identity = {"quote_reference": reference, "quote_option": option}
     return {
-        "pricing_output": [{"quote_reference": reference, "quote_option": option, "premium": 500.0}]
+        "transaction_details": [{**identity, **AMOUNTS}],
+        "pricing_output": [{**identity, "premium": 500.0}],
     }
 
 
@@ -89,7 +92,7 @@ def _priced_graph(spec: dict[str, Any]) -> PipelineGraph:
     )
     request = graph.nodes[0].data.config
     request["tables"] = [details.model_dump(mode="json"), *request["tables"]]
-    return graph
+    return with_amounts(graph, "request", "policy_details_input")
 
 
 def _write_release(
@@ -230,6 +233,13 @@ class Page:
         body = {"version": quote["version"], **fields}
         return self.client.post(f"{address(quote)}/{what}", json=body, headers=headers)
 
+    def listed(self, query: str = "") -> list[dict[str, Any]]:
+        """The entries the app keeps, as the impact report lists them."""
+        answered = self.client.get(f"/api/app/quotes{query}", headers=ANA)
+        assert answered.status_code == 200, answered.text
+        quotes: list[dict[str, Any]] = answered.json()["quotes"]
+        return quotes
+
     def activity(self, quote: dict[str, Any]) -> dict[str, Any]:
         answered: dict[str, Any] = self.client.get(f"{address(quote)}/activity", headers=ANA).json()
         return answered
@@ -272,19 +282,27 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
         "modified_date": "2020-01-01",
         "haute_version": "0.0.1",
     }
-    sent = {**VALUES, "quote_details": [{**DETAILS, **claimed}]}
+    change = {
+        "transaction_type": "cancellation",
+        "effective_date": "2026-12-01",
+        "cancellation_reason": "Sold",
+        "cancelled_from_inception": True,
+        "rates_basis": "Effective date",
+        "rating_date": "2020-01-01",
+    }
+    sent = {
+        **VALUES,
+        "quote_details": [{**DETAILS, **claimed}],
+        "transaction_details": [change],
+    }
     made = page.create(values=sent).json()["quote"]
     saved = page.save(made, values=sent)
 
     assert saved.status_code == 200, saved.text
     answered = saved.json()
     quote = answered["quote"]
-    assert (quote["reference"], quote["option"], quote["label"], quote["title"]) == (
-        "Q-000001",
-        1,
-        "Q-000001/1",
-        "Fleet",
-    )
+    assert (quote["reference"], quote["option"], quote["label"]) == ("Q-000001", 1, "Q-000001/1")
+    assert quote["details"]["quote_name"] == "Fleet"
     assert (quote["stage"], quote["assignee"], quote["version"]) == ("draft", "ana@example.com", 2)
     assert (quote["priced"], quote["priced_release"], quote["saved_by"]) == (
         True,
@@ -300,6 +318,8 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
         "inception_date": "2026-11-01",
         # An unticked box in a filled row is false, as the request priced it.
         "is_renewal": False,
+        # A quote is new whatever the page says, and holds nothing saying when it changes one.
+        "transaction_type": "quote",
         "stage": "draft",
         "assignee": "ana@example.com",
         "archived": False,
@@ -321,6 +341,11 @@ def test_a_priced_save_is_priced_again_on_the_server_and_kept_in_the_forms_table
     request = answered["request"]["quote_details"]
     assert (request["quote_reference"], request["quote_option"]) == ("Q-000001", 1)
     assert (request["created_date"], request["created_by"]) == (today, "ana@example.com")
+    # What it is, and whose rates price it, its first day's; nothing of a change.
+    assert answered["request"]["transaction_details"] == {
+        "transaction_type": "quote",
+        "rating_date": "2026-11-01",
+    }
     assert not {"stage", "modified_date", "modified_by", "haute_version"} & request.keys()
     # Plain SQL over the store reads the quote as it was typed and priced.
     assert sql(
@@ -530,7 +555,8 @@ def test_a_hidden_cell_opens_at_its_default_only_where_that_changes_nothing_show
     )
     held = {"state": "NY", "cover": None, "own": None, "cover_limit": None, "unticked": False}
 
-    values, _ = cells(spec, {"policy_details": [held]})
+    rows = {"policy_details": [held]}
+    values = with_hidden_defaults(spec, cells(spec, rows)[0], rows)
 
     # Their own box ticked would show the limits it was saved hidden with, so it stays as
     # saved; the limit opens at its default, and the box held unticked stays so.
@@ -608,7 +634,25 @@ def test_a_new_quote_is_made_under_the_reference_the_underwriter_keyed(page: Pag
     assert page.create(source=source).json()["quote"]["label"] == "ABC-1/2"
     named = page.create(source=source, reference="ABC-9")
     assert named.status_code == 422
-    assert "takes its source's reference" in named.json()["detail"]["message"]
+    assert "It takes the reference of the quote it is" in named.json()["detail"]["message"]
+
+
+def test_a_reference_is_keyed_again_once_the_quote_that_had_it_is_archived(page: Page) -> None:
+    quote = page.create(reference="ABC-1").json()["quote"]
+    put_by = page.change(quote, "archive").json()["quote"]
+    assert (put_by["archived"], put_by["taken_by"]) == (True, None)
+
+    again = page.create(reference="ABC-1")
+
+    assert again.status_code == 200, again.text
+    assert again.json()["quote"]["label"] == "ABC-1/2"
+    opened = page.client.get(address(put_by), headers=ANA).json()["quote"]
+    assert opened["taken_by"] == 2
+    refused = page.change(put_by, "restore")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_code"] == "quote_locked"
+    assert "ABC-1 is now used by ABC-1/2" in refused.json()["detail"]["message"]
+    assert page.create(reference="ABC-1").json()["detail"]["label"] == "ABC-1/2"
 
 
 @pytest.mark.parametrize(
@@ -627,7 +671,7 @@ def test_a_new_quote_without_a_reference_that_fits_is_refused(
 
     assert refused.status_code == 422
     assert message in refused.json()["detail"]["message"]
-    assert page.client.get("/api/app/quotes?view=team", headers=ANA).json()["quotes"] == []
+    assert page.listed() == []
 
 
 def test_a_quote_whose_reference_an_address_escapes_opens_and_saves(page: Page) -> None:
@@ -708,7 +752,7 @@ def test_a_save_keeps_the_name_the_quote_was_made_with_whatever_the_page_sends(
         saved = page.save(quote, values=sent, shown=None)
         assert saved.status_code == 200, saved.text
         quote = saved.json()["quote"]
-        assert (quote["details"]["quote_name"], quote["title"]) == ("Fleet", "Fleet")
+        assert quote["details"]["quote_name"] == "Fleet"
     opened = page.client.get(address(quote), headers=ANA).json()
     assert opened["values"]["quote_details"][0]["quote_name"] == "Fleet"
 
@@ -719,7 +763,7 @@ def test_a_write_from_a_page_of_another_release_is_refused(page: Page) -> None:
         for refused in (page.create(**fields), page.save(quote, **fields)):
             assert refused.status_code == 409
             assert "reload it" in refused.json()["detail"]
-    assert len(page.client.get("/api/app/quotes?view=team", headers=ANA).json()["quotes"]) == 1
+    assert len(page.listed()) == 1
 
 
 def test_a_quote_opens_with_what_it_holds(page: Page) -> None:
@@ -774,7 +818,7 @@ def test_a_final_or_archived_quote_refuses_a_save(page: Page) -> None:
     final = page.change(page.priced(), "final").json()["quote"]
     archived = page.change(page.priced(), "archive").json()["quote"]
 
-    for quote, says in ((final, "amend it"), (archived, "restore it")):
+    for quote, says in ((final, "reopen it"), (archived, "restore it")):
         refused = page.save(quote)
         assert refused.status_code == 409
         assert refused.json()["detail"]["error_code"] == "quote_locked"
@@ -805,7 +849,7 @@ def test_a_save_repeated_after_a_colleague_saved_is_superseded_naming_both(
     def written_again(*_: Any, **__: Any) -> Any:
         raise AssertionError("a save repeated with its key is neither priced nor written again")
 
-    monkeypatch.setattr(QuoteBook, "save", written_again)
+    monkeypatch.setattr(QuoteBook, "commit_save", written_again)
     # Repeated from a page drawn for another release: the key is answered first.
     again = page.client.post(
         f"{address(quote)}/save", json={**body, "release": "another"}, headers=ANA
@@ -838,8 +882,21 @@ def test_a_creation_repeated_with_its_key_makes_one_quote_and_one_option(page: P
     assert [answer.status_code for answer in made + options] == [200] * 4
     assert made[0].json()["quote"] == made[1].json()["quote"]
     assert [answer.json()["quote"]["label"] for answer in options] == ["Q-000001/2"] * 2
-    listed = page.client.get("/api/app/quotes?view=team", headers=ANA).json()
-    assert listed["counts"]["team"] == 2
+    assert len(page.listed()) == 2
+
+
+def test_a_creation_repeated_once_its_quote_is_archived_makes_no_other(page: Page) -> None:
+    key = page.key()
+    made = page.create(operation=key, reference="ABC-1").json()["quote"]
+    page.change(made, "archive")
+
+    again = page.create(operation=key, reference="ABC-1")
+
+    assert again.status_code == 200, again.text
+    answered = again.json()["quote"]
+    assert (answered["label"], answered["archived"]) == ("ABC-1/1", True)
+    # Under a key of its own, a new quote takes the next option, which the repeat did not.
+    assert page.create(reference="ABC-1").json()["quote"]["label"] == "ABC-1/2"
 
 
 def test_a_key_reused_for_another_quote_is_refused(page: Page) -> None:
@@ -869,22 +926,152 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
         },
     )
 
-    listed = page.client.get("/api/app/quotes", headers=ANA).json()
-    team = page.client.get("/api/app/quotes?view=team&limit=1", headers=ANA).json()
-    found = page.client.get("/api/app/quotes?view=team&search=cal&stage=draft", headers=ANA)
+    def ask(**asked: Any) -> dict[str, Any]:
+        params = {"status": ["draft", "final", "bound"], **asked}
+        answered = page.client.get("/api/app/policies", params=params, headers=ANA)
+        assert answered.status_code == 200, answered.text
+        return dict(answered.json())
 
-    assert [q["label"] for q in listed["quotes"]] == [mine["label"]]
-    assert listed["counts"]["team"] == 2
-    assert len(team["quotes"]) == 1 and team["next_cursor"] is not None
-    following = page.client.get(
-        "/api/app/quotes", params={"view": "team", "cursor": team["next_cursor"]}, headers=ANA
-    ).json()
-    assert following["quotes"][0]["reference"] == "Q-000001"
-    assert [q["title"] for q in found.json()["quotes"]] == ["Cal"]
-    assert page.client.get("/api/app/quotes?stage=priced", headers=ANA).status_code == 422
-    bad = page.client.get("/api/app/quotes?cursor=x", headers=ANA)
+    everyones, own = ask(), ask(assignee="ana@example.com")
+    first = ask(limit=1)
+
+    assert [row["reference"] for row in everyones["policies"]] == ["Q-000002", "Q-000001"]
+    assert everyones["counts"] == {
+        **{"mine": 1, "archived": 0},
+        **{"draft": 2, "final": 0, "bound": 0, "cancelled": 0},
+        **{"declined": 0, "not_taken_up": 0},
+    }
+    assert [row["reference"] for row in own["policies"]] == [mine["reference"]]
+    assert own["policies"][0] == {
+        **{"reference": "Q-000001", "title": "Fleet", "insured": "Acme", "broker": None},
+        **{"inception_date": "2026-11-01", "status": "draft", "archived": False},
+        **{"renews_on": None, "saved_at": mine["saved_at"], "term": 1},
+        **{"cancelled_from_inception": False, "version": mine["version"]},
+        "saved_by": "ana@example.com",
+        "in_progress": [
+            {
+                **{"option": 1, "term": 1, "kind": "quote", "stage": "draft"},
+                "assignee": "ana@example.com",
+            }
+        ],
+    }
+    assert len(first["policies"]) == 1 and first["next_cursor"] is not None
+    [following] = ask(cursor=first["next_cursor"])["policies"]
+    assert following["reference"] == "Q-000001"
+    assert [row["title"] for row in ask(search="cal", status="draft")["policies"]] == ["Cal"]
+    assert [row["title"] for row in ask(assignee="jo@example.com")["policies"]] == ["Cal"]
+    # One at a status not asked for is counted alone.
+    for others in ("bound", []):
+        unlisted = ask(status=others)
+        assert (unlisted["policies"], unlisted["counts"]) == ([], everyones["counts"])
+
+
+@pytest.mark.parametrize(
+    ("listed", "unknown"), [("quotes", "stage=priced"), ("policies", "status=priced")]
+)
+def test_a_page_of_a_list_is_asked_for_as_it_can_be_read(
+    page: Page, listed: str, unknown: str
+) -> None:
+    for asked in (unknown, "limit=0", "limit=201"):
+        assert page.client.get(f"/api/app/{listed}?{asked}", headers=ANA).status_code == 422
+    bad = page.client.get(f"/api/app/{listed}?cursor=x", headers=ANA)
     assert bad.status_code == 422
     assert bad.json()["detail"]["error_code"] == "quote_store_invalid"
+
+
+def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> None:
+    """`new` is a reference as any other, and one an address escapes is read back."""
+    for reference in ("new", "ABC 1?#é"):
+        dates = {**DETAILS, "expiry_date": "2027-10-31"}
+        values = {**VALUES, "quote_details": [dates]}
+        quote = page.create(reference=reference, values=values).json()["quote"]
+        answer = page.save(quote, values=values).json()
+        saved = answer["quote"]
+        final = page.change(saved, "final").json()["quote"]
+        bound = page.change(final, "bind", operation=page.key()).json()["quote"]
+        source = {"reference": reference, "option": 1, "relation": "renewal"}
+        renewed = page.create(source={**source, "continues": True}, reference=None, values=values)
+        assert renewed.status_code == 200, renewed.text
+        elsewhere = page.create(source=source, values=values)
+        assert elsewhere.status_code == 200, elsewhere.text
+
+        answered = page.client.get(f"/api/app/policies/{escaped(reference, safe='')}", headers=ANA)
+
+        assert answered.status_code == 200, answered.text
+        policy = answered.json()
+        assert (policy["reference"], policy["status"], policy["leads"]) == (reference, "bound", 1)
+        assert [
+            (each["label"], each["kind"], each["term"], each["stage"]) for each in policy["entries"]
+        ] == [(f"{reference}/1", "quote", 1, "bound"), (f"{reference}/2", "quote", 2, "draft")]
+        assert bound["locked_by"] == "ana@example.com" and bound["locked_at"]
+        assert {key: policy["entries"][0][key] for key in bound} == {
+            # Who marked it final is read as a quote is opened.
+            **bound,
+            "blocked_actions": {
+                **bound["blocked_actions"],
+                "undo bind": (
+                    f"{reference}/2 is of the next term: "
+                    f"archive {reference}/2 before undoing {reference}/1."
+                ),
+            },
+            **{"final_by": None, "final_at": None},
+        }
+        reopened = page.client.get(address(bound), headers=ANA).json()["quote"]
+        assert reopened["blocked_actions"] == policy["entries"][0]["blocked_actions"]
+        # Every step of each, the first a draft as it was last saved and the last as it stands.
+        steps, [beside] = (each["steps"] for each in policy["entries"])
+        assert [(step["stage"], step["action"]) for step in steps] == [
+            ("draft", "created"),
+            ("final", "finalised"),
+            ("bound", "bound"),
+        ]
+        premium = answer["charge"]["premium"]["charged"]
+        assert premium is not None
+        assert steps[0] == {
+            **{"stage": "draft", "action": "created", "reason": None},
+            **{"at": saved["saved_at"], "by": "ana@example.com"},
+            **{"full_term_premium": premium, "premium_charged": premium},
+            "charged_difference": None,
+        }
+        assert [step["charged_difference"] for step in steps[1:]] == [0, 0]
+        assert (beside["stage"], beside["premium_charged"]) == ("draft", None)
+        other = elsewhere.json()["quote"]["reference"]
+        assert policy["renewed_to"] == [{"reference": other, "source_option": 1}]
+        renewals = (renewed.json()["quote"], elsewhere.json()["quote"], policy["entries"][1])
+        assert [
+            (each["renewed_from_reference"], each["renewed_from_option"]) for each in renewals
+        ] == [(reference, 1)] * 3
+        assert policy["entries"][0]["renewed_from_reference"] is None
+
+
+def test_a_reference_the_app_keeps_nothing_under_is_not_found(page: Page) -> None:
+    missing = page.client.get("/api/app/policies/nope", headers=ANA)
+
+    assert missing.status_code == 404
+    assert missing.json()["detail"]["error_code"] == "quote_not_found"
+
+
+@pytest.mark.parametrize("relation", ["duplicate", "alternative"])
+def test_only_a_renewal_continues_its_sources_reference(page: Page, relation: str) -> None:
+    quote = page.create().json()["quote"]
+    source = {"reference": quote["reference"], "option": 1, "relation": relation}
+
+    refused = page.create(source={**source, "continues": True}, reference=None)
+
+    assert refused.status_code == 422, refused.text
+    assert len(page.listed()) == 1
+
+
+def test_a_renewal_that_continues_names_no_reference_of_its_own(page: Page) -> None:
+    quote = page.create().json()["quote"]
+    source = {"reference": quote["reference"], "option": 1, "relation": "renewal"}
+
+    for refused in (
+        page.create(source={**source, "continues": True}, reference="R-1"),
+        page.create(source=source, reference=None),
+    ):
+        assert refused.status_code == 422, refused.text
+    assert len(page.listed()) == 1
 
 
 def test_the_activity_names_who_did_what_and_the_quotes_made_from_it(page: Page) -> None:
@@ -920,10 +1107,20 @@ def test_an_alternative_is_the_next_option_of_its_sources_reference(page: Page) 
         "Q-000001/2",
     )
     assert (alternative["source_option"], alternative["source_label"]) == (1, "Q-000001/1")
-    listed = page.client.get(
-        "/api/app/quotes", params={"view": "team", "search": "Q-000001/2"}, headers=ANA
-    ).json()
-    assert [q["label"] for q in listed["quotes"]] == ["Q-000001/2"]
+    assert [quote["label"] for quote in page.listed()] == ["Q-000001/2", "Q-000001/1"]
+    # The search box takes an option as it is shown, and lists its policy.
+    asked = {"search": "Q-000001/2", "status": "draft"}
+    [row] = page.client.get("/api/app/policies", params=asked, headers=ANA).json()["policies"]
+    assert [entry["option"] for entry in row["in_progress"]] == [1, 2]
+    assert page.client.get("/api/app/policies?search=Q-000001/3", headers=ANA).json() == {
+        **{"policies": [], "next_cursor": None},
+        "counts": {
+            # The actor's own is of every reference, and a status's of what the search finds.
+            **{"mine": 1, "archived": 0},
+            **{"draft": 0, "final": 0, "bound": 0, "cancelled": 0},
+            **{"declined": 0, "not_taken_up": 0},
+        },
+    }
 
 
 def test_a_price_differing_only_in_the_quotes_identity_has_not_moved() -> None:
@@ -931,9 +1128,7 @@ def test_a_price_differing_only_in_the_quotes_identity_has_not_moved() -> None:
     kept = _kept("Q-000002", 1)
 
     # A page priced under another quote's identity.
-    shown = {
-        "pricing_output": [{"quote_reference": "Q-000001", "quote_option": 3, "premium": 500.0}]
-    }
+    shown = _kept("Q-000001", 3)
     assert _workbench_app_quotes._moved(spec, kept, shown) is False
     shown["pricing_output"][0]["premium"] = 400.0
     assert _workbench_app_quotes._moved(spec, kept, shown) is True
@@ -975,24 +1170,251 @@ def test_mark_final_archive_restore_and_amend_through_the_routes(page: Page) -> 
     final = page.change(quote, "final").json()["quote"]
     archived = page.change(final, "archive").json()["quote"]
     restored = page.change(archived, "restore").json()["quote"]
-    unreasoned = page.change(restored, "amend", reason="")
-    amended = page.change(restored, "amend", reason="Broker asked").json()["quote"]
+    unreasoned = page.change(restored, "reopen", reason="")
+    reopened = page.change(restored, "reopen", reason="Broker asked").json()["quote"]
 
     assert (final["stage"], final["final_by"]) == ("final", "ana@example.com")
     assert archived["archived"] and archived["archived_at"] is not None
     assert (restored["archived"], restored["stage"]) == (False, "final")
     assert unreasoned.status_code == 422
-    assert amended["stage"] == "draft"
-    assert page.save(amended).status_code == 200
+    assert reopened["stage"] == "draft"
+    assert page.save(reopened).status_code == 200
     entries = page.activity(quote)["entries"]
     assert [e["action"] for e in entries][-5:] == [
         "finalised",
         "archived",
         "restored",
-        "amended",
+        "reopened",
         "saved",
     ]
     assert entries[-2]["reason"] == "Broker asked"
+
+
+def test_a_reference_archived_and_restored_whole_through_the_routes(page: Page) -> None:
+    first = page.priced()
+    reference = first["reference"]
+    page.create(source={"reference": reference, "option": 1, "relation": "alternative"})
+    of, beside = f"/api/app/policies/{reference}", f"/api/app/quotes/{reference}/2"
+    session = {"session": "jo-session-1"}
+
+    def post(what: str, headers: dict[str, str] = ANA, body: Any = None) -> Any:
+        return page.client.post(f"{of}/{what}", json=body, headers=headers)
+
+    def archived() -> list[bool]:
+        return [entry["archived"] for entry in page.client.get(of, headers=ANA).json()["entries"]]
+
+    drafts = page.client.get("/api/app/policies", params={"status": "draft"}, headers=ANA)
+    [row] = drafts.json()["policies"]
+    as_listed = {"version": row["version"]}
+    # One of them held by another to edit keeps the whole of it.
+    assert page.client.post(f"{beside}/edit", json=session, headers=JO).status_code == 200
+    held = post("archive", body=as_listed)
+    assert (held.status_code, held.json()["detail"]["error_code"]) == (409, "quote_being_edited")
+    assert archived() == [False, False]
+
+    page.client.post(f"{beside}/edit/release", json=session, headers=JO)
+
+    assert post("archive").status_code == 422
+    put_by = post("archive", body=as_listed)
+    assert put_by.status_code == 200, put_by.text
+    assert [entry["option"] for entry in put_by.json()["entries"]] == [1, 2]
+    assert archived() == [True, True]
+    again = post("archive", body=as_listed)
+    assert (again.status_code, again.json()["detail"]["error_code"]) == (409, "quote_locked")
+
+    back = post("restore", body=put_by.json())
+    assert back.status_code == 200, back.text
+    assert archived() == [False, False]
+    twice = post("restore", body=put_by.json())
+    assert (twice.status_code, twice.json()["detail"]["error_code"]) == (409, "stale_quote")
+    assert post("restore", body={"entries": []}).status_code == 422
+    # What the list showed before is not what it shows now.
+    stale = post("archive", body=as_listed)
+    assert (stale.status_code, stale.json()["detail"]["error_code"]) == (409, "stale_quote")
+    assert archived() == [False, False]
+    missing = page.client.post("/api/app/policies/none/archive", json=as_listed, headers=ANA)
+    assert missing.status_code == 404
+
+
+#: A quote with both its policy dates, which a quote is bound with.
+POLICY_YEAR = {
+    **VALUES,
+    "quote_details": [{**DETAILS, "expiry_date": "2027-10-31"}],
+}
+
+
+def _final(page: Page, **fields: Any) -> dict[str, Any]:
+    """A new quote of Ana's with its policy dates, saved priced and marked final."""
+    made = page.create(values=POLICY_YEAR, **fields).json()["quote"]
+    saved = page.save(made, values=POLICY_YEAR).json()["quote"]
+    final = page.change(saved, "final")
+    assert final.status_code == 200, final.text
+    quote: dict[str, Any] = final.json()["quote"]
+    return quote
+
+
+def test_a_policy_cancelled_from_inception_is_listed_so_and_its_refund_is_in_the_history(
+    page: Page,
+) -> None:
+    bound = page.change(_final(page), "bind", operation=page.key()).json()["quote"]
+    [details] = POLICY_YEAR["quote_details"]
+    source = {"reference": bound["reference"], "option": 1, "content_version": 2}
+    typed = {
+        "policy_details": POLICY_YEAR["policy_details"],
+        "quote_details": [details],
+        "transaction_details": [
+            {
+                "transaction_type": "cancellation",
+                # The inception, whatever date is sent.
+                "effective_date": "2027-02-01",
+                "cancelled_from_inception": True,
+                "cancellation_reason": "Not wanted",
+                "premium_override": "-450",
+                "refund_fees": True,
+                "override_reason": "Agreed with the broker",
+            }
+        ],
+    }
+    made = page.create(source={**source, "relation": "cancellation"}, reference=None, values=typed)
+    assert made.status_code == 200, made.text
+    quote = made.json()["quote"]
+    saved = page.save(quote, values=typed, shown={}).json()
+    actioned = page.change(saved["quote"], "action", operation=page.key())
+    [listed] = page.client.get("/api/app/policies?status=cancelled", headers=ANA).json()["policies"]
+    charges = [entry["charge"] for entry in page.activity(quote)["entries"]]
+
+    assert quote["details"]["effective_date"] == details["inception_date"]
+    assert actioned.status_code == 200, actioned.text
+    assert (listed["status"], listed["cancelled_from_inception"]) == ("cancelled", True)
+    assert charges[-1] is None
+    assert charges[-2] == {
+        "total": -450.0,
+        "premium_override": -450.0,
+        "reason": "Agreed with the broker",
+    }
+
+
+@pytest.mark.parametrize("outcome", ["declined", "not_taken_up"])
+def test_a_quote_is_closed_and_listed_by_its_outcome_through_the_routes(
+    page: Page, outcome: str
+) -> None:
+    final = _final(page)
+    unreasoned = page.change(final, outcome, reason="")
+
+    answered = page.change(final, outcome, headers=JO, reason="Went elsewhere")
+    opened = page.client.get(address(final), headers=ANA).json()["quote"]
+    listed = page.client.get(f"/api/app/policies?status={outcome}", headers=ANA).json()
+    mine = page.client.get(
+        f"/api/app/policies?status={outcome}&assignee=ana@example.com", headers=ANA
+    ).json()
+    entry = page.activity(final)["entries"][-1]
+
+    assert unreasoned.status_code == 422
+    assert answered.status_code == 200, answered.text
+    quote = answered.json()["quote"]
+    assert quote == opened
+    assert (quote["stage"], quote["closed_by"]) == (outcome, "jo@example.com")
+    why = quote["blocked_actions"]
+    other = "declined" if outcome == "not_taken_up" else "not_taken_up"
+    assert (
+        why["bind"]
+        == why["final"]
+        == why[other]
+        == f"{quote['label']} is {outcome.replace('_', ' ')}: reopen it first"
+    )
+    assert "reopen it instead" in why["amend"]
+    assert (quote["closed_reason"], quote["closed_at"] is None) == ("Went elsewhere", False)
+    assert (entry["action"], entry["reason"]) == (outcome, "Went elsewhere")
+    assert [(row["reference"], row["status"]) for row in listed["policies"]] == [
+        (final["reference"], outcome)
+    ]
+    assert (listed["counts"][outcome], mine["policies"]) == (1, [])
+    # What the impact report asks for leaves it out.
+    assert page.listed("?stage=bound&stage=final&stage=actioned") == []
+    refused = page.save(quote)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_code"] == "quote_locked"
+    held = page.client.post(f"{address(final)}/edit", json={"session": "jo-session-1"}, headers=JO)
+    assert held.status_code == 200
+    assert page.change(quote, "reopen", reason="Back again").json()["detail"]["error_code"] == (
+        "quote_being_edited"
+    )
+    assert page.change(quote, "reopen", headers=JO, reason="Back again").status_code == 200
+
+
+def test_bind_and_undo_through_the_routes_each_write_once(page: Page) -> None:
+    final = _final(page)
+    key, back_key = page.key(), page.key()
+
+    bound = page.change(final, "bind", headers=JO, operation=key)
+    again = page.change(final, "bind", headers=JO, operation=key)
+    unreasoned = page.change(bound.json()["quote"], "undo", operation=back_key, reason="")
+    undone = page.change(bound.json()["quote"], "undo", operation=back_key, reason="A slip")
+    after = page.change(final, "bind", headers=JO, operation=key)
+
+    assert bound.status_code == 200, bound.text
+    quote = bound.json()["quote"]
+    assert (quote["stage"], quote["bound_option"]) == ("bound", 1)
+    assert (quote["final_by"], quote["locked_by"]) == ("ana@example.com", "jo@example.com")
+    assert quote["locked_at"] is not None
+    assert again.json() == bound.json()
+    assert unreasoned.status_code == 422
+    assert (undone.json()["quote"]["stage"], undone.json()["quote"]["locked_by"]) == ("final", None)
+    # Undone since, the bind sent again is not made again.
+    assert after.status_code == 409
+    assert after.json()["detail"]["error_code"] == "write_superseded"
+    entries = page.activity(final)["entries"]
+    assert [entry["action"] for entry in entries][-3:] == ["finalised", "bound", "undone"]
+    assert entries[-1]["reason"] == "A slip"
+
+
+def test_a_bind_sent_again_is_answered_though_someone_else_holds_the_quote(page: Page) -> None:
+    final = _final(page)
+    key = page.key()
+    bound = page.change(final, "bind", operation=key).json()
+    held = page.client.post(f"{address(final)}/edit", json={"session": "jo-session-1"}, headers=JO)
+    assert held.status_code == 200, held.text
+
+    again = page.change(final, "bind", operation=key)
+    other = page.change(bound["quote"], "undo", operation=page.key(), reason="A slip")
+
+    assert (again.status_code, again.json()) == (200, bound)
+    assert other.status_code == 409
+    assert other.json()["detail"]["error_code"] == "quote_being_edited"
+
+
+def test_beside_a_bound_option_no_other_is_bound_renewed_or_added(page: Page) -> None:
+    first = _final(page)
+    source = {"reference": first["reference"], "option": 1}
+    second = _final(page, source={**source, "relation": "alternative"})
+    page.change(second, "bind", operation=page.key())
+
+    refused = [
+        page.change(first, "bind", operation=page.key()),
+        page.create(source={**source, "relation": "renewal"}),
+        page.create(source={**source, "relation": "alternative"}),
+    ]
+
+    for answer in refused:
+        assert answer.status_code == 409, answer.text
+        assert answer.json()["detail"]["error_code"] == "quote_locked"
+        assert second["label"] in answer.json()["detail"]["message"]
+    listed = page.listed("?stage=bound&stage=final")
+    assert sorted((q["label"], q["stage"], q["bound_option"]) for q in listed) == [
+        (first["label"], "final", 2),
+        (second["label"], "bound", 2),
+    ]
+    assert page.listed("?stage=draft") == []
+
+
+def test_a_quote_without_its_policy_dates_is_not_bound(page: Page) -> None:
+    final = page.change(page.priced(), "final").json()["quote"]
+
+    refused = page.change(final, "bind", operation=page.key())
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_code"] == "quote_not_ready"
+    assert "Expiry date" in refused.json()["detail"]["message"]
 
 
 def test_mark_final_needs_a_price_of_the_release_running(
@@ -1018,6 +1440,65 @@ def test_mark_final_needs_a_price_of_the_release_running(
         in (refused.json()["detail"]["message"])
     )
     assert page.change(priced, "final").json()["quote"]["stage"] == "final"
+
+
+@pytest.mark.parametrize("table", ["policy_details", "pricing_output", "quote_details"])
+def test_the_first_save_after_a_compatible_column_is_added(
+    page: Page, path: Path, table: str
+) -> None:
+    quote = page.create().json()["quote"]
+    sql(path, f"ALTER TABLE {table} ADD COLUMN extra REAL")
+    values = {**VALUES}
+    if table == "policy_details":
+        # A newer page may already have put the new column in the kept field.
+        values[table] = [{**VALUES[table][0], "$kept": '{"extra": 42}'}]
+
+    saved = page.save(quote, values=values)
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["quote"]["version"] == 2
+    assert sql(path, f"SELECT extra FROM {table}") == [
+        (42.0 if table == "policy_details" else None,)
+    ]
+
+
+@pytest.mark.parametrize("new_column", [False, True], ids=["same-tables", "added-column"])
+def test_a_store_reopened_during_pricing_saves_once_with_the_current_columns(
+    release_dir: Path, url: str, path: Path, monkeypatch: pytest.MonkeyPatch, new_column: bool
+) -> None:
+    gate: _workbench_app_store.StoreGate | None = None
+
+    def remember_gate(opener: Any) -> _workbench_app_store.StoreGate:
+        nonlocal gate
+        gate = _workbench_app_store.StoreGate(opener)
+        return gate
+
+    monkeypatch.setattr(_workbench_app, "StoreGate", remember_gate)
+    score = _workbench_app.score_graph
+    prices = 0
+
+    def while_pricing(**kwargs: Any) -> Any:
+        nonlocal prices
+        prices += 1
+        if new_column:
+            # Stale rows would omit the new column and silently insert the SQL default.
+            sql(path, "ALTER TABLE policy_details ADD COLUMN extra REAL DEFAULT 17")
+        else:
+            assert gate is not None and gate.recheck() is None
+        return score(**kwargs)
+
+    with TestClient(create_app(release_dir, store=StoreLocation(TEST, url))) as client:
+        page = Page(client)
+        quote = page.create().json()["quote"]
+        monkeypatch.setattr(_workbench_app, "score_graph", while_pricing)
+        saved = page.save(quote)
+
+        assert saved.status_code == 200, saved.text
+        assert prices == 1
+        assert saved.json()["quote"]["version"] == 2
+        assert sql(path, "SELECT premium FROM pricing_output") == [(500.0,)]
+        if new_column:
+            assert sql(path, "SELECT extra FROM policy_details") == [(None,)]
 
 
 def test_an_app_opened_before_a_column_was_added_keeps_that_columns_values_on_a_save(
@@ -1104,15 +1585,16 @@ def test_a_store_the_app_cannot_write_to_is_reported_closed_naming_why(
     )
 
 
-def _slip_id(client: TestClient) -> str:
-    """The Export's id as the app's form holds it, which the page names it by."""
+def component_id(client: TestClient, kind: str) -> str:
+    """The id of the one component of *kind*, as the app's form holds it, which the page names it
+    by."""
     form = client.get("/api/app/form", headers=ANA).json()["form"]
     (widget,) = [
         w
         for page in form["pages"]
         for s in page["sections"]
         for w in s["widgets"]
-        if w["type"] == "export"
+        if w["type"] == kind
     ]
     return str(widget["id"])
 
@@ -1203,7 +1685,7 @@ def test_a_final_quote_exports_its_values_and_prices_naming_the_release(tmp_path
 
         exported = client.post(
             f"{address(quote)}/export",
-            json={"component": _slip_id(client), "version": quote["version"]},
+            json={"component": component_id(client, "export"), "version": quote["version"]},
             headers=JO,
         )
         assert exported.status_code == 200, exported.text
@@ -1292,7 +1774,7 @@ def test_a_final_quotes_export_holds_the_details_the_store_keeps_alone(tmp_path:
         quote = page.change(final, "archive", headers=JO).json()["quote"]
         exported = client.post(
             f"{address(quote)}/export",
-            json={"component": _slip_id(client), "version": quote["version"]},
+            json={"component": component_id(client, "export"), "version": quote["version"]},
             headers=ANA,
         )
         assert exported.status_code == 200, exported.text
@@ -1326,6 +1808,25 @@ def test_a_final_quotes_export_holds_the_details_the_store_keeps_alone(tmp_path:
     ]
 
 
+def test_a_bound_quote_exports(tmp_path: Path) -> None:
+    release = _write_release(tmp_path / "slip", _slip_form())
+    url = _prepared(tmp_path / "slip.sqlite", release)
+    with TestClient(create_app(release, store=StoreLocation(TEST, url))) as client:
+        page = Page(client)
+        final = _final(page)
+        bound = page.change(final, "bind", operation=page.key()).json()["quote"]
+
+        exported = client.post(
+            f"{address(bound)}/export",
+            json={"component": component_id(client, "export"), "version": bound["version"]},
+            headers=JO,
+        )
+        actions = [entry["action"] for entry in page.activity(bound)["entries"]]
+
+    assert exported.status_code == 200, exported.text
+    assert actions[-2:] == ["bound", "exported"]
+
+
 def test_a_draft_is_not_exported_and_nothing_is_recorded(tmp_path: Path) -> None:
     release = _write_release(tmp_path / "slip", _slip_form())
     url = _prepared(tmp_path / "slip.sqlite", release)
@@ -1334,7 +1835,7 @@ def test_a_draft_is_not_exported_and_nothing_is_recorded(tmp_path: Path) -> None
         quote = page.priced()
         refused = client.post(
             f"{address(quote)}/export",
-            json={"component": _slip_id(client), "version": quote["version"]},
+            json={"component": component_id(client, "export"), "version": quote["version"]},
             headers=ANA,
         )
         actions = [entry["action"] for entry in page.activity(quote)["entries"]]
@@ -1343,6 +1844,7 @@ def test_a_draft_is_not_exported_and_nothing_is_recorded(tmp_path: Path) -> None
     assert refused.json()["detail"] == {
         "message": "Mark Q-000001/1 final before exporting it.",
         "error_code": "quote_not_ready",
+        "failing": [],
     }
     assert "exported" not in actions
 
@@ -1360,7 +1862,7 @@ def test_a_store_the_app_cannot_reach_is_answered_503_naming_none_of_it(
         raise OperationalError(None, None, Exception(said))
 
     monkeypatch.setattr(QuoteBook, "page", unreachable)
-    answered = page.client.get("/api/app/quotes?view=team", headers=ANA)
+    answered = page.client.get("/api/app/quotes", headers=ANA)
 
     assert answered.status_code == 503
     assert answered.json()["detail"]["error_code"] == "quote_store_unreachable"
@@ -1394,7 +1896,7 @@ def test_closing_the_quotes_on_an_unreachable_store_never_stalls_the_app(
     def ask(name: str, path: str) -> None:
         answers[name] = page.client.get(path, headers=ANA)
 
-    listing = context_thread(ask, args=("quotes", "/api/app/quotes?view=team"))
+    listing = context_thread(ask, args=("quotes", "/api/app/quotes"))
     listing.start()
     try:
         assert waiting.wait(10)
@@ -1437,6 +1939,90 @@ def test_the_apps_pages_are_its_one_page(release_dir: Path, url: str, tmp_path: 
         assert client.get("/quotes/ABC-1/2").status_code == 401
 
 
+# ── Given to another app, as the impact report has it ─────────────────────
+
+
+def _given(page: Page, *asked: str) -> dict[str, Any]:
+    """A saved quote as its app gives it to one whose form has the tables *asked* for."""
+    named = "".join(f"{'&' if at else '?'}table={name}" for at, name in enumerate(asked))
+    answer = page.client.get(f"{address(page.priced())}/held{named}", headers=ANA)
+    assert answer.status_code == 200, answer.text
+    held: dict[str, Any] = answer.json()
+    return held
+
+
+def _price_of(page: Page, held: dict[str, Any]) -> Any:
+    drawn = {"form_revision": page.revision, "release": page.release}
+    return page.client.post("/api/app/held/price", json={**drawn, "held": held}, headers=ANA)
+
+
+def test_a_quote_is_given_as_its_database_holds_it_and_priced_from_that(
+    page: Page, path: Path
+) -> None:
+    with sqlite3.connect(path) as raw:
+        raw.execute("CREATE TABLE remarks (line INTEGER PRIMARY KEY)")
+
+    held = _given(page, "remarks", "covers")
+
+    assert held["provider"] == "sqlite"
+    named = {table["name"] for table in held["tables"]}
+    assert named == held["rows"].keys() == {"quote_details", "policy_details", *PRICED}
+    assert held["rows"]["policy_details"][0]["exposure"] == 1000.0
+    assert held["unread"].keys() == {"remarks"}
+    assert held["previous"] is None
+    priced = _price_of(page, held)
+    assert priced.status_code == 200, priced.text
+    assert priced.json()["tables"]["pricing_output"] == [{"premium": 500.0}]
+
+
+@pytest.mark.parametrize("value", [[], {}, [1], {"__haute_type__": "non_finite_float"}])
+@pytest.mark.parametrize("where", ["rows", "changed", "version"])
+def test_a_value_no_column_holds_is_refused_as_it_comes_in(
+    page: Page, where: str, value: Any
+) -> None:
+    held = _given(page)
+    rows = {**held["rows"], "policy_details": [{"exposure": value}]}
+    fine = held["rows"]
+    made = {"label": "Q-000001/1", "option": 1, "inputs": rows if where == "version" else fine}
+    changed = {"inputs": rows if where == "changed" else fine, "charges": [], "versions": [made]}
+    held = {**held, "rows": rows} if where == "rows" else {**held, "previous": changed}
+
+    refused = _price_of(page, held)
+
+    assert refused.status_code == 422, refused.text
+    assert "policy_details" in refused.text
+
+
+@pytest.mark.parametrize("asked", ["release", "form_revision"])
+def test_a_quote_of_another_app_is_priced_on_no_other_release_than_the_one_asked_of(
+    page: Page, asked: str
+) -> None:
+    drawn = {"form_revision": page.revision, "release": page.release, asked: "another"}
+
+    refused = page.client.post(
+        "/api/app/held/price", json={**drawn, "held": _given(page)}, headers=ANA
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert "drawn for another release" in refused.text
+
+
+def test_a_quote_the_form_cannot_open_is_refused_saying_which_column(page: Page) -> None:
+    held = _given(page)
+    held["rows"]["policy_details"][0]["exposure"] = "ZEBRA"
+
+    refused = _price_of(page, held)
+
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == {
+        "error_code": "quote_not_opened",
+        "message": "The value given for policy_details.exposure is none that DOUBLE holds.",
+    }
+
+
+# ── The store as the app starts ───────────────────────────────────────────
+
+
 def test_an_app_on_a_database_without_its_forms_tables_starts_with_its_quotes_closed(
     release_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1451,10 +2037,14 @@ def test_an_app_on_a_database_without_its_forms_tables_starts_with_its_quotes_cl
         assert (quotes["open"], quotes["error_code"]) == (False, "quote_store_mismatch")
         assert "the table quote_details is missing" in quotes["differences"]
         page = Page(app)
+        given = {"provider": "sqlite", "tables": [], "unread": {}, "rows": {}, "previous": None}
+        drawn = {"form_revision": page.revision, "release": page.release}
         for refused in (
             app.get("/api/app/quotes", headers=ANA),
             page.create(),
             page.price(VALUES),
+            app.get("/api/app/quotes/Q-1/1/held", headers=ANA),
+            app.post("/api/app/held/price", json={**drawn, "held": given}, headers=ANA),
         ):
             assert refused.status_code == 503, refused.text
             assert refused.json()["detail"]["error_code"] == "quote_store_mismatch"
@@ -1490,8 +2080,10 @@ def test_an_app_whose_quote_tables_lag_its_form_lists_its_quotes_and_refuses_a_q
     with TestClient(create_app(release_dir, store=StoreLocation(DEV, url))) as app:
         quotes = app.get("/api/app/release", headers=ANA).json()["quotes"]
         assert (quotes["open"], quotes["error_code"]) == (False, "quote_store_mismatch")
-        assert app.get("/api/app/quotes", headers=ANA).status_code == 200
+        assert app.get("/api/app/policies", headers=ANA).status_code == 200
         assert app.get("/api/app/people", headers=ANA).status_code == 200
+        for path in ("quotes", "policies/Q-1"):
+            assert app.get(f"/api/app/{path}", headers=ANA).status_code == 503
         page = Page(app)
         for refused in (page.create(), page.price(VALUES)):
             assert refused.status_code == 503, refused.text
@@ -1509,22 +2101,37 @@ def test_an_app_whose_quote_tables_lag_its_form_lists_its_quotes_and_refuses_a_q
         assert app.get("/api/app/release", headers=ANA).json()["quotes"]["open"] is True
 
 
-def test_a_column_dropped_under_a_running_app_refuses_its_quotes_and_not_the_list(
-    page: Page, path: Path
+@pytest.mark.parametrize(
+    ("changed", "problem"),
+    [
+        ("ALTER TABLE policy_details DROP COLUMN exposure", "is missing"),
+        # As SQLite is given a type change; the script of a server's alters it in place.
+        (
+            "ALTER TABLE policy_details RENAME COLUMN exposure TO was; "
+            "ALTER TABLE policy_details ADD COLUMN exposure TEXT; "
+            "UPDATE policy_details SET exposure = was; "
+            "ALTER TABLE policy_details DROP COLUMN was",
+            "holds string, not float",
+        ),
+    ],
+    ids=["dropped", "another type"],
+)
+def test_a_column_changed_under_a_running_app_refuses_its_quotes_and_not_the_list(
+    page: Page, path: Path, changed: str, problem: str
 ) -> None:
     saved = page.priced()
     with sqlite3.connect(path) as raw:
         raw.execute("PRAGMA foreign_keys=OFF")
-        raw.execute("ALTER TABLE policy_details DROP COLUMN exposure")
+        raw.executescript(changed)
 
     refused = page.save(saved)
 
     assert refused.status_code == 503, refused.text
     detail = refused.json()["detail"]
     assert detail["error_code"] == "quote_store_mismatch"
-    assert "policy_details.exposure is missing" in detail["differences"]
-    assert {"table": "policy_details", "column": "exposure", "problem": "is missing"} in detail[
-        "misfits"
+    assert detail["differences"] == [f"policy_details.exposure {problem}"]
+    assert detail["misfits"] == [
+        {"table": "policy_details", "column": "exposure", "problem": problem}
     ]
     assert detail["environment"] == TEST
     # Refused until a check finds the tables fit: the quote, and its pricing, as nothing is
@@ -1532,7 +2139,7 @@ def test_a_column_dropped_under_a_running_app_refuses_its_quotes_and_not_the_lis
     opened = page.client.get(address(saved), headers=ANA)
     assert opened.status_code == 503
     assert opened.json()["detail"]["differences"] == detail["differences"]
-    assert page.client.get("/api/app/quotes", headers=ANA).status_code == 200
+    assert page.client.get("/api/app/policies", headers=ANA).status_code == 200
     assert page.client.get("/api/app/people", headers=ANA).status_code == 200
 
 
@@ -1545,7 +2152,7 @@ def test_a_statement_refused_on_tables_as_checked_is_said_with_an_incident(
     monkeypatch.setattr(QuoteBook, "page", fails)
 
     with capture_logs() as logs:
-        answered = page.client.get("/api/app/quotes?view=team", headers=ANA)
+        answered = page.client.get("/api/app/quotes", headers=ANA)
 
     assert answered.status_code == 422, answered.text
     detail = answered.json()["detail"]
@@ -1564,7 +2171,7 @@ def test_a_connection_lost_during_a_save_is_answered_503_and_the_retry_lands_onc
 ) -> None:
     quote = page.create().json()["quote"]
     body = page.body(quote)
-    saving = QuoteBook.save
+    saving = QuoteBook.commit_save
 
     def lost(*_args: Any, **_kwargs: Any) -> Any:
         raise OperationalError(
@@ -1574,7 +2181,7 @@ def test_a_connection_lost_during_a_save_is_answered_503_and_the_retry_lands_onc
             connection_invalidated=True,
         )
 
-    monkeypatch.setattr(QuoteBook, "save", lost)
+    monkeypatch.setattr(QuoteBook, "commit_save", lost)
     answered = page.client.post(f"{address(quote)}/save", json=body, headers=ANA)
 
     assert answered.status_code == 503, answered.text
@@ -1582,10 +2189,40 @@ def test_a_connection_lost_during_a_save_is_answered_503_and_the_retry_lands_onc
         "The connection to the quote store's database was lost part-way through, so nothing "
         "was saved. Send it again."
     )
-    monkeypatch.setattr(QuoteBook, "save", saving)
+    monkeypatch.setattr(QuoteBook, "commit_save", saving)
     retried = page.client.post(f"{address(quote)}/save", json=body, headers=ANA)
     assert retried.status_code == 200, retried.text
     assert retried.json()["quote"]["version"] == quote["version"] + 1
+
+
+def test_a_save_the_database_ends_for_another_is_run_again_and_lands_once(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two writes at once can each wait for the other, and a database ends one, whole."""
+    from mssql_python.exceptions import OperationalError as DriverOperationalError
+
+    quote = page.create().json()["quote"]
+    saving, ended = QuoteBook.commit_save, [1]
+
+    def save(book: QuoteBook, *args: Any, **kwargs: Any) -> Any:
+        if ended:
+            ended.pop()
+            raise OperationalError(
+                "INSERT INTO vehicles ...",
+                {},
+                DriverOperationalError(
+                    driver_error="Serialization failure",
+                    ddbc_error="chosen as the deadlock victim. Rerun the transaction.",
+                ),
+            )
+        return saving(book, *args, **kwargs)
+
+    monkeypatch.setattr(QuoteBook, "commit_save", save)
+    saved = page.client.post(f"{address(quote)}/save", json=page.body(quote), headers=ANA)
+
+    assert saved.status_code == 200, saved.text
+    assert ended == []
+    assert saved.json()["quote"]["version"] == quote["version"] + 1
 
 
 def test_a_commit_another_program_blocks_says_so_and_leaves_the_quotes_open(
@@ -1596,7 +2233,7 @@ def test_a_commit_another_program_blocks_says_so_and_leaves_the_quotes_open(
 
     listing = QuoteBook.page
     monkeypatch.setattr(QuoteBook, "page", busy)
-    answered = page.client.get("/api/app/quotes?view=team", headers=ANA)
+    answered = page.client.get("/api/app/quotes", headers=ANA)
 
     assert answered.status_code == 409, answered.text
     assert "Another program holds the quote store's file" in answered.json()["detail"]
@@ -1656,6 +2293,11 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
             made = client.post("/api/app/quotes", json=body, headers=editor)
             refused = client.post("/api/app/quotes", json=body, headers=reader)
             quote = made.json()["quote"]
+            as_reader = client.get(address(quote), headers=reader).json()["quote"]
+            page = client.get("/api/app/policies/Q-000001", headers=reader).json()
+            assert page["entries"][0]["blocked_actions"] == as_reader["blocked_actions"]
+            assert "edit role" in as_reader["blocked_actions"]["duplicate"]
+            assert "duplicate" not in quote["blocked_actions"]
             # Every route that writes refuses a reader, each by its own check.
             writes = {
                 "save": {**body, "operation": "operation-000002", "version": 1, "shown": None},
@@ -1664,11 +2306,25 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
                 "archive": {"version": 1},
                 "restore": {"version": 1},
                 "final": {"version": 1},
-                "amend": {"version": 1, "reason": "Broker asked"},
+                "reopen": {"version": 1, "reason": "Broker asked"},
+                "amend": {
+                    **body,
+                    "operation": "operation-000003",
+                    "version": 1,
+                    "effective_date": "2027-01-01",
+                },
             }
             changes = [
                 client.post(f"{address(quote)}/{path}", json=json, headers=reader)
                 for path, json in writes.items()
+            ]
+            changes.append(client.get(f"{address(quote)}/amend", headers=reader))
+            changes += [
+                client.post(f"/api/app/policies/Q-000001/{path}", json=json, headers=reader)
+                for path, json in (
+                    ("archive", None),
+                    ("restore", {"entries": [{"option": 1, "version": 1}]}),
+                )
             ]
             # A reader prices the quote as it is shown, under its reference and option.
             shown = {k: body[k] for k in ("form_revision", "release")}
@@ -1682,7 +2338,7 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
                 assert each.json()["detail"]["error_code"] == "quote_read_only"
             activity = client.get(f"{address(quote)}/activity", headers=reader).json()
             assert [entry["action"] for entry in activity["entries"]] == ["created"]
-            assert client.get("/api/app/quotes?view=team", headers=reader).status_code == 200
+            assert client.get("/api/app/quotes", headers=reader).status_code == 200
             assert priced.status_code == 200
             for headers in (ANA, {**ANA, EASY_AUTH_PRINCIPAL: "%%%"}):
                 unread = client.get("/api/app/release", headers=headers)
@@ -1704,7 +2360,7 @@ def dev_url(release_dir: Path, tmp_path: Path) -> str:
 def _quotes_kept(url: str, release_dir: Path) -> int:
     _, spec, _ = read_release(release_dir)
     with open_book(url, spec, environment=DEV, haute_version="9.9.9") as book:
-        return book.page(actor="ana@example.com", view="team").counts["team"]
+        return len(book.page().quotes)
 
 
 def test_serving_locally_refuses_another_host_and_forwarded_requests(
@@ -1782,7 +2438,7 @@ def test_no_log_or_answer_of_the_app_names_where_its_database_is(
     quote = page.priced()
     answers = [
         page.client.get("/api/app/release", headers=ANA),
-        page.client.get("/api/app/quotes?view=team", headers=ANA),
+        page.client.get("/api/app/quotes", headers=ANA),
         page.client.get(address(quote), headers=ANA),
         page.client.get(f"{address(quote)}/activity", headers=ANA),
         page.save(quote),

@@ -11,7 +11,7 @@ import type { InputSource } from "../../panels/editors/_shared"
 import useWorkbenchStore from "../../stores/useWorkbenchStore"
 import type { WorkbenchColumn, WorkbenchTable } from "../../api/types"
 
-const column = (name: string, type: WorkbenchColumn["type"]) => ({ name, type })
+const column = (name: string, type: WorkbenchColumn["type"]) => ({ name, type, decimal_places: null })
 /** A table's output side, as a fetch gives it: `reference` the name it leads with the quote's reference under, null for one that leads with none. */
 const outputSide = (
   name: string,

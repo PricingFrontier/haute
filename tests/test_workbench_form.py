@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from haute._workbench_folder import read_form_document
 from haute._workbench_form import (
     BLANK_SECTION_HEIGHT,
     BLANK_SHEET_WIDTH,
+    CHANGE_DETAILS,
     COLLECTION_COLUMNS_MAX,
     DAYS_MAX,
     DEFAULT_REFERENCE,
@@ -27,6 +29,7 @@ from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
     TABLE_ROWS_MAX,
+    TRANSACTION_TYPES,
     FormDocument,
     FormSpec,
     HeadingWidget,
@@ -41,8 +44,10 @@ from haute._workbench_form import (
     managed_details,
     quote_details_table,
     render_form,
-    with_quote_details,
+    transaction_table,
+    with_own_tables,
 )
+from haute._workbench_transaction import ENTRY_COLUMNS, STARTING_RATES, TRANSACTION_NAME
 from tests._workbench_helpers import form_files, write_files
 
 
@@ -65,6 +70,7 @@ def column(name: str, type_: str = "str", **rest: Any) -> dict[str, Any]:
         "help": "",
         "placeholder": "",
         "default_value": "",
+        "cancellation_default": "",
         "number_format": "general",
         "decimal_places": None,
         "use_grouping": True,
@@ -359,6 +365,9 @@ FORM: dict[str, Any] = {
         }
     ],
     "sample": {"policy_details": [{"state": "NY", "exposure": "$100,000"}]},
+    "cover_ends": "start_of_day",
+    "amend_days": 14,
+    "previous": None,
 }
 
 
@@ -371,7 +380,7 @@ def widgets(form: dict[str, Any]) -> list[dict[str, Any]]:
 def read_document(document: dict[str, Any]) -> FormSpec:
     """*document* read as the form is wherever it is held whole (a save, a release, the
     quote store): Haute's quote_details first."""
-    return with_quote_details(FormSpec.model_validate(document))
+    return with_own_tables(FormSpec.model_validate(document))
 
 
 #: The sheet the test form's folder files, by its title "Sheet 1": its width, its sections'
@@ -432,14 +441,33 @@ def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     assert (named_by["QUOTE_OPTION"], named_by["reference"]) == (QUOTE_OPTION, DEFAULT_REFERENCE)
     assert pairs("QUOTE_DETAILS_AFTER_REFERENCE") == QUOTE_DETAILS_AFTER_REFERENCE
     assert pairs("detailsColumns") == details_columns()
+    # What an entry is, which leads transaction_details.
+    assert pairs("ENTRY_COLUMNS") == ENTRY_COLUMNS
+    # The rates an MTA is made at, whichever of the two makes it.
+    assert f'export const STARTING_RATES: RatesBasis = "{STARTING_RATES}"\n' in identity
     assert pairs("identityColumns") == identity_columns(DEFAULT_REFERENCE)
     # The columns the app sets: those after the reference, and the reference with them under
     # whatever name the form gives it.
     assert managed is not None
-    named = re.findall(r"QUOTE_DETAILS\.(\w+)", managed.group(1))
+    named = re.findall(r"(?:QUOTE|ENTRY)_DETAILS\.(\w+)", managed.group(1))
     assert "new Set([reference, ...MANAGED_AFTER_REFERENCE])" in identity
     assert {DEFAULT_REFERENCE, *named} == managed_details(DEFAULT_REFERENCE)
     assert len(named) + 1 == len(managed_details(DEFAULT_REFERENCE))
+    # The columns that say what a change is: who types each, and the rules it takes.
+    types = re.search(r"export const TRANSACTION_TYPES = \[([^\]]*)\]", identity)
+    typing = (utils / "entryTyping.ts").read_text(encoding="utf-8")
+    changes = re.search(r"\nconst CHANGE_DETAILS\b.*?= \{\n(.*?)\n\}", typing, re.DOTALL)
+    assert types is not None and changes is not None
+    assert tuple(re.findall(r'"(\w+)"', types.group(1))) == TRANSACTION_TYPES
+    held = {
+        name: (set(re.findall(r'"(\w+)"', typed_on)), set(re.findall(r'"(\w+)"', rules)))
+        for name, typed_on, rules in re.findall(
+            r"(\w+): \{ typedOn: \[([^\]]*)\], rules: \[([^\]]*)\] \}", changes.group(1)
+        )
+    }
+    assert held == {
+        name: (set(detail.typed_on), set(detail.rules)) for name, detail in CHANGE_DETAILS.items()
+    }
 
 
 @pytest.mark.meta
@@ -467,6 +495,27 @@ def test_the_editor_mirrors_the_forms_limits_and_words() -> None:
     assert int(constant("utils/sheetVisibility.ts", "DAYS_MAX")) == DAYS_MAX
 
 
+@pytest.mark.parametrize(
+    ("cover_ends", "expiry", "last", "next_day"),
+    [
+        ("end_of_day", "2026-12-31", "2026-12-31", "2027-01-01"),
+        ("start_of_day", "2027-01-01", "2026-12-31", "2027-01-01"),
+        ("start_of_day", "2028-03-01", "2028-02-29", "2028-03-01"),
+        # The first day there is has none before it, and the last none after it, as a policy
+        # that runs until it is cancelled may expire on.
+        ("start_of_day", "0001-01-01", "0001-01-01", "0001-01-02"),
+        ("end_of_day", "9999-12-31", "9999-12-31", "9999-12-31"),
+    ],
+)
+def test_the_last_day_covered_is_the_expiry_date_or_the_day_before_it(
+    cover_ends: str, expiry: str, last: str, next_day: str
+) -> None:
+    form = blank_form("marine").model_copy(update={"cover_ends": cover_ends})
+
+    assert form.last_day(date.fromisoformat(expiry)).isoformat() == last
+    assert form.first_day_after(date.fromisoformat(expiry)).isoformat() == next_day
+
+
 def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
     text = render_form(blank_form("motor"))
 
@@ -486,7 +535,14 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
             "input_cell_color": None,
             "output_cell_color": None,
         },
-        "schema": {"tables": [quote_details_table().model_dump(mode="json")]},
+        "cover_ends": "end_of_day",
+        "amend_days": 30,
+        "schema": {
+            "tables": [
+                table.model_dump(mode="json")
+                for table in (quote_details_table(), transaction_table(DEFAULT_REFERENCE))
+            ]
+        },
         "pages": [
             {
                 "title": "Sheet 1",
@@ -504,6 +560,7 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
             }
         ],
         "sample": {},
+        "previous": None,
     }
     assert text.endswith("}\n")
 
@@ -515,11 +572,14 @@ def test_a_form_round_trips_as_one_document_with_its_revision() -> None:
     data = render_form(spec).encode("utf-8")
 
     assert json.loads(data) == FORM
-    # Read, it holds Haute's quote_details table first, as every form read whole does, and
+    # Read, it holds Haute's own tables first, as every form read whole does, and
     # each part takes the id its sheet's name, its section's title and its name give it.
     document = read_document(json.loads(data))
-    assert document == with_quote_details(spec)
-    assert document.data_schema.tables[0].name == QUOTE_DETAILS_NAME
+    assert document == with_own_tables(spec)
+    assert [table.name for table in document.data_schema.tables[:2]] == [
+        QUOTE_DETAILS_NAME,
+        TRANSACTION_NAME,
+    ]
     assert [widget.id for section in document.pages[0].sections for widget in section.widgets] == [
         "sheet_1/Cover/policy",
         "sheet_1/Cover/layers",
@@ -574,6 +634,7 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
         "help",
         "placeholder",
         "default_value",
+        "cancellation_default",
         "number_format",
         "decimal_places",
         "use_grouping",
@@ -630,6 +691,8 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
     sparse = json.loads(json.dumps(FORM))
     del sparse["sample"]
     del sparse["theme"]
+    del sparse["cover_ends"]
+    del sparse["amend_days"]
     for table in sparse["schema"]["tables"]:
         for col in [*table["inputs"], *table["outputs"]]:
             del col["index"]
@@ -651,7 +714,7 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
     spec = read_document(sparse)
 
     assert spec.sample == {}
-    assert [c.index for c in spec.data_schema.tables[2].columns] == [
+    assert [c.index for c in spec.data_schema.tables[3].columns] == [
         None,
         None,
         "numbered",
@@ -663,8 +726,9 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
     assert all(
         "index" in c for t in written["schema"]["tables"] for c in [*t["inputs"], *t["outputs"]]
     )
-    assert written["schema"]["tables"][1]["inputs"][3] == column("exposure", "float", min=0.0)
-    assert written["schema"]["tables"][1]["inputs"][2]["default_value"] == ""
+    policy = written["schema"]["tables"][2]
+    assert policy["inputs"][3] == column("exposure", "float", min=0.0)
+    assert policy["inputs"][2]["default_value"] == ""
     grid = widgets(written)[1]
     assert {field: grid[field] for field in options} == {
         "row_numbers": True,
@@ -724,6 +788,7 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
         "column_looks": [],
         "spacers": [],
     }
+    assert (written["cover_ends"], written["amend_days"]) == ("end_of_day", 30)
     # The sheets in the editor's own colours.
     assert written["theme"] == {
         "sheet_color": None,
@@ -877,6 +942,11 @@ def test_every_field_is_written_so_the_document_has_one_spelling() -> None:
         (lambda f: f["theme"].update(input_cell_color="#ABC"), "input_cell_color"),
         (lambda f: f["theme"].update(sheet_color="#1e293b"), "sheet_color"),
         (lambda f: f["theme"].update(shadow_color="#000000"), "shadow_color"),
+        (lambda f: f.update(cover_ends="noon"), "cover_ends"),
+        (lambda f: f.update(amend_days=-1), "amend_days"),
+        (lambda f: f.update(amend_days=DAYS_MAX + 1), "amend_days"),
+        (lambda f: f.update(amend_days=7.5), "amend_days"),
+        (lambda f: f.update(amend_days=None), "amend_days"),
         (lambda f: widgets(f)[3].update(density="compact"), "density"),
         (lambda f: widgets(f)[2].update(chart_type="bar"), "chart_type"),
         (lambda f: widgets(f)[2].update(legend="inside"), "legend"),
@@ -1203,12 +1273,17 @@ def _without(fields: dict[str, Any], key: str) -> dict[str, Any]:
 # ── Haute's quote_details table ───────────────────────────────────────────
 
 
+#: Each column of quote_details' place in it, by name.
+DETAIL = {name: place for place, (name, _) in enumerate(details_columns())}
+
+
 def _with_details_table(change: Any = None) -> dict[str, Any]:
     form = json.loads(json.dumps(FORM))
     table = quote_details_table().model_dump(mode="json")
     if change is not None:
         change(table)
-    form["schema"]["tables"].insert(0, table)
+    amounts = transaction_table(DEFAULT_REFERENCE).model_dump(mode="json")
+    form["schema"]["tables"][:0] = [table, amounts]
     return form
 
 
@@ -1223,7 +1298,7 @@ def test_a_form_holding_hautes_quote_details_reads_and_writes_as_it_is() -> None
         default_value="Marsh",
     )
     held["schema"]["tables"][0]["inputs"][0]["group"] = "Quote"
-    held["schema"]["tables"][0]["inputs"][10]["default_value"] = False
+    held["schema"]["tables"][0]["inputs"][DETAIL["archived"]]["default_value"] = False
 
     spec = read_document(held)
 
@@ -1231,7 +1306,7 @@ def test_a_form_holding_hautes_quote_details_reads_and_writes_as_it_is() -> None
     assert [c.name for c in spec.data_schema.tables[0].columns] == [
         name for name, _ in details_columns()
     ]
-    assert with_quote_details(spec) is spec
+    assert with_own_tables(spec) is spec
 
 
 #: quote_details as an earlier Haute made it: its reference under the name it had then,
@@ -1278,7 +1353,9 @@ def test_a_form_saved_by_an_earlier_haute_takes_todays_quote_details_by_name(cou
     details = spec.data_schema.tables[0]
     assert [(c.name, c.type) for c in details.columns] == list(details_columns("reference"))
     assert details.columns[3].label == "Insured name"
-    assert details.columns[15] == SchemaColumn(name="haute_version", type="str")
+    assert details.columns[DETAIL["haute_version"]] == SchemaColumn(
+        name="haute_version", type="str"
+    )
     written = json.loads(render_form(spec))["schema"]["tables"][0]["inputs"]
     assert not {"valid_until", "currency"} & {column["name"] for column in written}
     # The data it was read from is left as it was.
@@ -1286,9 +1363,10 @@ def test_a_form_saved_by_an_earlier_haute_takes_todays_quote_details_by_name(cou
 
 
 def _without_identity(change: Any = None) -> dict[str, Any]:
-    """The form as an earlier Haute wrote it: no table led by the quote's identity, its
-    quote_details changed by *change*."""
+    """The form as an earlier Haute wrote it: no table led by the quote's identity and none
+    of what each quote charges, its quote_details changed by *change*."""
     form = _with_details_table(change)
+    del form["schema"]["tables"][1]
     for table in form["schema"]["tables"][1:]:
         for block in ("inputs", "outputs"):
             if [c["name"] for c in table[block][:2]] == ["quote_reference", "quote_option"]:
@@ -1307,7 +1385,8 @@ def test_every_table_but_quote_details_takes_the_quote_identity_at_its_head() ->
     ]
     details, *others = spec.data_schema.tables
     assert [table.columns[:2] for table in others] == [identity] * len(others)
-    assert [c.name for c in others[0].columns[2:]] == ["state", "exposure"]
+    assert others[0].name == TRANSACTION_NAME
+    assert [c.name for c in others[1].columns[2:]] == ["state", "exposure"]
     # quote_details holds its own reference and option among its columns, and takes no
     # identity at its head besides.
     assert [(c.name, c.type) for c in details.columns] == list(details_columns())
@@ -1412,7 +1491,7 @@ def test_a_table_with_its_own_quote_reference_or_option_keeps_it_and_the_clash_i
 
     spec = FormSpec.model_validate(held)
 
-    table = spec.data_schema.tables[1]
+    table = spec.data_schema.tables[2]
     assert [c.name for c in table.columns] == [
         "quote_reference",
         "state",
@@ -1432,7 +1511,7 @@ def test_a_table_with_its_own_quote_reference_or_option_keeps_it_and_the_clash_i
     policy["inputs"][0]["name"] = "broker_reference"
     policy["inputs"][-2]["name"] = "option_load"
     renamed = FormSpec.model_validate(held)
-    assert [c.name for c in renamed.data_schema.tables[1].columns] == [
+    assert [c.name for c in renamed.data_schema.tables[2].columns] == [
         "quote_reference",
         "quote_option",
         "broker_reference",
@@ -1441,7 +1520,7 @@ def test_a_table_with_its_own_quote_reference_or_option_keeps_it_and_the_clash_i
         "option_load",
         "option",
     ]
-    assert holds_identity(renamed.data_schema.tables[1])
+    assert holds_identity(renamed.data_schema.tables[2])
     assert identity_clashes(renamed) == []
 
 
@@ -1860,41 +1939,50 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
             lambda t: t["inputs"].append({"name": "extra", "type": "str"}),
             "is Haute's: a one-row input table",
         ),
-        (lambda t: t["inputs"][7].update(type="str"), "is Haute's: a one-row input table"),
-        (lambda t: t["inputs"][2].update(name="title"), "is Haute's: a one-row input table"),
-        (lambda t: t["inputs"][5].update(type="str"), "is Haute's: a one-row input table"),
         (
-            lambda t: t["inputs"][2].update(index="typed"),
+            lambda t: t["inputs"][DETAIL["is_renewal"]].update(type="str"),
+            "is Haute's: a one-row input table",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["quote_name"]].update(name="title"),
+            "is Haute's: a one-row input table",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["inception_date"]].update(type="str"),
+            "is Haute's: a one-row input table",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["quote_name"]].update(index="typed"),
             "quote_details.quote_name is an index, which only a many-row table has",
         ),
         (
-            lambda t: t["inputs"][0].update(required=True),
+            lambda t: t["inputs"][DETAIL["quote_reference"]].update(required=True),
             "quote_details.quote_reference is set by the underwriter app",
         ),
         (
-            lambda t: t["inputs"][12].update(default_value="ana@example.com"),
+            lambda t: t["inputs"][DETAIL["created_by"]].update(default_value="ana@example.com"),
             "created_by is set by the underwriter app and takes no rules or default",
         ),
         (
-            lambda t: t["inputs"][15].update(options=["1.0.0"]),
+            lambda t: t["inputs"][DETAIL["haute_version"]].update(options=["1.0.0"]),
             "haute_version is set by the underwriter app",
         ),
         (
-            lambda t: t["inputs"][8].update(options=["draft"]),
+            lambda t: t["inputs"][DETAIL["stage"]].update(options=["draft"]),
             "stage is set by the underwriter app",
         ),
         (
-            lambda t: t["inputs"][8].update(
+            lambda t: t["inputs"][DETAIL["stage"]].update(
                 options_source={"file": "stages.csv", "column": "stage"}
             ),
             "stage is set by the underwriter app",
         ),
         (
-            lambda t: t["inputs"][9].update(default_value="Underwriting"),
+            lambda t: t["inputs"][DETAIL["assignee"]].update(default_value="Underwriting"),
             "assignee is set by the underwriter app and takes no rules or default",
         ),
         (
-            lambda t: t["inputs"][10].update(default_value=True),
+            lambda t: t["inputs"][DETAIL["archived"]].update(default_value=True),
             "archived is set by the underwriter app and takes no rules or default",
         ),
     ],

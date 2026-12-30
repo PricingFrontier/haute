@@ -1,10 +1,12 @@
 {
-  "description": "The cases the workbench's visibility rules are held to, on the server (src/haute/_workbench_visibility.py, tests/test_workbench_visibility.py) and in the view (frontend/src/utils/sheetVisibility.ts, sheetVisibility.test.ts) alike (specs/workbench). Each case names a form, replaces the show_when of the sheets, sections and components it lists, and of the fields field_show_when lists (each a component, a table and a column, its look given that show_when), and says, for the values typed (rows by table name, cells by column name), which sheets, sections, components and input columns are hidden, and which fields hide in components that show (none where hidden_fields is left out); a section on a hidden sheet is hidden too, as is a component in a hidden section and a field of a hidden component.",
+  "description": "The cases the workbench's visibility rules are held to, on the server (src/haute/_workbench_visibility.py, tests/test_workbench_visibility.py) and in the view (frontend/src/utils/sheetVisibility.ts, sheetVisibility.test.ts) alike (specs/workbench). Each case names a form, replaces the show_when of the sheets, sections and components it lists, and of the fields field_show_when lists (each a component, a table and a column, its look given that show_when), and says, for the values typed (rows by table name, cells by column name), which sheets, sections, components and input columns are hidden, which of those columns the quote holds all the same rather than leaving them out (none where held_columns is left out), and which fields hide in components that show (none where hidden_fields is left out); a section on a hidden sheet is hidden too, as is a component in a hidden section and a field of a hidden component.",
   "forms": {
     "quote": {
       "version": 1,
       "name": "quote",
       "theme": {"sheet_color": null, "background_color": null, "border_color": null, "font_color": null, "input_cell_color": null, "output_cell_color": null},
+      "cover_ends": "end_of_day",
+      "amend_days": 30,
       "schema": {
         "tables": [
           {
@@ -27,6 +29,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -47,6 +50,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -67,6 +71,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -87,6 +92,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -107,6 +113,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -127,6 +134,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -147,6 +155,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -167,6 +176,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -194,6 +204,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -214,6 +225,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -234,6 +246,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -254,6 +267,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -281,6 +295,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -301,6 +316,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -321,6 +337,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -348,6 +365,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -368,6 +386,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -388,6 +407,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -408,6 +428,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -428,6 +449,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -456,6 +478,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -476,6 +499,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -496,6 +520,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -843,12 +868,15 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "tests": {
       "version": 1,
       "name": "tests",
       "theme": {"sheet_color": null, "background_color": null, "border_color": null, "font_color": null, "input_cell_color": null, "output_cell_color": null},
+      "cover_ends": "end_of_day",
+      "amend_days": 30,
       "schema": {
         "tables": [
           {
@@ -871,6 +899,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -891,6 +920,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -911,6 +941,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -931,6 +962,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -951,6 +983,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -971,6 +1004,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -991,6 +1025,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1011,6 +1046,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1038,6 +1074,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1058,6 +1095,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1078,6 +1116,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1098,6 +1137,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1118,6 +1158,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1146,6 +1187,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1166,6 +1208,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1186,6 +1229,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1212,6 +1256,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1232,6 +1277,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1252,6 +1298,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1448,12 +1495,15 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "sections": {
       "version": 1,
       "name": "sections",
       "theme": {"sheet_color": null, "background_color": null, "border_color": null, "font_color": null, "input_cell_color": null, "output_cell_color": null},
+      "cover_ends": "end_of_day",
+      "amend_days": 30,
       "schema": {
         "tables": [
           {
@@ -1476,6 +1526,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1496,6 +1547,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1516,6 +1568,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1536,6 +1589,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1556,6 +1610,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1576,6 +1631,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1596,6 +1652,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1616,6 +1673,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1636,6 +1694,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1663,6 +1722,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1683,6 +1743,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1703,6 +1764,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1723,6 +1785,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1751,6 +1814,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1771,6 +1835,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -1791,6 +1856,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2169,7 +2235,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "lists": {
       "version": 1,
@@ -2182,6 +2249,8 @@
         "input_cell_color": null,
         "output_cell_color": null
       },
+      "cover_ends": "end_of_day",
+      "amend_days": 30,
       "schema": {
         "tables": [
           {
@@ -2204,6 +2273,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2224,6 +2294,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2244,6 +2315,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2264,6 +2336,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2284,6 +2357,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2311,6 +2385,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2331,6 +2406,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2351,6 +2427,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2371,6 +2448,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2391,6 +2469,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2411,6 +2490,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2438,6 +2518,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2458,6 +2539,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2481,6 +2563,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2501,6 +2584,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2528,6 +2612,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2548,6 +2633,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2568,6 +2654,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2588,6 +2675,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2616,6 +2704,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2636,6 +2725,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2656,6 +2746,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2676,6 +2767,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2702,6 +2794,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2722,6 +2815,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -2742,6 +2836,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3028,7 +3123,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "fields": {
       "version": 1,
@@ -3041,6 +3137,8 @@
         "input_cell_color": null,
         "output_cell_color": null
       },
+      "cover_ends": "end_of_day",
+      "amend_days": 30,
       "schema": {
         "tables": [
           {
@@ -3063,6 +3161,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3083,6 +3182,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3103,6 +3203,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3123,6 +3224,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3143,6 +3245,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3163,6 +3266,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3183,6 +3287,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3203,6 +3308,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3223,6 +3329,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3250,6 +3357,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3270,6 +3378,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3290,6 +3399,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3310,6 +3420,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3330,6 +3441,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3350,6 +3462,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3542,7 +3655,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "compare": {
       "version": 1,
@@ -3555,6 +3669,8 @@
         "input_cell_color": null,
         "output_cell_color": null
       },
+      "cover_ends": "end_of_day",
+      "amend_days": 30,
       "schema": {
         "tables": [
           {
@@ -3577,6 +3693,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3597,6 +3714,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3617,6 +3735,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3637,6 +3756,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3657,6 +3777,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3677,6 +3798,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3697,6 +3819,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3717,6 +3840,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3737,6 +3861,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3764,6 +3889,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3784,6 +3910,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3804,6 +3931,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3824,6 +3952,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3844,6 +3973,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3871,6 +4001,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3891,6 +4022,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -3911,6 +4043,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4073,7 +4206,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "blocks": {
       "version": 1,
@@ -4086,6 +4220,8 @@
         "input_cell_color": null,
         "output_cell_color": null
       },
+      "cover_ends": "end_of_day",
+      "amend_days": 30,
       "schema": {
         "tables": [
           {
@@ -4108,6 +4244,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4128,6 +4265,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4148,6 +4286,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4168,6 +4307,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4188,6 +4328,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4210,6 +4351,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4236,6 +4378,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4256,6 +4399,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4276,6 +4420,7 @@
                 "help": "",
                 "placeholder": "",
                 "default_value": "",
+                "cancellation_default": "",
                 "number_format": "general",
                 "decimal_places": null,
                 "use_grouping": true
@@ -4431,7 +4576,1032 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
+    },
+    "entries": {
+      "version": 1,
+      "name": "entries",
+      "theme": {
+        "sheet_color": null,
+        "background_color": null,
+        "border_color": null,
+        "font_color": null,
+        "input_cell_color": null,
+        "output_cell_color": null
+      },
+      "cover_ends": "end_of_day",
+      "amend_days": 30,
+      "schema": {
+        "tables": [
+          {
+            "name": "quote_details",
+            "rows": "one",
+            "inputs": [
+              {
+                "name": "quote_reference",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "quote_option",
+                "type": "int",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "quote_name",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": true,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "insured",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "broker",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "inception_date",
+                "type": "date",
+                "label": "Inception",
+                "group": "",
+                "required": true,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "expiry_date",
+                "type": "date",
+                "label": "Expiry",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "is_renewal",
+                "type": "bool",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "stage",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "assignee",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "archived",
+                "type": "bool",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "created_date",
+                "type": "date",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "created_by",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "modified_date",
+                "type": "date",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "modified_by",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "haute_version",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "validation_passed",
+                "type": "bool",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "name": "transaction_details",
+            "rows": "one",
+            "inputs": [
+              {
+                "name": "quote_reference",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "quote_option",
+                "type": "int",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "transaction_type",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "effective_date",
+                "type": "date",
+                "label": "Effective from",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "rates_basis",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [
+                  "Inception",
+                  "Effective date"
+                ],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "rating_date",
+                "type": "date",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "cancelled_from_inception",
+                "type": "bool",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "cancellation_reason",
+                "type": "str",
+                "label": "Reason",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [
+                  "Sold",
+                  "Unpaid"
+                ],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "fee",
+                "type": "float",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": 0.01,
+                "max": 25.0,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": 2,
+                "use_grouping": true
+              },
+              {
+                "name": "premium_override",
+                "type": "float",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": 2,
+                "use_grouping": true
+              },
+              {
+                "name": "override_reason",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "refund_fees",
+                "type": "bool",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "premium_charged",
+                "type": "float",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": 2,
+                "use_grouping": true
+              },
+              {
+                "name": "fee_charged",
+                "type": "float",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": 2,
+                "use_grouping": true
+              },
+              {
+                "name": "total_charged",
+                "type": "float",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": 2,
+                "use_grouping": true
+              },
+              {
+                "name": "surcharge",
+                "type": "float",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": 0.0,
+                "max": 500.0,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              }
+            ],
+            "outputs": [
+              {
+                "name": "full_term_premium",
+                "type": "float",
+                "label": "Full-term premium",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": 2,
+                "use_grouping": true
+              }
+            ]
+          },
+          {
+            "name": "target",
+            "rows": "one",
+            "inputs": [
+              {
+                "name": "quote_reference",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "quote_option",
+                "type": "int",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              },
+              {
+                "name": "x",
+                "type": "str",
+                "label": "",
+                "group": "",
+                "required": false,
+                "min": null,
+                "max": null,
+                "options": [],
+                "options_source": null,
+                "validation": false,
+                "validation_message": "",
+                "index": null,
+                "help": "",
+                "placeholder": "",
+                "default_value": "",
+                "cancellation_default": "",
+                "number_format": "general",
+                "decimal_places": null,
+                "use_grouping": true
+              }
+            ],
+            "outputs": []
+          }
+        ]
+      },
+      "pages": [
+        {
+          "id": "p_main",
+          "title": "Main",
+          "width": 1280,
+          "show_when": {
+            "match": "all",
+            "conditions": []
+          },
+          "sections": [
+            {
+              "id": "s_main",
+              "title": "Section 1",
+              "height": 520,
+              "show_when": {
+                "match": "all",
+                "conditions": []
+              },
+              "collapse": "never",
+              "description": "",
+              "widgets": [
+                {
+                  "id": "w_entry",
+                  "name": "collection_entry",
+                  "x": 0,
+                  "y": 0,
+                  "w": 720,
+                  "h": 120,
+                  "type": "collection",
+                  "title": "",
+                  "fields": [
+                    {
+                      "table": "transaction_details",
+                      "column": "effective_date"
+                    },
+                    {
+                      "table": "transaction_details",
+                      "column": "rates_basis"
+                    },
+                    {
+                      "table": "transaction_details",
+                      "column": "rating_date"
+                    },
+                    {
+                      "table": "transaction_details",
+                      "column": "fee"
+                    },
+                    {
+                      "table": "transaction_details",
+                      "column": "surcharge"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": []
+                  },
+                  "collapse": "never",
+                  "columns": 3,
+                  "labels": "above",
+                  "density": "comfortable",
+                  "frame": true,
+                  "font_size": 12,
+                  "header": "plain",
+                  "header_font_size": null,
+                  "header_bold": false,
+                  "header_wrap": false,
+                  "header_color": null,
+                  "header_font_color": null,
+                  "header_align": "auto",
+                  "label_width": null,
+                  "box_style": "solid",
+                  "box_weight": "thin",
+                  "box_color": null,
+                  "box_align": "auto",
+                  "box_width": null,
+                  "frame_color": null,
+                  "frame_weight": "thin",
+                  "column_looks": [],
+                  "spacers": []
+                },
+                {
+                  "id": "w_dates",
+                  "name": "collection_dates",
+                  "x": 0,
+                  "y": 136,
+                  "w": 720,
+                  "h": 120,
+                  "type": "collection",
+                  "title": "",
+                  "fields": [
+                    {
+                      "table": "quote_details",
+                      "column": "inception_date"
+                    },
+                    {
+                      "table": "quote_details",
+                      "column": "stage"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": []
+                  },
+                  "collapse": "never",
+                  "columns": 3,
+                  "labels": "above",
+                  "density": "comfortable",
+                  "frame": true,
+                  "font_size": 12,
+                  "header": "plain",
+                  "header_font_size": null,
+                  "header_bold": false,
+                  "header_wrap": false,
+                  "header_color": null,
+                  "header_font_color": null,
+                  "header_align": "auto",
+                  "label_width": null,
+                  "box_style": "solid",
+                  "box_weight": "thin",
+                  "box_color": null,
+                  "box_align": "auto",
+                  "box_width": null,
+                  "frame_color": null,
+                  "frame_weight": "thin",
+                  "column_looks": [],
+                  "spacers": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "p_target",
+          "title": "Target",
+          "width": 1280,
+          "show_when": {
+            "match": "all",
+            "conditions": []
+          },
+          "sections": [
+            {
+              "id": "s_target",
+              "title": "Section 1",
+              "height": 160,
+              "show_when": {
+                "match": "all",
+                "conditions": []
+              },
+              "collapse": "never",
+              "description": "",
+              "widgets": [
+                {
+                  "id": "w_target",
+                  "name": "w_target",
+                  "x": 0,
+                  "y": 0,
+                  "w": 720,
+                  "h": 120,
+                  "type": "collection",
+                  "title": "",
+                  "fields": [
+                    {
+                      "table": "target",
+                      "column": "x"
+                    }
+                  ],
+                  "show_when": {
+                    "match": "all",
+                    "conditions": []
+                  },
+                  "collapse": "never",
+                  "columns": 3,
+                  "labels": "above",
+                  "density": "comfortable",
+                  "frame": true,
+                  "font_size": 12,
+                  "header": "plain",
+                  "header_font_size": null,
+                  "header_bold": false,
+                  "header_wrap": false,
+                  "header_color": null,
+                  "header_font_color": null,
+                  "header_align": "auto",
+                  "label_width": null,
+                  "box_style": "solid",
+                  "box_weight": "thin",
+                  "box_color": null,
+                  "box_align": "auto",
+                  "box_width": null,
+                  "frame_color": null,
+                  "frame_weight": "thin",
+                  "column_looks": [],
+                  "spacers": []
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sample": {},
+      "previous": null
     }
   },
   "cases": [
@@ -4448,6 +5618,58 @@
         ["extensions", "extension_days"],
         ["items", "item"],
         ["items", "value"]
+      ]
+    },
+    {
+      "name": "a cancellation hides the same and leaves nothing out, as every input is its version's",
+      "form": "quote",
+      "values": {"transaction_details": [{"transaction_type": "cancellation"}]},
+      "hidden_pages": ["p_bi", "p_ext"],
+      "hidden_sections": ["s_bi", "s_ext"],
+      "hidden_widgets": ["w_bi", "w_ext", "w_fleet", "w_items"],
+      "hidden_columns": [
+        [
+          "business_interruption",
+          "bi_extensions"
+        ],
+        [
+          "business_interruption",
+          "bi_sum_insured"
+        ],
+        [
+          "extensions",
+          "extension_days"
+        ],
+        [
+          "items",
+          "item"
+        ],
+        [
+          "items",
+          "value"
+        ]
+      ],
+      "held_columns": [
+        [
+          "business_interruption",
+          "bi_extensions"
+        ],
+        [
+          "business_interruption",
+          "bi_sum_insured"
+        ],
+        [
+          "extensions",
+          "extension_days"
+        ],
+        [
+          "items",
+          "item"
+        ],
+        [
+          "items",
+          "value"
+        ]
       ]
     },
     {
@@ -8868,6 +10090,971 @@
       "hidden_sections": [],
       "hidden_widgets": [],
       "hidden_columns": []
+    },
+    {
+      "name": "the day whose rates price an entry is worked out, held on the sheets or not",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "rating_date",
+              "op": "at_least",
+              "values": [
+                "2026-06-01"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "inception_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Effective date"
+          }
+        ]
+      },
+      "hidden_pages": [],
+      "hidden_sections": [],
+      "hidden_widgets": [],
+      "hidden_columns": []
+    },
+    {
+      "name": "the day whose rates price an entry is worked out, whatever the sheets still hold for it",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "rating_date",
+              "op": "at_least",
+              "values": [
+                "2026-06-01"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "inception_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception",
+            "rating_date": "2026-07-01"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "a field tested against the day whose rates price an entry reads the day worked out",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "effective_date",
+              "op": "equals",
+              "values": [],
+              "field": {
+                "table": "transaction_details",
+                "column": "rating_date"
+              },
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "inception_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Effective date",
+            "rating_date": "2026-01-01"
+          }
+        ]
+      },
+      "hidden_pages": [],
+      "hidden_sections": [],
+      "hidden_widgets": [],
+      "hidden_columns": []
+    },
+    {
+      "name": "the day whose rates price an entry is empty while its date is",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "rating_date",
+              "op": "filled",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "rates_basis": "Effective date",
+            "rating_date": "2026-07-01"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "Haute's own of transaction_details are never left out, as the charge panel shows them, and a project's own there is",
+      "form": "entries",
+      "show_when": {
+        "w_entry": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "target",
+              "column": "x",
+              "op": "filled",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {},
+      "hidden_pages": [],
+      "hidden_sections": [],
+      "hidden_widgets": [
+        "w_entry"
+      ],
+      "hidden_columns": [
+        [
+          "transaction_details",
+          "surcharge"
+        ]
+      ]
+    },
+    {
+      "name": "what hides on an MTA only for what the entry is, is held as the policy holds it",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "effective_date",
+              "op": "empty",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "what hides on an MTA for what is typed too is left out, as on any quote",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "effective_date",
+              "op": "empty",
+              "values": [],
+              "field": null,
+              "days": 0
+            },
+            {
+              "table": "quote_details",
+              "column": "inception_date",
+              "op": "at_least",
+              "values": [
+                "2026-06-01"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "inception_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "what waits on a field an MTA hides only for what the entry is, is held with it",
+      "form": "entries",
+      "show_when": {
+        "w_dates": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "effective_date",
+              "op": "empty",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        },
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "inception_date",
+              "op": "filled",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "inception_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_dates",
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "quote_details",
+          "inception_date"
+        ],
+        [
+          "quote_details",
+          "stage"
+        ],
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "quote_details",
+          "inception_date"
+        ],
+        [
+          "quote_details",
+          "stage"
+        ],
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "the day whose rates price a quote decides what an MTA at its own rates holds of what that hides",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "rating_date",
+              "op": "below",
+              "values": [
+                "2026-06-01"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "inception_date": "2026-01-01"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Effective date"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "a project's own column of transaction_details is left out on an MTA that hides it, as it is of the entry alone",
+      "form": "entries",
+      "show_when": {
+        "w_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "transaction_details",
+              "column": "effective_date",
+              "op": "empty",
+              "values": [],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "field_show_when": [
+        {
+          "widget": "w_entry",
+          "table": "transaction_details",
+          "column": "surcharge",
+          "show_when": {
+            "match": "all",
+            "conditions": [
+              {
+                "table": "transaction_details",
+                "column": "effective_date",
+                "op": "empty",
+                "values": [],
+                "field": null,
+                "days": 0
+              }
+            ]
+          }
+        }
+      ],
+      "values": {
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception",
+            "surcharge": "5"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [],
+      "hidden_sections": [],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ],
+        [
+          "transaction_details",
+          "surcharge"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "hidden_fields": [
+        [
+          "w_entry",
+          "transaction_details",
+          "surcharge"
+        ]
+      ]
+    },
+    {
+      "name": "what hides once a quote is past draft is held, as nothing typed hides it",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "stage",
+              "op": "equals",
+              "values": [
+                "draft"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "stage": "final"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "what shows on a draft alone is held on an MTA, which is never one",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "stage",
+              "op": "equals",
+              "values": [
+                "draft"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "stage": "quote"
+          }
+        ],
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "what shows past draft alone is left out of a draft",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "stage",
+              "op": "not_equals",
+              "values": [
+                "draft"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "quote_details": [
+          {
+            "stage": "draft"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "an MTA with no stage, as Preview's sample, holds what waits on a draft as one in the app does",
+      "form": "entries",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "quote_details",
+              "column": "stage",
+              "op": "equals",
+              "values": [
+                "draft"
+              ],
+              "field": null,
+              "days": 0
+            }
+          ]
+        }
+      },
+      "values": {
+        "transaction_details": [
+          {
+            "transaction_type": "mta",
+            "effective_date": "2026-07-01",
+            "rates_basis": "Inception"
+          }
+        ],
+        "target": [
+          {
+            "x": "1"
+          }
+        ]
+      },
+      "hidden_pages": [
+        "p_target"
+      ],
+      "hidden_sections": [
+        "s_target"
+      ],
+      "hidden_widgets": [
+        "w_target"
+      ],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "a quote with no stage, as Preview's sample, leaves out what waits on a draft",
+      "form": "entries",
+      "show_when": {"p_target": {"match": "all", "conditions": [{"table": "quote_details", "column": "stage", "op": "equals", "values": ["draft"], "field": null, "days": 0}]}},
+      "values": {"target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_target"],
+      "hidden_columns": [["target", "x"]]
+    },
+    {
+      "name": "what an MTA hides by a project's own column of transaction_details is held, as that is the MTA's alone",
+      "form": "entries",
+      "show_when": {"p_target": {"match": "all", "conditions": [{"table": "transaction_details", "column": "surcharge", "op": "empty", "values": [], "field": null, "days": 0}]}},
+      "values": {"transaction_details": [{"transaction_type": "mta", "effective_date": "2026-07-01", "rates_basis": "Inception", "surcharge": "5"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_target"],
+      "hidden_columns": [["target", "x"]],
+      "held_columns": [["target", "x"]]
+    },
+    {
+      "name": "a quote leaves out what a project's own column of transaction_details hides, as it is typed on the quote",
+      "form": "entries",
+      "show_when": {"p_target": {"match": "all", "conditions": [{"table": "transaction_details", "column": "surcharge", "op": "empty", "values": [], "field": null, "days": 0}]}},
+      "values": {"transaction_details": [{"transaction_type": "quote", "surcharge": "5"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_target"],
+      "hidden_columns": [["target", "x"]]
+    },
+    {
+      "name": "what shows at one day's rates alone is held by an MTA at the other's, whichever put it there",
+      "form": "entries",
+      "show_when": {"p_target": {"match": "all", "conditions": [{"table": "transaction_details", "column": "rates_basis", "op": "equals", "values": ["Effective date"], "field": null, "days": 0}]}},
+      "values": {"transaction_details": [{"transaction_type": "mta", "effective_date": "2026-07-01", "rates_basis": "Inception"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_target"],
+      "hidden_columns": [["target", "x"]],
+      "held_columns": [["target", "x"]]
+    },
+    {
+      "name": "what an MTA hides by a policy's date against its own is held, as that tests which entry it is",
+      "form": "entries",
+      "show_when": {"p_target": {"match": "all", "conditions": [{"table": "quote_details", "column": "inception_date", "op": "at_least", "values": [], "field": {"table": "transaction_details", "column": "effective_date"}, "days": 0}]}},
+      "values": {"quote_details": [{"inception_date": "2026-01-01"}], "transaction_details": [{"transaction_type": "mta", "effective_date": "2026-07-01", "rates_basis": "Inception"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_target"],
+      "hidden_columns": [["target", "x"]],
+      "held_columns": [["target", "x"]]
+    },
+    {
+      "name": "what waits on a detail no sheet shows never shows, so an MTA leaves it out as any entry does",
+      "form": "entries",
+      "show_when": {"p_target": {"match": "all", "conditions": [{"table": "quote_details", "column": "quote_option", "op": "equals", "values": ["1"], "field": null, "days": 0}]}},
+      "values": {"quote_details": [{"quote_option": "2"}], "transaction_details": [{"transaction_type": "mta", "effective_date": "2026-07-01", "rates_basis": "Inception"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_target"],
+      "hidden_columns": [["target", "x"]]
+    },
+    {
+      "name": "what either an MTA's own details or what is typed would show is held",
+      "form": "entries",
+      "show_when": {"p_target": {"match": "any", "conditions": [{"table": "transaction_details", "column": "effective_date", "op": "empty", "values": [], "field": null, "days": 0}, {"table": "quote_details", "column": "insured", "op": "filled", "values": [], "field": null, "days": 0}]}},
+      "values": {"transaction_details": [{"transaction_type": "mta", "effective_date": "2026-07-01", "rates_basis": "Inception"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_target"],
+      "hidden_columns": [["target", "x"]],
+      "held_columns": [["target", "x"]]
+    },
+    {
+      "name": "what shows on an MTA alone is left out of a quote",
+      "form": "entries",
+      "show_when": {"p_target": {"match": "all", "conditions": [{"table": "transaction_details", "column": "transaction_type", "op": "equals", "values": ["mta"], "field": null, "days": 0}]}},
+      "values": {"transaction_details": [{"transaction_type": "quote"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_target"],
+      "hidden_columns": [["target", "x"]]
+    },
+    {
+      "name": "what waits on a project's own column of transaction_details that hides for what is typed of the policy is left out with it",
+      "form": "entries",
+      "show_when": {"w_entry": {"match": "all", "conditions": [{"table": "quote_details", "column": "inception_date", "op": "filled", "values": [], "field": null, "days": 0}]}, "p_target": {"match": "all", "conditions": [{"table": "transaction_details", "column": "surcharge", "op": "filled", "values": [], "field": null, "days": 0}]}},
+      "values": {"transaction_details": [{"transaction_type": "mta", "effective_date": "2026-07-01", "rates_basis": "Inception", "surcharge": "5"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_entry", "w_target"],
+      "hidden_columns": [["target", "x"], ["transaction_details", "surcharge"]]
+    },
+    {
+      "name": "a cancellation leaves out a project's own column of transaction_details as any entry does, and nothing of any other table",
+      "form": "entries",
+      "show_when": {
+        "w_entry": {"match": "all", "conditions": [{"table": "quote_details", "column": "insured", "op": "filled", "values": [], "field": null, "days": 0}]},
+        "p_target": {"match": "all", "conditions": [{"table": "quote_details", "column": "insured", "op": "filled", "values": [], "field": null, "days": 0}]}
+      },
+      "values": {"transaction_details": [{"transaction_type": "cancellation", "surcharge": "5"}], "target": [{"x": "1"}]},
+      "hidden_pages": ["p_target"],
+      "hidden_sections": ["s_target"],
+      "hidden_widgets": ["w_entry", "w_target"],
+      "hidden_columns": [
+        [
+          "target",
+          "x"
+        ],
+        [
+          "transaction_details",
+          "surcharge"
+        ]
+      ],
+      "held_columns": [
+        [
+          "target",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "a cancellation counts the rows its version holds, none for a value allowed since",
+      "form": "lists",
+      "show_when": {
+        "p_target": {
+          "match": "all",
+          "conditions": [
+            {
+              "table": "perils",
+              "where": [],
+              "op": "equals",
+              "count": 1
+            }
+          ]
+        }
+      },
+      "values": {
+        "transaction_details": [
+          {
+            "transaction_type": "cancellation"
+          }
+        ],
+        "perils": [
+          {
+            "peril": "Fire",
+            "limit": "1"
+          }
+        ]
+      },
+      "hidden_pages": [],
+      "hidden_sections": [
+        "s_extra"
+      ],
+      "hidden_widgets": [
+        "w_claims",
+        "w_occupations"
+      ],
+      "hidden_columns": [
+        [
+          "claims",
+          "amount"
+        ],
+        [
+          "drivers",
+          "occupation"
+        ]
+      ],
+      "held_columns": [
+        [
+          "claims",
+          "amount"
+        ],
+        [
+          "drivers",
+          "occupation"
+        ]
+      ]
     }
   ]
 }

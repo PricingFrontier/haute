@@ -4,7 +4,8 @@ A Workbench Output's ``tables`` are the response's tables the project's form def
 given to it wherever it runs (``haute._workbench_nodes``, specs/workbench), as
 :mod:`haute._workbench_tables` holds them. Each
 table with a column is a port: the frame connected to it fills it, each column from the
-frame's column of exactly its name, given its declared type. A column the frame lacks or
+frame's column of exactly its name, given its declared type, an amount of
+``transaction_details`` rounded to that table's decimal places. A column the frame lacks or
 holds with a type that does not fit, and a table nothing is connected to, fill with nulls,
 so the pipeline runs while it is being built. A one-row table holds the quote's one row and
 a many-row table any number. The node's result is its tables, by port; where the pipeline
@@ -22,13 +23,16 @@ from typing import Any
 
 import polars as pl
 
+from haute._output_assembler import render_output_document
 from haute._polars_dtypes import NUMBER_KINDS, TEXT_KINDS, ColumnKind, column_kind
 from haute._polars_utils import execution_collect, limited_python_scan
+from haute._workbench_charge import rounded_amount
 from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION
 from haute._workbench_tables import (
     WorkbenchColumn,
     WorkbenchTable,
     carries_identity,
+    finite_document,
     holds_output,
     identity_of,
     output_misfit,
@@ -159,7 +163,14 @@ def _filled(table: WorkbenchTable, frame: pl.LazyFrame) -> pl.LazyFrame:
 
 
 def _exactly_one_row(table: WorkbenchTable, selection: pl.LazyFrame) -> pl.LazyFrame:
-    """*selection*, failing when it is read with other than exactly one row."""
+    """*selection*, failing when it is read with other than exactly one row, its amounts rounded
+    (:attr:`WorkbenchColumn.decimal_places`). They are rounded by the one rule every amount is,
+    not by Polars' ``round``, which goes by the binary float: 1.005 to two places is 1.01."""
+    amounts = [
+        (column.name, column.decimal_places)
+        for column in table.columns
+        if column.decimal_places is not None
+    ]
 
     def produce(_row_limit: int | None) -> pl.DataFrame:
         rows = execution_collect(selection, engine="streaming")
@@ -170,7 +181,11 @@ def _exactly_one_row(table: WorkbenchTable, selection: pl.LazyFrame) -> pl.LazyF
                 f"frame connected to it has {held}. A Workbench Output answers one quote per "
                 "request."
             )
-        return rows
+        return rows.with_columns(
+            pl.lit(rounded_amount(value, places), dtype=pl.Float64).alias(name)
+            for name, places in amounts
+            if (value := rows.item(0, name)) is not None
+        )
 
     return limited_python_scan(produce, schema=selection.collect_schema())
 
@@ -260,7 +275,7 @@ def workbench_response(
         for table in tables:
             rows = execution_collect(filled[table.port], engine="streaming").to_dicts()
             if table.key is not None:
-                rows = _fitted(table, rows, quote)
+                rows = fitted_rows(table, rows, quote)
             # A one-row table has been read with exactly its one row.
             document[table.name] = rows[0] if table.one_row else rows
         return pl.DataFrame([document], schema=schema)
@@ -268,7 +283,7 @@ def workbench_response(
     return limited_python_scan(produce, schema=schema)
 
 
-def _fitted(
+def fitted_rows(
     table: WorkbenchTable, rows: list[dict[str, Any]], quote: Mapping[str, Any] | None
 ) -> list[dict[str, Any]]:
     """*rows* of a many-row output side held to the quote's rows of its table, refused when
@@ -297,6 +312,16 @@ def _fitted(
     aside = {table.key, QUOTE_OPTION, table.reference} if carries_identity(table) else {table.key}
     outputs = [column.name for column in table.columns if column.name not in aside]
     return [row for row in rows if any(holds_output(row.get(name)) for name in outputs)]
+
+
+def priced_document(response: pl.DataFrame) -> dict[str, Any]:
+    """The document a pricing of one quote answers, its *response* collected: rendered as a
+    deployed pipeline's answer is, a number that is not finite left empty as the quote store
+    keeps it. Whatever prices a quote whole, the underwriter app, a test quote or Preview,
+    answers through here, so all of them answer alike."""
+    [document] = render_output_document(response)
+    finite: dict[str, Any] = finite_document(document)
+    return finite
 
 
 def as_response(result: Any, quote: Mapping[str, Any] | None = None) -> Any:

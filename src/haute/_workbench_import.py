@@ -18,7 +18,7 @@ import json
 import re
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -39,9 +39,10 @@ from haute._workbench_form import (
     SchemaTable,
     SqlImport,
     managed_details,
-    with_quote_details,
+    with_own_tables,
 )
-from haute._workbench_tables import quote_request, sheet_cell
+from haute._workbench_tables import cell_said, sheet_cell
+from haute._workbench_transaction import HAUTE_NAMES, TRANSACTION_NAME
 
 #: The most rows an Import fills a table with.
 IMPORT_ROW_LIMIT = 10_000
@@ -236,19 +237,19 @@ def import_of(form: FormSpec, component: str) -> ImportWidget:
 def run_import(
     form: FormSpec,
     component: str,
-    values: Mapping[str, Any],
+    request: Mapping[str, Any],
     *,
     source: Callable[[str], Source],
     upload: bytes | None = None,
 ) -> Imported:
-    """The Import of id *component* of *form* run on the quote typed, *values*: its rows read
-    from the file sent (*upload*), the database or the API its connection, resolved by
-    *source*, names, and answered as the cells its table's columns hold
-    (:func:`imported_rows`). Refused (:class:`ImportRefusedError`) for settings it cannot run
-    on, a parameter with no value, a query not a single read, a host not its connection's,
-    and more rows than :data:`IMPORT_ROW_LIMIT`; a source that fails is an
-    :class:`ImportSourceError`."""
-    spec = with_quote_details(form)
+    """The Import of id *component* of *form* run on the entry *request* is priced by, which is all
+    it holds (:func:`haute._workbench_versions.entry_request`): its rows read from the file sent
+    (*upload*), the database or the API its connection, resolved by *source*, names, and answered
+    as the cells its table's columns hold (:func:`imported_rows`). Refused
+    (:class:`ImportRefusedError`) for settings it cannot run on, a parameter with no value, a query
+    not a single read, a host not its connection's, and more rows than :data:`IMPORT_ROW_LIMIT`; a
+    source that fails is an :class:`ImportSourceError`."""
+    spec = with_own_tables(form)
     widget = import_of(spec, component)
     label = widget.label.strip() or widget.name
     table = _table(spec, widget, label)
@@ -272,7 +273,7 @@ def run_import(
         check_query(read.query)
         what = "query's answer"
         held = query_parameters(read.query)
-        parameters = _parameters(spec, read.parameters, held, values, label)
+        parameters = _parameters(spec, read.parameters, held, request, label)
         names, rows = _sql_rows(source(read.connection), read.query, parameters, keep)
     else:
         assert isinstance(read, HttpImport)
@@ -282,7 +283,7 @@ def run_import(
         held = _PATH_PARAMETER.findall(read.path)
         if read.method == "POST":
             held = [*held, *(given.name for given in read.parameters)]
-        parameters = _parameters(spec, read.parameters, held, values, label)
+        parameters = _parameters(spec, read.parameters, held, request, label)
         names, rows = _http_rows(source(read.connection), read, parameters, keep)
     # Nothing read would fill nothing, and a Replace would empty the table.
     if not names and (rows or not isinstance(read, HttpImport)):
@@ -465,6 +466,11 @@ def _table(spec: FormSpec, widget: ImportWidget, label: str) -> SchemaTable:
         raise ImportRefusedError(
             f'Import "{label}" fills {widget.table}, which is no longer in the schema.'
         )
+    if table.name == TRANSACTION_NAME and not read_columns(table, widget):
+        raise ImportRefusedError(
+            f'Import "{label}" fills {table.name}, which has only Haute\'s own inputs: no Import '
+            "fills those."
+        )
     if not table.has_inputs:
         raise ImportRefusedError(f'Import "{label}" fills {table.name}, which has no inputs.')
     for named in widget.column_names:
@@ -480,12 +486,11 @@ def _parameters(
     spec: FormSpec,
     given: Sequence[Any],
     held: Iterable[str],
-    values: Mapping[str, Any],
+    request: Mapping[str, Any],
     label: str,
 ) -> dict[str, Any]:
-    """Each parameter *held* given the value its column holds in the quote typed, read as
-    pricing reads it; one given no column, or holding nothing, refused naming it."""
-    request = quote_request(spec, values)
+    """Each parameter *held* given the value its column holds in the entry's *request*; one given
+    no column, or holding nothing, refused naming it."""
     by_name = {parameter.name: parameter for parameter in given}
     parameters: dict[str, Any] = {}
     for name in dict.fromkeys(held):
@@ -505,7 +510,7 @@ def _parameters(
             )
         row = request.get(table.name)
         value = row.get(column.name) if isinstance(row, Mapping) else None
-        if value is None or value == "":
+        if not cell_said(value):
             raise ImportRefusedError(
                 f'Fill {column.label or column.name} first: Import "{label}" reads it.'
             )
@@ -653,7 +658,7 @@ def _excel_rows(read: ExcelImport, data: bytes, keep: Keep) -> tuple[list[str], 
         def body() -> Iterator[list[Any]]:
             for row in rows:
                 # A row empty across the header's columns ends the table.
-                if all(value is None or str(value).strip() == "" for value in row):
+                if not any(cell_said(value) for value in row):
                     return
                 yield _taken(row, places)
 
@@ -828,15 +833,18 @@ def _http_rows(
 
 
 def read_columns(table: SchemaTable, widget: ImportWidget) -> list[SchemaColumn]:
-    """The columns of *table* an Import reads: each input an underwriter types (the details
-    the app sets aside), and the index, which an update by key matches rows by."""
-    managed = (
-        managed_details(table.columns[0].name) if table.name == QUOTE_DETAILS_NAME else frozenset()
-    )
+    """The columns of *table* an Import reads: each input an underwriter types (the details the
+    app sets aside, and every column of Haute's in ``transaction_details``, which says what an
+    entry is and charges), and the index, which an update by key matches rows by."""
+    aside: Collection[str] = ()
+    if table.name == QUOTE_DETAILS_NAME:
+        aside = managed_details(table.columns[0].name)
+    elif table.name == TRANSACTION_NAME:
+        aside = HAUTE_NAMES
     return [
         column
-        for column in table.inputs
-        if column.name not in managed
+        for column in table.own_inputs
+        if column.name not in aside
         and (column.index in (None, "typed") or (widget.mode == "update" and column.index))
     ]
 

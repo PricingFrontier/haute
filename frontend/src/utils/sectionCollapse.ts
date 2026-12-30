@@ -35,7 +35,7 @@ export interface FillValues {
   rows: RowsByTable
   problems: Readonly<Record<string, string>>
   visibility: SheetVisibility
-  locked: ReadonlySet<string>
+  appSet: ReadonlySet<string>
 }
 
 /**
@@ -56,7 +56,7 @@ export function widgetsFill(schema: FormSchema, widgets: readonly Widget[], valu
       if (values.visibility.fields.has(fieldKey(widget.id, field.table, field.column))) fields.set(columnKey(field.table, field.column), field)
     }
   }
-  const changed = changedColumns(schema, values.rows, fields.keys(), values.locked).size
+  const changed = changedColumns(schema, values.rows, fields.keys(), values.appSet).size
   let broken = 0
   for (const { table, column } of fields.values()) {
     const rows = schema.tables.find((candidate) => candidate.name === table)?.rows === "one" ? 1 : (values.rows[table]?.length ?? 0)

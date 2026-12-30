@@ -154,13 +154,16 @@ export function sheetChartData(schema: FormSchema, widget: ChartWidget, values: 
       return source === undefined ? undefined : held[table.name]?.[source]
     }
     const read = new Map(quoted.tables.map((table) => [table.name, table]))
-    kept = Array.from({ length: layout.count }, (_, row) => row).filter((row) =>
-      inputs.some((table) => {
-        const quotedTable = read.get(table.name)
-        return quotedTable !== undefined && rowFilled(quotedTable, sourceAt(table, row))
-      }),
-    )
     const matched = linedUpOutputs(inputs, outputs, held, layout.count, price, quoted, layout.rows)
+    // Its rows typed in, and any it holds with nothing typed that was priced.
+    kept = Array.from({ length: layout.count }, (_, row) => row).filter(
+      (row) =>
+        [...matched.values()].some((rows) => rows[row] !== undefined) ||
+        inputs.some((table) => {
+          const quotedTable = read.get(table.name)
+          return quotedTable !== undefined && rowFilled(quotedTable, sourceAt(table, row))
+        }),
+    )
     valueAt = (found, row) =>
       !isOutput(found)
         ? inQuote(found)

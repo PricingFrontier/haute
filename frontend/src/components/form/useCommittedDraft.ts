@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react"
+import { useLayoutEffect, useState, useSyncExternalStore } from "react"
 import type { Part } from "../../utils/answers"
 
 // ─── The shared draft ─────────────────────────────────────────────
@@ -45,8 +45,10 @@ export function subscribeOpenDrafts(listener: () => void): () => void {
 
 /**
  * Commit every open draft, as leaving its field would: the first step of the barrier every
- * save waits on (`useGraphCommitController.settleEdits`). A draft its owner refuses stays on
- * screen with its reason, and stays open.
+ * save waits on (`useGraphCommitController.settleEdits`), and what follows any `blur()` made
+ * to commit a field. In Chromium that call does nothing while the focus is on a date box's own
+ * calendar button, where a day picked or a Tab from the year leaves it. A draft its owner
+ * refuses stays on screen with its reason, and stays open.
  */
 export function commitOpenDrafts(): void {
   for (const edit of [...openEdits]) {
@@ -59,6 +61,9 @@ export function commitOpenDrafts(): void {
 export function isDraftOpen(): boolean {
   return openEdits.size > 0
 }
+
+/** `isDraftOpen`, read again as a field is typed in and as it is left. */
+export const useDraftOpen = (): boolean => useSyncExternalStore(subscribeOpenDrafts, isDraftOpen)
 
 /**
  * No field being typed in, as an answer's part (`utils/answers.ts`): an answer that would

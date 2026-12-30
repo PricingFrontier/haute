@@ -3,7 +3,7 @@
  * supplies, and a Workbench Output, whose response tables it supplies (specs/workbench):
  * which tables of a fetch are a node's ports, by `<table>_input` and `<table>_output`, which
  * connections a fetch leaves without a table, how a frame's column fills a response column,
- * a table's key, and whether a pricing's answer fits the rows it priced.
+ * and a table's key.
  */
 import type { Edge } from "@xyflow/react"
 import { describe, expect, it } from "vitest"
@@ -14,8 +14,6 @@ import {
   columnFill,
   holdsOutput,
   keyCollisions,
-  outputMisfit,
-  ownColumns,
   workbenchDisconnections,
   workbenchNodePorts,
   workbenchNodeTables,
@@ -23,8 +21,6 @@ import {
   dtypeFits,
   type WorkbenchTables,
 } from "../workbenchTables"
-
-import misfitCases from "./fixtures/outputMisfit.json"
 
 /** A side of a schema table, as a fetch gives it: its port the table's name and its side, and the name it leads with the quote's reference under, null for none. */
 const side = (
@@ -39,9 +35,9 @@ const side = (
 /** The quote's identity as a default form's tables lead with it. */
 const IDENTITY = identityColumns(DEFAULT_REFERENCE)
 
-const table = side("policy_details", "input", "one", [{ name: "state", type: "str" }])
+const table = side("policy_details", "input", "one", [{ name: "state", type: "str", decimal_places: null }])
 const sample = { policy_details: { state: "NY" } }
-const responseTable = side("layers", "output", "many", [{ name: "layer", type: "int" }])
+const responseTable = side("layers", "output", "many", [{ name: "layer", type: "int", decimal_places: null }])
 const fetched: WorkbenchTables = {
   tables: [table],
   sample,
@@ -55,7 +51,7 @@ describe("workbenchTablePorts", () => {
       responseTable,
       side("bare", "output", "one", []),
       table,
-      side("layers", "output", "one", [{ name: "again", type: "int" }]),
+      side("layers", "output", "one", [{ name: "again", type: "int", decimal_places: null }]),
     ]
 
     expect(workbenchTablePorts(tables)).toEqual(["layers_output", "policy_details_input"])
@@ -80,7 +76,7 @@ describe("a workbench node's tables", () => {
 })
 
 describe("workbenchDisconnections", () => {
-  const port = (which: WorkbenchTable["side"]) => (name: string) => side(name, which, "one", [{ name: "c", type: "int" }])
+  const port = (which: WorkbenchTable["side"]) => (name: string) => side(name, which, "one", [{ name: "c", type: "int", decimal_places: null }])
   const tablesOf = (inputs: string[], outputs: string[] = []): WorkbenchTables =>
     ({ tables: inputs.map(port("input")), sample: {}, responseTables: outputs.map(port("output")), fetch: 1 })
   const node = (id: string, nodeType: string) => ({ id, data: { label: id, nodeType } })
@@ -168,15 +164,14 @@ describe("dtypeFits", () => {
 })
 
 describe("a node table's identity", () => {
-  const head: WorkbenchColumn[] = [{ name: "policy_number", type: "str" }, { name: "quote_option", type: "int" }]
-  const premium: WorkbenchColumn = { name: "premium", type: "float" }
+  const head: WorkbenchColumn[] = [{ name: "policy_number", type: "str", decimal_places: null }, { name: "quote_option", type: "int", decimal_places: null }]
+  const premium: WorkbenchColumn = { name: "premium", type: "float", decimal_places: null }
   const frame = [{ name: "premium", dtype: "Float64" }]
 
   it("is what the table says it leads with, under whatever name the form gives the reference", () => {
     const led = side("pricing", "output", "one", [...head, premium], null, "policy_number")
 
     expect(carriesIdentity(led)).toBe(true)
-    expect(ownColumns(led)).toEqual([premium])
     expect(head.map((_, at) => columnFill(led, at, true, frame))).toEqual([{ kind: "haute" }, { kind: "haute" }])
     expect(columnFill(led, 2, true, frame)).toEqual({ kind: "filled" })
   })
@@ -185,15 +180,13 @@ describe("a node table's identity", () => {
     const own = side("pricing", "output", "one", [...head, premium])
 
     expect(carriesIdentity(own)).toBe(false)
-    expect(ownColumns(own)).toEqual([...head, premium])
     expect(head.map((_, at) => columnFill(own, at, true, frame))).toEqual([{ kind: "missing" }, { kind: "missing" }])
   })
 
   it("is not quote_details', which holds the identity as its own columns", () => {
-    const details = side("quote_details", "input", "one", [...head, { name: "insured", type: "str" }], null, "policy_number")
+    const details = side("quote_details", "input", "one", [...head, { name: "insured", type: "str", decimal_places: null }], null, "policy_number")
 
     expect(carriesIdentity(details)).toBe(false)
-    expect(ownColumns(details)).toEqual(details.columns)
   })
 })
 
@@ -253,27 +246,7 @@ describe("holdsOutput", () => {
     for (const value of [0, -1.5, 1e300, "", "text", false, true, "2024-01-01"]) expect(holdsOutput(value)).toBe(true)
   })
 
-  it("holds no null, nothing, and no number that is not finite, as JSON carries one", () => {
-    for (const value of [null, undefined, Number.NaN, Number.POSITIVE_INFINITY]) expect(holdsOutput(value)).toBe(false)
-    for (const token of ["nan", "inf", "-inf"]) {
-      expect(holdsOutput({ __haute_type__: "non_finite_float", value: token })).toBe(false)
-    }
-  })
-})
-
-describe("outputMisfit", () => {
-  // The cases tests/test_workbench_tables.py holds output_misfit to: one rule in two languages.
-  it.each(misfitCases.cases.map((each) => [each.name, each] as const))("%s", (_, each) => {
-    expect(outputMisfit(each.table as WorkbenchTable, each.answer, each.request)).toBe(each.message)
-  })
-
-  it("is null for a side with no key: a one-row table's, or a table of outputs alone's", () => {
-    const outputs = side("premium", "output", "many", [{ name: "layer", type: "int" }])
-    expect(outputMisfit(outputs, [null, 1, 1], [])).toBeNull()
-  })
-
-  it("tells a key typed as text from one typed as a number", () => {
-    const keyed = side("ce_equipment", "output", "many", [{ name: "item_number", type: "int" }], "item_number")
-    expect(outputMisfit(keyed, ["1"], [1])).toBe('ce_equipment_output does not fit ce_equipment\'s rows: item_number 1 is on no row priced.')
+  it("holds no null and nothing", () => {
+    for (const value of [null, undefined]) expect(holdsOutput(value)).toBe(false)
   })
 })

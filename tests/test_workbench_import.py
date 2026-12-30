@@ -19,7 +19,7 @@ from sqlalchemy import text
 
 from haute import _workbench_import as imports
 from haute._quote_store._store import make_engine
-from haute._workbench_form import ExcelImport, FormSpec
+from haute._workbench_form import ExcelImport, FormSpec, with_own_tables
 from haute._workbench_import import (
     ImportRefusedError,
     ImportSourceError,
@@ -29,7 +29,9 @@ from haute._workbench_import import (
     project_source,
     run_import,
 )
+from haute._workbench_versions import sample_request
 from tests._store_servers import Target, configured, database
+from tests._workbench_helpers import on_sheets
 from tests.test_workbench_routes import form, section
 
 POLICY = {
@@ -47,6 +49,8 @@ LAYERS = {
     ],
 }
 VALUES = {"policy": [{"reference": "ABC 1"}]}
+#: What a quote with those on its sheets holds, as a request.
+HELD = {"policy": {"reference": "ABC 1"}}
 
 
 def _import(source: dict[str, Any], **rest: Any) -> dict[str, Any]:
@@ -81,7 +85,7 @@ def test_a_csv_is_read_by_its_columns_names_or_labels_whatever_their_case() -> N
     spec = _form({"format": "csv", "delimiter": "auto"})
     data = "﻿Layer;LIMIT;XS;ignored\n1; 1000 ;500;x\n\n2;2000;;y\n".encode()
 
-    imported = run_import(spec, "w_in", VALUES, source=_no_source, upload=data)
+    imported = run_import(spec, "w_in", HELD, source=_no_source, upload=data)
 
     assert (imported.table, imported.mode) == ("layers", "replace")
     assert imported.rows == [
@@ -106,16 +110,14 @@ def test_a_workbook_is_read_from_its_sheet_under_its_header_row_to_its_first_emp
     workbook.save(saved)
     spec = _form({"format": "excel", "sheet": "Layers", "header_row": 2})
 
-    imported = run_import(spec, "w_in", VALUES, source=_no_source, upload=saved.getvalue())
+    imported = run_import(spec, "w_in", HELD, source=_no_source, upload=saved.getvalue())
 
     assert imported.rows == [{"layer": "1", "limit": "1000", "excess": "500"}]
 
 
 def test_a_file_is_picked_before_it_is_read() -> None:
     with pytest.raises(ImportRefusedError, match='Pick the file Import "Layers" reads'):
-        run_import(
-            _form({"format": "csv", "delimiter": "comma"}), "w_in", VALUES, source=_no_source
-        )
+        run_import(_form({"format": "csv", "delimiter": "comma"}), "w_in", HELD, source=_no_source)
 
 
 @pytest.mark.parametrize(
@@ -166,7 +168,7 @@ def test_a_query_runs_on_its_named_connection_its_parameter_bound_to_its_field(
     imported = run_import(
         _form(SQL),
         "w_in",
-        VALUES,
+        HELD,
         source=lambda name: project_source(tmp_path, name, {}),
     )
 
@@ -176,9 +178,15 @@ def test_a_query_runs_on_its_named_connection_its_parameter_bound_to_its_field(
     ]
 
 
-def test_a_parameter_holding_nothing_is_refused_naming_the_field_to_fill(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "held",
+    [{}, {"reference": None}, {"reference": ""}, {"reference": "  "}, {"reference": " \ufeff "}],
+)
+def test_a_parameter_holding_nothing_is_refused_naming_the_field_to_fill(
+    held: dict[str, Any],
+) -> None:
     with pytest.raises(ImportRefusedError, match='Fill Reference first: Import "Layers" reads it'):
-        run_import(_form(SQL), "w_in", {}, source=_no_source)
+        run_import(_form(SQL), "w_in", {"policy": held}, source=_no_source)
 
 
 def test_more_rows_than_a_quotes_table_holds_are_refused(
@@ -189,7 +197,7 @@ def test_more_rows_than_a_quotes_table_holds_are_refused(
         run_import(
             _form({"format": "csv", "delimiter": "comma"}),
             "w_in",
-            VALUES,
+            HELD,
             source=_no_source,
             upload=b"layer\n1\n2\n",
         )
@@ -197,7 +205,7 @@ def test_more_rows_than_a_quotes_table_holds_are_refused(
 
 def test_a_connection_the_file_does_not_hold_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ImportRefusedError, match=r"has no \[rates\] connection"):
-        run_import(_form(SQL), "w_in", VALUES, source=lambda n: project_source(tmp_path, n, {}))
+        run_import(_form(SQL), "w_in", HELD, source=lambda n: project_source(tmp_path, n, {}))
 
 
 @pytest.fixture(
@@ -232,7 +240,7 @@ def test_a_query_runs_on_a_server_database(server: Target) -> None:
             ],
         ),
         "w_in",
-        VALUES,
+        HELD,
         source=lambda _name: reached,
     )
 
@@ -303,7 +311,7 @@ def test_a_request_reaches_its_connections_api_its_rows_found_where_it_says(
     environ = {"HAUTE_CRM_AUTHORIZATION": "Bearer sekret"}
 
     imported = run_import(
-        _form(_http()), "w_in", VALUES, source=lambda n: project_source(tmp_path, n, environ)
+        _form(_http()), "w_in", HELD, source=lambda n: project_source(tmp_path, n, environ)
     )
 
     # A null clears its cell; a key an object does not hold leaves it as it is.
@@ -317,7 +325,7 @@ def test_a_post_sends_its_parameters_and_one_object_is_one_row(api: str) -> None
     imported = run_import(
         _form(_http(method="POST", path="/quote", rows="")),
         "w_in",
-        VALUES,
+        HELD,
         source=lambda _name: reached,
     )
 
@@ -325,12 +333,60 @@ def test_a_post_sends_its_parameters_and_one_object_is_one_row(api: str) -> None
     assert _Api.seen == [{"path": "/api/quote", "body": {"ref": "ABC 1"}}]
 
 
+def _mta(source: dict[str, Any], sold: str, typed: str | None = None) -> FormSpec:
+    """The form with an MTA in its Preview, of a policy *sold* as a Single or a Fleet that holds a
+    reference, which the sheets show of a Fleet alone; what it is now *typed* over that."""
+    kinds = {**POLICY, "inputs": [{"name": "kind", "type": "str"}, *POLICY["inputs"]]}
+    fleets = {"table": "policy", "column": "kind", "op": "equals", "values": ["Fleet"]}
+    spec = on_sheets(
+        FormSpec.model_validate(form(kinds, LAYERS)),
+        ("policy", ["kind"], None),
+        ("policy", ["reference"], fleets),
+    ).model_dump(mode="json", by_alias=True)
+    [sheet] = spec["pages"][0]["sections"]
+    sheet["height"] = 360
+    sheet["widgets"].append(_import(source, y=240))
+    policy = {"kind": sold, "reference": "ABC 1"}
+    spec["sample"] = {
+        "policy": [{**policy, "kind": typed or sold}],
+        "transaction_details": [{"transaction_type": "mta"}],
+    }
+    sale = {"option": 1, "from": "2026-11-01", "premium_charged": 100.0, "fee_charged": 0.0}
+    spec["previous"] = {"inputs": {"policy": policy}, "charges": [sale]}
+    return with_own_tables(FormSpec.model_validate(spec))
+
+
+def test_an_mtas_import_reads_what_its_policy_holds_of_a_field_its_sheets_hide(
+    api: str, tmp_path: Path
+) -> None:
+    """The MTA of a Single is priced with the reference that was sold with, which no sheet of it
+    shows, so its database and its API are asked with that too."""
+    rates = tmp_path / "rates.sqlite"
+    _rates(rates)
+    reached = {
+        "rates": Source("rates", "sqlite", f"sqlite:///{rates}", "rates"),
+        "crm": Source("crm", "http", api, "crm"),
+    }
+
+    for source, layers in ((SQL, ["1", "2"]), (_http(), ["1", "2"])):
+        spec = _mta(source, sold="Single")
+        assert "reference" not in sample_request(spec.model_copy(update={"previous": None}))
+        found = run_import(spec, "w_in", sample_request(spec), source=reached.__getitem__)
+        assert [row["layer"] for row in found.rows] == layers
+    assert _Api.seen == [{"path": "/api/policies/ABC%201/layers", "authorization": None}]
+
+    # One that what is typed on the MTA hides is not held, as on a quote.
+    hidden = _mta(SQL, sold="Fleet", typed="Single")
+    with pytest.raises(ImportRefusedError, match='Fill Reference first: Import "Layers" reads it'):
+        run_import(hidden, "w_in", sample_request(hidden), source=_no_source)
+
+
 def test_an_apis_failure_and_an_answer_without_its_rows_are_said(api: str) -> None:
     reached = Source("crm", "http", api, "crm")
     with pytest.raises(ImportSourceError, match="The crm API answered HTTP 404"):
-        run_import(_form(_http(path="/missing")), "w_in", VALUES, source=lambda _n: reached)
+        run_import(_form(_http(path="/missing")), "w_in", HELD, source=lambda _n: reached)
     with pytest.raises(ImportRefusedError, match="answer holds no data.items"):
-        run_import(_form(_http(rows="data.items")), "w_in", VALUES, source=lambda _n: reached)
+        run_import(_form(_http(rows="data.items")), "w_in", HELD, source=lambda _n: reached)
 
 
 def test_a_hosted_app_reads_a_connection_from_the_variables_named_for_it() -> None:
@@ -402,24 +458,18 @@ def test_preview_runs_an_import_of_the_form_the_view_holds(tmp_path: Path) -> No
     (tmp_path / "connections.toml").write_text(
         '[rates]\nprovider = "sqlite"\ndatabase = "rates.sqlite"\n', encoding="utf-8"
     )
-    held = _form(SQL).model_dump(mode="json", by_alias=True)
 
-    answered = client().post(
-        "/api/workbench/import", json={"form": held, "component": "w_in", "values": VALUES}
-    )
-    refused = client().post(
-        "/api/workbench/import", json={"form": held, "component": "w_in", "values": {}}
-    )
-    sent = client().post(
-        "/api/workbench/import",
-        json={
-            "form": _form({"format": "csv", "delimiter": "comma"}).model_dump(
-                mode="json", by_alias=True
-            ),
-            "component": "w_in",
-            "values": VALUES,
-            "file": _encoded(b"layer,limit\n4,40\n"),
-        },
+    def run(spec: FormSpec, **file: str) -> Any:
+        held = spec.model_dump(mode="json", by_alias=True)
+        body = {"form": held, "component": "w_in", **file}
+        return client().post("/api/workbench/import", json=body)
+
+    answered = run(_form(SQL).model_copy(update={"sample": VALUES}))
+    # An MTA's parameters are what it is priced with, whatever its sheets hide of its policy.
+    changing = run(_mta(SQL, sold="Single"))
+    refused = run(_form(SQL))
+    sent = run(
+        _form({"format": "csv", "delimiter": "comma"}), file=_encoded(b"layer,limit\n4,40\n")
     )
 
     assert answered.status_code == 200, answered.text
@@ -431,6 +481,7 @@ def test_preview_runs_an_import_of_the_form_the_view_holds(tmp_path: Path) -> No
             {"layer": "2", "limit": "2000.5", "excess": ""},
         ],
     }
+    assert changing.json() == answered.json()
     assert refused.status_code == 422
     assert "Fill Reference first" in refused.text
     assert sent.json()["rows"] == [{"layer": "4", "limit": "40"}]
@@ -563,9 +614,9 @@ def test_a_sqlite_source_is_read_and_never_written(tmp_path: Path) -> None:
     reached = Source("rates", "sqlite", f"sqlite:///{rates}", "rates")
     missing = Source("rates", "sqlite", f"sqlite:///{tmp_path / 'none.sqlite'}", "rates")
 
-    imported = run_import(_form(SQL), "w_in", VALUES, source=lambda _n: reached)
+    imported = run_import(_form(SQL), "w_in", HELD, source=lambda _n: reached)
     with pytest.raises(ImportSourceError, match="did not answer the Import's query"):
-        run_import(_form(SQL), "w_in", VALUES, source=lambda _n: missing)
+        run_import(_form(SQL), "w_in", HELD, source=lambda _n: missing)
 
     assert len(imported.rows) == 2
     assert rates.read_bytes() == before
@@ -581,7 +632,7 @@ def test_an_apis_answer_past_its_limit_is_refused(
     reached = Source("crm", "http", api, "crm")
 
     with pytest.raises(ImportRefusedError, match="The crm API answered more than"):
-        run_import(_form(_http()), "w_in", VALUES, source=lambda _n: reached)
+        run_import(_form(_http()), "w_in", HELD, source=lambda _n: reached)
 
 
 # ── One query, and the cells it gives ──────────────────────────────────────
@@ -657,9 +708,9 @@ def test_on_sql_server_a_batch_of_statements_runs_none_of_them(sql_server: Targe
     bounded = {**SQL, "query": "SELECT TOP (1) layer FROM rates ORDER BY layer DESC"}
 
     with pytest.raises(ImportSourceError, match="did not answer the Import's query"):
-        run_import(_form(batch), "w_in", VALUES, source=lambda _n: reached)
-    imported = run_import(_form(ordered), "w_in", VALUES, source=lambda _n: reached)
-    top = run_import(_form(bounded), "w_in", VALUES, source=lambda _n: reached)
+        run_import(_form(batch), "w_in", HELD, source=lambda _n: reached)
+    imported = run_import(_form(ordered), "w_in", HELD, source=lambda _n: reached)
+    top = run_import(_form(bounded), "w_in", HELD, source=lambda _n: reached)
 
     engine = make_engine(sql_server.url, sign_in=sql_server.sign_in)
     try:
@@ -731,12 +782,40 @@ def test_a_sources_empty_false_and_null_values_clear_cells_and_its_dates_are_day
     assert from_database.rows == [{"inception": "2026-01-02", "enabled": True, "note": ""}]
 
 
+def test_no_import_fills_what_a_quote_charges_or_what_says_what_a_change_is() -> None:
+    source = {"format": "csv", "delimiter": "comma"}
+    data = form(DETAILS)
+    data["pages"][0]["sections"] = [
+        section(
+            "s",
+            _import(source, table="transaction_details", column_names=[]),
+            _import(
+                source, id="w_details", name="w_details", table="quote_details", column_names=[]
+            ),
+        )
+    ]
+    spec = FormSpec.model_validate(data)
+    given = b"fee,insured,effective_date,cancellation_reason\n25,Acme,2027-03-01,Sold\n"
+
+    with pytest.raises(ImportRefusedError, match="which has only Haute's own inputs"):
+        run_import(spec, "w_in", {}, source=_no_source, upload=given)
+    filled = run_import(spec, "w_details", {}, source=_no_source, upload=given)
+    assert filled.rows == [{"insured": "Acme"}]
+
+    # A column the project adds there is filled as any other table's, and Haute's are not read.
+    own = {"name": "laid_up_days", "type": "int"}
+    data["schema"]["tables"].append({"name": "transaction_details", "inputs": [own]})
+    given = b"fee,laid_up_days,premium_charged,quote_option\n25,30,9,4\n"
+    filled = run_import(FormSpec.model_validate(data), "w_in", {}, source=_no_source, upload=given)
+    assert filled.rows == [{"laid_up_days": "30"}]
+
+
 def test_a_source_holding_none_of_the_columns_read_is_refused() -> None:
     with pytest.raises(ImportRefusedError, match="holds none of the columns"):
         run_import(
             _form({"format": "csv", "delimiter": "comma"}),
             "w_in",
-            VALUES,
+            HELD,
             source=_no_source,
             upload=b"other,more\n1,2\n",
         )
@@ -764,7 +843,7 @@ def test_a_workbook_is_read_as_wide_as_its_header_to_its_first_row_empty_across_
         {"A2": 1, "XFD2": "x"},
         {"B3": "a note"},
         {"A4": 3},
-        {"XFD5": "past the table"},
+        {"A5": " \ufeff ", "XFD5": "past the table"},
         {"A6": 9},
     )
     seen: list[int] = []
@@ -827,7 +906,7 @@ def test_a_colon_in_a_string_is_no_parameter_where_the_query_runs(tmp_path: Path
     reached = Source("rates", "sqlite", f"sqlite:///{rates}", "rates")
     query = {**SQL, "query": "SELECT layer, ':lit' AS XS FROM rates WHERE ref = :ref"}
 
-    imported = run_import(_form(query), "w_in", VALUES, source=lambda _n: reached)
+    imported = run_import(_form(query), "w_in", HELD, source=lambda _n: reached)
 
     assert imported.rows == [{"layer": "1", "excess": ":lit"}, {"layer": "2", "excess": ":lit"}]
 
@@ -841,4 +920,4 @@ def test_a_hosted_warehouse_without_a_token_takes_credentials_of_its_own_workspa
     query = {**SQL, "connection": "warehouse"}
 
     with pytest.raises(ImportRefusedError, match="credentials are adb-2.azuredatabricks.net's"):
-        run_import(_form(query), "w_in", VALUES, source=lambda n: hosted_source(n, environ))
+        run_import(_form(query), "w_in", HELD, source=lambda n: hosted_source(n, environ))

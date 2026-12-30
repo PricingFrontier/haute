@@ -43,7 +43,8 @@
   The preamble is compiled as `PREAMBLE_FILENAME` (`<haute preamble>`) and node code as
   `NODE_CODE_FILENAME` (`<haute node code>`), never `<string>`, which code a library
   generates also carries, so a traceback's frames tell the preamble, node code and a
-  library apart by exact name.
+  library apart by exact name. The compiled code is memoised per process by the text and
+  that name (`lru_cache`, 1,024 at most), so a node run again is not compiled again.
 - **`_ALLOWED_PICKLE_GLOBALS: frozenset[tuple[str, str]]`** — exact
   `(module, qualname)` pairs for scaffolding *functions* (NumPy 2 `_core`
   reconstruction helpers, `copyreg` helpers, `_codecs.encode`, pandas block/index

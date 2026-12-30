@@ -247,7 +247,7 @@ def _impact_records(
             raise SystemExit(1) from exc
         return records, df, total_rows, impact_path
 
-    from haute.deploy._validators import test_quote_requests
+    from haute.deploy._validators import asks_a_workbench, left_out_text, test_quote_requests
 
     tq_dir = deploy_config.test_quotes_dir
     if tq_dir is None or not tq_dir.is_dir():
@@ -258,10 +258,13 @@ def _impact_records(
         )
         raise SystemExit(1)
     try:
-        records = test_quote_requests(tq_dir)
+        workbench = asks_a_workbench(project_root / deploy_config.pipeline_file)
+        records, left_out = test_quote_requests(tq_dir, workbench=workbench)
     except (OSError, ValueError) as exc:
         click.echo(f"Error: Could not read the test quotes in {tq_dir}: {exc}", err=True)
         raise SystemExit(1) from exc
+    if left_out:
+        click.echo(f"  ! {left_out_text(left_out)}")
     if not records:
         click.echo(
             f"Error: No impact_dataset is set in [safety] of haute.toml, and {tq_dir} has no "

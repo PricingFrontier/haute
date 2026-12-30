@@ -54,6 +54,11 @@ extra:
 extra_css:
   - stylesheets/extra.css
 
+# A link to a heading a page does not have fails the strict build, as one to a missing page does.
+validation:
+  links:
+    anchors: warn
+
 # Internal engineering reference notes remain in the repository but are not
 # part of the public site. Component specs and engineering roadmaps live in
 # root-level specs/, outside the site source tree.
@@ -76,7 +81,11 @@ copyright: Copyright &copy; 2025-2026 Pricing Frontier LTD. Licensed under AGPL-
 markdown_extensions:
   - admonition
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.inlinehilite
@@ -93,8 +102,14 @@ markdown_extensions:
   - toc:
       permalink: true
 
+# The library that draws the charts goes out with the site, so they show on a network that
+# blocks unpkg.com, where the theme otherwise fetches it from as a page is read.
 plugins:
   - search
+  - privacy:
+      links: false
+      assets_include:
+        - unpkg.com/mermaid*
 
 nav:
   - Home: index.md
@@ -152,8 +167,10 @@ nav:
     - Components: building-the-workbench/components.md
     - Preview: building-the-workbench/preview.md
     - Show When: building-the-workbench/show-when.md
+    - MTAs and Cancellations: building-the-workbench/mtas-and-cancellations.md
     - Imports and Exports: building-the-workbench/imports-and-exports.md
     - The Underwriter App: building-the-workbench/underwriter-app.md
+    - Quote Administration: building-the-workbench/quote-administration.md
     - Workbench Files: building-the-workbench/files.md
   - API Deployment:
     - Overview: deployment/index.md

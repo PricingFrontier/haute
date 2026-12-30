@@ -13,11 +13,12 @@ A save writes only the files that changed:
 
 | File | What it holds |
 |---|---|
-| `workbench/form.json` | The project's name, the sheets' colours set under **Display** in the toolbar, and the order of the tables and of the sheets |
+| `workbench/form.json` | The project's name, the sheets' colours set under **Display** in the toolbar, [when cover ends](schema.md#when-cover-ends) on a policy's expiry date, [how long a bound quote can be amended](schema.md#how-long-a-bound-quote-can-be-amended), and the order of the tables and of the sheets |
 | `workbench/schema/<table>.json` | A table: its rows, its inputs and its outputs, each column with its settings. `quote_details.json` holds only what the project sets on Haute's own table |
 | `workbench/sheets/<sheet>.json` | A sheet: its width and its sections, each with its height and, by name, the components in it and where each sits |
 | `workbench/components/<component>.json` | A component: what it shows and how it looks |
 | `workbench/sample/<table>.json` | The sample quote's rows for a table with inputs. The file is there only while the sample has rows for that table |
+| `workbench/previous.json` | The version of the policy the sample changes. The file is there only while the sample is [an MTA or a cancellation](preview.md#an-mta-or-a-cancellation) |
 
 - Files are named in lower case: a table's after the table, a component's after its **Component name**, and a sheet's after its title (**BR Coverages** is `br_coverages.json`).
 - A file holds only what is set: a setting left at its default is not written.

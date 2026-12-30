@@ -47,7 +47,8 @@ interface WorkbenchState {
    */
   formEdits: object | null
   /**
-   * The form store's sample, given whenever it changes (null once it has no form), published
+   * The form store's sample, with the version it changes, given whenever either changes (null
+   * once it has no form), published
    * for the pipeline editor's reads of the pipeline's data (`setWorkbenchSample`), which send
    * it in place of the saved sample. While the pipeline's view shows, a sample other than the
    * one those reads last took raises the node-data epoch, so the preview on screen runs again;

@@ -119,10 +119,20 @@ def _launch(
 
 
 def _raise_memory_refusal(kind: str) -> None:
-    """Raise one of the two MemoryError subclasses Haute's own checks raise."""
+    """Raise one of the two MemoryError subclasses Haute's own checks raise, one that another
+    error carries, or a native library's own error for the same refusal."""
     from haute._execution_admission import ExecutionAdmissionError
     from haute._execution_context import ExecutionMemoryLimitExceededError, ExecutionProfile
 
+    if kind == "carried":
+        try:
+            raise MemoryError
+        except MemoryError as refused:
+            raise RuntimeError("the answer could not be read") from refused
+    if kind == "native":
+        from polars.exceptions import ComputeError
+
+        raise ComputeError("Cannot allocate memory (os error 12)")
     if kind == "admission":
         raise ExecutionAdmissionError(
             "child",
@@ -608,13 +618,15 @@ async def test_run_isolated_worker_async_uses_no_stop_reason_when_unconfigured(
     )
 
 
-@pytest.mark.parametrize("kind", ["admission", "checkpoint"])
-@pytest.mark.parametrize("parent", ["one_shot", "protocol", "pool"])
+@pytest.mark.parametrize("kind", ["admission", "checkpoint", "carried", "native"])
+@pytest.mark.parametrize("parent", ["one_shot", "protocol", "pool", "dedicated"])
 def test_every_parent_reports_a_child_memory_refusal_as_memory_limited(
     parent: str, kind: str, tmp_path: Path
 ) -> None:
-    """ROAD-WORKER-07: ExecutionAdmissionError and ExecutionMemoryLimitExceededError
-    are MemoryErrors, so each parent reports them as memory, whatever their names."""
+    """ROAD-WORKER-07: memory refused is one rule in every child (``memory_error_in``), so each
+    parent reports it as memory, whatever the error it arrives as is called, and one that would
+    keep its worker does not keep that one."""
+    from haute._dedicated_workers import DedicatedWorker, open_dedicated_workers
     from haute._interactive_workers import InteractiveWorkerPool
     from haute._worker_failures import WorkerRemoteError
 
@@ -632,13 +644,32 @@ def test_every_parent_reports_a_child_memory_refusal_as_memory_limited(
                 max_artifact_size_bytes=0,
             )
         assert worker_failure_is_memory(raised.value)
-    else:
+    elif parent == "pool":
         pool = InteractiveWorkerPool(size=1, polars_threads=2)
+        on = {"affinity_key": "memory", "timeout_seconds": 120}
         try:
+            refused = pool.run(os.getpid, **on)
             with pytest.raises(WorkerRemoteError) as raised:
-                pool.run(_raise_memory_refusal, kind, affinity_key="memory", timeout_seconds=120)
+                pool.run(_raise_memory_refusal, kind, **on)
+            assert pool.run(os.getpid, **on) != refused
         finally:
             pool.close()
+    else:
+        open_dedicated_workers()
+        worker = DedicatedWorker(owner="memory", polars_threads=2, process_name="haute-memory")
+        try:
+            worker.start(start_timeout_seconds=60)
+            with pytest.raises(WorkerRemoteError) as raised:
+                worker.run(
+                    _raise_memory_refusal,
+                    kind,
+                    growth_bytes=None,
+                    required=False,
+                    timeout_seconds=120,
+                )
+            assert worker.death is not None and worker.death.kind == "remote_memory"
+        finally:
+            worker.terminate("cancelled")
 
     assert raised.value.terminal_reason == "memory_limited"
     assert raised.value.is_memory is True
@@ -2123,11 +2154,27 @@ def test_worker_entrypoint_reports_native_setup_failure(monkeypatch: pytest.Monk
     assert pickle.loads(queue.value)[0] == "error"
 
 
-def test_worker_payload_serialization_returns_remote_error_for_unpicklable_result() -> None:
-    payload = isolation._serialise_worker_payload(("ok", lambda: None))
-    status, evidence = pickle.loads(payload)
-    assert status == "error"
-    assert evidence[0] == "RuntimeError"
+class _RefusedMemory:
+    """A result that is refused memory as it is made into the bytes it is sent as."""
+
+    def __reduce__(self) -> str:
+        raise MemoryError("bad allocation")
+
+
+@pytest.mark.parametrize(
+    ("result", "refused"),
+    [(lambda: None, False), (_RefusedMemory(), True)],
+    ids=["unpicklable", "refused memory"],
+)
+def test_worker_payload_serialization_returns_remote_error_for_a_result_it_cannot_send(
+    result: object, refused: bool
+) -> None:
+    payload = isolation._serialise_worker_payload(("ok", result))
+    status, (name, _message, _traceback, memory_refused, said) = pickle.loads(payload)
+    assert (status, name, memory_refused) == ("error", "RuntimeError", refused)
+    # What the failure is to be answered as, which only one Haute names is sent with.
+    codes = [] if said is None else [answer["code"] for answer in said.values()]
+    assert codes == (["memory_limit"] if refused else [])
 
 
 def test_watchdog_and_finalization_preserve_primary_error(monkeypatch: pytest.MonkeyPatch) -> None:

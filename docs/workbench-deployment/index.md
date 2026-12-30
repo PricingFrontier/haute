@@ -49,7 +49,7 @@ Run `haute app serve` to see the sheets and the Quotes page as underwriters will
 
 - **Only your machine can reach it**, at `127.0.0.1` or `localhost`: the app refuses any other name for your machine.
 - **Its quotes are kept in the `dev` database** ([Quote Store](database/quote-store.md)), reached through its connection in `connections.toml`. The app checks its tables as the hosted app checks its own.
-- **After a change to your schema**, the app still opens, but no quote can be opened, made, priced or saved until you run the schema's SQL (the script **Export SQL** writes) on `dev` ([Database Changes](database/changes.md)). Under each table, the app lists every field whose column the database is missing or holds differently from the schema, by its label and column. The Quotes page still lists your quotes as long as the `quote_details` table matches the schema.
+- **After a change to your schema**, the app still opens, but no quote can be opened, made, priced or saved until you run the schema's SQL (the script **Export SQL** writes) on `dev` ([Database Changes](database/changes.md)). Under each table, the app lists every field whose column the database is missing or holds differently from the schema, by its label and column. The Quotes page still lists your policies as long as the `quote_details` table matches the schema.
 - **It checks less than CI.** It doesn't price your test quotes or check the pipeline as CI's build does, so it opens even while those checks would fail. CI still runs them on your pull request.
 - **`haute app serve --reader`** signs you in as an underwriter who may only read quotes.
 

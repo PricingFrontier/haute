@@ -13,19 +13,22 @@ from typing import Literal
 from haute._quote_store._catalogue import Catalogue
 from haute._quote_store._compare import Rename
 from haute._quote_store._migrate import (
+    NEVER_CONVERTS,
     Plan,
     Step,
     StepKind,
     _structure_column,
     addition_problem,
     held_back,
+    never_converts,
     retype_superseded,
 )
 from haute._quote_store._providers import Provider
-from haute._quote_store._schema import ACTIVITY_TABLE
+from haute._quote_store._schema import ACTIVITY_TABLE, is_store_column
 from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
 
-_TYPES = {"str": "Text", "int": "Integer", "float": "Decimal", "bool": "True/false", "date": "Date"}
+#: Each type of a form's column as the Workbench names it.
+TYPES = {"str": "Text", "int": "Integer", "float": "Decimal", "bool": "True/false", "date": "Date"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,10 +72,14 @@ def _describe(
             if held is not None:
                 disposition = "manual"
                 description = held
+        case "add column" if is_store_column(step.table, step.column):
+            description = (
+                "Add a column Haute keeps for itself; existing database rows are initially empty."
+            )
         case "add column":
             column = _structure_column(plan.recorded, step)
             description = (
-                f"Add {_TYPES[column['type']]} column; existing database rows are initially empty."
+                f"Add {TYPES[column['type']]} column; existing database rows are initially empty."
             )
         case "rename column" | "rename table":
             if additions_only:
@@ -89,18 +96,20 @@ def _describe(
         case "retype column":
             before = _structure_column(plan.before, step)
             after = _structure_column(plan.recorded, step)
-            old = before.get("sql_type", _TYPES.get(before["type"], before["type"]))
-            description = f"Change {old} to {_TYPES[after['type']]}. "
-            if provider.dialect == "sqlite":
+            old = before.get("sql_type", TYPES.get(before["type"], before["type"]))
+            if never_converts(before["type"], after["type"]):
                 disposition = "manual"
-                description += (
-                    "SQLite needs a table/column rebuild and data migration; "
-                    "this SQL does not perform it."
+                description = f"Change {old} to {TYPES[after['type']]}, {NEVER_CONVERTS}."
+            elif provider.dialect == "sqlite":
+                disposition = "manual"
+                description = (
+                    f"Change {old} to {TYPES[after['type']]}. SQLite cannot change a column's "
+                    "type in place: rebuild the column and copy its values manually."
                 )
             else:
-                description += (
-                    "Review value conversion before running; "
-                    "a value that cannot convert stops the script."
+                description = (
+                    f"Change {old} to {TYPES[after['type']]}. A value that cannot convert, or "
+                    "that the new type would change, stops the script."
                 )
         case "reshape table":
             disposition = "manual"

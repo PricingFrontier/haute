@@ -14,6 +14,7 @@
  */
 import type { PointerEvent as ReactPointerEvent } from "react"
 import type { FormSpec, Page, Section } from "../api/types"
+import { commitOpenDrafts } from "../components/form/useCommittedDraft"
 import { confirmed } from "../stores/useQuestionStore"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewStore"
@@ -241,11 +242,15 @@ let creating: (() => void) | null = null
  * Commit a field being typed into before a gesture reads the form. A press whose default is
  * prevented does not move the focus, and a press on the empty sheet closes the panel before
  * the focus moves, so the field would keep what was typed, lost when the panel it is in goes
- * or written over by the gesture; a field left commits what was typed into it as it blurs,
- * so the form is read after that, and the edit is an undo step apart from the gesture's.
+ * or written over by the gesture; the field is left and what was typed into it committed
+ * (`commitOpenDrafts`), so the form is read after that, and the edit is an undo step apart
+ * from the gesture's.
  */
 export function leaveField(pressed: EventTarget): void {
-  if (document.activeElement instanceof HTMLElement && document.activeElement !== pressed) document.activeElement.blur()
+  const focused = document.activeElement
+  if (!(focused instanceof HTMLElement) || focused === pressed) return
+  focused.blur()
+  commitOpenDrafts()
 }
 
 /**

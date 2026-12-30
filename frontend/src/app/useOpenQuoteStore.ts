@@ -5,30 +5,53 @@
  * sheets through Preview's store, read only while the quote may not change; its saves and changes, each over the version the values were opened
  * or saved at (`base`), a change's details taken onto the sheets, and each answer the open
  * quote's alone, dropped when another was opened meanwhile; the values kept in this browser
- * while they are not saved; and what a save or change that could not be made offers instead.
+ * while they are not saved; what a save or change that could not be made offers instead; and
+ * its amendment, opened over the quote's stored rows, typed on the sheets as a draft is and
+ * priced as it is typed, kept in this browser apart from values to save, and applied
+ * (`amending.ts`).
  * A quote under a new reference is made in the New quote window (`useNewQuoteStore`).
  */
 import { create } from "zustand"
 import {
-  changeAppQuote,
   editAppQuote,
+  amendAppQuote,
   exportAppQuote,
   fetchAppQuoteActivity,
   openAppQuote,
+  openToAmend,
   releaseAppQuote,
   saveAppQuote,
   type QuoteChange,
   type QuoteChangeFields,
 } from "../api/app"
-import { keyedWriteSettled, sendHeld, type KeyedHold, type KeyedTicket } from "../api/keyedWrites"
+import { contentWithout, keyedWriteSettled, sendHeld, type KeyedHold, type KeyedTicket } from "../api/keyedWrites"
 import type { CellsExporter } from "../api/workbench"
+import { commitOpenDrafts } from "../components/form/useCommittedDraft"
 import { apiErrorMessage, apiErrorRawDetail, isStaleRevision } from "../api/errors"
 import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, WorkbenchAppQuoteResponse } from "../api/types"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
+import useWorkbenchPricingStore from "../stores/useWorkbenchPricingStore"
 import { answer, ask, newest, requestKind, under, watch, type Part } from "../utils/answers"
-import { referenceName } from "../utils/quoteIdentity"
-import { basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
+import { referenceName, transactionType } from "../utils/quoteIdentity"
+import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
+import { chargedAmounts } from "../utils/transactionDetails"
+import {
+  applyBlock,
+  amendmentKey,
+  amendmentPricer,
+  keptSheets,
+  readAmendment,
+  restored,
+  withoutRowKeys,
+  type AmendmentDraft,
+  type AmendmentOutcome,
+  type AmendmentWrite,
+  type Amending,
+  type AnsweredAmendment,
+} from "./amending"
+import { blocked, isRenewed, takesAmendment } from "./quoteActions"
+import { sendChange } from "./quoteChanges"
 import {
   appDetails,
   appErrorMessage,
@@ -43,28 +66,36 @@ import {
   refusalOf,
   releaseMoved,
   sameQuote,
+  savedAt,
   savedPrice,
+  withOtherRates,
   storeRefused,
   valuesKey,
   withAppDetails,
   withHiddenCells,
+  withoutPlace,
   writeDraft,
+  writeKept,
   writeSuperseded,
   type Draft,
   type PendingWrite,
   type QuoteWrite,
   type Refusal,
+  type SavedAt,
   type Values,
 } from "./quoteValues"
 import { editPath, navigate, routePart, type QuoteMode } from "./route"
 import useAppStore from "./useAppStore"
+import usePolicyStore from "./usePolicyStore"
 import useToastStore from "../stores/useToastStore"
 
 /**
  * Why the quote's values may not change, or null when they may: one who may only read quotes,
- * opened to read, someone else editing it, archived, or final.
+ * opened to read, someone else editing it, archived, being amended, when its sheets take the
+ * amendment's typing alone, its stage, or, an MTA or a cancellation at quote, something done
+ * since that it would undo.
  */
-export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "final" | null
+export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "amending" | "final" | "bound" | "actioned" | "declined" | "not_taken_up" | "out_of_date" | null
 
 interface OpenQuoteState {
   status: "idle" | "loading" | "ready" | "error"
@@ -84,8 +115,8 @@ interface OpenQuoteState {
   savedValues: Values
   /** `savedValues` as a quote (`valuesKey`), which the values on the sheets are compared with. */
   baseline: string
-  /** The output tables the quote holds, as its pricing rendered them; null while it is unpriced. */
-  savedTables: WorkbenchAppQuoteResponse["tables"]
+  /** What the quote was last saved at: its output tables, as its pricing rendered them, and what it charges; null while it was saved unpriced. */
+  savedAt: SavedAt | null
   saving: boolean
   /** A change other than a save is being made. */
   changing: boolean
@@ -112,6 +143,12 @@ interface OpenQuoteState {
    * so it is held, and repeated exactly, before anything else is saved.
    */
   pending: PendingWrite | null
+  /** The amendment being typed on the sheets; null while none is. */
+  amending: Amending | null
+  /** An amendment kept in this browser and not applied, offered back. */
+  offered: AmendmentDraft | null
+  /** The amendment sent from the sheets with no answer to it, or a server failure for one: it may have been made, so it alone is sent until it is answered. */
+  unanswered: AmendmentWrite | null
   /** What was done to the quote, and the quotes it came from and that were made from it; null until read. */
   activity: WorkbenchAppQuoteActivityResponse | null
   historyOpen: boolean
@@ -146,10 +183,29 @@ interface OpenQuoteState {
    */
   change: <C extends QuoteChange>(change: C, fields: QuoteChangeFields<C>, asked?: WorkbenchAppQuote) => Promise<WorkbenchAppQuote | null>
   /**
-   * Keep the values on the sheets in this browser while they are not saved, and drop what it
-   * kept once they are; false when the browser would not keep them.
+   * Open the quote's sheets to an amendment: the quote read again as it is stored, at the price
+   * it has, with `kept`, one kept in this browser, typed back on them.
+   */
+  startAmending: (kept?: AmendmentDraft) => Promise<void>
+  /**
+   * Apply the amendment on the sheets, one sent before with no answer to it in its place, or
+   * one asked about and `answered`: the quote as it now stands, or what it is asked about first,
+   * with nothing written; null when it was not made.
+   */
+  applyAmendment: (answered?: AnsweredAmendment) => Promise<AmendmentOutcome | null>
+  /** Put the sheets back as the quote is stored, what was typed of an amendment gone. */
+  stopAmending: () => void
+  /** Forget the amendment offered back. */
+  discardAmendment: () => void
+  /**
+   * Keep the values on the sheets, or the amendment typed on them, in this browser while
+   * they are not saved, and drop what it kept once they are; false when the browser would
+   * not keep them.
    */
   keepDraft: () => boolean
+  /** Whether it was opened to be amended, which its page starts at once and then lets go of (`started`). */
+  starting: boolean
+  started: () => void
   /** Leave the quote: what is typed kept in this browser, and any answer still to come dropped. */
   close: () => void
   restoreDraft: () => void
@@ -167,7 +223,7 @@ const CLOSED: Closed = {
   base: null,
   savedValues: {},
   baseline: valuesKey({}),
-  savedTables: null,
+  savedAt: null,
   saving: false,
   changing: false,
   error: null,
@@ -177,32 +233,40 @@ const CLOSED: Closed = {
   dropped: [],
   recovered: null,
   pending: null,
+  amending: null,
+  offered: null,
+  unanswered: null,
   activity: null,
   mode: "read",
   editedBy: null,
   renewals: 0,
   heldTyping: null,
   lease: null,
+  starting: false,
 }
 
 /** Why `quote` may not change. */
-export function readOnlyReason(state: Pick<OpenQuoteState, "quote" | "mode" | "editedBy">): ReadOnlyReason {
+export function readOnlyReason(state: Pick<OpenQuoteState, "quote" | "mode" | "editedBy" | "amending">): ReadOnlyReason {
   if (!canEdit()) return "reader"
   if (state.mode === "read") return "read"
   if (state.editedBy !== null) return "editing"
-  if (state.quote?.archived) return "archived"
-  if (state.quote?.stage === "final") return "final"
-  return null
+  const { quote } = state
+  if (quote === null) return null
+  if (quote.archived) return "archived"
+  if (state.amending !== null) return "amending"
+  if (quote.stage !== "draft" && quote.stage !== "quote") return quote.stage
+  return quote.out_of_date === null ? null : "out_of_date"
 }
 
-/** Whether a quote read only for `reason` still takes changes of its details: one open to edit, final included. */
-export const takesChanges = (reason: ReadOnlyReason): boolean => reason === null || reason === "final"
+/** Whether a quote read only for `reason` still takes changes of its details: one open to edit, whatever its stage, unless it is archived or being amended. */
+export const takesChanges = (reason: ReadOnlyReason): boolean => reason !== "reader" && reason !== "read" && reason !== "editing" && reason !== "archived" && reason !== "amending"
 
 /**
  * Open `quote` to edit when no one else is editing it, held as the asker's; else say who is,
- * the page staying where it is.
+ * the page staying where it is. One that takes an amendment (`takesAmendment`), opened as it
+ * `amends`, has its details amended at once.
  */
-export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "option" | "label">): Promise<void> {
+export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "option" | "label">, amends = false): Promise<void> {
   const { reference, option } = quote
   const session = operationKey()
   const letGo = () => void releaseAppQuote(reference, option, session).catch(() => undefined)
@@ -211,7 +275,7 @@ export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "op
   await answer([routePart()], editAppQuote(reference, option, session), {
     ok: async () => {
       // The quote's page holds it under the session that took it.
-      handedOver = { reference, option, session }
+      handedOver = { reference, option, session, amends }
       if ((await navigate(editPath(reference, option))) !== "moved") {
         handedOver = null
         letGo()
@@ -231,8 +295,8 @@ export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "op
 /** The session whose renewal is waiting for its answer. */
 let renewing: string | null = null
 
-/** A lease `editQuote` took for the quote's page to hold, until that page opens. */
-let handedOver: { reference: string; option: number; session: string } | null = null
+/** A lease `editQuote` took for the quote's page to hold, and whether that page amends it at once, until it opens. */
+let handedOver: { reference: string; option: number; session: string; amends: boolean } | null = null
 
 /** A save or a change is being made: no other is started, and the controls that make one are off. */
 export const busy = (state: Pick<OpenQuoteState, "saving" | "changing">): boolean => state.saving || state.changing
@@ -240,12 +304,18 @@ export const busy = (state: Pick<OpenQuoteState, "saving" | "changing">): boolea
 /** Whoever is signed in may change quotes: false for one who may only read them. */
 export const canEdit = (): boolean => useAppStore.getState().release?.can_edit ?? true
 
-/** The open quote's draft key in this browser; null with no quote open. */
-export function openDraftKey(state: Pick<OpenQuoteState, "quote">): string | null {
+/** What the open quote is kept under in this browser by `of`, a draft's key or an amendment's; null with no quote open. */
+function keptKey(state: Pick<OpenQuoteState, "quote">, of: typeof draftKey): string | null {
   const { release } = useAppStore.getState()
   if (release === null || state.quote === null) return null
-  return draftKey(release.pipeline_name || "app", release.principal, state.quote.label)
+  return of(release.pipeline_name || "app", release.principal, state.quote.label)
 }
+
+/** The open quote's draft key in this browser; null with no quote open. */
+export const openDraftKey = (state: Pick<OpenQuoteState, "quote">): string | null => keptKey(state, draftKey)
+
+/** The open quote's amendment's key in this browser; null with no quote open. */
+export const openAmendmentKey = (state: Pick<OpenQuoteState, "quote">): string | null => keptKey(state, amendmentKey)
 
 /** The quote as a refusal holds it, when it does: as it is now, a stale save's or change's. */
 function conflictQuote(error: unknown): WorkbenchAppQuote | null {
@@ -253,9 +323,9 @@ function conflictQuote(error: unknown): WorkbenchAppQuote | null {
   return typeof quote === "object" && quote !== null && "reference" in quote && "version" in quote ? (quote as WorkbenchAppQuote) : null
 }
 
-/** What `answer` says the quote holds: its values, `values` when given, as a quote's key too, and its output tables. */
-function holding(answer: WorkbenchAppQuoteResponse, values: Values = answer.values as Values): Pick<OpenQuoteState, "savedValues" | "baseline" | "savedTables"> {
-  return { savedValues: values, baseline: valuesKey(values), savedTables: answer.tables }
+/** What `answer` says the quote holds: its values, `values` when given, as a quote's key too, and what it was saved at. */
+function holding(answer: WorkbenchAppQuoteResponse, values: Values = answer.values as Values): Pick<OpenQuoteState, "savedValues" | "baseline" | "savedAt"> {
+  return { savedValues: values, baseline: valuesKey(values), savedAt: savedAt(values, answer) }
 }
 
 /**
@@ -270,10 +340,11 @@ function takeAppDetails(form: FormSpec, saved: Values): void {
   useWorkbenchPreviewStore.setState({ quote: values, price: current ? { ...price, basis: basisOf(form, values) } : price })
 }
 
-/** Drop the draft kept under `key` when it holds `sent`, a save's values, which landed. */
-function forgetSaved(key: string | null, sent: Values): void {
+/** Drop the draft kept under `key` when it holds the values of `sent`, a save that landed, unless it holds another save not answered yet, which it alone repeats after a reload. */
+function forgetSaved(key: string | null, { body }: QuoteWrite): void {
   const draft = key === null ? null : readDraft(key)
-  if (key !== null && draft !== null && valuesKey(draft.values) === valuesKey(sent)) clearDraft(key)
+  if (key === null || draft === null || valuesKey(draft.values) !== valuesKey(body.values)) return
+  if (draft.pending === null || draft.pending.write.body.operation === body.operation) clearDraft(key)
 }
 
 /** Send `write`. */
@@ -293,13 +364,28 @@ const activityAsked = requestKind()
  */
 export const openQuotePart = (): Part => under(loads)
 
+/** The values on the sheets as they are now, as an answer's or a question's part: it holds until any other is typed, imported or put there. */
+export const sheetsPart = (): Part => watch(useWorkbenchPreviewStore, (state) => state.quote, (asked, now) => asked === now || valuesKey(asked) === valuesKey(now))
+
+/**
+ * Whether leaving the open quote now would leave something typed behind: values not saved, or an
+ * amendment not applied. Only a quote open, and as it may change, has any. What is being typed in
+ * a field is put on the sheets first, as leaving the field puts it.
+ */
+export function leavesUnsaved(): boolean {
+  commitOpenDrafts()
+  const state = useOpenQuoteStore.getState()
+  const reason = readOnlyReason(state)
+  return state.status === "ready" && (reason === null || reason === "amending") && valuesKey(useWorkbenchPreviewStore.getState().quote) !== state.baseline
+}
+
 const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
   /**
    * The quote open to edit held by `editor` now: what was typed kept in this browser first,
    * then the quote read only, saying who is editing it.
    */
   const heldBy = (editor: string): void => {
-    const typed = get().status === "ready" && get().editedBy === null && valuesKey(useWorkbenchPreviewStore.getState().quote) !== get().baseline
+    const typed = leavesUnsaved()
     const kept = keepDraft()
     set({ editedBy: editor, heldTyping: typed ? (kept ? "kept" : "lost") : null })
     useWorkbenchPreviewStore.getState().setReadOnly(true)
@@ -308,6 +394,10 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
   /** Read what failed into the notice it calls for. */
   const failed = (error: unknown): void => {
     const refusal = refusalOf(error)
+    const quote = get().quote
+    if (quote && (isStaleRevision(error) || writeSuperseded(error) || refusal !== null)) {
+      void usePolicyStore.getState().reload(quote.reference)
+    }
     const editor = beingEditedBy(error)
     if (editor !== null) {
       heldBy(editor)
@@ -331,8 +421,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     // A quote that may change shows this release's price: one priced on another release is
     // priced again as it opens, as an unpriced one is.
     const ownPrice = readOnly || answer.quote.priced_release === release?.id
-    useWorkbenchPreviewStore.getState().open(values, ownPrice ? savedPrice(form, values, answer.tables, answer.request) : null, readOnly)
-    set({ quote: answer.quote, base: answer.quote.version, ...holding(answer), dropped: answer.dropped })
+    useWorkbenchPreviewStore.getState().open(values, ownPrice ? savedPrice(form, values, answer) : null, readOnly)
+    set({ quote: answer.quote, base: answer.quote.version, ...holding(answer), dropped: withoutPlace(answer) })
   }
 
   /**
@@ -394,9 +484,11 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
   }
 
   const keepDraft = (): boolean => {
+    if (readOnlyReason(get()) === "amending") return keepAmendment()
     const key = openDraftKey(get())
     // Only a quote open, and as it may change, has values of its own to keep.
-    if (key === null || get().status !== "ready" || readOnlyReason(get()) !== null) return true
+    const { base } = get()
+    if (key === null || base === null || get().status !== "ready" || readOnlyReason(get()) !== null) return true
     const values = useWorkbenchPreviewStore.getState().quote
     // Values as they opened keep nothing, unless a write of them is held: a quote saved as
     // it opened, its answer lost, is written once.
@@ -410,12 +502,162 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     const sheets = useWorkbenchFormStore.getState().form
     return writeDraft(key, {
       values,
-      version: get().base,
+      version: base,
       // Named on the sheets installed, the ones typed into.
       places: sheets === null ? {} : cellPlaces(sheets, values),
       keptAt: new Date().toISOString(),
       pending,
     })
+  }
+
+  // ── An amendment ───────────────────────────────────────────────────
+
+  /** What this browser keeps under `key` put back as the amendment `offered` was, or gone with none. */
+  const keepOffer = (key: string, offered: AmendmentDraft | null): boolean => {
+    if (offered !== null) return writeKept(key, offered)
+    clearDraft(key)
+    return true
+  }
+
+  /** The amendment on the sheets kept in this browser while it is not applied; false when the browser would not keep it. */
+  const keepAmendment = (): boolean => {
+    const { form } = useAppStore.getState()
+    const { quote, amending, unanswered, offered, baseline, savedValues, status } = get()
+    const key = openAmendmentKey(get())
+    if (key === null || form === null || quote === null || amending === null || status !== "ready") return true
+    const values = useWorkbenchPreviewStore.getState().quote
+    if (valuesKey(values) === baseline && unanswered === null) {
+      // One offered back and not yet answered stays offered, whole.
+      return keepOffer(key, offered)
+    }
+    const kept: AmendmentDraft = {
+      ...keptSheets(form, savedValues, values),
+      contents: quote.content_version,
+      keptAt: new Date().toISOString(),
+      pending: unanswered,
+    }
+    return writeKept(key, kept)
+  }
+
+  /** Offer back what this browser kept of an amendment of the open quote, while the quote is one that takes them. */
+  const offerAmendment = (): void => {
+    const { quote } = get()
+    const key = openAmendmentKey(get())
+    const reason = readOnlyReason(get())
+    const takes = quote !== null && reason === quote.stage && takesAmendment(quote)
+    set({ offered: takes && key !== null ? readAmendment(key) : null })
+  }
+
+  /** The amendment sent and not answered: the one on the sheets, else the one offered back. */
+  const heldAmendment = (): AmendmentWrite | null => get().unanswered ?? get().offered?.pending ?? null
+
+  /** Where an amendment of the quote kept under `key` is held until an answer settles it: the store, and what this browser keeps of it, so a reload sends it again. */
+  const amendmentHold = (key: string): KeyedHold<AmendmentWrite> => ({
+    held: heldAmendment,
+    hold: (write) => {
+      if (openAmendmentKey(get()) !== key) return
+      const { amending, offered } = get()
+      if (amending !== null) {
+        set({ unanswered: write })
+        keepAmendment()
+      } else if (offered !== null) {
+        set({ offered: { ...offered, pending: write } })
+        writeKept(key, { ...offered, pending: write })
+      }
+    },
+    key: (write) => write.body.operation,
+    content: (write) => contentWithout(write.body, "operation"),
+  })
+
+  /** Read what stopped an amendment into the notice it calls for. */
+  const amendmentFailed = (error: unknown): void => {
+    failed(error)
+    if (!writeSuperseded(error)) return
+    // Made, and the quote changed since: it is done with, and the newest is offered.
+    set({ offered: null, unanswered: null })
+    endSheets()
+  }
+
+  /** The amendment on the sheets ended, and forgotten by this browser: the sheets back as the quote was opened to it, read only, at the price it has. */
+  const endSheets = (): void => {
+    const { form } = useAppStore.getState()
+    const { amending, offered, savedValues } = get()
+    const key = openAmendmentKey(get())
+    if (key !== null) keepOffer(key, offered)
+    if (form === null || amending === null) return
+    const values = withoutRowKeys(savedValues)
+    const { agreed } = amending
+    useWorkbenchPreviewStore.getState().adopt(values, agreed === null ? null : { ...agreed, basis: basisOf(form, values) }, true)
+    set({ amending: null, savedValues: values, baseline: valuesKey(values), dropped: [] })
+  }
+
+  /** The quote read again as it is stored and its sheets opened to an amendment, `kept` typed back on them unless the quote's contents have changed since. */
+  const openSheets = async (kept?: AmendmentDraft): Promise<void> => {
+    const { quote } = get()
+    const { form } = useAppStore.getState()
+    if (quote === null || form === null) return
+    await answer([under(loads)], openToAmend(quote.reference, quote.option), {
+      ok: async (opened) => {
+        // Someone else has it since it was asked for: it stays read only, and what was kept offered.
+        if (readOnlyReason(get()) === "editing") return
+        const values = opened.values as Values
+        if (kept !== undefined && kept.contents !== opened.quote.content_version) {
+          // Its rows are those of contents the quote no longer has, which its opening says.
+          await get().openQuote(quote.reference, quote.option, get().mode)
+          return
+        }
+        const renews = isRenewed(opened.quote)
+        const back = kept === undefined ? { values, dropped: [] } : restored(form, values, kept, renews)
+        const agreed = savedPrice(form, values, opened)
+        const { quotePricer } = useWorkbenchPricingStore.getState()
+        useWorkbenchPreviewStore.getState().amend(back.values, agreed, agreed === null || quotePricer === null ? null : amendmentPricer(quotePricer, values, agreed))
+        set((state) => ({
+          quote: opened.quote,
+          base: opened.quote.version,
+          ...holding(opened),
+          amending: { leaves: opened.leaves, agreed },
+          offered: kept === undefined ? state.offered : null,
+          dropped: [...withoutPlace(opened), ...back.dropped],
+        }))
+        keepAmendment()
+      },
+      failed,
+    })
+  }
+
+  /** Whether the sheets hold what the amendment `sent` was made of. */
+  const holdsStill = (sent: AmendmentWrite): boolean => valuesKey(useWorkbenchPreviewStore.getState().quote) === valuesKey(sent.body.values)
+
+  /** The amendment on the sheets as it is sent, or null while it cannot be (`applyBlock`). */
+  const nextAmendment = (): AmendmentWrite | null => {
+    const { form, revision, release } = useAppStore.getState()
+    const { quote, base, amending, baseline } = get()
+    if (form === null || release === null || quote === null || base === null || amending === null) return null
+    const values = useWorkbenchPreviewStore.getState().quote
+    if (applyBlock(form, values, valuesKey(values) !== baseline) !== null) return null
+    const body = { operation: operationKey(), form_revision: revision, release: release.id, version: base, values }
+    return { reference: quote.reference, option: quote.option, body }
+  }
+
+  /** The quote as an amendment left it, on the sheets read only, what this browser kept of the amendment gone. */
+  const amended = (opened: WorkbenchAppQuoteResponse): void => {
+    const { form } = useAppStore.getState()
+    const key = openAmendmentKey(get())
+    if (key !== null) clearDraft(key)
+    const values = opened.values as Values
+    if (form !== null) useWorkbenchPreviewStore.getState().adopt(values, savedPrice(form, values, opened), true)
+    set({
+      quote: opened.quote,
+      base: opened.quote.version,
+      ...holding(opened),
+      amending: null,
+      offered: null,
+      unanswered: null,
+      conflict: null,
+      dropped: withoutPlace(opened),
+      activity: null,
+    })
+    if (get().historyOpen) void get().loadActivity()
   }
 
   /**
@@ -431,13 +673,15 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     const preview = useWorkbenchPreviewStore.getState()
     const values = preview.quote
     // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
-    if (!quoteEligible(form, values, preview.locked) || quoteIndexProblems(form, values).length > 0) return null
+    if (!quoteEligible(form, values, appSetColumns(form, transactionType(values))) || quoteIndexProblems(form, values).length > 0) return null
     const price = preview.price
-    const shown = price !== null && price.basis === basisOf(form, values) ? (price.tables as QuoteWrite["body"]["shown"]) : null
+    const priced = price !== null && price.basis === basisOf(form, values) ? price : null
+    const shown = priced === null ? null : (priced.tables as QuoteWrite["body"]["shown"])
+    const shown_charge = priced?.charge ? chargedAmounts(priced.charge) : null
     const basis = `${valuesKey(values)}|${to}|${shown === null ? "unpriced" : "priced"}`
     const pending = heldWrite()
     const operation = pending !== null && pending.basis === basis ? pending.write.body.operation : operationKey()
-    return { basis, write: write({ operation, form_revision: revision, release: release.id, values, shown }) }
+    return { basis, write: write({ operation, form_revision: revision, release: release.id, values, shown, shown_charge }) }
   }
 
   /** The values on the sheets saved over the version they are edited over. */
@@ -486,12 +730,12 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       const key = openDraftKey(get())
       await asked.answer(sendHeld(hold, next, (write, ticket) => sendWrite(write.write, ticket)), {
         ok: (answer) => {
-          saved(answer, next.write.body.values)
+          saved(answer, next.write)
           made = answer.quote
         },
         failed: sentFailed,
         stale: (settled) => {
-          if ("value" in settled) forgetSaved(key, next.write.body.values)
+          if ("value" in settled) forgetSaved(key, next.write)
         },
       })
     }
@@ -540,8 +784,9 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
    * A save's answer adopted: the quote as saved, its values and price on the sheets unless
    * typed over since, and what this browser keeps of them, the typing since kept again.
    */
-  const saved = (answer: WorkbenchAppQuoteResponse, sent: Values): void => {
-    forgetSaved(openDraftKey(get()), sent)
+  const saved = (answer: WorkbenchAppQuoteResponse, write: QuoteWrite): void => {
+    forgetSaved(openDraftKey(get()), write)
+    const sent = write.body.values
     const { form } = useAppStore.getState()
     const preview = useWorkbenchPreviewStore.getState()
     // What was typed into the cells the sheets hide, which the store keeps nothing of, stays.
@@ -549,7 +794,10 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     if (form !== null && valuesKey(preview.quote) === valuesKey(sent)) {
       // Read only still, when someone else took the quote while the save was made; the
       // sections the underwriter opened and closed stay so.
-      preview.adopt(values, savedPrice(form, values, answer.tables, answer.request), readOnlyReason(get()) !== null)
+      const price = savedPrice(form, values, answer)
+      // What the other rates came to is still so unless the price moved as it was saved.
+      const shown = answer.moved || preview.price?.basis !== basisOf(form, preview.quote) ? null : preview.price
+      preview.adopt(values, withOtherRates(price, shown), readOnlyReason(get()) !== null)
     } else if (form !== null) {
       // Typed over since: what was typed stays, and the details the app set reach the sheets.
       takeAppDetails(form, values)
@@ -562,7 +810,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       conflict: null,
       error: null,
       refusal: null,
-      dropped: answer.dropped,
+      dropped: withoutPlace(answer),
       pending: null,
       recovered: null,
       activity: null,
@@ -579,7 +827,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
   const adoptChange = (changed: WorkbenchAppQuote): void => {
     const { form } = useAppStore.getState()
     if (form === null || get().base === null) return
-    const details = appDetails(form, changed.details)
+    // No change says otherwise what the entry is, which its `transaction_details` holds.
+    const details = { ...get().savedValues, ...appDetails(form, changed.details) }
     takeAppDetails(form, details)
     const savedValues = withAppDetails(get().savedValues, details, referenceName(form))
     set({ base: changed.version, savedValues, baseline: valuesKey(savedValues) })
@@ -607,12 +856,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       // of this one's.
       const handed = handedOver
       handedOver = null
-      const session =
-        held !== null && sameQuote(held, { reference, option })
-          ? held.session
-          : handed !== null && sameQuote(handed, { reference, option })
-            ? handed.session
-            : operationKey()
+      const taken = handed !== null && sameQuote(handed, { reference, option }) ? handed : null
+      const session = held !== null && sameQuote(held, { reference, option }) ? held.session : (taken?.session ?? operationKey())
       const lease = mode === "edit" && canEdit() ? { reference, option, session } : null
       set({ mode, editedBy: null, heldTyping: null, lease })
       const opening = ask(belongsTo)
@@ -631,8 +876,9 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
         await opening.answer(openAppQuote(reference, option), {
           ok: (answer) => {
             show(answer)
-            set({ status: "ready", loadError: null, refusedOpen: null })
+            set({ status: "ready", loadError: null, refusedOpen: null, starting: taken?.amends ?? false })
             offerDraft()
+            offerAmendment()
             if (get().historyOpen) void get().loadActivity()
           },
           failed: (error) =>
@@ -713,16 +959,22 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       if (quote === null || busy(get()) || !canEdit()) return null
       // A quote opened to read, or held by someone else, takes no change from this page.
       const reason = readOnlyReason(get())
-      if (reason === "read" || reason === "editing") return null
+      if (reason === "read" || reason === "editing" || reason === "amending") return null
       if (asked !== undefined && !sameQuote(asked, quote)) {
         set({ error: `${asked.label} is no longer the quote open, so it was not changed.` })
         return null
       }
       const inQuote = ask([under(loads)])
       set({ changing: true, error: null, refusal: null })
+      // Its stage is changed as it is saved: until that is answered its sheets take nothing more.
+      const holds = reason === null && change !== "note" && change !== "assignee"
+      if (holds) useWorkbenchPreviewStore.getState().setReadOnly(true)
       let made: WorkbenchAppQuote | null = null
+      const { reference, option } = quote
+      const version = base ?? quote.version
+      const sent = sendChange(change, { reference, option }, version, fields)
       try {
-        await inQuote.answer(changeAppQuote(quote.reference, quote.option, change, base ?? quote.version, fields), {
+        await inQuote.answer(sent, {
           ok: ({ quote: changed }) => {
             made = changed
             // Every change but a note moves the quote's version on.
@@ -737,10 +989,11 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
             set({ quote: changed })
             if (moving) adoptChange(changed)
             useWorkbenchPreviewStore.getState().setReadOnly(readOnlyReason(get()) !== null)
-            // Restored or amended, it may change again: what this browser kept of it is offered
+            // Restored or reopened, it may change again: what this browser kept of it is offered
             // back. One that could change all along keeps what is typed over its new version.
             if (wasReadOnly && readOnlyReason(get()) === null) offerDraft()
             else keepDraft()
+            offerAmendment()
             if (get().historyOpen) void get().loadActivity()
           },
           failed,
@@ -750,7 +1003,10 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
           },
         })
       } finally {
-        inQuote.apply(() => set({ changing: false }))
+        inQuote.apply(() => {
+          set({ changing: false })
+          if (holds) useWorkbenchPreviewStore.getState().setReadOnly(readOnlyReason(get()) !== null)
+        })
         inQuote.release()
       }
       return made
@@ -787,6 +1043,83 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       set({ recovered: null })
     },
 
+    startAmending: async (kept) => {
+      const { quote, status } = get()
+      if (quote === null || status !== "ready" || busy(get()) || readOnlyReason(get()) !== quote.stage) return
+      if (!takesAmendment(quote) || blocked(quote, "amend", usePolicyStore.getState().policy) !== null || heldAmendment() !== null) return
+      const inQuote = ask([under(loads)])
+      set({ changing: true, error: null, conflict: null, refusal: null })
+      try {
+        await openSheets(kept)
+      } finally {
+        inQuote.apply(() => set({ changing: false }))
+        inQuote.release()
+      }
+    },
+
+    applyAmendment: async (answered) => {
+      const { quote, status } = get()
+      const key = openAmendmentKey(get())
+      if (quote === null || key === null || status !== "ready" || busy(get())) return null
+      const reason = readOnlyReason(get())
+      if (reason !== "amending" && (reason !== quote.stage || heldAmendment() === null)) return null
+      if (answered !== undefined && !holdsStill(answered.sent)) {
+        set({ error: "What is on the sheets has changed since, so the amendment was not applied." })
+        return null
+      }
+      const write =
+        answered === undefined
+          ? (heldAmendment() ?? nextAmendment())
+          : { ...answered.sent, body: { ...answered.sent.body, operation: operationKey(), answer: answered.answer } }
+      if (write === null || !sameQuote(write, quote)) return null
+      const inQuote = ask([under(loads)])
+      const sheets = () => useWorkbenchPreviewStore.getState()
+      set({ saving: true, error: null, conflict: null, refusal: null })
+      // What is sent is what is on the sheets until it is answered.
+      sheets().setReadOnly(true)
+      let made: AmendmentOutcome | null = null
+      try {
+        await inQuote.answer(sendHeld(amendmentHold(key), write, (sent, ticket) => amendAppQuote(sent.reference, sent.option, sent.body, ticket)), {
+          ok: async ({ opened, check }) => {
+            if (opened !== null) {
+              amended(opened)
+              made = { amended: opened.quote }
+            } else if (check !== null) {
+              // Nothing is written. One sent again as it was offered back goes on the sheets, to be gone back to.
+              const { offered } = get()
+              if (get().amending === null && offered !== null) await openSheets(offered)
+              if (get().amending !== null) made = { sent: write, check }
+            }
+          },
+          failed: amendmentFailed,
+          stale: (settled) => {
+            // Made after another quote was opened: what this browser kept of it is done with.
+            if ("value" in settled && settled.value.opened !== null && readAmendment(key)?.pending?.body.operation === write.body.operation) clearDraft(key)
+          },
+        })
+      } finally {
+        inQuote.apply(() => {
+          set({ saving: false })
+          // Unanswered, it may have been made: the sheets stay as they were sent.
+          if (readOnlyReason(get()) === "amending" && get().unanswered === null) sheets().setReadOnly(false)
+        })
+        inQuote.release()
+      }
+      return made
+    },
+
+    stopAmending: () => {
+      if (get().unanswered !== null || busy(get())) return
+      endSheets()
+      set({ refusal: null, error: null })
+    },
+
+    discardAmendment: () => {
+      const key = openAmendmentKey(get())
+      if (key !== null) clearDraft(key)
+      set({ offered: null })
+    },
+
     loadActivity: async () => {
       const { quote } = get()
       if (quote === null) return
@@ -807,6 +1140,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       if (open) void get().loadActivity()
     },
 
+    started: () => set({ starting: false }),
+
     dismiss: (notice) => {
       if (notice === "error") set({ error: null })
       else if (notice === "conflict") set({ conflict: null })
@@ -818,15 +1153,39 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
 })
 
 /**
- * What runs an Export of `quote` on the sheets: a final quote's, at the version open, while
- * it is final; null for any other, which an Export does not run on.
+ * What runs an Export of `quote` on the sheets, at the version open: that of a quote final, bound,
+ * actioned or not taken up, and an MTA's or a cancellation's at quote that could be actioned as it
+ * stands (the server’s decision), in date, and with nothing typed since it was saved (`edited`); null for
+ * any other, and while the quote is being amended.
  */
-export const quoteExporter = (quote: WorkbenchAppQuote | null): CellsExporter | null =>
-  quote === null || quote.stage !== "final" ? null : (componentId) => exportAppQuote(quote.reference, quote.option, componentId, quote.version)
+export function quoteExporter(quote: WorkbenchAppQuote | null, edited: boolean): CellsExporter | null {
+  if (quote === null || blocked(quote, "export") !== null || (quote.stage === "quote" && edited)) return null
+  return (componentId) => exportAppQuote(quote.reference, quote.option, componentId, quote.version)
+}
 
-// The sheets' Export runs on the quote open while it is final, whatever opened or changed it.
+/** The quote the sheets were last told of, and whether they held something of it not saved. */
+let told: { quote: WorkbenchAppQuote | null; edited: boolean; amending: boolean } = { quote: null, edited: false, amending: false }
+
+/** Tell the sheets what they show of the quote open and its cells do not say: what runs an Export of it, and whether it is a renewal whatever is typed. */
+function tellSheets(): void {
+  const { quote, baseline, amending: typed } = useOpenQuoteStore.getState()
+  const sheets = useWorkbenchPreviewStore.getState()
+  const amending = typed !== null
+  // Any other quote an Export runs on is read only.
+  const edited = quote?.stage === "quote" && valuesKey(sheets.quote) !== baseline
+  if (quote === told.quote && edited === told.edited && amending === told.amending) return
+  told = { quote, edited, amending }
+  // The sheets of a quote being amended show what the store does not hold yet.
+  sheets.setExporter(amending ? null : quoteExporter(quote, edited))
+  sheets.setRenews(quote !== null && isRenewed(quote))
+}
+
+// Whatever opened, changed or saved the quote, or typed into it.
 useOpenQuoteStore.subscribe((state, previous) => {
-  if (state.quote !== previous.quote) useWorkbenchPreviewStore.getState().setExporter(quoteExporter(state.quote))
+  if (state.quote !== previous.quote || state.baseline !== previous.baseline || state.amending !== previous.amending) tellSheets()
+})
+useWorkbenchPreviewStore.subscribe((state, previous) => {
+  if (state.quote !== previous.quote) tellSheets()
 })
 
 export default useOpenQuoteStore

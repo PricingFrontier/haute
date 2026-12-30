@@ -194,7 +194,7 @@ describe("refreshTables", () => {
       held.answer(index, body)
       await vi.waitFor(() => expect(store().tables?.fetch).toBe(fetch))
     }
-    const columns = [{ name: "state", type: "str" }, { name: "exposure", type: "float" }]
+    const columns = [{ name: "state", type: "str", decimal_places: null }, { name: "exposure", type: "float", decimal_places: null }]
     await fetchedAs(0, { tables: [sideOf("policy", "input", "one", columns)], sample: {}, response_tables: [] })
     const first = epoch()
     const structural = structure()
@@ -237,7 +237,7 @@ describe("refreshTables", () => {
   describe("noteSample", () => {
     const epoch = () => useNodeDataStore.getState().epoch
     const structure = () => useGraphStore.getState().structuralVersion
-    const typed = (limit: string) => ({ policy: [{ state: "NY", limit }] })
+    const typed = (limit: string) => ({ values: { policy: [{ state: "NY", limit }] }, previous: null })
 
     it("publishes the sample for the pipeline editor's reads, the first one noted, the folder's, raising nothing", () => {
       const first = epoch()

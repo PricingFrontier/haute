@@ -1,4 +1,5 @@
-"""Saving a quote keeps its values in store columns the form no longer holds (READ-05).
+"""Saving a quote keeps its values in store columns the form no longer holds (READ-05), and no
+quote is read or written on tables changed since the store opened.
 
 Spec: specs/workbench/high-level.md, the quote store. A column leaves the form, the SQL
 Haute writes keeps it, and each quote's rows carry their values in it (the ``$kept`` field)
@@ -20,12 +21,36 @@ from haute._quote_store import (
     QuoteBook,
     QuoteStoreChangedError,
     QuoteValuesError,
+    Source,
     open_book,
 )
-from haute._quote_store._rows import KEPT_KEY
-from haute._workbench_form import FormSpec, OptionsSource
+from haute._quote_store._catalogue import read_columns
+from haute._quote_store._rows import KEPT_KEY, stored_inputs
+from haute._quote_store._schema import column_type
+from haute._workbench_change import Priced
+from haute._workbench_export import quote_export
+from haute._workbench_form import ColumnType, FormSpec, OptionsSource
+from haute._workbench_transaction import TRANSACTION_NAME
 from tests._store_servers import Target, backends, database
-from tests.test_quote_book import ANA, FORM, HAUTE, RELEASE, Clock, document, op, values
+from tests._workbench_helpers import AMOUNTS, tables_form
+from tests.test_quote_book import (
+    ANA,
+    FORM,
+    HAUTE,
+    RELEASE,
+    Clock,
+    bind,
+    column,
+    document,
+    final_quote,
+    make,
+    op,
+    policy_values,
+    save,
+    undo,
+    values,
+)
+from tests.test_workbench_export import written
 
 
 def _without(form: FormSpec, removed: dict[str, set[str]]) -> FormSpec:
@@ -98,7 +123,7 @@ def before(store: Target) -> tuple[str, int]:
                 vehicles=_vehicles("100", "200", "300"),
                 policy=[{"region": "north", "drivers": "2", "telematics": True}],
             ),
-            priced=PricedOutputs(RELEASE, document()),
+            priced=PricedOutputs(RELEASE, Priced(document())),
             at=book.now(),
         )
     store.make(NEW, base=FORM)
@@ -113,7 +138,7 @@ def _save(book: QuoteBook, identity: tuple[str, int], rows: Any, *, priced: bool
         version=quote.version,
         actor=ANA,
         values=rows,
-        priced=PricedOutputs(RELEASE, document()) if priced else None,
+        priced=PricedOutputs(RELEASE, Priced(document())) if priced else None,
         at=book.now(),
     )
 
@@ -182,6 +207,94 @@ def test_a_row_left_holding_only_kept_values_stays_a_row(
     assert _mileages(store) == [("REG1", 100), (None, 200), ("REG3", 300)]
 
 
+def test_an_export_reads_all_a_quote_holds_in_the_forms_inputs(
+    store: Target, before: tuple[str, int]
+) -> None:
+    """As a request holds a quote, with the details the store keeps alone and what it charges. A
+    row left holding kept values alone is none of the form's."""
+    with _open(store, NEW) as book:
+        rows = book.read(*before).values
+        rows["vehicles"][1] = {KEPT_KEY: rows["vehicles"][1][KEPT_KEY]}
+        rows["policy"][0]["start"] = "2026-11-01"
+        quote = book.get(*before)
+        book.save(
+            *before,
+            operation=op(),
+            version=quote.version,
+            actor=ANA,
+            values=rows,
+            priced=PricedOutputs(RELEASE, Priced({TRANSACTION_NAME: AMOUNTS, **document()})),
+            at=book.now(),
+        )
+        inputs = stored_inputs(NEW, book.read(*before).rows)
+
+    assert inputs["policy"] == {"region": "north", "drivers": 2, "start": "2026-11-01"}
+    assert inputs["vehicles"] == [
+        {"row_number": number, "reg": f"REG{number}", "value": 1000.0, "garaged": False}
+        for number in (1, 3)
+    ]
+    details = inputs["quote_details"]
+    assert (details["quote_reference"], details["quote_option"]) == before
+    assert (details["stage"], details["archived"]) == ("draft", False)
+    assert (details["modified_date"], details["broker"]) == ("2026-10-30", None)
+    assert inputs["transaction_details"]["total_charged"] == sum(AMOUNTS.values())
+
+
+def test_an_export_writes_each_row_priced_whatever_a_release_since_has_left_of_it(
+    store: Target,
+) -> None:
+    """The item, all that was typed on the first line, has been taken off the form, but the line
+    was charged for. One left with nothing of the form's, typed or priced, is no row."""
+    gear = {
+        "name": "gear",
+        "rows": "many",
+        "inputs": [column("line", "int", index="numbered"), column("item"), column("note")],
+        "outputs": [column("gear_premium", "float")],
+    }
+    document = tables_form([gear]).model_dump(mode="json", by_alias=True)
+    block = {"table": "gear", "columns": ["line", "note", "gear_premium"]}
+    schedule = {
+        "id": "w_schedule",
+        "name": "schedule",
+        "type": "export",
+        **{"x": 0, "y": 0, "w": 160, "h": 40},
+        "label": "Schedule",
+        "tables": [],
+        "target": {
+            "format": "excel_cells",
+            "file_name": "schedule",
+            "cells": [],
+            "blocks": [{**block, "sheet": "Gear", "cell": "A1", "header": "none"}],
+        },
+    }
+    document["pages"][0]["sections"][0]["widgets"] = [schedule]
+    sold = FormSpec.model_validate(document)
+    lines = {"gear": [{"item": "Winch"}, {"item": "Rope"}, {"item": "Crane", "note": "Spare"}]}
+    premiums = [{"line": 1, "gear_premium": 100.0}, {"line": 3, "gear_premium": 50.0}]
+    store.make(sold)
+    with _open(store, sold) as book:
+        quote = make(book, "K-3", values=lines)
+        book.save(
+            quote.reference,
+            quote.option,
+            operation=op(),
+            version=quote.version,
+            actor=ANA,
+            values=lines,
+            priced=PricedOutputs(RELEASE, Priced({"gear": premiums})),
+            at=book.now(),
+        )
+    since = _without(sold, {"gear": {"item"}})
+    store.make(since, base=sold)
+    with _open(store, since) as book:
+        opened = book.read(quote.reference, quote.option)
+
+    inputs = stored_inputs(since, opened.rows)
+    _, data = quote_export(since, "w_schedule", inputs, opened.outputs or {}, RELEASE)
+
+    assert written(data)["Gear"] == [(1, None, 100), (3, "Spare", 50)]
+
+
 def _by_reg(form: FormSpec, options: list[str]) -> FormSpec:
     """*form* with vehicles keyed by an index of values, reg, a row for each of *options*,
     in place of its numbered index."""
@@ -237,6 +350,52 @@ def test_a_row_moved_to_its_values_place_takes_its_kept_value_with_it(store: Tar
         ("REG2", 200),
         ("REG3", 300),
     ]
+    # As an Export writes them, one whose value is no longer allowed after the rest.
+    fewer = _by_reg(kept, ["REG3", "REG1"])
+    with _open(store, fewer) as book:
+        written_out = stored_inputs(fewer, book.read(*identity).rows)["vehicles"]
+    assert [row["reg"] for row in written_out] == ["REG3", "REG1", "REG2"]
+
+
+def test_an_export_writes_no_line_left_with_text_that_says_nothing_alone() -> None:
+    """As a pipeline leaves one in an output that a release has made an input."""
+    line = {"name": "line", "type": "int", "index": "numbered"}
+    note = {"name": "note", "type": "str"}
+    form = tables_form([{"name": "gear", "rows": "many", "inputs": [line, note]}])
+    gear = [{"line": at, "note": said} for at, said in enumerate(("Aft", "", "  "), 1)]
+
+    assert stored_inputs(form, {"gear": gear})["gear"] == gear[:1]
+
+
+def test_an_mtas_rows_keep_their_kept_values_beside_a_row_it_has_none_of(store: Target) -> None:
+    """The sheets give it a row for REG2, a value allowed since, above the row for REG3."""
+    keyed = _by_reg(FORM, ["REG1", "REG3"])
+    store.make(keyed)
+    typed = policy_values()
+    typed["vehicles"] = [
+        {"reg": reg, "value": "1000", "mileage": mileage}
+        for reg, mileage in (("REG1", "100"), ("REG3", "300"))
+    ]
+    with _open(store, keyed) as book:
+        ready = save(book, make(book, "A-1", values=typed), values=typed)
+        final = book.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE)
+        policy = bind(book, final)
+    kept = _without(keyed, {"vehicles": {"mileage"}})
+    store.make(kept, base=keyed)
+    with _open(store, _by_reg(kept, ["REG1", "REG2", "REG3"])) as book:
+        dated = {"effective_date": "2027-06-01", "rates_basis": "Inception"}
+        source = Source(policy.reference, policy.option, "mta", policy.content_version)
+        change = {"transaction_details": [dated]}
+        made = make(book, None, source=source, values=change)  # type: ignore[arg-type]
+        identity = (made.reference, made.option)
+        sheets = book.read(*identity).values
+        sheets["vehicles"].insert(1, {"reg": "REG2"})
+        _save(book, identity, sheets, priced=False)
+
+    rows = "SELECT reg, mileage FROM vehicles WHERE quote_option = {} ORDER BY reg"
+    assert [store.read(rows.format(option)) for option in (1, 2)] == [
+        [("REG1", 100), ("REG3", 300)]
+    ] * 2
 
 
 def test_a_replayed_save_answers_the_rows_with_their_kept_values(
@@ -290,6 +449,93 @@ def test_an_output_column_the_form_dropped_is_cleared_by_the_next_save(
     assert _mileages(store) == [("REG1", 100), ("REG2", 200), ("REG3", 300)]
 
 
+def test_an_undo_keeps_the_outputs_the_form_dropped_since_the_quote_was_bound(
+    store: Target,
+) -> None:
+    """The next save clears them, so the history alone tells what was sold after that."""
+    store.make(FORM)
+    with _open(store, FORM) as book:
+        bind(book, final_quote(book))
+    smaller = _without(FORM, {"premium": {"referred"}, "vehicle_premium": {"premium"}})
+    store.make(smaller, base=FORM)
+
+    with _open(store, smaller) as book:
+        back = undo(book, book.get("A-1", 1))
+        draft = book.reopen("A-1", 1, version=back.version, actor=ANA, reason="Another limit")
+        save(book, draft, values=policy_values())
+
+    assert store.read("SELECT referred FROM premium") == [(None,)]
+    [(kept,)] = store.read("SELECT changes FROM haute_activity WHERE action = 'undone'")
+    held = json.loads(kept)["held"]
+    assert [row["referred"] for row in held["premium"]] in ([False], [0])
+    assert [(row["line"], row["premium"]) for row in held["vehicle_premium"]] == [
+        (1, 300.0),
+        (2, 212.4),
+    ]
+
+
+def test_an_undo_keeps_each_line_whole_where_sql_sorts_their_numbers_as_text(
+    store: Target,
+) -> None:
+    """The tenth before the second, so what is kept of a line is joined to what the form has
+    dropped of it by its number."""
+    lines = FORM.model_copy(deep=True)
+    [table] = [each for each in lines.data_schema.tables if each.name == "vehicle_premium"]
+    assert table.index is not None
+    table.index.type = "str"
+    priced = [{"line": f"{n}", "reg": f"REG{n}", "premium": float(n)} for n in range(1, 11)]
+    store.make(lines)
+    with _open(store, lines) as book:
+        answer = {**document(), "vehicle_premium": priced}
+        ready = save(book, make(book), values=policy_values(), document=answer)
+        bind(book, book.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE))
+    smaller = _without(lines, {"vehicle_premium": {"premium"}})
+    store.make(smaller, base=lines)
+
+    with _open(store, smaller) as book:
+        undo(book, book.get("A-1", 1))
+
+    [(kept,)] = store.read("SELECT changes FROM haute_activity WHERE action = 'undone'")
+    held = json.loads(kept)["held"]["vehicle_premium"]
+    assert [{name: row[name] for name in priced[0]} for row in held] == priced
+
+
+def test_an_undo_keeps_what_the_tables_the_form_dropped_since_the_quote_was_bound_held(
+    store: Target,
+) -> None:
+    """A release that has the tables still, run again, writes over what was sold in them. A table
+    of the owners' own, or of another quote's rows, is none of what the quote held."""
+    store.make(FORM)
+    with _open(store, FORM) as book:
+        bind(book, final_quote(book))
+        final_quote(book, "B-1")
+    schema = FORM.data_schema
+    left = [table for table in schema.tables if table.name not in ("vehicles", "premium")]
+    smaller = FORM.model_copy(update={"data_schema": schema.model_copy(update={"tables": left})})
+    store.make(smaller, base=FORM)
+    store.run("CREATE TABLE brokers (broker_id INTEGER NOT NULL PRIMARY KEY)")
+    store.run("INSERT INTO brokers (broker_id) VALUES (7)")
+
+    with _open(store, smaller) as book:
+        undo(book, book.get("A-1", 1))
+    with _open(store, FORM) as book:
+        back = book.get("A-1", 1)
+        draft = book.reopen("A-1", 1, version=back.version, actor=ANA, reason="Another limit")
+        save(book, draft, values={**policy_values(), "vehicles": []}, document=document(99.0))
+
+    assert store.read("SELECT total_premium FROM premium WHERE quote_reference = 'A-1'") == [
+        (99.0,)
+    ]
+    [(kept,)] = store.read("SELECT changes FROM haute_activity WHERE action = 'undone'")
+    held = json.loads(kept)["held"]
+    assert held.keys() == {table.name for table in schema.tables}
+    assert [row["total_premium"] for row in held["premium"]] == [512.4]
+    assert [(row["row_number"], row["reg"]) for row in held["vehicles"]] == [
+        (1, "AB12 CDE"),
+        (3, "XY34 ZZZ"),
+    ]
+
+
 def test_a_column_added_under_an_open_store_is_kept_by_its_next_read_and_save(
     store: Target,
 ) -> None:
@@ -327,3 +573,95 @@ def test_a_column_added_under_an_open_store_is_kept_by_its_next_read_and_save(
         rows["vehicles"][0]["value"] = "900"
         _save(reopened, identity, rows, priced=False)
     assert _mileages(store) == [("REG1", 100), ("REG2", 200)]
+
+
+def _retyped(store: Target, table: str, column: str, kind: ColumnType) -> None:
+    """*column* of *table* given the type *kind* in the database, each value as it stands: by the
+    SQL Haute writes for it, or on SQLite, which changes no column's type, by moving its values
+    into a column of the type under its name."""
+    if store.backend == "sqlite":
+        store.script(
+            f"ALTER TABLE {table} RENAME COLUMN {column} TO was; "
+            f"ALTER TABLE {table} ADD COLUMN {column} {column_type(kind)}; "
+            f"UPDATE {table} SET {column} = was; "
+            f"ALTER TABLE {table} DROP COLUMN was"
+        )
+        return
+    form = FORM.model_dump(by_alias=True)
+    [held] = [each for each in form["schema"]["tables"] if each["name"] == table]
+    [retyped] = [each for each in held["inputs"] + held["outputs"] if each["name"] == column]
+    retyped["type"] = kind
+    store.make(FormSpec.model_validate(form), base=FORM)
+
+
+def _everything(store: Target) -> dict[str, list[tuple[Any, ...]]]:
+    names = [table.name for table in FORM.data_schema.tables] + ["haute_activity"]
+    return {name: sorted(store.read(f"SELECT * FROM {name}"), key=repr) for name in names}
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "kind"),
+    [("policy", "telematics", "str"), ("vehicles", "value", "int"), ("premium", "referred", "str")],
+)
+def test_no_quote_is_read_or_written_as_a_column_was_before_its_type_was_changed(
+    store: Target, table: str, column: str, kind: ColumnType
+) -> None:
+    """Text a True/false column's False was converted to is True to a store that still takes the
+    column for one, and the next save would keep it so."""
+    store.make(FORM)
+    typed = policy_values()
+    typed["policy"][0]["telematics"] = False
+    with _open(store, FORM) as stale:
+        made = final_quote(stale)
+        kept = stale.reopen("A-1", 1, version=made.version, actor=ANA, reason="Another limit")
+        ready = save(stale, kept, values=typed)
+        final = stale.finalise("A-1", 1, version=ready.version, actor=ANA, release=RELEASE)
+        bound = bind(stale, final)
+        draft = make(stale, "B-1", values=typed)
+        _retyped(store, table, column, kind)
+        held = _everything(store)
+
+        at = stale.now()
+        for work in (
+            lambda: stale.read("A-1", 1),
+            lambda: stale.policy("B-1"),
+            lambda: stale.amendment(
+                "A-1", 1, version=bound.version, values=typed, actor=ANA, at=at
+            ),
+            lambda: undo(stale, bound),
+            lambda: save(stale, draft, values=typed),
+            lambda: make(stale, "C-1", values=typed),
+        ):
+            with pytest.raises(QuoteStoreChangedError, match=f"table {table} changed since"):
+                work()
+        assert _everything(store) == held
+
+    # Opened again, as the app's gate opens it, it says what no longer fits.
+    with _open(store, FORM) as opened:
+        assert [(misfit.table, misfit.column) for misfit in opened.misfits] == [(table, column)]
+
+
+def test_a_transaction_asks_once_whether_its_tables_are_as_they_were(
+    store: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every read of a quote's rows asks it, and a policy's page reads each entry's: each time
+    asked is a round trip to a server."""
+    store.make(FORM)
+    asked: list[Any] = []
+
+    def counted(connection: Any, *args: Any) -> Any:
+        asked.append(connection)
+        return read_columns(connection, *args)
+
+    with _open(store, FORM) as book:
+        final_quote(book)
+        make(book, None, source=Source("A-1", 1, "alternative"), values=policy_values())
+        monkeypatch.setattr("haute._quote_store._book.read_columns", counted)
+        assert len(book.policy("A-1").entries) == 2
+        assert len(asked) == 1
+        draft = make(book, "B-1", values=policy_values())
+        asked.clear()
+        save(book, draft, values=policy_values())
+        # Pricing separates the transaction preparing the inputs from the one writing them.
+        preparing, committing = asked
+        assert preparing is not committing

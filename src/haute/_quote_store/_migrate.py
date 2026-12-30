@@ -21,16 +21,18 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
+import textwrap
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from typing import Any, Literal
 
 from alembic.ddl.impl import DefaultImpl
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import Column, MetaData, String, Table
+from sqlalchemy import Column, MetaData, Table
 from sqlalchemy.engine import Dialect
-from sqlalchemy.schema import CreateIndex
 from sqlalchemy.types import TypeEngine
 
 from haute._quote_store._providers import PROVIDERS, Provider, name_problems
@@ -766,23 +768,9 @@ def _make_table(operations: Operations, plan: Plan, name: str, table: Table) -> 
     a table, so none goes round the rule."""
     reason = held_back(plan, name)
     if reason is None:
-        create_table(operations, table)
+        operations.impl.create_table(table)
     else:
         _note(operations, reason)
-
-
-def create_table(operations: Operations, table: Table) -> None:
-    """*table* made through *operations* as Alembic makes it, then each of its indexes in
-    its name's order: Alembic writes a table's indexes in the order of its set of them, which
-    differs from run to run, so the same plan would not write the same SQL."""
-    indexes = sorted(table.indexes, key=lambda index: str(index.name))
-    table.indexes.clear()
-    try:
-        operations.impl.create_table(table)
-    finally:
-        table.indexes.update(indexes)
-    for index in indexes:
-        operations.execute(CreateIndex(index))
 
 
 #: What a step's or note's ``quotes`` holds when a table was read for a counted comparison
@@ -845,6 +833,172 @@ def retype_superseded(step: Step, steps: Sequence[Step]) -> bool:
     )
 
 
+#: The kinds of number a database holds, as a plan's structure names a column's type: the
+#: form's two, and those an owner of the database may have made a column.
+_NUMBERS = frozenset({"int", "float", "decimal", "numeric", "money", "smallmoney"})
+#: And the kinds holding a day.
+_DAYS = frozenset({"date", "datetime"})
+#: What a type change no engine makes needs instead, as its note and its change say it.
+NEVER_CONVERTS = (
+    "which no database converts: change the type back, or give the field a new name, which "
+    "adds a column beside this one"
+)
+
+
+def never_converts(held: str, to: str) -> bool:
+    """Whether no engine turns a column of the type *held*, as a plan's structure names it,
+    into the form's type *to*: a number or a True/false into a day, or a day into either."""
+    counts = _NUMBERS | {"bool"}
+    return (held in _DAYS and to in counts) or (held in counts and to in _DAYS)
+
+
+@dataclass(frozen=True, slots=True)
+class _Conversion:
+    """How an engine converts a column in place: *value*, what it makes of each value, as
+    PostgreSQL's USING takes it, and, where it would make another value of one with no error,
+    the condition finding such a value, *altered*, and what that is, *what*."""
+
+    value: str
+    altered: str | None = None
+    what: str = ""
+
+
+def _conversion(
+    dialect: Dialect, column: str, held: str, old: str, to: str, fresh: TypeEngine[Any]
+) -> _Conversion:
+    """How *column*, a quoted name, becomes the form's type *to*, the store's type *fresh*, from
+    the type *held*, which the database names *old*.
+
+    An engine converts a value with no error whatever it makes of it. SQL Server cuts 12.5 to
+    12, takes a blank or a lone minus for 0 and any number for True, reads 08/02/2026 by the
+    login's language and writes a number as text to six digits; PostgreSQL rounds 12.5 and
+    reads and writes a day by its own setting. So a value is looked for that is another once
+    converted and back, or, where an engine cannot say so, one written another way than the
+    store's own. What the engine refuses stops the script by itself."""
+    server = dialect.name == "mssql"
+    # A cast names no collation, and none cuts a text to a length: a column that takes no more
+    # refuses a longer one as it is written there.
+    text = "NVARCHAR(max)" if server else "VARCHAR"
+    named = fresh.compile(dialect=dialect)
+    new = text if to == "str" else named
+    # PostgreSQL turns no number but an INTEGER into True or false, nor either into any other.
+    by_whole = not server and ((held == "bool") != (to == "bool")) and "str" not in (held, to)
+    way = ["INTEGER", new] if by_whole else [new]
+
+    def cast(value: str, *types: str) -> str:
+        for sql_type in types:
+            value = f"CAST({value} AS {sql_type})"
+        return value
+
+    value = cast(column, *way)
+    another = f"{cast(value, *reversed(way[:-1]), old)} <> {column}"
+    if held == to:
+        return _Conversion(value)
+    if held in _NUMBERS:
+        if to == "str":
+            another += f" OR {value} LIKE '%e%'"
+        return _Conversion(value, another, f"a number that {named} would change")
+    if held == "datetime" and to in ("date", "str"):
+        return _Conversion(value, another, f"a date and time that {named} would change")
+    if held == "date" and to == "str" and not server:
+        return _Conversion(f"TO_CHAR({column}, 'YYYY-MM-DD')")
+    if held != "str":
+        return _Conversion(value)
+    if to == "int":
+        written = f"{cast(value, text)} <> {column}"
+        return _Conversion(value, written, "a text that is not a whole number written like 1250")
+    if to == "float":
+        # A double keeps 15 digits of any number, and no engine writes one back as it was typed.
+        digits = f"REPLACE(REPLACE({column}, '-', ''), '.', '')"
+        plain = (
+            f"{column} LIKE '%[^0-9.-]%' OR {column} NOT LIKE '%[0-9]%' "
+            f"OR {column} LIKE '0[0-9]%' OR {column} LIKE '-0[0-9]%' OR LEN({digits}) > 15"
+            if server
+            else f"{column} !~ '^-?(0|[1-9][0-9]*)?([.][0-9]*)?$' OR LENGTH({digits}) > 15"
+        )
+        what = "a text that is not a number of 15 digits at most, written like 1250.5"
+        return _Conversion(value, plain, what)
+    if to == "date":
+        written = (
+            f"CONVERT(NVARCHAR(10), {value}, 23) <> {column}"
+            if server
+            else f"TO_CHAR({value}, 'YYYY-MM-DD') IS DISTINCT FROM {column}"
+        )
+        return _Conversion(value, written, "a text that is not a day written like 2026-02-08")
+    if to == "bool" and server:
+        written = f"LOWER({column}) NOT IN ('true', 'false', '1', '0')"
+        return _Conversion(value, written, "a text other than true, false, 1 and 0")
+    return _Conversion(value)
+
+
+#: The text of a whole number, of another number and of a day that the script converts.
+_WHOLE_TEXT = re.compile(r"0|-?[1-9][0-9]*")
+_NUMBER_TEXT = re.compile(r"-?(0|[1-9][0-9]*)?([.][0-9]*)?")
+_DAY_TEXT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+#: What each engine reads as true and as false, whatever its case.
+_TRUTHS: Mapping[str, Mapping[str, bool]] = {
+    "mssql": {"true": True, "1": True, "false": False, "0": False},
+    "postgresql": {
+        **dict.fromkeys(("t", "tr", "tru", "true", "y", "ye", "yes", "on", "1"), True),
+        **dict.fromkeys(("f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "0"), False),
+    },
+}
+
+
+def converted(value: Any, held: str, to: str, dialect: str) -> Any:
+    """What the statement :func:`_conversion` writes for *dialect*'s engine makes of *value*, which
+    a column of the form's type *held* holds, for the type *to*: for a quote read as it will be once
+    the script has run. A day is its ISO text. :class:`ValueError`, saying nothing of the value,
+    where the script stops at it, and for a type no form has. Both servers' tests hold it to the
+    statement itself."""
+    if value is None or held == to:
+        return value
+    server = dialect == "mssql"
+    # SQL Server compares two texts without the spaces at their ends.
+    text = value.rstrip(" ") if held == "str" and server else value
+    match held, to:
+        case "bool", "int":
+            return int(value)
+        case "bool", "float":
+            return float(value)
+        case "bool", "str":
+            return str(int(value)) if server else str(value).lower()
+        case "int" | "float", "bool" if value in (0, 1):
+            return bool(value)
+        case "int", "float" if int(float(value)) == value:
+            return float(value)
+        case "int", "str":
+            return str(value)
+        case "float", "int" if value.is_integer() and _holds(value):
+            return int(value)
+        case "float", "str":
+            # The fewest digits that read back the same, where the engine writes no exponent: SQL
+            # Server writes six at most, and PostgreSQL a number of 1e15 or more with one.
+            written = repr(value).removesuffix(".0")
+            if "e" not in written and abs(value) < 1e15:
+                if not server or written == f"{value:.6g}":
+                    return written
+        case "str", "int" if _WHOLE_TEXT.fullmatch(text) and _holds(int(text)):
+            return int(text)
+        case "str", "float" if _NUMBER_TEXT.fullmatch(value):
+            if 1 <= sum(each.isdigit() for each in value) <= 15:
+                return float(value)
+        case "str", "bool":
+            word = text.lower() if server else text.strip(" \t\n\r\v\f").lower()
+            if word in _TRUTHS[dialect]:
+                return _TRUTHS[dialect][word]
+        case "str", "date" if _DAY_TEXT.fullmatch(text):
+            return date.fromisoformat(text).isoformat()
+        case "date", "str":
+            return value
+    raise ValueError(f"The script converts no such {held} to {to}.")
+
+
+def _holds(number: int | float) -> bool:
+    """Whether the store's type for a whole number holds *number*."""
+    return -(2**63) <= number < 2**63
+
+
 def _retype_in_place(
     operations: Operations,
     plan: Plan,
@@ -852,39 +1006,55 @@ def _retype_in_place(
     step: Step,
 ) -> None:
     """A change of *step*'s column to the store's type for it, in place, the engine converting
-    each value the column holds, PostgreSQL through a USING cast, after a note that a value
-    which does not convert stops the script; on SQLite, which cannot change a column's type,
-    the note alone says what to do. The type before is the one the database names where it
-    was read from one, else the store's for the earlier form's type; its nullability, which
-    the change keeps, likewise."""
+    each value the column holds, after a note that a value which does not convert, or which
+    the new type would change (:func:`_conversion`), stops the script; a note alone, saying
+    what to do, for a change no engine makes (:func:`never_converts`) and on SQLite, which
+    changes no column's type. The type before is the one the database names where it was read
+    from one, else the store's for the earlier form's type; its nullability, which the change
+    keeps, likewise."""
     dialect = operations.impl.dialect
     fresh = _column(schema, step)
     before = _structure_column(plan.before, step)
     was: TypeEngine[Any] | None = None if "sql_type" in before else column_type(str(before["type"]))
     old = str(before["sql_type"]) if was is None else str(was.compile(dialect=dialect))
     new = fresh.type.compile(dialect=dialect)
-    where = f"{step.table}.{step.column}"
+    where = f"{step.table}.{step.column}{held(step.quotes)} changes from {old} to {new}"
+    to = str(_structure_column(plan.recorded, step)["type"])
+    if never_converts(str(before["type"]), to):
+        _note(operations, textwrap.fill(f"{where}, {NEVER_CONVERTS}.", 88))
+        return
     if dialect.name == "sqlite":
         _note(
             operations,
-            f"{where}{held(step.quotes)} changes from {old} to {new}, which SQLite cannot do\n"
+            f"{where}, which SQLite cannot do\n"
             "in place: add a column of the new type, copy the values into it, drop the old column\n"
             "and rename the new one.",
         )
         return
     _note(
         operations,
-        f"{where}{held(step.quotes)} changes from {old} to {new}, each value converted as it\n"
-        "stands: one that does not convert stops the script, changing nothing.",
+        f"{where}, each value converted as it\n"
+        "stands: one that does not convert, or that the new type would change, stops the script,\n"
+        "changing nothing.",
     )
+    column = str(step.column)
+    conversion = _conversion(
+        dialect,
+        dialect.identifier_preparer.quote(column),
+        str(before["type"]),
+        old,
+        to,
+        fresh.type,
+    )
+    _stop_at_change(operations, schema, step.table, column, conversion)
     using: dict[str, Any] = {}
     if dialect.name == "postgresql":
-        using["postgresql_using"] = _postgresql_using(dialect, str(step.column), fresh.type)
+        using["postgresql_using"] = conversion.value
     # SQL Server restates a column's nullability with its new type: the one it has, read from
     # the database, else every column Haute writes takes a null.
     operations.alter_column(
         step.table,
-        str(step.column),
+        column,
         type_=fresh.type,
         existing_type=was,
         existing_nullable=bool(before.get("nullable", True)),
@@ -893,14 +1063,33 @@ def _retype_in_place(
     )
 
 
-def _postgresql_using(dialect: Dialect, column: str, sql_type: TypeEngine[Any]) -> str:
-    """The USING expression PostgreSQL converts *column* to *sql_type* by: a cast to the type,
-    or, to a text of bounded length, to text of any length, since an explicit cast to
-    VARCHAR(n) cuts a longer value to n characters without a word, where the column's type,
-    which the cast value is then assigned to, refuses it and so stops the script."""
-    bounded = isinstance(sql_type, String) and sql_type.length is not None
-    cast = "VARCHAR" if bounded else sql_type.compile(dialect=dialect)
-    return f"{dialect.identifier_preparer.quote(column)}::{cast}"
+def _stop_at_change(
+    operations: Operations, schema: StoreSchema, table: str, column: str, conversion: _Conversion
+) -> None:
+    """A statement that stops the script while *table*'s *column* holds a value *conversion*
+    would make another of with no error, holding the table from then on, so none is saved
+    between it and the change. On SQL Server it is run as a statement of its own, so it is read
+    once the steps before it have been taken."""
+    if conversion.altered is None:
+        return
+    dialect = operations.impl.dialect
+    named = dialect.identifier_preparer.format_table(
+        Table(table, MetaData(schema=schema.metadata.schema))
+    )
+    said = f"{table}.{column} holds {conversion.what}. Nothing has been changed."
+    said = said.replace("'", "''")
+    if dialect.name == "mssql":
+        found = f"SELECT 1 FROM {named} WITH (TABLOCKX) WHERE {conversion.altered}"
+        stop = f"IF EXISTS ({found}) THROW 50000, N'{said}', 1;".replace("'", "''")
+        _raw(operations, f"EXEC sp_executesql N'{stop}'")
+    else:
+        found = f"SELECT 1 FROM {named} WHERE {conversion.altered}"
+        _raw(
+            operations,
+            f"DO $haute$\nBEGIN\n    LOCK TABLE {named} IN ACCESS EXCLUSIVE MODE;\n"
+            f"    IF EXISTS ({found}) THEN\n"
+            f"        RAISE EXCEPTION '{said.replace('%', '%%')}';\n    END IF;\nEND\n$haute$",
+        )
 
 
 def _raw(operations: Operations, sql: str) -> None:
@@ -978,9 +1167,20 @@ def _rekey(
             "END\n$haute$",
         )
     fresh = stored.table.c[index].type
+    columns = _structure_table(plan.before, step.table_key)["columns"]
+    beside = next(column for column in columns if column["name"] == index)
+    conversion = _conversion(
+        dialect,
+        preparer.quote(index),
+        str(beside["type"]),
+        str(beside["sql_type"]),
+        str(_structure_column(plan.recorded, step)["type"]),
+        fresh,
+    )
+    _stop_at_change(operations, schema, step.table, index, conversion)
     using: dict[str, Any] = {}
     if dialect.name == "postgresql":
-        using["postgresql_using"] = _postgresql_using(dialect, index, fresh)
+        using["postgresql_using"] = conversion.value
     operations.alter_column(step.table, index, type_=fresh, nullable=False, schema=owner, **using)
     key_constraint = stored.table.primary_key
     operations.create_primary_key(
@@ -1071,8 +1271,17 @@ def _removed_note(
 
 def _column(schema: StoreSchema, step: Step) -> Column[Any]:
     """A fresh copy of the store's column *step* adds, nullable as every column a table gains."""
-    found = schema.by_name(step.table_key).table.c[str(step.column)]
+    activity = step.table_key == ACTIVITY_TABLE
+    table = schema.activity if activity else schema.by_name(step.table_key).table
+    found = table.c[str(step.column)]
     return Column(found.name, found.type, nullable=True)
+
+
+#: What a script made from an earlier form cannot see, as a note heads it.
+HAUTE_COLUMNS_NOTE = (
+    "columns of Haute's own, which a new version of Haute can add to quote_details: the schema "
+    "pane's Compare against the database finds those it is missing and writes them"
+)
 
 
 def offline_plan(
@@ -1082,6 +1291,9 @@ def offline_plan(
     *provider*'s engine. It sees no catalogue, so a rename of the quote's reference reaches
     the tables *base* holds and Haute's activity, and its script says what it cannot see."""
     made = plan(structure(form), None if base is None else structure(base), provider=provider)
+    if base is not None:
+        # Both forms hold quote_details as this Haute makes it, so neither says what it added.
+        made = replace(made, notes=(*made.notes, HAUTE_COLUMNS_NOTE))
     if not any(step.kind == "rename reference" for step in made.steps):
         return made
     return replace(

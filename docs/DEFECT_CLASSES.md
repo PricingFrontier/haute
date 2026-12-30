@@ -160,6 +160,24 @@ The class covers both directions: local-red/CI-green (a platform default flipped
 
 **Check recipe.** Look for configuration that reaches a library default without an explicit decision. Any surface where the UI supplies a value the backend also defaults is a candidate — the two will diverge.
 
+### A view read as the record — what a screen shows is taken for all there is
+
+**Shape.** A screen shows part of a record. A condition hides some of it, a form changed since has no place for the rest, and an empty box looks like an unticked one. Code that reads the record back off the screen is right for as long as the two are the same, which they are in every simple test, and loses the difference in silence once they part.
+
+The instances here were one rule broken in many places. An MTA's sheets show part of its policy, and each of these read them for the whole of it: its price and its stored rows, a change made of it in Preview, its Export, its checks, the value an Import looks up by, the outputs its Tables and Charts line up, and a Table's **Rows** set again (Dec 2026). Fixing the first few where they were found left the rest live for two more reviews.
+
+An answer is a view as well. A price leaves out each row the pipeline gave nothing, and the fix for the checks took a row missing from the answer for one never priced, so an MTA still passed on the rows it should have failed on.
+
+So is a request that was kept. Where the record is compared with another, as an MTA is priced against its policy, both are read off the form together, where the request is made, and whatever takes the request takes both as they are. One of these fixes read the policy again where a request is *priced*: a test quote kept before a release had one side of it on the new form and one on the old, and was charged for the difference, while the canvas, which makes the request and never prices it that way, went without the refusal that had moved there too.
+
+Two records compared have to agree on what nothing is, too. The store, the sheets and the comparison of versions each had a rule of their own for whether a cell says anything. No sheet sends an empty text, so they gave one answer until a pipeline wrote one in an output that a later release made an input: something on the policy, nothing on the MTA, and charged for as taken off.
+
+**Rule.** One function says what the record holds, and one whether a cell of it says anything. Whatever writes, changes, prices, trims, checks or looks something up goes by it, and is given that, not the screen, so it has nothing to choose between. The screen is read only for what is its own: whether anything is typed, and which line an output belongs on.
+
+**Ladder ② for the server, ④ for the browser.** Ruff checks that callers use entry conversion instead of importing its private row readers. The policy properties check that hidden rows and significant blank cells survive a no-op MTA and repeated saves. The browser receives the priced request and uses `linedUpOutputs` to align its results.
+
+**Check recipe.** For anything new that reads a quote, ask what it does for an MTA of a policy one of whose fields a later release hides, for a row whose only typed field that release removed, for one the pipeline gives nothing, and for one it gave an empty text. Sweep the browser for a second reader of a price's `sample`.
+
 ### Policy-by-convention with no ratchet — most of the tree follows a rule, one entrant does not
 
 **Shape.** A rule is stated in prose and followed by nearly every entry, so the uniformity itself starts to read as enforcement and nobody checks. Then one entrant does something different and no mechanism rejects it. The type specimen: dependency pinning doctrine requires a floor *and* a cap on every published dependency; two provider SDKs entered with a floor and no cap, days after the rule had been given CI lanes, and sat there among twenty-two compliant neighbours until an audit read the file.

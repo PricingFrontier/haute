@@ -673,7 +673,7 @@ def own_failing_node(exc: BaseException) -> str | None:
     from haute.errors import DataOutputRowsError
 
     node_id = failing_node(exc)
-    if node_id is None or is_public_contract_error(exc):
+    if node_id is None or is_public_contract_error(exc) or memory_error_in(exc) is not None:
         return None
     run_level: tuple[type[BaseException], ...] = (
         ContractMismatchError,
@@ -681,7 +681,6 @@ def own_failing_node(exc: BaseException) -> str | None:
         TraceRequestError,
         DataOutputRowsError,
         *_loaded("haute._execution_context", "ExecutionCancelledError"),
-        MemoryError,
         TimeoutError,
         RequestRefusedError,
     )
@@ -892,13 +891,15 @@ def _database_answer(exc: BaseException) -> FailureAnswer | None:
             "it from a backup.",
         )
     if bool(getattr(refused, "connection_invalidated", False)):
-        # Lost after a statement ran: the transaction was never committed.
-        return _plain(
-            503,
-            "quote_store_connection_lost",
-            "The connection to the quote store's database was lost part-way through, so "
-            "nothing was saved. Send it again.",
+        lost = "The connection to the quote store's database was lost"
+        # With no statement to name, it was lost as its work was committed, which the database
+        # may have done before its answer was lost; after a statement, never committed.
+        ended = (
+            f"{lost} at the last step, so this may have been saved. Check before you send it again."
+            if refused.statement is None
+            else f"{lost} part-way through, so nothing was saved. Send it again."
         )
+        return _plain(503, "quote_store_connection_lost", ended)
     from haute._quote_store._store import unreached
 
     if unreached(refused):

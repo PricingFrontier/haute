@@ -28,6 +28,7 @@ const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColu
   placeholder: "",
   group: "",
   default_value: "",
+  cancellation_default: "",
   number_format: "general",
   decimal_places: null,
   use_grouping: true,
@@ -137,6 +138,9 @@ const motorForm = (): FormSpec => ({
     },
   ],
   sample: {},
+  cover_ends: "end_of_day",
+  amend_days: 30,
+  previous: null,
 })
 
 /** A Chart of `fields`, with `options`, placed in the motor form's section beside its other components. */
@@ -152,7 +156,7 @@ const valuesOf = (spec: FormSpec, rows: RowsByTable, price: Price | null = null,
   rows,
   price,
   basis,
-  quoted: quotedSchema(spec.schema, sheetVisibility(spec, rows).hidden),
+  quoted: quotedSchema(spec.schema, sheetVisibility(spec, rows).leftOut),
 })
 
 const priced = (tables: Record<string, PricedRows>, sample: Record<string, unknown> = {}, basis = "now"): Price => ({ basis, sample, tables })
@@ -245,6 +249,20 @@ describe("a Chart of many-row tables", () => {
     expect(data.rows).toBe("many")
     expect(data.categories).toEqual(["1", "3", "5"])
     expect(data.series).toEqual([{ key: "equipment:value", name: "Value", values: [5000, null, 200], labels: ["£5,000.00", null, "£200.00"] }])
+  })
+
+  it.each([
+    ["the policy an MTA changes, which can show an unticked box alone", { transaction_type: "mta" }],
+    ["a saved quote, which a release since can show nothing of", {}],
+  ])("counts a priced row nothing is typed in, as one of %s", (_whose, entry) => {
+    const { spec, widget } = charted([field("equipment", "value"), field("equipment", "premium")])
+    const price = priced({ equipment: [{ row_number: 1, premium: 10 }, { row_number: 2, premium: 20 }] }, { equipment: [{ row_number: 1, value: 100 }] })
+    const data = sheetChartData(spec.schema, widget, valuesOf(spec, { transaction_details: [entry], equipment: [{ value: "100" }, { new: false }, {}] }, price))
+    expect(data.categories).toEqual(["1", "2"])
+    expect(valuesOfSeries(data)).toEqual([
+      { key: "equipment:value", values: [100, null] },
+      { key: "equipment:premium", values: [10, 20] },
+    ])
   })
 
   it("counts a row typed into any of its input tables keyed alike, the others' values gaps on it", () => {

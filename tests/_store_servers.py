@@ -1,5 +1,5 @@
 """The databases the quote store's tests run on (specs/workbench): SQLite always, and each
-SQL Server or PostgreSQL server the environment names, as the CI job's containers do.
+SQL Server or PostgreSQL server the environment names, as the CI jobs' containers do.
 
 A server is named by ``HAUTE_TEST_SQLSERVER_URL`` or ``HAUTE_TEST_POSTGRESQL_URL``, its URL
 with no sign-in in it, naming a database the login may connect to (SQL Server's ``master``
@@ -11,6 +11,10 @@ read names them as a report would. On every backend a store's tables are made fr
 Haute writes, as the people who own a database make them, and it is opened in one
 environment, :data:`HOSTED`, whatever the backend. A server's runs are marked
 ``store_servers``; with none named, a store test runs on SQLite alone and nothing is skipped.
+
+Server CI runs every case by default. Mark a test or parameter repeats_sqlite only
+when it varies a business rule alone. Database types, ordering, migrations, locking,
+concurrent writes and rollback are exercised on every provider, in any parameter order.
 """
 
 from __future__ import annotations

@@ -771,13 +771,9 @@ export function runtimeKey(text: string): RuntimeNodeKey {
 /** A node frame target as a preview request sends it: a pipeline node, or a child of `occurrence`. */
 export function nodeTarget(
   nodeId: string,
-  { occurrence = null, portLabel = null, portLabels = null }: {
-    occurrence?: string | null
-    portLabel?: string | null
-    portLabels?: string[] | null
-  } = {},
+  { occurrence = null, portLabel = null }: { occurrence?: string | null; portLabel?: string | null } = {},
 ): FrameTargetPayload {
-  return { kind: "node", occurrence, node_id: nodeId, port_label: portLabel, port_labels: portLabels }
+  return { kind: "node", occurrence, node_id: nodeId, port_label: portLabel }
 }
 
 /** The node a preview request's node target names, by its id in its occurrence (or the pipeline). */
@@ -849,7 +845,6 @@ export function makePreviewResponse(
     preview_row_count: 0,
     preview_row_limit: null,
     preview_truncated: false,
-    port_previews: {},
     error: null,
     error_line: null,
     timing_ms: 0,

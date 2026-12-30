@@ -3373,7 +3373,8 @@ export interface WorkbenchInputConfig {
     [k: string]: string;
   };
   /**
-   * The form's sample quote, given to the node where it runs; never stored in its config file.
+   * The form's sample quote, or why it cannot be priced, given to the node where it runs; never
+   * stored in its config file.
    */
   sample?: {
     [k: string]: unknown;
@@ -5097,9 +5098,7 @@ export interface DissolveSubmodelResponse {
  * and adds ``timings``, ``memory``, and ``node_statuses`` for the full graph
  * context. It names nodes by runtime key, each addressed in ``node_addresses``
  * (specs/server-api/low-level.md, "Node addresses"); it belongs to its request's
- * target, so it does not name that again. A request with ``canvas_details`` false
- * is answered with the target's own fields, its port previews and seed plan only:
- * the graph-wide lists and maps are empty and there are no execution metrics.
+ * target, so it does not name that again.
  */
 export interface PreviewNodeResponse {
   available_columns: ColumnInfo[];
@@ -5135,9 +5134,6 @@ export interface PreviewNodeResponse {
   };
   notes: string[];
   occurrence_ports: OccurrencePortProvenance[];
-  port_previews: {
-    [k: string]: PortPreview;
-  };
   preview: {
     [k: string]: unknown;
   }[];
@@ -5180,19 +5176,6 @@ export interface OccurrencePortProvenance {
 export interface RuntimeEndpointPayload {
   handle: string | null;
   key: RuntimeNodeKey;
-}
-/**
- * One frame's preview of a multi-frame target asked for several (``port_labels``):
- * what a preview of that frame alone (``port_label``) answers in its ``row_count``,
- * ``columns``, ``preview`` and ``preview_truncated``.
- */
-export interface PortPreview {
-  columns: ColumnInfo[];
-  preview: {
-    [k: string]: unknown;
-  }[];
-  preview_truncated: boolean;
-  row_count: number;
 }
 /**
  * One snapshot generation a preview's collected rows were computed from.
@@ -5838,9 +5821,10 @@ export interface WorkbenchStatusResponse {
 /**
  * The workbench's tables, as the pipeline holds them, as its form defines them now.
  *
- * ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while
- * building, as a request holds it: ``{}`` for none; ``response_tables`` are the tables a
- * priced quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
+ * ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while building,
+ * as the pipeline is sent it: ``{}`` for none, and why alone, under ``haute_refused``, for one
+ * that cannot be priced; ``response_tables`` are the tables a priced quote fills in, in the same
+ * shape, which a Workbench Output fills: ``[]`` for none.
  */
 export interface WorkbenchTablesResponse {
   response_tables: WorkbenchTable[];
@@ -5869,6 +5853,7 @@ export interface WorkbenchTable {
  * A column of a table: its name in the frame and its type.
  */
 export interface WorkbenchColumn {
+  decimal_places: number | null;
   name: string;
   type: 'int' | 'float' | 'str' | 'bool' | 'date';
 }
@@ -5884,11 +5869,14 @@ export interface WorkbenchFormResponse {
  * The form: what the workbench edits and its ``workbench/`` folder stores.
  */
 export interface FormSpec {
+  amend_days: number;
+  cover_ends: 'end_of_day' | 'start_of_day';
   name: string;
   /**
    * @minItems 1
    */
   pages: Page[];
+  previous: PreviousVersion | null;
   sample: {
     [k: string]: {
       [k: string]: string | boolean;
@@ -6296,8 +6284,8 @@ export interface HttpImport {
 /**
  * An Export: a button an underwriter presses to take the quote's tables out to a file;
  * a saved quote is in the store's database already. It shows no schema columns and takes
- * nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final quote
- * in the underwriter app; every other is drawn disabled where the sheets are used.
+ * nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a quote in the
+ * underwriter app; every other is drawn disabled where the sheets are used.
  */
 export interface ExportWidget {
   h: number;
@@ -6340,6 +6328,8 @@ export interface ExcelExport {
 export interface ExcelCellsExport {
   blocks: ExportBlock[];
   cells: ExportCell[];
+  dates: 'yyyy-mm-dd' | 'mm/dd/yyyy' | 'dd/mm/yyyy';
+  dates_as_text: boolean;
   file_name: string;
   format: 'excel_cells';
   values: 'raw' | 'formatted';
@@ -6402,6 +6392,33 @@ export interface ExportCell {
   true_false: TrueFalseText | null;
 }
 /**
+ * The version of the policy an MTA or a cancellation changes, as a request's
+ * :data:`PREVIOUS_KEY` holds it for ``haute._workbench_change``, which alone reads it: its
+ * inputs, each table's under its name, an object for a one-row table and a list for a many-row
+ * one; and what each bound and actioned entry of its term charged, in the order they were made.
+ * The editor carries it, so a whole number past 2^53, which a browser would round, is its text,
+ * and :func:`haute._workbench_tables.version_in_request` reads it back.
+ */
+export interface PreviousVersion {
+  charges: TermEntryOutput[];
+  inputs: {
+    [k: string]: unknown;
+  };
+}
+/**
+ * What a policy's term has been charged for one bound or actioned entry of it, as a request's
+ * :data:`PREVIOUS_KEY` holds it: what the entry charged from its own day on, with what an MTA
+ * made since and dated before it has moved that by.
+ */
+export interface TermEntryOutput {
+  fee_charged: number | null;
+  from: string;
+  full_term_after: number | null;
+  full_term_before: number | null;
+  option: number;
+  premium_charged: number | null;
+}
+/**
  * The data the sheets work with: tables of named, typed columns.
  */
 export interface FormSchema {
@@ -6419,6 +6436,7 @@ export interface SchemaTable {
   rows: 'one' | 'many';
 }
 export interface SchemaColumn {
+  cancellation_default: string | boolean;
   decimal_places: number | null;
   default_value: string | boolean;
   group: string;
@@ -6475,6 +6493,101 @@ export interface WorkbenchFormSaveResponse {
 export interface WorkbenchParamFileResponse {
   columns: string[];
   values: string[];
+}
+/**
+ * What pricing a form's sample gave: the sample as the server typed what its sheets send,
+ * whose rows are theirs (``sample``), what was priced (``priced``), which is all the sample
+ * holds, on an MTA or a cancellation what its sheets do not show of the policy and the version
+ * it changes among it, that in the cells a change of it opens with (``cells``), each output
+ * table's rows by its name (``tables``), none for a cancellation, which no pipeline prices, the
+ * rows it holds of each table with both inputs and outputs (``rows_held``), and what it charges
+ * (``charge``). Where the pipeline could not price it they are empty and ``error`` says why.
+ */
+export interface WorkbenchPriceResponse {
+  cells: {
+    [k: string]: {
+      [k: string]: string | boolean;
+    }[];
+  };
+  charge: EntryCharge | null;
+  error: string | null;
+  priced: {
+    [k: string]: unknown;
+  };
+  rows_held: {
+    [k: string]: unknown[];
+  };
+  sample: {
+    [k: string]: unknown;
+  };
+  tables: {
+    [k: string]: {
+      [k: string]: unknown;
+    }[];
+  };
+}
+/**
+ * What an entry charges and what that was worked out from: a pricing answers it, and the
+ * history keeps it of each save.
+ */
+export interface EntryCharge {
+  by_date: DatedPremium[];
+  changed: ChangedInput[];
+  days: number | null;
+  days_left: number | null;
+  fee: ChargeLine;
+  kind: 'quote' | 'mta' | 'cancellation';
+  notices: string[];
+  other: OtherRates | null;
+  premium: ChargeLine;
+  premium_override: number | null;
+  rates_basis: 'Inception' | 'Effective date' | null;
+  rating_date: string | null;
+  reason: string | null;
+  term: TermEntryOutput[];
+  total: number | null;
+}
+/**
+ * What the term an MTA is made in is charged of its premium from the day one of its entries
+ * took effect, with the MTA made: a line of the term in the order of its dates, which come to
+ * what it was charged so far and what the MTA charges.
+ */
+export interface DatedPremium {
+  after: number | null;
+  before: number | null;
+  charged: number | null;
+  from: string | null;
+  option: number | null;
+  total: number | null;
+}
+/**
+ * One input that differs between two versions, or a row that only one of them has.
+ */
+export interface ChangedInput {
+  after: string | number | boolean | null;
+  before: string | number | boolean | null;
+  change: 'changed' | 'added' | 'removed';
+  column: string | null;
+  row: string | null;
+  table: string;
+}
+/**
+ * What an entry charges of the premium, or of its fee.
+ */
+export interface ChargeLine {
+  after: number | null;
+  before: number | null;
+  charged: number | null;
+  why: string | null;
+  worked_out: number | null;
+}
+/**
+ * What an MTA would charge in all on the rates it is not at, or why that is not known.
+ */
+export interface OtherRates {
+  rates_basis: 'Inception' | 'Effective date';
+  total: number | null;
+  why: string | null;
 }
 /**
  * The SQL for each environment the project declares, and the default branch whose form
@@ -6666,10 +6779,19 @@ export interface WorkbenchTestQuoteWriteResponse {
   warnings: string[];
 }
 /**
- * A test quote's values as the sheets hold them, and each value it could not place.
+ * A test quote as the sheets hold one, the version it changes with it, and each value it
+ * could not place.
  */
 export interface WorkbenchTestQuoteOpenResponse {
   not_opened: string[];
+  sample: HeldSample;
+}
+/**
+ * The sample the workbench view holds, saved or not: its values by table, and the
+ * version it changes when it is an MTA or a cancellation.
+ */
+export interface HeldSample {
+  previous: PreviousVersion | null;
   values: {
     [k: string]: {
       [k: string]: string | boolean;
@@ -6757,11 +6879,17 @@ export interface WorkbenchAppFormResponse {
   revision: string;
 }
 /**
- * The quote priced: each output table's rows by name, and the request that was priced.
+ * The quote priced: each output table's rows by name, none for a cancellation, which nothing
+ * prices, the request its sheets send, whose rows are theirs, the rows it holds of each table
+ * with both inputs and outputs, and what the quote charges.
  */
 export interface WorkbenchAppPriceResponse {
+  charge: EntryCharge;
   request: {
     [k: string]: unknown;
+  };
+  rows_held: {
+    [k: string]: unknown[];
   };
   tables: {
     [k: string]: {
@@ -6770,66 +6898,197 @@ export interface WorkbenchAppPriceResponse {
   };
 }
 /**
- * A page of a list of quotes, the cursor of the next, and each list's and stage's
- * count.
+ * A page of the list of references, the cursor of the next, and how many are at each status,
+ * ``archived`` whole, and ``mine``, with an entry in progress the signed-in underwriter has.
  */
-export interface WorkbenchAppQuotesResponse {
+export interface WorkbenchAppPoliciesResponse {
   counts: {
     [k: string]: number;
   };
   next_cursor: string | null;
-  quotes: WorkbenchAppQuote[];
+  policies: WorkbenchAppPolicyRow[];
 }
 /**
- * An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
- * with who marked it final or archived it and when. Times are ISO 8601, in UTC.
+ * A reference as the Quotes page lists it: what its leading entry holds, where it stands,
+ * what is in progress under it, and when any entry of it was last saved, and by whom.
  */
-export interface WorkbenchAppQuote {
+export interface WorkbenchAppPolicyRow {
+  archived: boolean;
+  broker: string | null;
+  cancelled_from_inception: boolean;
+  in_progress: WorkbenchAppPolicyEntry[];
+  inception_date: string | null;
+  insured: string | null;
+  reference: string;
+  renews_on: string | null;
+  saved_at: string;
+  saved_by: string;
+  status: 'draft' | 'final' | 'bound' | 'cancelled' | 'declined' | 'not_taken_up';
+  term: number;
+  title: string;
+  version: number;
+}
+/**
+ * An entry in progress under a reference, as the Quotes page names it.
+ */
+export interface WorkbenchAppPolicyEntry {
+  assignee: string;
+  kind: 'quote' | 'mta' | 'cancellation';
+  option: number;
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
+  term: number;
+}
+/**
+ * Everything under one reference: its entries in the order they were made, the option that
+ * leads it, and the references it was renewed to.
+ */
+export interface WorkbenchAppPolicyResponse {
+  archived: boolean;
+  broker: string | null;
+  cancelled_from_inception: boolean;
+  entries: WorkbenchAppPolicyQuote[];
+  in_progress: WorkbenchAppPolicyEntry[];
+  inception_date: string | null;
+  insured: string | null;
+  leads: number;
+  reference: string;
+  renewed_to: WorkbenchAppPolicyRenewal[];
+  renews_on: string | null;
+  saved_at: string;
+  saved_by: string;
+  status: 'draft' | 'final' | 'bound' | 'cancelled' | 'declined' | 'not_taken_up';
+  term: number;
+  title: string;
+  version: number;
+}
+/**
+ * An entry of a policy, as the policy's page shows it.
+ */
+export interface WorkbenchAppPolicyQuote {
+  amend_remaining_ms: number | null;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;
   assignee: string;
+  blocked_actions: {
+    [k: string]: string;
+  };
+  bound_option: number | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  closed_reason: string | null;
+  content_version: number;
+  current_option: number | null;
   details: {
     [k: string]: string | number | boolean | null;
   };
+  earliest_inception: string | null;
+  failing: number | null;
   final_at: string | null;
   final_by: string | null;
+  kind: 'quote' | 'mta' | 'cancellation';
   label: string;
+  locked_at: string | null;
+  locked_by: string | null;
+  next_bound: number | null;
   note: string;
   note_at: string | null;
   note_by: string | null;
   option: number;
+  out_of_date: string | null;
   priced: boolean;
   priced_release: string | null;
   reference: string;
-  relation: 'duplicate' | 'renewal' | 'alternative' | null;
+  relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation' | null;
+  renewed_from_option: number | null;
+  renewed_from_reference: string | null;
   saved_at: string;
   saved_by: string;
   source_label: string | null;
   source_option: number | null;
   source_reference: string | null;
-  stage: 'draft' | 'final';
-  title: string;
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
+  steps: WorkbenchAppPolicyStep[];
+  taken_by: number | null;
+  term: number;
+  version: number;
+}
+/**
+ * An entry of a policy from one step of its life to the next.
+ */
+export interface WorkbenchAppPolicyStep {
+  action:
+    | 'created'
+    | 'saved'
+    | 'finalised'
+    | 'reopened'
+    | 'bound'
+    | 'actioned'
+    | 'undone'
+    | 'amended'
+    | 'declined'
+    | 'not_taken_up'
+    | null;
+  at: string;
+  by: string;
+  charged_difference: number | null;
+  full_term_premium: number | null;
+  premium_charged: number | null;
+  reason: string | null;
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
+}
+/**
+ * A reference a policy was renewed to, in use as that renewal, and which of the policy's
+ * entries was, by its option.
+ */
+export interface WorkbenchAppPolicyRenewal {
+  reference: string;
+  source_option: number;
+}
+/**
+ * Entries of one reference: those archiving it whole archived, as they then are, which its
+ * Undo sends back to be restored.
+ */
+export interface WorkbenchAppPolicyEntries {
+  /**
+   * @minItems 1
+   * @maxItems 10000
+   */
+  entries: WorkbenchAppEntryVersion[];
+}
+/**
+ * An entry under a reference, by its option, at a version of it.
+ */
+export interface WorkbenchAppEntryVersion {
+  option: number;
   version: number;
 }
 /**
  * A quote with what it holds: its values as on the release's sheets, its output tables
- * as the pricing rendered them (null while unpriced), the request its values price as, and
- * each row that no longer fits the sheets, ``table row N (value)``. ``moved`` says a save's
- * prices, made again on the server, are not the ones the page showed.
+ * as the pricing rendered them (null while unpriced), the request its values price as, the rows
+ * it holds of each table with both inputs and outputs, each row whose value the sheets no longer
+ * allow, ``dropped``, and each they show nothing of, ``unshown``, both ``table row N (value)``.
+ * ``charge`` is what its last save worked out that it charges, null when that was nothing.
+ * ``moved`` says a save's prices or charges, made again on the server, are not the ones the page
+ * showed.
  */
 export interface WorkbenchAppQuoteResponse {
+  charge: EntryCharge | null;
   dropped: string[];
   moved: boolean;
   quote: WorkbenchAppQuote;
   request: {
     [k: string]: unknown;
   };
+  rows_held: {
+    [k: string]: unknown[];
+  };
   tables: {
     [k: string]: {
       [k: string]: unknown;
     }[];
   } | null;
+  unshown: string[];
   values: {
     [k: string]: {
       [k: string]: string | boolean;
@@ -6837,10 +7096,127 @@ export interface WorkbenchAppQuoteResponse {
   };
 }
 /**
+ * An app quote as its policy's page and its own bar show it: its ``quote_details`` row
+ * and what kind of entry it is, with who marked it final, bound or actioned it, closed it or
+ * archived it and when. Times are ISO 8601, in UTC.
+ */
+export interface WorkbenchAppQuote {
+  archived: boolean;
+  archived_at: string | null;
+  archived_by: string | null;
+  assignee: string;
+  blocked_actions: {
+    [k: string]: string;
+  };
+  bound_option: number | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  closed_reason: string | null;
+  content_version: number;
+  current_option: number | null;
+  details: {
+    [k: string]: string | number | boolean | null;
+  };
+  earliest_inception: string | null;
+  final_at: string | null;
+  final_by: string | null;
+  label: string;
+  locked_at: string | null;
+  locked_by: string | null;
+  next_bound: number | null;
+  note: string;
+  note_at: string | null;
+  note_by: string | null;
+  option: number;
+  out_of_date: string | null;
+  priced: boolean;
+  priced_release: string | null;
+  reference: string;
+  relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation' | null;
+  renewed_from_option: number | null;
+  renewed_from_reference: string | null;
+  saved_at: string;
+  saved_by: string;
+  source_label: string | null;
+  source_option: number | null;
+  source_reference: string | null;
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned' | 'declined' | 'not_taken_up';
+  taken_by: number | null;
+  term: number;
+  version: number;
+}
+/**
  * The quote as the change left it.
  */
 export interface WorkbenchAppQuoteChangeResponse {
   quote: WorkbenchAppQuote;
+}
+/**
+ * A quote opened to amend: each row of its many-row tables names the stored row it is, and
+ * ``leaves`` is the label of each MTA and cancellation at quote that amending it leaves out of
+ * date.
+ */
+export interface WorkbenchAppQuoteAmending {
+  charge: EntryCharge | null;
+  dropped: string[];
+  leaves: string[];
+  moved: boolean;
+  quote: WorkbenchAppQuote;
+  request: {
+    [k: string]: unknown;
+  };
+  rows_held: {
+    [k: string]: unknown[];
+  };
+  tables: {
+    [k: string]: {
+      [k: string]: unknown;
+    }[];
+  } | null;
+  unshown: string[];
+  values: {
+    [k: string]: {
+      [k: string]: string | boolean;
+    }[];
+  };
+}
+/**
+ * The quote as an amendment left it, or the ``check`` it is asked about first, with nothing
+ * written.
+ */
+export interface WorkbenchAppQuoteAmendResponse {
+  check: WorkbenchAppAmendmentCheck | null;
+  opened: WorkbenchAppQuoteResponse | null;
+}
+/**
+ * What an amendment is asked about before it is made: the premium and the fee it moves
+ * (``charges``), what ``fails`` with it in the words of the checks, and the ``problem`` that left
+ * it without a price; the ``ways`` it can be made; and ``confirm``, sent back with the answer.
+ */
+export interface WorkbenchAppAmendmentCheck {
+  charges: WorkbenchAppQuoteChanged[];
+  confirm: string;
+  fails: string[];
+  problem: string | null;
+  ways: ('change' | 'keep')[];
+}
+/**
+ * What an amendment changed: a cell, by its ``column`` and its values ``before`` and
+ * ``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is
+ * its index as it was before, null in a one-row table.
+ */
+export interface WorkbenchAppQuoteChanged {
+  added: {
+    [k: string]: string | boolean;
+  } | null;
+  after: string | boolean | null;
+  before: string | boolean | null;
+  column: string | null;
+  removed: {
+    [k: string]: string | boolean;
+  } | null;
+  row: string | null;
+  table: string;
 }
 /**
  * What was done to a quote in order, the quote it was made from and those made from
@@ -6858,21 +7234,50 @@ export interface WorkbenchAppRelatedQuote {
   label: string;
   option: number;
   reference: string;
-  relation: 'duplicate' | 'renewal' | 'alternative';
+  relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation';
 }
 /**
- * One thing done to a quote: what, by whom and when, the version it left the quote at
- * (none for a note or an export), and what it carried.
+ * One thing done to a quote: what, by whom and when, the version it left the quote at (the
+ * version exported for an export, none for a note), and what it carried.
  */
 export interface WorkbenchAppQuoteActivityEntry {
-  action: 'created' | 'saved' | 'assigned' | 'archived' | 'restored' | 'finalised' | 'amended' | 'noted' | 'exported';
+  action:
+    | 'created'
+    | 'saved'
+    | 'assigned'
+    | 'archived'
+    | 'restored'
+    | 'finalised'
+    | 'reopened'
+    | 'bound'
+    | 'actioned'
+    | 'undone'
+    | 'amended'
+    | 'declined'
+    | 'not_taken_up'
+    | 'noted'
+    | 'exported';
   actor: string;
   assignee: string | null;
   at: string;
+  changes: WorkbenchAppQuoteChanged[];
+  charge: WorkbenchAppSavedCharge | null;
+  fails: string[];
+  kept: WorkbenchAppQuoteChanged[];
   note: string | null;
   priced_release: string | null;
+  problem: string | null;
   reason: string | null;
   version: number | null;
+}
+/**
+ * What a save worked out that the quote charges in all, null where that is not known, with
+ * what was typed over its premium and why.
+ */
+export interface WorkbenchAppSavedCharge {
+  premium_override: number | null;
+  reason: string | null;
+  total: number | null;
 }
 /**
  * Everyone a quote is with, or was made, saved or changed by: those a quote can be
@@ -6909,19 +7314,13 @@ export interface NodeAddressPayload {
   occurrence: string | null;
 }
 /**
- * A node's output frame: the whole of it, one port, or several ports read in one
- * execution (the Workbench's tables), never one port and several.
+ * A node's output frame: the whole of it, or one port.
  */
 export interface NodeFrameTargetPayload {
   kind: 'node';
   node_id: string;
   occurrence: string | null;
   port_label: string | null;
-  /**
-   * @minItems 1
-   * @maxItems 1000
-   */
-  port_labels: string[] | null;
 }
 /**
  * The frame feeding a public input port of an occurrence (its Input card's).
@@ -7049,11 +7448,14 @@ export interface OptimiserMlflowLogRequest {
   stale?: boolean;
 }
 /**
- * An Import run in the app on the quote typed: as :class:`WorkbenchImportRequest`, named
- * by the form revision and the release the page was drawn from in place of a form.
+ * An Import run in the app on the quote typed, which its parameters read: the Import by its
+ * id (``component``) on the form revision and the release the page was drawn from, the quote's
+ * values, an MTA's with the quote it is (``entry``), as a price's are, and the file picked, as
+ * :class:`WorkbenchImportRequest` holds one.
  */
 export interface WorkbenchAppImportRequest {
   component: string;
+  entry?: WorkbenchAppQuoteEntry | null;
   file?: string | null;
   form_revision: string;
   release: string;
@@ -7067,11 +7469,22 @@ export interface WorkbenchAppImportRequest {
   };
 }
 /**
+ * A quote the app keeps, by its reference and option.
+ */
+export interface WorkbenchAppQuoteEntry {
+  option: number;
+  reference: string;
+}
+/**
  * A quote typed into the app's sheets, with the form revision and the release the page
- * was drawn from.
+ * was drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store
+ * holds the version it changes; a test quote's, which the app does not keep, gives that version
+ * (``previous``).
  */
 export interface WorkbenchAppPriceRequest {
+  entry?: WorkbenchAppQuoteEntry | null;
   form_revision: string;
+  previous?: WorkbenchAppPreviousVersion | null;
   release: string;
   values: {
     /**
@@ -7083,10 +7496,53 @@ export interface WorkbenchAppPriceRequest {
   };
 }
 /**
+ * The version of the policy an MTA or a cancellation changes, as a request holds it under
+ * ``haute_previous`` (:class:`haute._workbench_form.ChangedVersion`): its inputs, each table's
+ * under its name, and what each entry of its term charged, with every version of the term for an
+ * MTA dated before one of them. ``haute app test`` gives a test quote's, and no page any.
+ */
+export interface WorkbenchAppPreviousVersion {
+  /**
+   * @maxItems 10000
+   */
+  charges: TermEntry[];
+  inputs: {
+    [k: string]: unknown;
+  };
+  /**
+   * @maxItems 10000
+   */
+  versions?: WorkbenchAppMadeVersion[];
+}
+/**
+ * What a policy's term has been charged for one bound or actioned entry of it, as a request's
+ * :data:`PREVIOUS_KEY` holds it: what the entry charged from its own day on, with what an MTA
+ * made since and dated before it has moved that by.
+ */
+export interface TermEntry {
+  fee_charged?: number | null;
+  from: string;
+  full_term_after?: number | null;
+  full_term_before?: number | null;
+  option: number;
+  premium_charged?: number | null;
+}
+/**
+ * A version of a policy's term as a request carries it, its tables bounded.
+ */
+export interface WorkbenchAppMadeVersion {
+  from: string;
+  inputs: {
+    [k: string]: unknown;
+  };
+  option: number;
+  overridden: boolean;
+}
+/**
  * A new quote, made unpriced from the values on the sheets and priced as it opens.
  * ``operation`` makes a repeated creation make one quote; ``reference`` is the reference the
- * underwriter keyed, which every creation but an alternative's names; an alternative takes
- * its source's.
+ * underwriter keyed, which every creation names but an alternative's, an MTA's, a
+ * cancellation's and that of a renewal that continues, which take their source's.
  */
 export interface WorkbenchAppQuoteCreateRequest {
   form_revision: string;
@@ -7107,14 +7563,17 @@ export interface WorkbenchAppQuoteCreateRequest {
  * The quote a new quote is made from, and how.
  */
 export interface WorkbenchAppQuoteSource {
+  content_version?: number | null;
+  continues?: boolean;
   option: number;
   reference: string;
-  relation: 'duplicate' | 'renewal' | 'alternative';
+  relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation';
 }
 /**
  * The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated
  * save write once; ``shown`` is the prices the page showed for these values, priced again
- * on the server and kept, or null to save the quote unpriced.
+ * on the server and kept, or null to save the quote unpriced; ``shown_charge`` is what it showed
+ * the quote charging, null when it showed nothing.
  */
 export interface WorkbenchAppQuoteSaveRequest {
   form_revision: string;
@@ -7128,6 +7587,7 @@ export interface WorkbenchAppQuoteSaveRequest {
       [k: string]: unknown;
     }[];
   } | null;
+  shown_charge?: ChargedAmounts | null;
   values: {
     /**
      * @maxItems 10000
@@ -7136,6 +7596,22 @@ export interface WorkbenchAppQuoteSaveRequest {
       [k: string]: string | boolean;
     }[];
   };
+  version: number;
+}
+/**
+ * What an entry charges, by the names of the columns of ``transaction_details`` that hold it
+ * (:data:`haute._workbench_transaction.WORKED_OUT`), each None where it is not known: what a page
+ * sends back of an :class:`EntryCharge` it showed.
+ */
+export interface ChargedAmounts {
+  fee_charged: number | null;
+  premium_charged: number | null;
+  total_charged: number | null;
+}
+/**
+ * Everything under a reference archived, as the list had it at ``version``.
+ */
+export interface WorkbenchAppPolicyArchive {
   version: number;
 }
 /**
@@ -7152,11 +7628,63 @@ export interface WorkbenchAppQuoteAssign {
   version: number;
 }
 /**
- * Why a final quote is taken back to draft to amend it.
+ * Why a final or a closed quote is taken back to draft.
  */
-export interface WorkbenchAppQuoteAmend {
+export interface WorkbenchAppQuoteReopen {
   reason: string;
   version: number;
+}
+/**
+ * Why a quote is declined, or was not taken up.
+ */
+export interface WorkbenchAppQuoteOutcome {
+  reason: string;
+  version: number;
+}
+/**
+ * A final quote bound, or an MTA or a cancellation actioned. ``operation`` makes a repeated
+ * one write once.
+ */
+export interface WorkbenchAppQuoteBind {
+  operation: string;
+  version: number;
+}
+/**
+ * Why a bound quote is taken back to final, or an actioned change to quote.
+ */
+export interface WorkbenchAppQuoteUndo {
+  operation: string;
+  reason: string;
+  version: number;
+}
+/**
+ * An amendment of ``version`` of a quote: ``values`` as they stand on the sheets it was
+ * opened to amend on. ``operation`` makes a repeated one write once. ``answer`` answers what
+ * one sent before was asked about.
+ */
+export interface WorkbenchAppQuoteAmendRequest {
+  answer?: WorkbenchAppAmendmentAnswer | null;
+  form_revision: string;
+  operation: string;
+  release: string;
+  values: {
+    /**
+     * @maxItems 10000
+     */
+    [k: string]: {
+      [k: string]: string | boolean;
+    }[];
+  };
+  version: number;
+}
+/**
+ * What was answered to what an amendment was asked about: the ``confirm`` of that check, as
+ * ``asked``, the ``way`` chosen of its ways, and why.
+ */
+export interface WorkbenchAppAmendmentAnswer {
+  asked: string;
+  reason: string;
+  way: 'change' | 'keep';
 }
 /**
  * The quote's handover note; blank clears it. A note moves no version, so it names none.

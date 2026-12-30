@@ -22,10 +22,13 @@ from haute._sandbox import (
     _ALLOWED_PICKLE_CLASSES,
     _ALLOWED_PICKLE_GLOBALS,
     _NUMPY_1_SPELLINGS,
+    NODE_CODE_FILENAME,
+    PREAMBLE_FILENAME,
     ArtifactVersionMismatchError,
     UnsafeCodeError,
     _resolve_allowed_global,
     _RestrictedUnpickler,
+    compile_project_code,
     restricted_joblib_load,
     safe_globals,
     safe_joblib_load,
@@ -1296,6 +1299,18 @@ class TestPreambleCacheEviction:
 
         # Clean up so we don't pollute other tests.
         _compile_preamble.cache_clear()  # type: ignore[attr-defined]
+
+
+def test_project_code_is_compiled_once_for_each_place_it_runs() -> None:
+    node = compile_project_code("rate = 1", filename=NODE_CODE_FILENAME)
+    preamble = compile_project_code("rate = 1", filename=PREAMBLE_FILENAME)
+
+    assert compile_project_code("rate = 1", filename=NODE_CODE_FILENAME) is node
+    # A traceback names the place its code ran.
+    assert (node.co_filename, preamble.co_filename) == (NODE_CODE_FILENAME, PREAMBLE_FILENAME)
+    for _ in range(2):
+        with pytest.raises(SyntaxError):
+            compile_project_code("rate =", filename=NODE_CODE_FILENAME)
 
 
 class TestValidationCacheDoesNotCacheUnsafe:

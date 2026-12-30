@@ -146,7 +146,9 @@ running heavy work in a child process the parent can kill on timeout or memory l
   user-authored Python UDFs keep their execution; Explore reports, training, and optimiser
   solve read their inputs in full.
 - **Sink/batch execution** (`executor.write_data_output`, `execution.execute_lazy_graph`)
-  builds one Polars lazy plan for the whole graph (or up to a target node). Native
+  builds one Polars lazy plan for the whole graph (or up to a target node), but that a
+  request of one quote works out each frame several nodes read as it reaches it (**One quote
+  holds the frames several nodes read**, below). Native
   sink-capable file formats use bounded Polars sinks and fail loudly if the plan cannot
   be sunk in streaming mode. A `dataOutput` format with only an eager writer, and
   database output, instead uses `streaming_collect` and therefore materialises the
@@ -726,7 +728,24 @@ test as expected failures naming the package, so its delivery turns them green.
   operation, a batch Model Score, and the producer a caller consumes — through the
   bounded sink into the shared snapshot store, and continues from what it wrote. A run
   without a plan captures nothing, and there is no checkpoint directory.
-  In-memory `.collect().lazy()` materialisation is not supported behaviour.
+  In-memory `.collect().lazy()` materialisation is not supported behaviour, but for one
+  quote's (next).
+- **One quote holds the frames several nodes read.** A request of one quote has no snapshots
+  to capture into. Left lazy, it worked out everything above a fork again on each path below
+  it, and again for each table a Workbench Output answers, every one a query of its own, so a
+  pipeline that forks and joins often spent most of a price repeating itself. Its frames are
+  small, as a rule, so it works out each frame several nodes read once, in memory, as the walk
+  reaches it, and its readers start from the rows. One of over 100,000 rows, as a quote matched to
+  a whole reference table is, stays a plan that each reader's own filter reaches into, and no more
+  of it is read than tells. Two alternatives were set aside. A cache in the
+  plan belongs to one query, so each table still repeated what the last had worked out, and
+  each node's schema was still resolved from the request down. Holding every node was no
+  faster than holding the forks, and gives up what a lazy chain saves, such as a wide join
+  that its next step filters. Holding decides no answer: only the columns the readers ask for
+  are worked out; only what is below the request is held, never what is worked out from
+  reference tables alone; and a frame that cannot be worked out stays a plan, so a query that
+  reads what failed refuses it and one that does not still answers. No other run holds a
+  frame, as a batch or a run to an output is as large as its data.
 - **Profile-scoped memory budgets, not one global limit.** A preview click and a
   10M-row training run have wildly different acceptable memory footprints and
   latency expectations. `ExecutionProfile` lets each call site (preview route,
@@ -906,8 +925,9 @@ test as expected failures naming the package, so its delivery turns them green.
   pipeline.
 - **Isolated-worker failures are reclassified into typed errors** rather than leaking
   raw `multiprocessing` exit codes: a remote Python exception becomes
-  `WorkerRemoteError` (`memory_limited` when the child found it a `MemoryError`,
-  the one memory rule every worker parent applies), a process that exits without a result payload becomes
+  `WorkerRemoteError` (`memory_limited` when the child found memory refused behind it, whatever
+  error carries it, the one memory rule every worker parent applies), a process that exits
+  without a result payload becomes
   `WorkerCrashedError` (with a `terminal_reason="memory_limited"` guess when
   the exit code looks like `SIGKILL`/`SIGABRT`, the Windows fail-fast status
   `0xC0000409` a native allocation failure exits with, or the Windows stack-overflow status

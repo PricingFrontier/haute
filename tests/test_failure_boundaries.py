@@ -124,6 +124,14 @@ ALLOWED_BROAD_CATCHES: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "only the SDK's not-found is a first deployment; anything else is raised on",
     ),
+    ("src/haute/routes/workbench_price.py", "_Pipeline.pricing.price"): (
+        1,
+        "raised on as the pricing's failure, in the words a preview's node says it in",
+    ),
+    ("src/haute/routes/workbench_price.py", "_Pipeline._why"): (
+        1,
+        "the failure being explained is the one said, as there is no step to name",
+    ),
     ("src/haute/routes/pipeline.py", "get_first_pipeline._find_first"): (
         1,
         "the other pipelines are tried first; the first failure is raised once they are",

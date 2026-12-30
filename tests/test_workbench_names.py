@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from haute._quote_store import PricedOutputs, offline_plan, open_book
 from haute._quote_store._rows import KEPT_KEY
 from haute._quote_store._schema import STORE_COLUMN_NAMES, _named, store_schema, structure
+from haute._workbench_change import Priced
 from haute._workbench_folder import FormFolderNameError, read_form_document
 from haute._workbench_folder_files import TableFile
 from haute._workbench_form import (
@@ -34,8 +35,9 @@ from haute._workbench_form import (
     form_revision,
     identity_clashes,
     render_form,
-    with_quote_details,
+    with_own_tables,
 )
+from haute._workbench_transaction import TRANSACTION_NAME
 from tests._store_servers import Target, backends, database
 from tests._workbench_helpers import enable, form_folder, write_files, write_form
 
@@ -47,7 +49,7 @@ _keys = itertools.count(1)
 def _form(*, limit: str = "limit", extra: list[dict[str, Any]] | None = None) -> FormSpec:
     """A form of a one-row input table ``policy`` (its limit column named *limit*) and an
     output ``premium``, a Collection showing both input columns."""
-    return with_quote_details(
+    return with_own_tables(
         FormSpec.model_validate(
             {
                 "name": "names",
@@ -224,7 +226,7 @@ def test_the_store_plans_and_keeps_its_columns_by_name() -> None:
     form = _form()
     tables = {table["key"]: table for table in structure(form)["tables"]}
 
-    assert set(tables) == {QUOTE_DETAILS_NAME, "policy", "premium"}
+    assert set(tables) == {QUOTE_DETAILS_NAME, TRANSACTION_NAME, "policy", "premium"}
     assert [column["key"] for column in tables["policy"]["columns"]] == [
         "quote_reference",
         "quote_option",
@@ -295,7 +297,7 @@ def _saved(book: Any, values: dict[str, Any]) -> tuple[str, int]:
         version=quote.version,
         actor=ANA,
         values=values,
-        priced=PricedOutputs(RELEASE, {"premium": {"total": 12.5}}),
+        priced=PricedOutputs(RELEASE, Priced({"premium": {"total": 12.5}})),
         at=book.now(),
     )
     return quote.reference, quote.option

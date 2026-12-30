@@ -3,23 +3,28 @@
  * of values are the same quote, the details the app sets on a quote's sheets, the price a
  * saved quote shows on them, what the quote store's refusals name, the quote_details columns
  * the Quotes page lists and how each value shows in them, a moment in full, what was done to a
- * quote, and the values kept in the browser until they are saved or discarded.
+ * quote, and the values kept in the browser until they are saved or discarded. What a quote
+ * takes as it stands is `quoteActions`'.
  */
 import type { QuoteSave, QuoteSource } from "../api/app"
 import { apiErrorCode, apiErrorMessage, apiErrorRawDetail, apiErrorStatus } from "../api/errors"
-import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry, WorkbenchAppRelatedQuote } from "../api/types"
+import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppPolicyRow, WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry, WorkbenchAppQuoteResponse, WorkbenchAppRelatedQuote } from "../api/types"
+import type { PricedQuote } from "../api/workbench"
 import type { SamplePrice } from "../stores/useWorkbenchPricingStore"
 import { canonicalJson } from "../utils/canonicalJson"
 import { formatValue } from "../utils/formatValue"
+import { dayText } from "../utils/isoDate"
 import { operationKey } from "../utils/operationKey"
-import { hasInputs, tableIndex } from "../utils/quoteIdentity"
-import { formattedNumber, indexKey, KEPT_KEY, withPresetRows } from "../utils/sheetValues"
+import { keptWhole } from "../utils/entryTyping"
+import { detailsHome, type EntryDetailName, hasInputs, tableIndex, TRANSACTION_NAME, TRANSACTION_TYPES, transactionType, type TransactionType } from "../utils/quoteIdentity"
+import { formattedNumber, indexKey, KEPT_KEY, ROW_KEY, valuesIndex, withPresetRows } from "../utils/sheetValues"
 import { basisOf, columnKey, sheetVisibility } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, detailsColumns, managedDetails, readableName, referenceName, type QuoteDetailName, type SampleRow } from "../utils/workbenchForm"
 
 export type Values = Record<string, SampleRow[]>
 
 export { KEPT_KEY }
+
 
 /** `values` without what is not a value: blank cells, rows left empty at the end, tables with none. */
 export function normalisedValues(values: Readonly<Record<string, readonly SampleRow[]>>): Values {
@@ -37,7 +42,7 @@ export const valuesKey = (values: Readonly<Record<string, readonly SampleRow[]>>
 
 /**
  * `values` on `form`'s sheets: the cells of its tables' inputs alone, by name, and each
- * row's kept field, as values typed into other sheets, a draft kept before a release, are put back.
+ * row's kept field and the stored row it says it is, as values typed into other sheets, a draft kept before a release, are put back.
  */
 export function onSheets(form: FormSpec, values: Values): Values {
   const kept: Values = {}
@@ -45,7 +50,7 @@ export function onSheets(form: FormSpec, values: Values): Values {
     const rows = values[table.name]
     if (!hasInputs(table) || rows === undefined) continue
     const columns = new Set(table.inputs.map((column) => column.name))
-    kept[table.name] = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([id]) => id === KEPT_KEY || columns.has(id))))
+    kept[table.name] = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([id]) => id === KEPT_KEY || id === ROW_KEY || columns.has(id))))
   }
   return kept
 }
@@ -84,41 +89,45 @@ export const sameQuote = (a: Pick<WorkbenchAppQuote, "reference" | "option">, b:
   a.reference === b.reference && a.option === b.option
 
 /**
- * `values` with the quote_details cells the app sets taken from `saved`, the rest as typed:
- * the app sets the quote's reference, under `reference`, the form's name for it, among them
- * (`managedDetails`).
+ * `values` with the cells of the entry's details the app sets taken from `saved`, the rest as
+ * typed: the app sets the quote's reference, under `reference`, the form's name for it, among
+ * them (`managedDetails`).
  */
 export function withAppDetails(values: Values, saved: Values, reference: string): Values {
   const managed = managedDetails(reference)
   const pick = (row: SampleRow | undefined, set: boolean): SampleRow =>
     Object.fromEntries(Object.entries(row ?? {}).filter(([id]) => managed.has(id) === set))
-  const row = { ...pick(values[QUOTE_DETAILS_NAME]?.[0], false), ...pick(saved[QUOTE_DETAILS_NAME]?.[0], true) }
-  const others = Object.fromEntries(Object.entries(values).filter(([table]) => table !== QUOTE_DETAILS_NAME))
-  return Object.keys(row).length === 0 ? others : { ...others, [QUOTE_DETAILS_NAME]: [row] }
+  const merged = { ...values }
+  for (const table of [QUOTE_DETAILS_NAME, TRANSACTION_NAME]) {
+    const row = { ...pick(values[table]?.[0], false), ...pick(saved[table]?.[0], true) }
+    if (Object.keys(row).length === 0) delete merged[table]
+    else merged[table] = [row]
+  }
+  return merged
 }
 
-/** `values` without the quote_details cells the app sets: a quote's, which a quote made from it does not take (`without_app_details`). */
+/** `values` without the cells of the entry's details the app sets: a quote's, which a quote made from it does not take (`without_app_details`). */
 export const withoutAppDetails = (values: Values, reference: string): Values => withAppDetails(values, {}, reference)
 
 /**
- * `saved`, the values a save of `sent` answered, with the cells the sheets hid as it was
- * written taken from `sent`: the store keeps nothing of a hidden cell, so what was typed into
- * one stays on the sheets while the quote is open (specs/workbench). What hid is decided as
+ * `saved`, the values a save of `sent` answered, with the cells the quote left out as it was
+ * written taken from `sent`: the store keeps nothing of one, so what was typed into
+ * it stays on the sheets while the quote is open (specs/workbench). What was left out is decided as
  * the server decided it, on `sent` with the details the app set on the save, as who saved
  * it, since those decide what shows as any value does. A hidden cell goes back on the row it
  * was typed on (`sentRows`); one on a row the answer does not hold stays on its own row in a
  * table whose rows are in their places, blank rows before it, and after the rows answered in
- * one keyed by an index typed or of values.
- * `quote_details` is stored whole, so it is the answer's.
+ * one keyed by an index typed or of values, a value the index gave its row there with it.
+ * Haute's own columns are stored whole, so they are the answer's.
  */
 export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Values {
-  const { hidden } = sheetVisibility(form, withAppDetails(sent, saved, referenceName(form)))
-  if (hidden.size === 0) return saved
+  const { leftOut } = sheetVisibility(form, withAppDetails(sent, saved, referenceName(form)))
+  if (leftOut.size === 0) return saved
   const placed = withPresetRows(form.schema, sent)
   const merged: Values = { ...saved }
   for (const table of form.schema.tables) {
-    if (!hasInputs(table) || table.name === QUOTE_DETAILS_NAME) continue
-    const kept = new Set(table.inputs.filter((column) => hidden.has(columnKey(table.name, column.name))).map((column) => column.name))
+    if (!hasInputs(table)) continue
+    const kept = new Set(table.inputs.filter((column) => !keptWhole(table, column) && leftOut.has(columnKey(table.name, column.name))).map((column) => column.name))
     if (kept.size === 0) continue
     const hiddenOf = (row: SampleRow | undefined): SampleRow => Object.fromEntries(Object.entries(row ?? {}).filter(([id]) => kept.has(id)))
     const typed = (placed[table.name] ?? []).slice(0, table.rows === "one" ? 1 : undefined)
@@ -130,8 +139,11 @@ export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Va
     }))
     if (keyedRows(table)) {
       const placedRows = new Set(from)
+      const given = valuesIndex(table)
       for (const row of typed) {
-        if (!placedRows.has(row) && Object.keys(hiddenOf(row)).length > 0) rows.push(hiddenOf(row))
+        const cells = hiddenOf(row)
+        if (placedRows.has(row) || Object.keys(cells).length === 0) continue
+        rows.push(given === null ? cells : { [given.name]: row[given.name], ...cells })
       }
     } else {
       // Rows in their places: one past those answered stays on its row, blank rows before it.
@@ -147,18 +159,18 @@ export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Va
   return merged
 }
 
-/**
- * For each of `answered`, a table's rows as a save answered them, the row of `typed`, its
- * rows as they were sent, that it is: in a table keyed by an index typed or of values, the
- * row whose index names the same row (`indexKey`), since the server answers such rows in its
- * index's order, not as typed; else the row in its place, as the server numbers rows.
- */
 /** Whether `table`'s rows are keyed by an index typed or of values, not in their places. */
 const keyedRows = (table: SchemaTable): boolean => {
   const index = table.rows === "many" ? tableIndex(table) : null
   return index !== null && index.index !== "numbered"
 }
 
+/**
+ * For each of `answered`, a table's rows as a save answered them, the row of `typed`, its
+ * rows as they were sent, that it is: in a table keyed by an index typed or of values, the
+ * row whose index names the same row (`indexKey`), since the server answers such rows in its
+ * index's order, not as typed; else the row in its place, as the server numbers rows.
+ */
 function sentRows(table: SchemaTable, answered: readonly SampleRow[], typed: readonly SampleRow[]): (SampleRow | undefined)[] {
   const index = table.rows === "many" ? tableIndex(table) : null
   if (index === null || index.index === "numbered") return answered.map((_, place) => typed[place])
@@ -192,16 +204,36 @@ export function appDetails(form: FormSpec, details: WorkbenchAppQuote["details"]
   return { [QUOTE_DETAILS_NAME]: [row] }
 }
 
-/** The price a saved quote shows on `form`: its tables, for its values as they are. */
-export function savedPrice(
-  form: FormSpec,
-  values: Values,
-  tables: Record<string, Record<string, unknown>[]> | null | undefined,
-  request: Record<string, unknown>,
-): SamplePrice | null {
-  if (tables === null || tables === undefined) return null
-  return { basis: basisOf(form, values), tables, sample: request }
+/** Each row of the quote `answer` holds that has no place on the current sheets, `table row N (value)`: its value no longer allowed, or nothing of it shown. */
+export const withoutPlace = ({ dropped, unshown }: WorkbenchAppQuoteResponse): string[] => [...dropped, ...unshown]
+
+/** A quote as the app's routes answer it, by what its last save priced it at and worked out that it charges. */
+export type SavedQuote = Pick<WorkbenchAppQuoteResponse, "values" | "tables" | "request" | "rows_held" | "charge">
+
+/** What a quote was saved at: its output tables, the rows priced, and what it charges. */
+export type SavedAt = Pick<PricedQuote, "tables" | "rows_held" | "charge">
+
+/**
+ * What `saved`, whose own values are `values`, was saved at: null for one saved unpriced. A
+ * cancellation, which nothing prices, holds no tables: it is saved at what it charges.
+ */
+export function savedAt(values: Values, { tables, rows_held, charge = null }: SavedQuote): SavedAt | null {
+  const held = tables ?? (charge !== null && transactionType(values) === "cancellation" ? {} : null)
+  return held === null ? null : { tables: held, rows_held, charge }
 }
+
+/** The price `saved` shows on `form`, for `values`, its own as the sheets hold them; null for one saved unpriced. */
+export function savedPrice(form: FormSpec, values: Values, saved: SavedQuote): SamplePrice | null {
+  const at = savedAt(values, saved)
+  return at === null ? null : { basis: basisOf(form, values), sample: saved.request, ...at }
+}
+
+/**
+ * `saved` with what an MTA would charge on the rates it is not at, as `shown`, the page's own
+ * pricing of the values saved, came to: a save prices none but its own.
+ */
+export const withOtherRates = (saved: SamplePrice | null, shown: SamplePrice | null): SamplePrice | null =>
+  saved?.charge && shown?.charge?.other && saved.charge.other === null ? { ...saved, charge: { ...saved.charge, other: shown.charge.other } } : saved
 
 // ── The quote store's refusals ───────────────────────────────────────────
 
@@ -333,25 +365,25 @@ export function refusalOf(error: unknown): Refusal | null {
 
 // ── The Quotes page's columns ────────────────────────────────────────────
 
+/** The quote_details columns the Quotes page lists after the quote's reference and title. */
+const LISTED = ["insured", "broker", "inception_date"] as const satisfies readonly QuoteDetailName[]
+
 export interface ListColumn {
-  /** The quote_details column's name, which the quote's details are keyed by. */
-  key: string
+  /** The quote_details column's name, which a listed policy's own values are keyed by. */
+  key: (typeof LISTED)[number]
   label: string
   /** The schema column, which says how a value shows; null when the sheets have none. */
   column: SchemaColumn | null
 }
 
-/** The quote_details columns the Quotes page lists after the quote's reference and title. */
-const LISTED = ["insured", "broker", "inception_date"] as const satisfies readonly QuoteDetailName[]
-
-/** The quote_details column `key` of `form`'s schema, or null when it has none. */
+/** The column `key` of an entry's details in `form`'s schema, or null when it has none. */
 function detailColumn(form: FormSpec | null, key: string): SchemaColumn | null {
-  const table = form?.schema.tables.find((candidate) => candidate.name === QUOTE_DETAILS_NAME)
+  const table = form?.schema.tables.find((candidate) => candidate.name === detailsHome(key))
   return table?.inputs.find((candidate) => candidate.name === key) ?? null
 }
 
-/** A quote_details column of Haute's naming as the schema names it: its label, else its name read as words. */
-export function detailLabel(form: FormSpec | null, key: QuoteDetailName): string {
+/** A column of an entry's details of Haute's naming as the schema names it: its label, else its name read as words. */
+export function detailLabel(form: FormSpec | null, key: QuoteDetailName | EntryDetailName): string {
   return detailColumn(form, key)?.label || readableName(key)
 }
 
@@ -377,12 +409,10 @@ export function listColumns(form: FormSpec | null): ListColumn[] {
 }
 
 /** A value as the list shows it: a date as a day, a number as its column formats it, a dash when blank. */
-export function listValue(column: ListColumn, value: unknown): string {
+export function listValue(column: Pick<ListColumn, "column">, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—"
   if (typeof value === "boolean") return value ? "Yes" : "No"
-  if (column.column?.type === "date" && typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
-  }
+  if (column.column?.type === "date" && typeof value === "string") return dayText(value)
   if (column.column !== null) {
     const formatted = formattedNumber(column.column, value)
     if (formatted !== null) return formatted
@@ -391,11 +421,29 @@ export function listValue(column: ListColumn, value: unknown): string {
 }
 
 /** The stage as the app names it. */
-export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = { draft: "Draft", final: "Final" }
+export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = {
+  draft: "Draft",
+  final: "Final",
+  bound: "Bound",
+  quote: "Quote",
+  actioned: "Actioned",
+  declined: "Declined",
+  not_taken_up: "Not taken up",
+}
+
+/** A policy's status as the app names it. */
+export const STATUS_LABEL: Record<WorkbenchAppPolicyRow["status"], string> = {
+  draft: "Draft",
+  final: "Final",
+  bound: "Bound",
+  cancelled: "Cancelled",
+  declined: "Declined",
+  not_taken_up: "Not taken up",
+}
 
 // ── Time ─────────────────────────────────────────────────────────────────
 
-/** A moment in full, for a title on hover. */
+/** A moment in full, its date and its time of day. */
 export const fullTime = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 
 // ── Values kept in the browser ───────────────────────────────────────────
@@ -416,8 +464,8 @@ export interface PendingWrite {
 /** Values typed and not yet saved, kept in this browser as they were left. */
 export interface Draft {
   values: Values
-  /** The quote's version they were typed over; null for a new quote. */
-  version: number | null
+  /** The quote's version they were typed over. */
+  version: number
   /**
    * Where each value sat on the sheets it was typed into, by `table:column`, named
    * `table.column`, so a restore onto other sheets names what has no place on them.
@@ -439,32 +487,41 @@ const isPendingWrite = (value: unknown): value is PendingWrite => {
 
 const DRAFT_PREFIX = "haute-app-draft"
 
-/** Where a quote's draft is kept: one per app, person and quote (its label, `ABC-1/2`), or per new quote. */
+/** Where a quote's draft is kept: one per app, person and quote (its label, `ABC-1/2`). */
 export const draftKey = (app: string, principal: string, quote: string): string => `${DRAFT_PREFIX}:${app}:${principal}:${quote}`
 
-/** The draft kept under `key`, or null: none, or the browser keeps none. */
-export function readDraft(key: string): Draft | null {
+/** The values kept in this browser under `key`, a draft's or an amendment's, or null: none, or the browser keeps none. */
+export function readKept<T extends Pick<Draft, "values" | "places">>(key: string): T | null {
   try {
     const text = window.localStorage.getItem(key)
     if (text === null) return null
-    const draft = JSON.parse(text) as Draft
-    if (typeof draft !== "object" || draft === null || typeof draft.values !== "object" || typeof draft.places !== "object") return null
-    // A held write that is not one is none: the values are still offered back.
-    return { ...draft, pending: isPendingWrite(draft.pending) ? draft.pending : null }
+    const kept = JSON.parse(text) as T
+    if (typeof kept !== "object" || kept === null || typeof kept.values !== "object" || typeof kept.places !== "object") return null
+    return kept
   } catch {
     return null
   }
 }
 
-/** Keep `draft` under `key`; false when the browser could not. */
-export function writeDraft(key: string, draft: Draft): boolean {
+/** Keep `kept` under `key`; false when the browser could not. */
+export function writeKept<T extends Pick<Draft, "values" | "places">>(key: string, kept: T): boolean {
   try {
-    window.localStorage.setItem(key, JSON.stringify(draft))
+    window.localStorage.setItem(key, JSON.stringify(kept))
     return true
   } catch {
     return false
   }
 }
+
+/** The draft kept under `key`, or null: none, or the browser keeps none. */
+export function readDraft(key: string): Draft | null {
+  const draft = readKept<Draft>(key)
+  // A held write that is not one is none: the values are still offered back.
+  return draft === null ? null : { ...draft, pending: isPendingWrite(draft.pending) ? draft.pending : null }
+}
+
+/** Keep `draft` under `key`; false when the browser could not. */
+export const writeDraft = (key: string, draft: Draft): boolean => writeKept(key, draft)
 
 export function clearDraft(key: string): void {
   try {
@@ -510,6 +567,10 @@ export interface KeptCreation {
   reference: string
   values: Values
   source: QuoteSource | null
+  /** What it makes: a quote of its own, or an MTA or a cancellation. */
+  kind: TransactionType
+  /** Whether it is a renewal with nothing to tick: one made with Renew, or an alternative of one. */
+  renews: boolean
   /** The window's title, which it is offered back under. */
   title: string
 }
@@ -530,6 +591,8 @@ const isKeptCreation = (value: unknown): value is KeptCreation => {
     && typeof kept.values === "object"
     && kept.values !== null
     && typeof kept.title === "string"
+    && TRANSACTION_TYPES.some((kind) => kind === kept.kind)
+    && typeof kept.renews === "boolean"
     && (kept.source === null || typeof kept.source === "object")
   )
 }
@@ -565,22 +628,27 @@ export function forgetCreation(key: string): void {
   }
 }
 
-/** A renewal's values: those of its source, with `is_renewal` ticked in its details. */
+/** The dates of the policy a renewal is made from, which are never its own. */
+const OLD_TERM: ReadonlySet<string> = new Set([QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date])
+
+/** A renewal's values: those of its source, its policy dates left to key. */
 export function asRenewal(values: Values): Values {
   const [details = {}] = values[QUOTE_DETAILS_NAME] ?? []
-  return { ...values, [QUOTE_DETAILS_NAME]: [{ ...details, [QUOTE_DETAILS.is_renewal]: true }] }
+  return { ...values, [QUOTE_DETAILS_NAME]: [Object.fromEntries(Object.entries(details).filter(([name]) => !OLD_TERM.has(name)))] }
 }
 
 // ── Activity ─────────────────────────────────────────────────────────────
 
 /** How a quote was made from another, in a sentence. */
-export const RELATION_TEXT = { duplicate: "a duplicate", renewal: "a renewal", alternative: "an alternative" } as const
+export const RELATION_TEXT = { duplicate: "a duplicate", renewal: "a renewal", alternative: "an alternative", mta: "an MTA", cancellation: "a cancellation" } as const satisfies Record<QuoteSource["relation"], string>
 
 /**
- * What an activity entry says was done, in a sentence after who did it: its making as what
- * it was made from, `source`, when it was.
+ * What an entry of `quote`'s activity says was done, in a sentence after who did it: its making
+ * as what it was made from, `source`, when it was, and an export whether what was sent has
+ * changed since.
  */
-export function activityText(entry: WorkbenchAppQuoteActivityEntry, source: WorkbenchAppRelatedQuote | null = null): string {
+export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<WorkbenchAppQuote, "content_version" | "stage">, source: WorkbenchAppRelatedQuote | null = null): string {
+  const change = quote.stage === "quote" || quote.stage === "actioned"
   switch (entry.action) {
     case "created":
       return source === null ? "made it" : `made it as ${RELATION_TEXT[source.relation]} of ${source.label}`
@@ -596,9 +664,23 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, source: Work
       return "restored it"
     case "finalised":
       return "marked it final"
+    case "reopened":
+      return entry.reason ? `reopened it: ${entry.reason}` : "reopened it"
     case "amended":
       return entry.reason ? `amended it: ${entry.reason}` : "amended it"
+    case "bound":
+      return "bound it"
+    case "actioned":
+      return "actioned it"
+    case "undone": {
+      const undid = `undid the ${change ? "action" : "bind"}`
+      return entry.reason ? `${undid}: ${entry.reason}` : undid
+    }
+    case "declined":
+      return entry.reason ? `declined it: ${entry.reason}` : "declined it"
+    case "not_taken_up":
+      return entry.reason ? `marked it not taken up: ${entry.reason}` : "marked it not taken up"
     case "exported":
-      return "exported it"
+      return entry.version !== null && quote.content_version > entry.version ? "exported it, changed since" : "exported it"
   }
 }
