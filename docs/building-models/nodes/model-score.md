@@ -22,6 +22,9 @@ The **INPUT** strip at the top names the connected input; its **×** removes the
 - **Registered Model** (the default): a named, versioned model in the registry. This is the most common setup.
 - **Model file**: a model file in your project folder.
 
+!!! warning "Check where a LightGBM model came from"
+    Use a model from a training run you trust. Check who can replace the file in your project or the artifact in MLflow. A model can score successfully and still corrupt memory when [Price Tracing](../price-tracing.md) asks LightGBM for feature contributions. This affects [LightGBM through 4.7.0](https://github.com/advisories/GHSA-fhjh-xqqj-cjf5).
+
 Below it, for **Experiment Run** and **Registered Model**, the destination buttons choose where the node browses for and loads the model:
 
 - **Databricks**

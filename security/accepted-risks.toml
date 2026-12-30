@@ -1,1 +1,24 @@
 version = 1
+
+# Review these against PyPI by 13 January 2027. Upgrade and remove each entry
+# as soon as a fixed release is available.
+
+[[acceptance]]
+ecosystem = "python"
+package = "lightgbm"
+advisory = "CVE-2026-92786"
+owner = "Ralph"
+exposure = "LightGBM 4.7.0 can corrupt memory when computing SHAP contributions for a malicious text model. Haute requests contributions during training and price tracing. Tracing can use a model loaded from the project or MLflow."
+compensating_control = "Only use LightGBM models from trusted training runs. Restrict write access to project model files and MLflow artifacts to trusted publishers. This is an operational control. Haute does not authenticate model provenance."
+approved_on = "2026-12-30"
+review_by = "2027-01-13"
+
+[[acceptance]]
+ecosystem = "python"
+package = "pillow"
+advisory = "CVE-2026-137940"
+owner = "Ralph"
+exposure = "Pillow 13.0.0 is installed through Matplotlib for CatBoost and MLflow. ImageMath integer division or modulo on crafted image data can terminate the process."
+compensating_control = "Haute and its locked Matplotlib, CatBoost and MLflow code do not call Pillow ImageMath. Keep untrusted image data out of ImageMath operations in custom project code until Pillow is patched."
+approved_on = "2026-12-30"
+review_by = "2027-01-13"
