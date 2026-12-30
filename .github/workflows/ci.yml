@@ -526,10 +526,22 @@ jobs:
   #
   # SQL Server keeps its default collation, which ignores case, so the store's binary
   # collation is what tells ABC-1 from abc-1, and each test database reads with
-  # read-committed snapshot on, as Azure SQL Database does.
+  # read-committed snapshot on, as Azure SQL Database does. It takes about four times as long
+  # as PostgreSQL, so its tests are in two jobs: the quote book's, and every other.
   store-sqlserver:
+    name: store-sqlserver (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: quote book
+            tests: tests/test_quote_book*.py
+          - part: every other
+            tests: >-
+              tests/test_quote_*.py tests/test_workbench_*.py
+              --deselect=tests/test_quote_book
     services:
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -564,7 +576,7 @@ jobs:
           HAUTE_TEST_SQLSERVER_PASSWORD: Haute-store-ci-1!
         run: >
           uv run pytest -m "store_servers and not repeats_sqlite"
-          tests/test_quote_*.py tests/test_workbench_*.py
+          ${{ matrix.tests }}
           -q -n 4 --maxschedchunk=1 --timeout=300
 
   store-postgresql:
