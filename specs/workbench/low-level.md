@@ -3828,8 +3828,9 @@ no longer has; and `InputSource` in
   read the whole SQL schema lacking none; an Undo and an amendment with a new price refused while
   the sign-in may not be shown every table there, or read one the form has dropped; and a
   release started apart from its project on tables
-  made from the SQL, serving a saved quote, signed in as its `release.json` declares. The CI job `store-servers` (`.github/workflows/ci.yml`) runs those marked on SQL
-  Server 2022 and PostgreSQL 16 containers.
+  made from the SQL, serving a saved quote, signed in as its `release.json` declares. The CI jobs `store-sqlserver` and `store-postgresql`
+  (`.github/workflows/ci.yml`) run every test marked, on a SQL Server 2022 and a PostgreSQL 16
+  container.
 - `tests/test_workbench_app.py` covers a release holding the form without its sample (its
   revision the written file's), what it is and its entry point; a quote whose answer is all
   empty priced to no tables rather than failing; the release id unchanged by
