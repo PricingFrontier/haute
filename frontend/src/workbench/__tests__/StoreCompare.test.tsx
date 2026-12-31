@@ -222,7 +222,7 @@ describe("Compare", () => {
     expect(option("dev")).toHaveTextContent(/^dev$/)
   })
 
-  it("keeps quote_details keys fixed while showing current database and missing-table details", async () => {
+  it("allows only the reference type picker while showing current database and missing-table details", async () => {
     const form = sheetForm()
     form.schema.tables.unshift(detailsTable())
     useWorkbenchFormStore.getState().install(form, "rev-1")
@@ -245,7 +245,8 @@ describe("Compare", () => {
     ], changes: [], extras: [] }))
     expect(status).toHaveTextContent("New column")
     expect(row.getByRole("region")).toHaveTextContent("the database has no quote_details")
-    expect(row.queryByRole("combobox")).not.toBeInTheDocument()
+    expect(row.getByRole("combobox")).toHaveAccessibleName("Type of quote_reference")
+    expect(within(row.getByRole("region")).queryByRole("combobox")).not.toBeInTheDocument()
   })
 
   it("keeps database selection compact and resolves a rename in the field's own details", async () => {
