@@ -161,6 +161,17 @@ class TestThirdPartyLoggerSuppression:
         configure_logging()
         assert logging.getLogger("uvicorn.access").level == logging.WARNING
 
+    def test_a_sign_in_to_microsoft_writes_no_account_of_each_request(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The library writes one at INFO for each, headers and all, which the terminal
+        ``haute serve`` runs in would show."""
+        from azure.core.pipeline.policies import HttpLoggingPolicy
+
+        monkeypatch.delenv("HAUTE_LOG_LEVEL", raising=False)
+        configure_logging()
+        assert not HttpLoggingPolicy().logger.isEnabledFor(logging.INFO)
+
 
 # ---------------------------------------------------------------------------
 # configure_logging — handler management

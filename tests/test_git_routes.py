@@ -492,6 +492,7 @@ class TestGeneralExceptionHandling:
         ("push_with_ci_secrets", "POST", "/api/git/push", {"remote": "origin"}),
         ("set_missing_ci_secrets", "POST", "/api/git/ci-secrets", {"remote": "origin"}),
         ("list_remotes", "GET", "/api/git/remotes", None),
+        ("sign_in_to_pipelines", "POST", "/api/git/pipeline-sign-in", {"remote": "origin"}),
     ]
 
     @pytest.mark.parametrize(

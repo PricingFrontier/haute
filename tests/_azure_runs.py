@@ -18,13 +18,12 @@ import urllib.error
 import zipfile
 from collections.abc import Mapping, Sequence
 from email.message import Message
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
-from haute import _ci_pipeline, _git, _git_remote
+from haute import _ci_pipeline, _git_remote
 from haute._ci_pipeline import API_TIMEOUT_SECONDS, _NoRedirect
 from tests._github_runs import SignIn, refusal
 
@@ -319,17 +318,16 @@ def gits_sign_in(sign_in: SignIn) -> None:
 
 
 def on_azure_repos(monkeypatch: pytest.MonkeyPatch, url: str = URL) -> None:
-    """The project's ``origin`` reads as *url*, for fetching and pushing alike, to the lock's
-    reader and the run's starter, while git itself still fetches from and pushes to the bare
+    """The project's ``origin`` reads as *url*, for fetching and pushing alike, wherever Haute
+    asks git for a remote's address, while git itself still fetches from and pushes to the bare
     repository the test made."""
-    real_url, real_pushes = _git_remote.remote_url, _git_remote.remote_push_urls
+    real = _git_remote._run_git_ok
+    addresses = (
+        ("remote", "get-url", "origin"),
+        ("remote", "get-url", "--push", "--all", "origin"),
+    )
 
-    def remote_url(name: str, cwd: Path | None = None) -> str | None:
-        return url if name == "origin" else real_url(name, cwd)
+    def run_git_ok(*args: str, **kwargs: Any) -> tuple[bool, str]:
+        return (True, f"{url}\n") if args in addresses else real(*args, **kwargs)
 
-    def remote_push_urls(name: str, cwd: Path | None = None) -> list[str]:
-        return [url] if name == "origin" else real_pushes(name, cwd)
-
-    for module in (_git, _git_remote):
-        monkeypatch.setattr(module, "remote_url", remote_url)
-        monkeypatch.setattr(module, "remote_push_urls", remote_push_urls)
+    monkeypatch.setattr(_git_remote, "_run_git_ok", run_git_ok)

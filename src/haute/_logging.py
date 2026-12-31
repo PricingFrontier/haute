@@ -134,6 +134,8 @@ def configure_logging() -> None:
     # Quieten noisy third-party loggers
     logging.getLogger("watchfiles").setLevel(logging.WARNING)
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+    # Every request to Microsoft's sign-in, with its headers, and the answer's.
+    logging.getLogger("azure.core.pipeline.policies.http_logging_policy").setLevel(logging.WARNING)
 
 
 def get_logger(**initial_ctx: object) -> structlog.stdlib.BoundLogger:

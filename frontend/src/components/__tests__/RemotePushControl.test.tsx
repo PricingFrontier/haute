@@ -18,6 +18,7 @@ const mockAddToast = vi.fn()
 const mockCheckBringIn = vi.fn()
 const mockGetRemoteAccess = vi.fn()
 const mockSignIn = vi.fn()
+const mockPipelineSignIn = vi.fn()
 
 // Spread the real module so `ApiError` (used for the 409 rejection path) stays
 // the genuine class — only the network calls are stubbed.
@@ -33,6 +34,7 @@ vi.mock("../../api/client", async () => {
     checkBringIn: (...a: unknown[]) => mockCheckBringIn(...a),
     getGitRemoteAccess: (...a: unknown[]) => mockGetRemoteAccess(...a),
     gitSignIn: (...a: unknown[]) => mockSignIn(...a),
+    gitPipelineSignIn: (...a: unknown[]) => mockPipelineSignIn(...a),
     // The readiness a catch-up or a spin-off reads again once it succeeded.
     getWorkingBranch: (...a: unknown[]) => mockGetWorkingBranch(...a),
   }
@@ -48,6 +50,8 @@ const remote = (over: Partial<Record<string, unknown>> = {}) => ({
   url: "git@example.com:x.git",
   working: null,
   ledger: null,
+  default_branch: null,
+  pipeline_sign_in: false,
   ...over,
 })
 
@@ -250,6 +254,132 @@ describe("RemotePushControl remote access", () => {
   })
 })
 
+describe("RemotePushControl sign-in to Azure DevOps' pipelines", () => {
+  const listing = (...remotes: ReturnType<typeof remote>[]) => ({ remotes, working_branch: "dev" })
+  const needsOne = () => remote({ url: "https://dev.azure.com/acme/Pricing/_git/motor", pipeline_sign_in: true })
+  const signedIn = () => listing(remote({ url: "https://dev.azure.com/acme/Pricing/_git/motor" }))
+  const line = () => screen.queryByTestId("git-pipeline-sign-in")
+  /** A sign-in that waits until it is finished or refused by hand. */
+  const waiting = () => {
+    let finish: (value: unknown) => void = () => undefined
+    let refuse: (error: Error) => void = () => undefined
+    const asked = new Promise((resolve, reject) => { finish = resolve; refuse = reject })
+    mockPipelineSignIn.mockReturnValueOnce(asked)
+    return { finish: () => finish(signedIn()), refuse: (words: string) => refuse(new Error(words)) }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetGitRemotes.mockResolvedValue(listing(needsOne()))
+    mockGetRemoteAccess.mockImplementation(async (name: string) => access(name, "ready"))
+  })
+
+  afterEach(cleanup)
+
+  it("is offered for the selected remote that needs one, before any Push", async () => {
+    mockGetGitRemotes.mockResolvedValue(listing(needsOne(), remote({ name: "github" })))
+    render(<RemotePushControl pendingSaveCount={0} />)
+    const choose = await screen.findByTestId("git-push-remote")
+    await waitFor(() => expect(within(choose).getAllByRole("option")).toHaveLength(3))
+    expect(line()).not.toBeInTheDocument()
+
+    fireEvent.change(choose, { target: { value: "origin" } })
+    expect(line()).toHaveTextContent("Not signed in to Azure DevOps pipelines")
+
+    fireEvent.change(choose, { target: { value: "github" } })
+    expect(line()).not.toBeInTheDocument()
+    expect(mockGitPush).not.toHaveBeenCalled()
+    expect(mockPipelineSignIn).not.toHaveBeenCalled()
+  })
+
+  it("gives way to signing in to the remote itself", async () => {
+    mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
+    render(<RemotePushControl pendingSaveCount={0} />)
+
+    expect(await screen.findByTestId("git-remote-sign-in")).toBeInTheDocument()
+    expect(line()).not.toBeInTheDocument()
+  })
+
+  it("says what it waits on, then shows the remotes it was answered", async () => {
+    const { finish } = waiting()
+    render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-pipeline-sign-in-button"))
+
+    expect(mockPipelineSignIn).toHaveBeenCalledWith("origin")
+    expect(line()).toHaveTextContent("Finish signing in in the browser")
+    expect(screen.getByTestId("git-push-button")).toBeEnabled()
+
+    await act(async () => finish())
+    expect(line()).not.toBeInTheDocument()
+    expect(mockAddToast).toHaveBeenCalledWith("success", "Signed in to Azure DevOps pipelines. Your next Push uses it.")
+    expect(mockGetGitRemotes).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the line and says why when no sign-in was made", async () => {
+    const why = "Azure DevOps did not accept that account for acme. Press Sign in to choose another."
+    mockPipelineSignIn.mockRejectedValue(new Error(why))
+    render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-pipeline-sign-in-button"))
+
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("error", `Couldn't sign in: ${why}`))
+    expect(line()).toHaveTextContent("Not signed in to Azure DevOps pipelines")
+  })
+
+  it("pressed again, since the page may have been closed, waits for the later press alone", async () => {
+    const [earlier, later] = [waiting(), waiting()]
+    render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-pipeline-sign-in-button"))
+    fireEvent.click(screen.getByTestId("git-pipeline-sign-in-button"))
+    expect(mockPipelineSignIn).toHaveBeenCalledTimes(2)
+
+    await act(async () => earlier.refuse("Sign in was pressed again, so this sign-in was left."))
+    expect(mockAddToast).not.toHaveBeenCalled()
+    expect(line()).toHaveTextContent("Finish signing in in the browser")
+
+    await act(async () => later.finish())
+    expect(mockAddToast).toHaveBeenCalledTimes(1)
+    expect(line()).not.toBeInTheDocument()
+  })
+
+  it("takes a double click as one press", async () => {
+    waiting()
+    render(<RemotePushControl pendingSaveCount={0} />)
+    const button = await screen.findByTestId("git-pipeline-sign-in-button")
+    fireEvent.click(button, { detail: 1 })
+    fireEvent.click(button, { detail: 2 })
+
+    expect(mockPipelineSignIn).toHaveBeenCalledTimes(1)
+  })
+
+  it("drops a read of the remotes asked before the sign-in was held", async () => {
+    const { finish } = waiting()
+    const { rerender } = render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-pipeline-sign-in-button"))
+    let listed: (value: unknown) => void = () => undefined
+    mockGetGitRemotes.mockReturnValue(new Promise((resolve) => { listed = resolve }))
+    rerender(<RemotePushControl pendingSaveCount={0} refreshNonce={1} />)
+
+    await act(async () => finish())
+    await act(async () => listed(listing(needsOne())))
+
+    expect(line()).not.toBeInTheDocument()
+  })
+
+  it("says a sign-in that ends after the control has gone, and nothing of one that was not made", async () => {
+    const [refused, made] = [waiting(), waiting()]
+    for (const { end, toasts } of [
+      { end: () => refused.refuse("Timed out"), toasts: 0 },
+      { end: () => made.finish(), toasts: 1 },
+    ]) {
+      const { unmount } = render(<RemotePushControl pendingSaveCount={0} />)
+      fireEvent.click(await screen.findByTestId("git-pipeline-sign-in-button"))
+      unmount()
+      await act(async () => end())
+      expect(mockAddToast).toHaveBeenCalledTimes(toasts)
+    }
+  })
+})
+
 describe("RemotePushControl", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -331,6 +461,22 @@ describe("RemotePushControl", () => {
         "Published trunk and your branch history to origin",
       ),
     )
+  })
+
+  it("opens Push's tooltip above it, off the Sign in a Push may ask for", async () => {
+    // The pointer is still on Push when the panel says to press Sign in, on the line below.
+    mockGetGitRemotes.mockResolvedValue({ remotes: [remote()], working_branch: "dev" })
+    render(<RemotePushControl pendingSaveCount={0} />)
+    const push = await screen.findByTestId("git-push-button")
+    const hovered = push.parentElement!
+    const box = { left: 400, top: 120, width: 60, height: 26, right: 460, bottom: 146, x: 400, y: 120 }
+    hovered.getBoundingClientRect = () => ({ ...box, toJSON: () => ({}) }) as DOMRect
+
+    fireEvent.mouseEnter(hovered)
+
+    const tip = document.getElementById(push.getAttribute("aria-describedby")!)!
+    expect(tip).not.toHaveClass("hidden")
+    expect(parseFloat(tip.style.top)).toBeLessThan(box.top)
   })
 
   it("keeps the ordinary pushed-ref count toast when default bootstrap was not needed", async () => {

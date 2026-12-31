@@ -497,7 +497,10 @@ def list_remotes(project_root: Path, cwd: Path | None = None) -> GitRemotesRespo
     """Existing remotes for the push dropdown and the passive behind-remote
     surface, each annotated with the working branch's AND its ledger's divergence
     vs that remote (F6), using only locally-known remote-tracking refs. Merely
-    opening or refreshing the panel never performs network I/O."""
+    opening or refreshing the panel never performs network I/O. Each says too whether the
+    panel offers its Sign in to Azure DevOps' pipelines
+    (:func:`haute._ci_pipeline.sign_in_offered`)."""
+    from haute._ci_pipeline import sign_in_offered
     from haute._git_state import read_working_branch
 
     _assert_git_repo(cwd)
@@ -510,13 +513,15 @@ def list_remotes(project_root: Path, cwd: Path | None = None) -> GitRemotesRespo
         if working:
             working_leg = _leg_state(working, name, cwd=cwd)
             ledger_leg = _leg_state(ledger_name(working), name, cwd=cwd)
+        shown = _redact_remote_url(url) if ok_url and url.strip() else None
         remotes.append(
             GitRemote(
                 name=name,
-                url=_redact_remote_url(url) if ok_url and url.strip() else None,
+                url=shown,
                 working=working_leg,
                 ledger=ledger_leg,
                 default_branch=_known_default(name, cwd),
+                pipeline_sign_in=sign_in_offered(shown, project_root),
             )
         )
     return GitRemotesResponse(remotes=remotes, working_branch=working)

@@ -61,7 +61,7 @@ If the answer to any of these is no, sort it out before you make anything.
 | Managed DevOps Pools has quota in your region, if each job is to get a fresh machine ([A fresh machine for each job](#a-fresh-machine-for-each-job), step 1) | A subscription can start with none, and Microsoft may not grant a request at once |
 | The build agents may run uv, a Python package installer | Every release's jobs install it with pip and use it. Your staff's own computers don't need it: where they can't run it, the agents make the project's package lock too |
 | The pricing team's computers reach `pypi.org`, `files.pythonhosted.org` and `dev.azure.com` | They install Haute from the first two, and Git and the editor's Push use the third. [What the laptop reaches](../getting-started/installing-haute.md#when-uv-itself-is-barred) has the rest, for computers that can't run uv |
-| The pricing team's computers have the Azure CLI, if they can't run uv | The editor's Push uses its sign-in (`az login`) to start the run that makes the package lock, and to bring the lock in ([section 13](#13-the-projects-settings-and-the-tables), step 3). Without it, someone starts that run by hand and copies the lock in, each time the project's packages change |
+| The pricing team may sign in to Azure DevOps from Haute, if their computers can't run uv | The editor's Push uses that sign-in to start the run that makes the package lock, and to bring the lock in ([section 13](#13-the-projects-settings-and-the-tables), step 3). Haute opens Microsoft's sign-in page in the browser, under the name of the Azure CLI (application ID `04b07795-8ddb-461a-bbee-02f9e1bf7b46`): a conditional access policy that allows only some applications has to allow that one. Without it, someone starts that run by hand and copies the lock in, each time the project's packages change |
 
 ### Ask for this access now
 
@@ -175,7 +175,7 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
 
     Then look at `auth` under `[dev]`, `[staging]` and `[prod]` in `connections.toml`. It must be `"entra"` in each. A project that was already on SQL Server keeps the sign-in it had, without asking. If yours is `"password"` or `"service-principal"`, change it to `"entra"`, and delete that entry's lines that end in `_env`.
 
-    If your company's computers can't run `uv`, `haute init` sets the project up so that a build machine makes its package lock (`requirements_lock = true` under `[ci]` in `haute.toml`) and the editor's Push brings it in. The first lock comes once the machine and the pipeline exist, in section 13, step 3, or sooner where your Azure DevOps organization has Microsoft-hosted agents to make it. Until then Push may say the Package lock run couldn't be started, or failed: carry on. Push needs the Azure CLI on your computer for this, so ask IT for it now if you don't have it.
+    If your company's computers can't run `uv`, `haute init` sets the project up so that a build machine makes its package lock (`requirements_lock = true` under `[ci]` in `haute.toml`) and the editor's Push brings it in. The first lock comes once the machine and the pipeline exist, in section 13, step 3, or sooner where your Azure DevOps organization has Microsoft-hosted agents to make it. Until then Push may say the Package lock run couldn't be started, or failed: carry on.
 
 2. **Put it in Azure Repos.** Ask IT for an empty repository in your Azure DevOps project, and permission to push to it. Connect the project to it and press **Push** in the editor ([Starting a new repository](../deployment/ci/azure-devops.md#starting-a-new-repository)). Push may make the pipeline in Azure DevOps too. If it says it did, tell IT: section 12, step 7 asks.
 
@@ -1608,12 +1608,12 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 3. **Bring in the package lock, if your computers can't run uv.** The steps after this need it: until you install from the lock, your computer has no SQL Server driver. The first pull request's checks need it too.
 
-    1. Sign in to the Azure CLI on your computer, once, with `az login`, as your account in the Azure DevOps organization. If `az login` stops with **No subscriptions found**, your account has no Azure subscription of its own, which Push doesn't need: run `az login --allow-no-subscriptions` instead.
+    1. Open the Git panel. If it says **Not signed in to Azure DevOps pipelines**, press **Sign in** ([Signing in to Azure DevOps pipelines](../building-models/versions.md#signing-in-to-azure-devops-pipelines)).
     2. Press **Commit**, then **Push**. Once your push has landed, Push starts the pipeline's **Package lock** run on your branch and says so. If the run waits for permission to use the agent pool, IT allows it (section 12, step 8). If Push says it brought the package lock in, a run of section 1's had already made it: go to step 4.
     3. When the run has finished, press **Push** again. The run shows as failed when it made a lock: that is how it says your branch didn't hold the lock yet. Push brings in `uv.lock` and `requirements.lock.txt`, commits them and pushes them. It then starts one more run, which finds the lock as it should be and passes. With a fresh machine for each job, each of the two runs waits some minutes for its machine first ([A fresh machine for each job](#a-fresh-machine-for-each-job)).
     4. Install from the lock on your computer ([When uv itself is barred](../getting-started/installing-haute.md#when-uv-itself-is-barred)).
 
-    If Push says anything else, or your computer has no Azure CLI, see [Bringing the lock in](../deployment/ci/azure-devops.md#bringing-the-lock-in).
+    If Push says anything else, see [Bringing the lock in](../deployment/ci/azure-devops.md#bringing-the-lock-in).
 
 4. **Make the tables**, in all three databases. A release whose database has no tables can open no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
 

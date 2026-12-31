@@ -1964,6 +1964,7 @@ export interface GitRemote {
   default_branch: string | null;
   ledger: GitRemoteLeg | null;
   name: string;
+  pipeline_sign_in: boolean;
   url: string | null;
   working: GitRemoteLeg | null;
 }

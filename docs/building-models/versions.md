@@ -81,6 +81,30 @@ git ls-remote origin
 git push --dry-run origin HEAD
 ```
 
+### Signing in to Azure DevOps pipelines
+
+On Azure DevOps, Push also creates your project's pipeline, and the policy that runs it on pull
+requests, where they are missing. Where your computers can't run uv, it starts the run that
+makes the package lock too ([Azure DevOps Pipelines](../deployment/ci/azure-devops.md#step-3-create-the-pipeline)).
+The sign-in above is for your code alone, so these need another. Until you have made it, the
+Git panel says **Not signed in to Azure DevOps pipelines**, with a **Sign in** button.
+
+1. Press **Sign in**. Microsoft's sign-in page opens in your browser.
+2. Choose the account you use for Azure DevOps.
+3. When the page says you can close it, go back to Haute. The line has gone.
+4. Press **Push**, even if you have nothing new to push.
+
+Haute keeps this sign-in until you stop it. The line is back the next time you start Haute, and
+most often you only have to choose your account again.
+
+- **You closed the page before you finished.** Press **Sign in** again.
+- **You signed in with the wrong account.** Stop Haute, start it again, and press **Sign in**.
+- **You use the Azure CLI.** If you are signed in with `az login`, Push uses that sign-in and
+    the line doesn't show.
+
+You can Push without signing in. Your work reaches Azure DevOps all the same, and Push says what
+it left undone there.
+
 ### If the site refuses permission to push
 
 After you sign in, Haute may say that the site **refused permission to push**. Catch up

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from "react"
+import { Suspense, lazy, useCallback, useEffect, useState, type MouseEvent } from "react"
 import {
   AlertTriangle,
   ArrowDown,
@@ -18,6 +18,7 @@ import {
   getGitRemotes,
   gitBranchAway,
   gitFastForward,
+  gitPipelineSignIn,
   gitPush,
   gitSetCiSecrets,
   gitSignIn,
@@ -30,6 +31,7 @@ import type {
   GitRemote,
   GitRemoteAccess,
   GitRemoteLeg,
+  GitRemotesResponse,
 } from "../api/types"
 import useDirtyNavigation, { type DirtyNavigationQuestion } from "../hooks/useDirtyNavigation"
 import { chosenOverParts, discardCanvasEdits, discardFormEdits } from "../hooks/useProjectDirty"
@@ -128,29 +130,36 @@ export default function RemotePushControl({
   // action refused `sign_in_required`), and the remote a sign-in runs for.
   const [access, setAccess] = useState<Record<string, GitRemoteAccess>>({})
   const [signingIn, setSigningIn] = useState<string | null>(null)
+  // The remote a sign-in to Azure DevOps' pipelines waits in the browser for.
+  const [pipelineSigningIn, setPipelineSigningIn] = useState<string | null>(null)
   // The newest read of the remotes wins: a slower one must not clobber a newer one (e.g. a
   // post-push reload landing after the user has already changed selection).
   const remotesAsked = useRequestKind()
   // The newest access check wins: one for a remote no longer selected is dropped.
   const accessAsked = useRequestKind()
+  // The newest sign-in to the pipelines is the one waited for: its page may have been closed,
+  // which nothing says, so it may be pressed again.
+  const pipelineSignInAsked = useRequestKind()
   // The control's own state is written while it shows; what a write did is said either way.
   const life = useRequestKind()
 
+  const showRemotes = useCallback((res: GitRemotesResponse) => {
+    setRemotes(res.remotes)
+    setLoadError(false)
+    // Keep a still-valid selection; otherwise default to the sole remote (a
+    // common case) or to no selection so a push is always deliberate.
+    setSelected((prev) =>
+      prev && res.remotes.some((r) => r.name === prev)
+        ? prev
+        : res.remotes.length === 1
+          ? res.remotes[0].name
+          : "",
+    )
+    setLoaded(true)
+  }, [])
+
   const load = useCallback(() => answer([newest(remotesAsked)], getGitRemotes(), {
-    ok: (res) => {
-      setRemotes(res.remotes)
-      setLoadError(false)
-      // Keep a still-valid selection; otherwise default to the sole remote (a
-      // common case) or to no selection so a push is always deliberate.
-      setSelected((prev) =>
-        prev && res.remotes.some((r) => r.name === prev)
-          ? prev
-          : res.remotes.length === 1
-            ? res.remotes[0].name
-            : "",
-      )
-      setLoaded(true)
-    },
+    ok: showRemotes,
     // Remotes are best-effort chrome. Preserve the last-good list after a
     // transient refresh failure, but distinguish a failed cold load from a
     // confirmed empty remote configuration.
@@ -158,7 +167,7 @@ export default function RemotePushControl({
       setLoadError(true)
       setLoaded(true)
     },
-  }), [remotesAsked])
+  }), [remotesAsked, showRemotes])
 
   useEffect(() => {
     void load()
@@ -353,6 +362,24 @@ export default function RemotePushControl({
       },
     }, { inFlight: (on) => setSigningIn(on ? target : null) })
   }, [addToast, life])
+
+  // Sign in to Azure DevOps' pipelines: the server opens Microsoft's page in the browser and
+  // answers the remotes once the analyst has finished on it.
+  const doPipelineSignIn = useCallback(async (target: string) => {
+    const signedIn = () => addToast("success", "Signed in to Azure DevOps pipelines. Your next Push uses it.")
+    await answer([newest(pipelineSignInAsked)], gitPipelineSignIn(target), {
+      ok: (res) => {
+        // A read still out was asked before the sign-in was held.
+        remotesAsked.bump()
+        showRemotes(res)
+        signedIn()
+      },
+      failed: (err) => addToast("error", `Couldn't sign in: ${apiErrorMessage(err, "unknown error")}`),
+      stale: (settled) => {
+        if ("value" in settled) signedIn()
+      },
+    }, { pending: (on) => setPipelineSigningIn(on ? target : null) })
+  }, [addToast, pipelineSignInAsked, remotesAsked, showRemotes])
 
   const onPushClick = () => {
     if (!selected) return
@@ -569,7 +596,8 @@ export default function RemotePushControl({
 
       <Tooltip
         label="Push your branch and save history. If the remote is empty, Haute also publishes the default branch as your merge target."
-        side="bottom"
+        // What a Push brings up, a Sign in among it, is below, and the pointer still here.
+        side="top"
       >
         <button
           data-testid="git-push-button"
@@ -622,13 +650,38 @@ export default function RemotePushControl({
         />
       )}
 
-      {selected && knownAccess?.state === "sign_in" && (
-        <RemoteSignIn
-          host={knownAccess.host}
-          waiting={signingIn === selected}
+      {selected && knownAccess?.state === "sign_in" ? (
+        <SignInLine
+          testId="git-remote-sign-in"
+          color="var(--warning)"
+          said={
+            signingIn === selected
+              ? "Finish signing in in the window that opened"
+              : knownAccess.host
+                ? `Not signed in to ${knownAccess.host}`
+                : "Not signed in"
+          }
+          action={signingIn === selected ? "Signing in…" : "Sign in"}
           disabled={signingIn !== null}
           onSignIn={() => void doSignIn(selected)}
         />
+      ) : (
+        selectedRemote?.pipeline_sign_in && (
+          <SignInLine
+            testId="git-pipeline-sign-in"
+            color="var(--text-secondary)"
+            said={
+              pipelineSigningIn === selected
+                ? "Finish signing in in the browser"
+                : "Not signed in to Azure DevOps pipelines"
+            }
+            action="Sign in"
+            // Pressed again, it opens the page again; a double click's second click is not that.
+            onSignIn={(event) => {
+              if (event.detail <= 1) void doPipelineSignIn(selected)
+            }}
+          />
+        )
       )}
 
       {missing && (
@@ -644,42 +697,37 @@ export default function RemotePushControl({
   )
 }
 
-/** The selected remote needs the analyst to sign in to its host: the line and its Sign in. */
-function RemoteSignIn({
-  host,
-  waiting,
-  disabled,
+/** A sign-in the selected remote lacks, to its host or to Azure DevOps' pipelines: what is
+ *  *said* of it, or what its sign-in waits on, and its Sign in. */
+function SignInLine({
+  testId,
+  color,
+  said,
+  action,
+  disabled = false,
   onSignIn,
 }: {
-  host: string | null
-  waiting: boolean
-  disabled: boolean
-  onSignIn: () => void
+  testId: string
+  color: string
+  said: string
+  action: string
+  disabled?: boolean
+  onSignIn: (event: MouseEvent) => void
 }) {
   return (
-    <div
-      data-testid="git-remote-sign-in"
-      className="basis-full flex items-center gap-2 text-[11px]"
-      style={{ color: "var(--warning)" }}
-    >
+    <div data-testid={testId} className="basis-full flex items-center gap-2 text-[11px]" style={{ color }}>
       <span className="inline-flex items-center gap-1 min-w-0">
         <KeyRound size={11} className="shrink-0" />
-        <span className="truncate">
-          {waiting
-            ? "Finish signing in in the window that opened"
-            : host
-              ? `Not signed in to ${host}`
-              : "Not signed in"}
-        </span>
+        <span className="truncate">{said}</span>
       </span>
       <button
-        data-testid="git-remote-sign-in-button"
+        data-testid={`${testId}-button`}
         onClick={onSignIn}
         disabled={disabled}
         className="shrink-0 ml-auto text-[11px] font-medium rounded-md px-2 py-0.5 transition-colors disabled:opacity-40"
         style={{ border: "1px solid var(--border)", color: "var(--text-secondary)" }}
       >
-        {waiting ? "Signing in…" : "Sign in"}
+        {action}
       </button>
     </div>
   )

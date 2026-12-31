@@ -447,6 +447,18 @@ def _no_lock_notices() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _no_azure_devops_sign_ins() -> Iterator[None]:
+    """Forget the sign-ins to Azure DevOps' pipelines (``haute._azure_devops_sign_in``) and
+    where the Azure CLI's was not taken (``haute._ci_pipeline``) after each test: a running
+    server holds them in its memory."""
+    yield
+    from haute import _azure_devops_sign_in, _ci_pipeline
+
+    _azure_devops_sign_in.clear()
+    _ci_pipeline._az_not_taken.clear()
+
+
+@pytest.fixture(autouse=True)
 def _clear_trace_caches():
     """Invalidate global trace, preview and inference caches between tests.
 

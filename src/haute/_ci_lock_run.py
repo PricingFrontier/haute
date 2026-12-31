@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlencode, urlsplit
 
-from haute._ci_pipeline import API_TIMEOUT_SECONDS, _NoRedirect
+from haute._ci_pipeline import API_TIMEOUT_SECONDS, _open
 from haute._ci_secrets import github_repository
 from haute._credential_security import redact_sensitive_text
 from haute._git_core import _is_ancestor, _is_full_sha, _remote_env, _run_git_process
@@ -146,12 +146,6 @@ def _git_credential(question: Mapping[str, str], cwd: Path) -> tuple[str, str] |
 
 
 # ── GitHub's API ───────────────────────────────────────────────────
-
-
-def _open(request: urllib.request.Request) -> Any:
-    """*request* answered, no redirect followed: a redirect is an answer
-    (:class:`urllib.error.HTTPError`), the next hop the caller's to judge."""
-    return urllib.request.build_opener(_NoRedirect).open(request, timeout=API_TIMEOUT_SECONDS)
 
 
 def _bounded(response: Any, run: str) -> bytes:

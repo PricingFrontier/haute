@@ -1258,6 +1258,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "anthropic" },
+    { name = "azure-identity" },
     { name = "catboost" },
     { name = "click" },
     { name = "fastapi" },
@@ -1296,7 +1297,6 @@ dependencies = [
 
 [package.optional-dependencies]
 azure = [
-    { name = "azure-identity" },
     { name = "azure-mgmt-appcontainers" },
 ]
 databricks = [
@@ -1304,11 +1304,9 @@ databricks = [
     { name = "databricks-sql-connector" },
 ]
 postgresql = [
-    { name = "azure-identity" },
     { name = "psycopg", extra = ["binary"] },
 ]
 sqlserver = [
-    { name = "azure-identity" },
     { name = "mssql-python" },
     { name = "sqlalchemy" },
 ]
@@ -1342,9 +1340,7 @@ test-harness = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.18.4,<2" },
     { name = "anthropic", specifier = ">=0.40,<1" },
-    { name = "azure-identity", marker = "extra == 'azure'", specifier = ">=1.20.0,<2" },
-    { name = "azure-identity", marker = "extra == 'postgresql'", specifier = ">=1.19.0,<2" },
-    { name = "azure-identity", marker = "extra == 'sqlserver'", specifier = ">=1.19.0,<2" },
+    { name = "azure-identity", specifier = ">=1.20.0,<2" },
     { name = "azure-mgmt-appcontainers", marker = "extra == 'azure'", specifier = ">=5.1.0,<6" },
     { name = "catboost", specifier = ">=1.2.10,<2" },
     { name = "click", specifier = ">=8.4.2,<9" },

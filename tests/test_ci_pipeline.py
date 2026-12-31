@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import psutil
 import pytest
+import structlog
 
 from haute import _ci_pipeline, _git
 from haute._ci_pipeline import (
@@ -55,6 +56,9 @@ _URL = "https://acme@dev.azure.com/acme/Pricing%20Models/_git/motor"
 _REPOSITORY_ID = "af92899a-31e9-475a-a518-ac30423379e2"
 _BUILD_POLICY = "0609b952-1397-4640-95ec-e00a01b2c241"
 _API = "/acme/Pricing%20Models/_apis/"
+_NOT_SIGNED_IN = (
+    "Haute is not signed in to Azure DevOps' pipelines. Press Sign in, then Push again."
+)
 _REAL_WHICH = shutil.which
 
 _NO_EDIT_POLICIES = (
@@ -659,37 +663,19 @@ def test_no_azure_cli_is_reported_and_the_push_lands(client: TestClient, project
     assert _published(project)
     report = res.json()["ci_pipeline"]
     assert (report["state"], report["missing"], report["created"]) == ("unknown", [], [])
-    assert report["problem"].startswith("The Azure CLI (az) is not installed")
+    assert report["problem"] == _NOT_SIGNED_IN
     assert az.calls == []
     assert devops.requests == []
 
 
 @pytest.mark.usefixtures("on_azure_repos")
-def test_an_azure_cli_with_no_sign_in_is_reported_in_its_own_words(
-    client: TestClient, project: Path
-) -> None:
-    az = _Az(project, failure="ERROR: Please run 'az login' to setup account.")
-    devops = _AzureDevOps()
-
-    res = _push(client, az, devops)
-
-    assert res.status_code == 200, res.text
-    assert res.json()["ci_pipeline"] == {
-        "repository": _REPOSITORY,
-        "state": "unknown",
-        "missing": [],
-        "created": [],
-        "problem": (
-            "`az account get-access-token` failed: ERROR: Please run 'az login' to setup account."
-        ),
-    }
-    assert devops.requests == []
-
-
-@pytest.mark.usefixtures("on_azure_repos")
 @pytest.mark.parametrize(
-    ("az_options", "problem"),
+    ("az_options", "said"),
     [
+        (
+            {"failure": "ERROR: Please run 'az login' to setup account."},
+            "`az account get-access-token` failed: ERROR: Please run 'az login' to setup account.",
+        ),
         (
             {"raises": subprocess.TimeoutExpired(_AZ, AZ_TIMEOUT_SECONDS)},
             "`az account get-access-token` did not finish within 30 seconds.",
@@ -704,17 +690,26 @@ def test_an_azure_cli_with_no_sign_in_is_reported_in_its_own_words(
         ),
     ],
 )
-def test_an_azure_cli_that_answers_no_token_is_reported(
-    client: TestClient, project: Path, az_options: dict[str, Any], problem: str
+def test_an_azure_cli_that_answers_no_token_is_no_sign_in_and_its_words_are_logged(
+    client: TestClient, project: Path, az_options: dict[str, Any], said: str
 ) -> None:
     devops = _AzureDevOps()
 
-    res = _push(client, _Az(project, **az_options), devops)
+    with structlog.testing.capture_logs() as logged:
+        res = _push(client, _Az(project, **az_options), devops)
 
     assert res.status_code == 200, res.text
     assert _published(project)
-    report = res.json()["ci_pipeline"]
-    assert (report["state"], report["problem"]) == ("unknown", problem)
+    assert res.json()["ci_pipeline"] == {
+        "repository": _REPOSITORY,
+        "state": "unknown",
+        "missing": [],
+        "created": [],
+        "problem": _NOT_SIGNED_IN,
+    }
+    assert [line["error"] for line in logged if line["event"] == "azure_cli_sign_in_not_taken"] == [
+        said
+    ]
     assert devops.requests == []
 
 
@@ -729,11 +724,7 @@ def test_a_sign_in_azure_devops_does_not_accept_is_reported(
 
     assert res.status_code == 200, res.text
     report = res.json()["ci_pipeline"]
-    assert report["state"] == "unknown"
-    assert report["problem"] == (
-        "Azure DevOps did not accept the Azure CLI's sign-in for acme: run `az login` as an "
-        "account of that organization."
-    )
+    assert (report["state"], report["problem"]) == ("unknown", _NOT_SIGNED_IN)
     assert devops.posts == []
 
 

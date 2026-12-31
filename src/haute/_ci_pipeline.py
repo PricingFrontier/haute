@@ -10,12 +10,14 @@ therefore makes the two where they are absent and reports what it found
 (:func:`pipeline_after_push`). One that is there is never altered, and none of it fails the
 push.
 
-This module is the Azure CLI's subprocess chokepoint (docs/PLATFORM_DIVERGENCE.md §3):
-:func:`resolve_az` finds ``az`` on ``PATH`` and :func:`access_token` asks it, with every
-process it starts ended at a timeout, for a token of its sign-in (``az login``) that Azure
-DevOps accepts. Azure DevOps'
-REST API is asked with that token (:func:`_ask`), which goes to ``dev.azure.com`` alone,
-follows no redirect and is redacted from every message.
+Azure DevOps is asked as the analyst (:func:`as_the_analyst`): under the sign-in they made in
+the browser with the Git panel's Sign in (:func:`sign_in_to_pipelines`), else the Azure CLI's
+(``az login``). This module is the Azure CLI's subprocess chokepoint
+(docs/PLATFORM_DIVERGENCE.md §3): :func:`resolve_az` finds ``az`` on ``PATH`` and
+:func:`access_token` asks it, with every process it starts ended at a timeout, for a token of
+its sign-in that Azure DevOps accepts. Azure DevOps' REST API is asked with the token
+(:func:`_ask`), which goes to ``dev.azure.com`` alone, follows no redirect and is redacted from
+every message.
 """
 
 from __future__ import annotations
@@ -29,12 +31,13 @@ import subprocess
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
-from haute import _git
+from haute import _azure_devops_sign_in, _git
 from haute._logging import get_logger
 from haute._process_tree import run_process_tree
 from haute.errors import HauteError
@@ -43,6 +46,8 @@ if TYPE_CHECKING:
     from haute.schemas import GitCiPipeline
 
 logger = get_logger(component="ci.pipeline")
+
+_T = TypeVar("_T")
 
 #: The file Azure DevOps runs, by its path from the project's root.
 PIPELINE_FILE = "azure-pipelines.yml"
@@ -53,8 +58,6 @@ AZ_TIMEOUT_SECONDS = 30
 #: the Push's own request, so each wait is short.
 API_TIMEOUT_SECONDS = 20
 
-# Azure DevOps' application in Microsoft Entra ID: the resource a token is asked for.
-_AZURE_DEVOPS_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"
 # Errors only, and no colour codes in them.
 _AZ_ENV = {"AZURE_CORE_ONLY_SHOW_ERRORS": "true", "AZURE_CORE_NO_COLOR": "true"}
 
@@ -74,6 +77,10 @@ _REFUSAL_LIMIT_BYTES = 64 * 1024
 # The answers that mean the token was not accepted. With the redirect to a sign-in page
 # suppressed Azure DevOps answers 401; a proxy that drops the header leaves the redirect.
 _NOT_SIGNED_IN = frozenset({301, 302, 303, 307, 308, 401})
+# The header a refusal of a request without a sign-in names the organization's Microsoft Entra
+# tenant in, all zeros for an organization outside Entra ID.
+_TENANT_HEADER = "X-VSS-ResourceTenant"
+_TENANT = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 _SSH_HOSTS = frozenset({"ssh.dev.azure.com", "vs-ssh.visualstudio.com"})
 _LEGACY_SUFFIX = ".visualstudio.com"
@@ -86,6 +93,10 @@ Part = Literal["pipeline", "policy"]
 
 # The editor's steps run one at a time, so two Pushes never make the same pipeline twice.
 _EDITOR_STEP = threading.Lock()
+
+# The organizations the Azure CLI was last found to hold no sign-in for that Azure DevOps
+# takes, casefolded: kept until one is taken, or Haute stops.
+_az_not_taken: set[str] = set()
 
 
 class CiPipelineError(HauteError):
@@ -101,6 +112,19 @@ class _RefusedError(CiPipelineError):
     def __init__(self, message: str, status: int) -> None:
         super().__init__(message)
         self.status = status
+
+
+class NotSignedInError(CiPipelineError):
+    """This computer holds no sign-in of the analyst's that Azure DevOps takes."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This hosted app has no sign-in to Azure DevOps' pipelines. A Push from Haute on "
+            "your own computer can use one."
+            if _hosted()
+            else "Haute is not signed in to Azure DevOps' pipelines. Press Sign in, then Push "
+            "again."
+        )
 
 
 # ── The repository a remote names ───────────────────────────────────
@@ -220,7 +244,7 @@ def access_token(az: str, project_dir: Path) -> str:
                 "account",
                 "get-access-token",
                 "--resource",
-                _AZURE_DEVOPS_RESOURCE,
+                _azure_devops_sign_in.AZURE_DEVOPS,
                 "--query",
                 "accessToken",
                 "--output",
@@ -259,9 +283,9 @@ def _redacted(text: str, *secrets: str) -> str:
 
 @dataclass(frozen=True)
 class _Session:
-    """One repository's project on Azure DevOps, asked as *token*'s account: the Azure CLI's
-    token, sent as a bearer token, or with *git_user* the password Git holds for the remote,
-    sent as Git sends it (``haute._azure_lock_run``)."""
+    """One repository's project on Azure DevOps, asked as *token*'s account: the analyst's
+    own token (:func:`as_the_analyst`), sent as a bearer token, or with *git_user* the
+    password Git holds for the remote, sent as Git sends it (``haute._azure_lock_run``)."""
 
     repository: AzureRepository
     token: str
@@ -293,16 +317,8 @@ def _refusal(session: _Session, exc: urllib.error.HTTPError) -> _RefusedError:
     """What Azure DevOps' refusal *exc* says, in its own message where it gave one."""
     organization = session.repository.organization
     if exc.code in _NOT_SIGNED_IN:
-        if session.git_user is not None:
-            return _RefusedError(
-                f"Azure DevOps did not accept the sign-in Git holds for {organization}.",
-                exc.code,
-            )
-        return _RefusedError(
-            f"Azure DevOps did not accept the Azure CLI's sign-in for {organization}: run "
-            "`az login` as an account of that organization.",
-            exc.code,
-        )
+        whose = "your sign-in" if session.git_user is None else "the sign-in Git holds"
+        return _RefusedError(f"Azure DevOps did not accept {whose} for {organization}.", exc.code)
     message = ""
     try:
         answer = json.loads(exc.read(_REFUSAL_LIMIT_BYTES).decode("utf-8"))
@@ -312,6 +328,26 @@ def _refusal(session: _Session, exc: urllib.error.HTTPError) -> _RefusedError:
         message = ""
     said = f": {_redacted(message, *session.secrets)}" if message else "."
     return _RefusedError(f"Azure DevOps answered HTTP {exc.code}{said}", exc.code)
+
+
+def _address(repository: AzureRepository, resource: str, query: dict[str, str]) -> str:
+    """Where Azure DevOps answers for *resource* of the repository's project."""
+    organization = quote(repository.organization, safe="")
+    project = quote(repository.project, safe="")
+    asked = urlencode({**query, "api-version": _API_VERSION})
+    return f"https://{_API_HOST}/{organization}/{project}/_apis/{resource}?{asked}"
+
+
+# What every request asks for: JSON, and a sign-in Azure DevOps does not take answered 401
+# rather than sent to a sign-in page.
+_ASKED_FOR = {"Accept": "application/json", "X-TFS-FedAuthRedirect": "Suppress"}
+
+
+def _open(request: urllib.request.Request) -> Any:
+    """*request* answered, no redirect followed: a redirect is an answer
+    (:class:`urllib.error.HTTPError`), the next hop the caller's to judge, so a token goes
+    nowhere but the address it was meant for."""
+    return urllib.request.build_opener(_NoRedirect).open(request, timeout=API_TIMEOUT_SECONDS)
 
 
 def _ask(
@@ -328,25 +364,15 @@ def _ask(
     A refusal raises :class:`_RefusedError` with its status and Azure DevOps' own message;
     no connection, a timeout or an answer that is not JSON raises :class:`CiPipelineError`.
     """
-    organization = quote(session.repository.organization, safe="")
-    project = quote(session.repository.project, safe="")
-    asked = urlencode({**(query or {}), "api-version": _API_VERSION})
-    url = f"https://{_API_HOST}/{organization}/{project}/_apis/{resource}?{asked}"
-    headers = {
-        "Authorization": session.authorization,
-        "Accept": "application/json",
-        # A token Azure DevOps does not accept is then answered 401, not a sign-in page.
-        "X-TFS-FedAuthRedirect": "Suppress",
-    }
+    url = _address(session.repository, resource, query or {})
+    headers = {"Authorization": session.authorization, **_ASKED_FOR}
     data = None
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.build_opener(_NoRedirect).open(
-            request, timeout=API_TIMEOUT_SECONDS
-        ) as response:
+        with _open(request) as response:
             answer = response.read()
             more = response.headers.get(_CONTINUATION_HEADER)
     except urllib.error.HTTPError as exc:
@@ -386,10 +412,14 @@ def _every(
         asked = {**query, "continuationToken": more}
 
 
+def _itself(repository: AzureRepository) -> str:
+    """The resource Azure DevOps describes the repository at."""
+    return f"git/repositories/{quote(repository.name, safe='')}"
+
+
 def _repository_id(session: _Session) -> str:
     """The repository's id, which a pipeline and a policy name it by."""
-    name = quote(session.repository.name, safe="")
-    answer, _ = _ask(session, "GET", f"git/repositories/{name}")
+    answer, _ = _ask(session, "GET", _itself(session.repository))
     found = answer.get("id") if isinstance(answer, dict) else None
     if not isinstance(found, str) or not found:
         raise CiPipelineError("Azure DevOps answered with something other than the repository.")
@@ -542,6 +572,143 @@ def _create_policy(session: _Session, repository_id: str, branch: str, pipeline:
     )
 
 
+# ── The analyst's sign-in ───────────────────────────────────────────
+
+
+def _hosted() -> bool:
+    """Whether this is a hosted app, whose analyst is not at the computer Haute runs on."""
+    from haute.hosted import databricks_app_environment
+
+    return databricks_app_environment() is not None
+
+
+def as_the_analyst(
+    repository: AzureRepository, project_dir: Path, ask: Callable[[_Session], _T]
+) -> _T:
+    """*ask*'s answer under the analyst's own sign-in to *repository*'s organization: the one
+    made in the browser with the Git panel's Sign in, else the Azure CLI's.
+
+    One that Azure DevOps does not take (``_NOT_SIGNED_IN``) is passed over and the panel
+    offers Sign in (:func:`sign_in_offered`): the browser's is held no longer, and the Azure
+    CLI's is remembered as not taken. With neither it is :class:`NotSignedInError`, what the
+    Azure CLI said being logged. Whatever else *ask* raises is its own, among it the refusal of
+    an account that is taken and may not do this. *ask* is run under each in turn, so it makes
+    nothing before Azure DevOps has answered it once.
+    """
+    organization = repository.organization
+    held = _azure_devops_sign_in.held(organization)
+    if held is not None:
+        try:
+            token = held.token()
+        except _azure_devops_sign_in.SignInError as exc:
+            raise CiPipelineError(str(exc)) from exc
+        if token is not None:
+            try:
+                return ask(_Session(repository, token))
+            except _RefusedError as exc:
+                if exc.status not in _NOT_SIGNED_IN:
+                    raise
+                logger.info("azure_devops_sign_in_not_taken", organization=organization)
+                held.drop()
+
+    def not_signed_in(why: CiPipelineError) -> NotSignedInError:
+        _az_not_taken.add(organization.casefold())
+        logger.info("azure_cli_sign_in_not_taken", organization=organization, error=str(why))
+        return NotSignedInError()
+
+    try:
+        session = _Session(repository, access_token(resolve_az(), project_dir))
+    except CiPipelineError as exc:
+        raise not_signed_in(exc) from exc
+    try:
+        answer = ask(session)
+    except _RefusedError as exc:
+        if exc.status in _NOT_SIGNED_IN:
+            raise not_signed_in(exc) from exc
+        raise
+    _az_not_taken.discard(organization.casefold())
+    return answer
+
+
+def sign_in_offered(url: str | None, project_dir: Path) -> bool:
+    """Whether the Git panel offers Sign in to Azure DevOps' pipelines beside the remote at
+    *url*: a repository in Azure Repos, in a project whose ``azure-pipelines.yml`` is Haute's,
+    where this computer is known to hold no sign-in Azure DevOps takes. Reads the project's
+    folder and this process's memory alone: it runs nothing and asks no one."""
+    from haute._scaffold import is_haute_ci_file
+
+    repository = None if url is None else azure_repository(url)
+    if repository is None or _hosted():
+        return False
+    try:
+        if not is_haute_ci_file((project_dir / PIPELINE_FILE).read_text(encoding="utf-8")):
+            return False
+    except (OSError, UnicodeError):
+        return False
+    if _azure_devops_sign_in.held(repository.organization) is not None:
+        return False
+    return shutil.which("az") is None or repository.organization.casefold() in _az_not_taken
+
+
+def _tenant(repository: AzureRepository) -> str | None:
+    """The Microsoft Entra tenant *repository*'s organization belongs to, as Azure DevOps
+    names it in refusing a request without a sign-in. A guest's account is of another, so the
+    page is asked for this one. ``None`` where Azure DevOps names no one tenant (an
+    organization outside Entra ID, or a public project, which refuses nothing): the page then
+    goes by the account."""
+    request = urllib.request.Request(
+        _address(repository, _itself(repository), {}), headers=_ASKED_FOR
+    )
+    try:
+        with _open(request) as response:
+            headers = response.headers
+    except urllib.error.HTTPError as exc:
+        headers = exc.headers
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        reason = getattr(exc, "reason", exc)
+        raise CiPipelineError(f"Azure DevOps could not be reached: {reason}") from exc
+    named = headers.get_all(_TENANT_HEADER) or []
+    tenant = named[0].strip() if len(named) == 1 else ""
+    return tenant if _TENANT.fullmatch(tenant) and tenant.strip("0-") else None
+
+
+def sign_in_to_pipelines(remote: str, project_dir: Path) -> None:
+    """The Git panel's Sign in to Azure DevOps' pipelines: Microsoft's page opens in the
+    browser, and the account the analyst chooses there is held for *remote*'s organization
+    (:mod:`haute._azure_devops_sign_in`) once Azure DevOps has let it read the repository.
+
+    :class:`CiPipelineError` says why none was made or kept: a remote elsewhere, a hosted app,
+    Microsoft's refusal or the wait's end, or an account that may not read the repository. It
+    sends nothing, and holds no lock while it waits.
+    """
+    if _hosted():
+        raise NotSignedInError
+    url = _git.remote_url(remote, cwd=project_dir)
+    repository = None if url is None else azure_repository(url)
+    if repository is None:
+        raise CiPipelineError(
+            f"'{remote}' is not a repository in Azure Repos, so it has no pipelines to sign in to."
+        )
+
+    def reads_the_repository(token: str) -> None:
+        try:
+            _repository_id(_Session(repository, token))
+        except _RefusedError as exc:
+            if exc.status not in _NOT_SIGNED_IN:
+                raise
+            raise CiPipelineError(
+                f"Azure DevOps did not accept that account for {repository.organization}. "
+                "Press Sign in to choose another."
+            ) from exc
+
+    tenant = _tenant(repository)
+    try:
+        _azure_devops_sign_in.sign_in(repository.organization, tenant, reads_the_repository)
+    except _azure_devops_sign_in.SignInError as exc:
+        raise CiPipelineError(str(exc)) from exc
+    logger.info("azure_devops_signed_in", organization=repository.organization)
+
+
 # ── The editor's Push ───────────────────────────────────────────────
 
 
@@ -640,10 +807,16 @@ def _ensured(found: RemotePipeline) -> GitCiPipeline:
     label, branch = found.repository.label, found.branch
     unchecked = f"Pull requests into {branch} are not checked on {label}:"
     created: list[Part] = []
-    try:
-        session = _Session(found.repository, access_token(resolve_az(), found.project_dir))
+
+    def read(session: _Session) -> tuple[_Session, str, list[_Pipeline]]:
         repository_id = _repository_id(session)
-        pipelines = _pipelines(session, repository_id, found.path)
+        return session, repository_id, _pipelines(session, repository_id, found.path)
+
+    try:
+        # Whatever is made is made under the one sign-in that read what is there.
+        session, repository_id, pipelines = as_the_analyst(
+            found.repository, found.project_dir, read
+        )
     except CiPipelineError as exc:
         return _report(found, "unknown", problem=str(exc))
     if not pipelines:
@@ -691,11 +864,11 @@ def pipeline_after_push(remote: str, project_dir: Path, commit: str) -> GitCiPip
     """The pipeline and its pull request policy on *remote*'s repository once a Push has
     landed *commit*, its working branch's, there: what the repository lacked is made, and
     the outcome is the report. ``None`` for a remote none applies to
-    (:func:`remote_pipeline`), and ``az`` is then never run.
+    (:func:`remote_pipeline`), and no sign-in is then looked for.
 
     Whoever pushes may lack the permission either takes, most often the one to edit a
-    branch's policies; that, no ``az``, no sign-in and an Azure DevOps that cannot be
-    reached are each the report's ``problem``, never a failed push.
+    branch's policies; that, no sign-in and an Azure DevOps that cannot be reached are each
+    the report's ``problem``, never a failed push.
     """
     found = remote_pipeline(remote, project_dir, commit)
     if found is None:

@@ -2662,6 +2662,16 @@ export function gitSignIn(
   return post<unknown>("/api/git/sign-in", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemoteAccess", (await gitValidators()).validateGitRemoteAccess, data))
 }
 
+/** Sign in to the Azure DevOps pipelines of the remote's repository: the server opens
+ *  Microsoft's page in the browser, waits for the analyst to finish on it, and answers the
+ *  remotes as they are then listed. */
+export function gitPipelineSignIn(
+  remote: string,
+  options?: { signal?: AbortSignal },
+): Promise<GitRemotesResponse> {
+  return post<unknown>("/api/git/pipeline-sign-in", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemotesResponse", (await gitValidators()).validateGitRemotesResponse, data))
+}
+
 /** Read a 409 push-rejection body; a body with another discriminator reads as null. */
 export async function parseGitPushRejection(detail: unknown): Promise<GitPushRejection | null> {
   if (!isPlainObject(detail) || detail.status !== "rejected_diverged") return null

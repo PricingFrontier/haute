@@ -64,6 +64,7 @@ import {
   gitSetCiSecrets,
   gitSignIn,
   gitFastForward,
+  gitPipelineSignIn,
   gitBranchAway,
   restoreBranch,
   undeleteBranch,
@@ -1130,9 +1131,10 @@ describe("git endpoints", () => {
           working: { status: "ahead", ahead: 2, behind: 0 },
           ledger: { status: "behind", ahead: 0, behind: 1 },
           default_branch: "main",
+          pipeline_sign_in: true,
         },
         // A remote with no leg detail has null legs.
-        { name: "backup", url: null, working: null, ledger: null, default_branch: null },
+        { name: "backup", url: null, working: null, ledger: null, default_branch: null, pipeline_sign_in: false },
       ],
       working_branch: "dev",
     }
@@ -1144,6 +1146,7 @@ describe("git endpoints", () => {
     expect(result.remotes[1].working).toBeNull()
     expect(result.remotes[1].ledger).toBeNull()
     expect(result.remotes.map((r) => r.default_branch)).toEqual(["main", null])
+    expect(result.remotes.map((r) => r.pipeline_sign_in)).toEqual([true, false])
   })
 
   it("gitPush POSTs /api/git/push with the remote", async () => {
@@ -1231,6 +1234,20 @@ describe("git endpoints", () => {
     const result = await gitSignIn("origin")
     const [url, opts] = mockFetch.mock.calls[0]
     expect(url).toBe("/api/git/sign-in")
+    expect(opts.method).toBe("POST")
+    expect(JSON.parse(opts.body)).toEqual({ remote: "origin" })
+    expect(result).toEqual(data)
+  })
+
+  it("gitPipelineSignIn POSTs /api/git/pipeline-sign-in with the remote and returns the remotes", async () => {
+    const data = {
+      remotes: [{ name: "origin", url: null, working: null, ledger: null, default_branch: null, pipeline_sign_in: false }],
+      working_branch: "dev",
+    }
+    mockFetch.mockReturnValue(jsonResponse(data))
+    const result = await gitPipelineSignIn("origin")
+    const [url, opts] = mockFetch.mock.calls[0]
+    expect(url).toBe("/api/git/pipeline-sign-in")
     expect(opts.method).toBe("POST")
     expect(JSON.parse(opts.body)).toEqual({ remote: "origin" })
     expect(result).toEqual(data)
@@ -1877,24 +1894,27 @@ describe("request() edge cases", () => {
   })
 
   it("lets a slow Sign in answer, and keeps the deadline on the access check", async () => {
-    // Sign in waits on the analyst in the helper's window, up to the server's five minutes;
-    // the access check answers within the server's own 20 seconds.
+    // Sign in waits on the analyst in the helper's window, or on Microsoft's page, up to the
+    // server's five minutes; the access check answers within the server's own 20 seconds.
     vi.useFakeTimers()
     try {
       const body = { remote: "origin", host: "dev.azure.com", state: "ready", message: null }
+      const listed = { remotes: [], working_branch: "dev" }
       mockFetch.mockImplementation(
-        (_url: string, options?: RequestInit) =>
+        (url: string, options?: RequestInit) =>
           new Promise((resolve, reject) => {
             const signal = options?.signal as AbortSignal | undefined
             signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
-            setTimeout(() => resolve(jsonResponse(body)), 4 * 60 * 1000)
+            setTimeout(() => resolve(jsonResponse(url === "/api/git/pipeline-sign-in" ? listed : body)), 4 * 60 * 1000)
           }),
       )
       const signIn = gitSignIn("origin")
+      const pipelineSignIn = gitPipelineSignIn("origin")
       const check = getGitRemoteAccess("origin")
       const checkOutcome = check.then(() => "answered", () => "timed out")
       await vi.advanceTimersByTimeAsync(4 * 60 * 1000)
       await expect(signIn).resolves.toEqual(body)
+      await expect(pipelineSignIn).resolves.toEqual(listed)
       await expect(checkOutcome).resolves.toBe("timed out")
     } finally {
       vi.useRealTimers()

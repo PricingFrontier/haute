@@ -6,7 +6,9 @@ On Azure DevOps no push starts a run for a working branch, so the editor's Push 
 pipeline's Package lock run itself and a later Push reads the lock that run kept. What is
 read is held to a run of the project's own pipeline, of the working branch, started with the
 lock parameter on, of a commit the clone's working branch holds. The sign-in is Git's first
-and the Azure CLI's after it, and goes to Azure DevOps and its artifact host alone. Azure
+and the analyst's own after it, here the Azure CLI's (one made in the browser is
+``tests/test_azure_devops_sign_in.py``'s), and goes to Azure DevOps and its artifact host
+alone. Azure
 DevOps and both sign-ins are stood in at their seams (``tests/_azure_runs.py``); nothing
 reaches the network or a credential.
 """
@@ -49,6 +51,13 @@ _FILES = {
 }
 _KEY = hashlib.sha256(b"the files a lock was made for").hexdigest()
 _REPOSITORY = "acme/Pricing Models/motor"
+_BY_HAND = (
+    "Or run the pipeline on Azure DevOps with Make the package lock ticked, and copy uv.lock "
+    "and requirements.lock.txt from its haute-lock artifact into the project."
+)
+_NOT_SIGNED_IN = (
+    f"Haute is not signed in to Azure DevOps' pipelines. Press Sign in, then Push again. {_BY_HAND}"
+)
 _PYPROJECT = b'[project]\nname = "pricing"\nversion = "0.1.0"\ndependencies = ["tinydep"]\n'
 
 
@@ -188,11 +197,8 @@ def test_an_artifact_host_that_refuses_both_sign_ins_is_said_with_the_way_by_han
     devops.zip_takes = set()
     devops.keeps(build(7, _tip(project), branch=WORKING), lock_zip(_KEY, _FILES))
 
-    reason = _not_taken(project)
-
-    assert "refused the sign-in Git holds (HTTP 401)" in reason
-    assert "did not accept the Azure CLI's sign-in" in reason
-    assert "Make the package lock ticked" in reason
+    assert _not_taken(project) == _NOT_SIGNED_IN
+    assert _credentials(devops, "GET the zip") == [GIT, AZ]
 
 
 def test_with_no_sign_in_from_git_the_azure_clis_reads_the_run(
@@ -244,29 +250,19 @@ def test_azure_devops_own_refusal_of_the_azure_clis_sign_in_is_said_in_its_words
     said = _not_taken(project)
 
     assert "TF400898: An Internal Error Occurred." in said
-    assert "az login" not in said and "Make the package lock ticked" not in said
+    assert "Press Sign in" not in said and "Make the package lock ticked" not in said
 
 
 @pytest.mark.parametrize(
-    ("gits", "clis", "said"),
-    [
-        ("none", "absent", ["Git holds no sign-in", "The Azure CLI (az) is not installed"]),
-        ("refused", "signed out", ["refused the sign-in Git holds (HTTP 401)", "az login"]),
-        (
-            "refused",
-            "refused",
-            ["refused the sign-in Git holds (HTTP 401)", "did not accept the Azure CLI's"],
-        ),
-    ],
+    ("gits", "clis"), [("none", "absent"), ("refused", "signed out"), ("refused", "refused")]
 )
-def test_with_neither_sign_in_the_reason_says_what_each_was_refused_and_the_way_by_hand(
+def test_with_neither_sign_in_the_reason_is_to_sign_in_whatever_each_was_refused(
     project: Path,
     devops: AzureDevOps,  # noqa: F811
     az: Az,  # noqa: F811
     sign_in: SignIn,  # noqa: F811
     gits: str,
     clis: str,
-    said: list[str],
 ) -> None:
     devops.runs_take = set()
     if gits == "none":
@@ -275,12 +271,7 @@ def test_with_neither_sign_in_the_reason_says_what_each_was_refused_and_the_way_
     if clis == "signed out":
         az.failure = "ERROR: Please run 'az login' to setup account."
 
-    reason = _not_taken(project)
-
-    assert f"the pipeline's runs on {_REPOSITORY}" in reason
-    for words in said:
-        assert words in reason
-    assert "Make the package lock ticked" in reason and "haute-lock artifact" in reason
+    assert _not_taken(project) == _NOT_SIGNED_IN
 
 
 def _disqualified(root: Path) -> dict[str, dict[str, Any]]:
@@ -907,11 +898,11 @@ def test_no_permission_to_start_a_run_under_either_sign_in_is_said_with_the_way_
     denied = "TF215106: Access denied. The analyst needs Queue builds permissions."
     devops.refuse["POST build/builds"] = (403, denied)
 
-    reason = _refused(project)
-
+    assert _refused(project) == (
+        f"Your account may not use the pipeline's runs on {_REPOSITORY}. Azure DevOps answered "
+        f"HTTP 403: {denied} Once it may, Push again. {_BY_HAND}"
+    )
     assert _credentials(devops, "POST build/builds") == [GIT, AZ]
-    assert "refused the sign-in Git holds (HTTP 403)" in reason and denied in reason
-    assert "Make the package lock ticked" in reason
 
 
 def test_a_pipeline_file_written_before_the_setting_is_said_and_no_one_is_asked(

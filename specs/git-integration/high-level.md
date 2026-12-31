@@ -251,8 +251,9 @@ of `azure-pipelines.yml` started with its `packageLock` parameter on
   there and starts runs is enough.
 - **The sign-in** is Git's for the remote first, sent as Git sends it, and never asked for.
   When Git holds none or Azure DevOps refuses it (Git Credential Manager 2 holds a token for
-  code alone, which may read no run), the Azure CLI's is used (`az login`), as the Push's
-  pipeline step uses it (Ralph, 2026-12-13: "Git's, then az's"). The token goes to
+  code alone, which may read no run), the analyst's own is used, as the Push's
+  pipeline step uses it: the one the Git panel made in the browser (Signing in to Azure
+  DevOps' pipelines, below), then the Azure CLI's (`az login`). The token goes to
   `dev.azure.com`, and to the one host under `artifacts.visualstudio.com` that Azure DevOps
   sends an artifact's download to, and nowhere else.
 - **The lock** is the artifact's two files and key under the folder the artifact is named
@@ -269,9 +270,10 @@ Its one report of the lock (`package_lock`) is the take-in's when a lock was bro
   agent pool to permit the pipeline on it, which Azure DevOps reports alike.
 - `not-taken`, with why no run could be started and what to do: no pipeline runs the
   project's `azure-pipelines.yml` yet, or the one that does is paused or disabled; Azure
-  DevOps refused to start the run; or neither sign-in may read or start a run, with the way
-  by hand (run the pipeline with **Make the package lock** ticked and copy the two files
-  from its `haute-lock` artifact into the project).
+  DevOps refused to start the run; no sign-in is held that may read or start one, which
+  the panel's Sign in makes; or the analyst's account may not, in Azure DevOps' words. The
+  last two come with the way by hand (run the pipeline with **Make the package lock** ticked
+  and copy the two files from its `haute-lock` artifact into the project).
 
 The run a Push starts to check a lock it has just brought in is logged and not said, and so
 is one that could not be started then: the pull request's own lock check says the same of
@@ -506,6 +508,38 @@ does not finish answers that the sign-in did not finish, with the remedy for a h
 no window to open: sign in once from a terminal with the command that asks for the same
 credential, `git ls-remote <remote>` for the read and `git push --dry-run <remote> HEAD` for
 the push.
+
+**Signing in to Azure DevOps' pipelines.** What a Push does on Azure DevOps beside git needs
+another sign-in. The one Git Credential Manager makes by itself is for code alone: it may
+neither make the pipeline and its pull request policy ([cli](../cli/high-level.md)) nor start
+and read CI's Package lock run. What may is the analyst's own Microsoft sign-in, held in
+either of two ways: made in the browser by the Git panel's own Sign in for it, or the Azure
+CLI's (`az login`), which is used where the panel has made none.
+
+The panel offers that Sign in beside a remote in Azure Repos when the project's
+`azure-pipelines.yml` is the one Haute wrote and this computer is known to hold neither:
+Haute has made none since it started, and the Azure CLI is not installed or its sign-in was
+not one Azure DevOps took at the last Push. All of that is read from the project's folder and
+from Haute's own memory, so the offer is there as the panel opens and asks no remote, however
+slow Git is. It stands apart from signing in to the remote and never in its way: a Push lands
+without it, and says what it could not do.
+
+Sign in asks Azure DevOps which Microsoft Entra tenant the organization belongs to, so that a
+guest's account is asked for a sign-in to that tenant and not to its own, then opens
+Microsoft's sign-in page in the browser and waits up to five minutes. The sign-in is tried on
+the remote's repository before it is kept, so an account that may not read it is said and
+nothing is kept. One that may is kept for its organization in Haute's memory alone until
+Haute stops, renewed as it ages: it is never written to disk. When Microsoft no longer renews
+it, or Azure DevOps no longer takes it, it is dropped and the panel offers Sign in again.
+Signing in sends nothing: the next Push does what the last one could not. A page closed by
+mistake would leave Haute waiting, so Sign in may be pressed again at once, which opens a new
+page and ends the earlier wait. Microsoft's refusal, a company's rule that bars the sign-in
+among them, is said in Microsoft's own words.
+
+Haute's requests to Microsoft trust the certificates this computer trusts and take its proxy,
+as its requests to Azure DevOps do, so a company that inspects its traffic under a certificate
+of its own is no obstacle. Hosted Haute has no one at its screen for the page to answer to,
+so it offers no such Sign in and refuses one.
 
 Before that push, Haute strictly inspects the selected remote. Only a successful
 advertisement containing zero object refs means "empty"; an unborn symbolic `HEAD` alone is
@@ -1051,6 +1085,19 @@ complete old or new document, never torn JSON.
   the command that hangs ends the Push, but for the read of the remote's version labels,
   which a Push goes on without. A hosted project keeps one minute. It publishes by itself
   after a save, the next save waits for it, and no such computer is behind it.
+- **Azure DevOps' pipelines are signed in to in the browser.** They took the Azure CLI's
+  sign-in alone, and a company's computers may have no Azure CLI and no way to install it:
+  the first Push from one landed, but could neither make the pipeline nor start the run that
+  makes the package lock, and only told the analyst to install the Azure CLI (31 December
+  2026). Haute signs in to the workbench's databases in the browser already, so the same
+  library does it here, as the Azure CLI's own application, which is allowed wherever `az
+  login` is. The library comes with Haute itself and not with an extra, since that first Push
+  is made with nothing installed but `haute`. The Azure CLI's sign-in still serves whoever
+  has it. The panel asks and Push never does, for the reasons above. Set aside: keeping the
+  sign-in on disk, a credential to guard for the sake of one choice of account each time
+  Haute starts; having Git Credential Manager ask for more than code, a setting of every
+  repository on the computer; and signing in with the database's sign-in, which may be
+  another account's.
 - **Sign in names its window's parent.** Sign in's window opened where the analyst could not
   find it: observed on 30 November 2026 with Azure Repos and Git Credential Manager 2.9.0,
   Haute started from VS Code's terminal. Git Credential Manager parents its sign-in window

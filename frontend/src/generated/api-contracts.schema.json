@@ -12930,6 +12930,10 @@
           "title": "Name",
           "type": "string"
         },
+        "pipeline_sign_in": {
+          "title": "Pipeline Sign In",
+          "type": "boolean"
+        },
         "url": {
           "anyOf": [
             {
@@ -12959,7 +12963,8 @@
         "url",
         "working",
         "ledger",
-        "default_branch"
+        "default_branch",
+        "pipeline_sign_in"
       ],
       "title": "GitRemote",
       "type": "object"
