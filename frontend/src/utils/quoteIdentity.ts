@@ -240,6 +240,12 @@ export function referenceName(form: Pick<FormSpec, "schema"> | null): string {
   return (details === undefined ? null : detailsReference(details)) ?? DEFAULT_REFERENCE
 }
 
+/** The same first input sets the reference type, including on a renamed reference. */
+export function referenceType(form: Pick<FormSpec, "schema">): "str" | "int" {
+  const details = form.schema.tables.find((table) => table.name === QUOTE_DETAILS_NAME)
+  return details && detailsReference(details) !== null && details.inputs[0].type === "int" ? "int" : "str"
+}
+
 /** A column named `name` of `type` with nothing of its own set, as Haute makes the identity's. */
 export const blankColumn = (name: string, type: SchemaColumn["type"]): SchemaColumn => ({
   name,

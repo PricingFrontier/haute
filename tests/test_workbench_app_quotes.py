@@ -611,11 +611,10 @@ def test_a_value_not_of_its_columns_type_refuses_the_whole_save_naming_each_cell
     assert sql(path, "SELECT exposure FROM policy_details") == [(1000.0,)]
 
 
-def _reference_release(release_dir: Path, rule: dict[str, Any]) -> Path:
+def _reference_release(release_dir: Path, kind: str) -> Path:
     spec = json.loads(json.dumps(FORM))
-    spec["schema"]["reference_format"] = rule
     for table in spec["schema"]["tables"]:
-        (table["inputs"] or table["outputs"])[0]["type"] = rule["type"]
+        (table["inputs"] or table["outputs"])[0]["type"] = kind
     return _write_release(release_dir, spec)
 
 
@@ -624,7 +623,7 @@ def test_an_integer_reference_cannot_write_to_a_text_store(
 ) -> None:
     with TestClient(create_app(release_dir, store=StoreLocation(TEST, url))) as client:
         assert Page(client).create(reference="00123").status_code == 200
-    release = _reference_release(release_dir, {"type": "int"})
+    release = _reference_release(release_dir, "int")
     with TestClient(create_app(release, store=StoreLocation(TEST, url))) as client:
         refused = Page(client).create(reference="123")
         assert refused.status_code == 503, refused.text
@@ -633,19 +632,18 @@ def test_an_integer_reference_cannot_write_to_a_text_store(
 
 
 @pytest.mark.parametrize(
-    ("rule", "key", "bad", "stored"),
+    ("kind", "key", "bad", "stored"),
     [
-        ({"type": "str", "alphanumeric": True}, "001Ab", ["Q-1", "a b", "é"], "001Ab"),
-        ({"type": "int"}, "0", ["01", "+1", "1.0", "1e2", "9223372036854775808"], 0),
-        ({"type": "int"}, "9007199254740993", [], 2**53 + 1),
-        ({"type": "int"}, "9223372036854775807", [], 2**63 - 1),
-        ({"type": "int", "digits": 4}, "1234", ["123", "0123", "12345", "12AB"], 1234),
+        ("str", "001-Ab", ["Q/1"], "001-Ab"),
+        ("int", "0", ["01", "+1", "1.0", "1e2", "12AB", "9223372036854775808"], 0),
+        ("int", "9007199254740993", [], 2**53 + 1),
+        ("int", "9223372036854775807", [], 2**63 - 1),
     ],
 )
 def test_reference_format_applies_to_new_keys_and_every_stored_table(
-    release_dir: Path, path: Path, rule: dict[str, Any], key: str, bad: list[str], stored: str | int
+    release_dir: Path, path: Path, kind: str, key: str, bad: list[str], stored: str | int
 ) -> None:
-    release = _reference_release(release_dir, rule)
+    release = _reference_release(release_dir, kind)
     with TestClient(
         create_app(release, store=StoreLocation(TEST, _prepared(path, release)))
     ) as client:
@@ -666,7 +664,7 @@ def test_reference_format_applies_to_new_keys_and_every_stored_table(
         reopened = client.get(address(quote), headers=ANA).json()
         assert reopened["quote"]["reference"] == key
         assert reopened["tables"]["pricing_output"][0]["quote_reference"] == shown
-        if rule["type"] == "int":
+        if kind == "int":
             assert client.get(f"/api/app/quotes/0{key}/1", headers=ANA).status_code == 422
         found = client.get(f"/api/app/policies?status=draft&search={key}/1", headers=ANA).json()
         assert [item["reference"] for item in found["policies"]] == [key]
@@ -683,6 +681,25 @@ def test_reference_format_applies_to_new_keys_and_every_stored_table(
         assert sql(path, "SELECT source_reference FROM quote_details WHERE quote_option=2") == [
             (stored,)
         ]
+
+
+def test_integer_references_page_in_numeric_order_without_rounding(
+    release_dir: Path, path: Path
+) -> None:
+    release = _reference_release(release_dir, "int")
+    with TestClient(
+        create_app(release, store=StoreLocation(TEST, _prepared(path, release)))
+    ) as client:
+        page = Page(client)
+        for key in ("10", "2", "9007199254740994", "9007199254740993"):
+            assert page.create(reference=key).status_code == 200
+        params = {"sort": "reference", "limit": "3", "status": "draft"}
+        first = client.get("/api/app/policies", headers=ANA, params=params).json()
+        assert [row["reference"] for row in first["policies"]] == ["2", "10", "9007199254740993"]
+        params["cursor"] = first["next_cursor"]
+        last = client.get("/api/app/policies", headers=ANA, params=params).json()
+        assert [row["reference"] for row in last["policies"]] == ["9007199254740994"]
+        assert last["next_cursor"] is None
 
 
 def test_a_new_quote_is_made_under_the_reference_the_underwriter_keyed(page: Page) -> None:

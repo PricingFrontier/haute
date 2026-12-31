@@ -590,14 +590,12 @@ no longer has; and `InputSource` in
 
 **Reference format.** In Build, `ColumnRow` uses the standard left-hand `IconSelect`
 on the reference in `quote_details`. Its only options are String and Integer.
-`changeSchemaColumnType` applies that choice to all reference keys in one undo step,
-clearing any previous length or character restriction. The editor has no separate
-reference format controls. The other tables, the option key and Preview keep fixed markers.
+`changeSchemaColumnType` applies that choice to all reference keys in one undo step.
+The other tables, the option key and Preview keep fixed markers.
 
-`FormSchema.reference_format` and `schema/quote_details.json`
-carry one `ReferenceFormat`. The default (omitted) is unrestricted `str`. Only `str`
-accepts `alphanumeric`, and only `int` accepts `digits` (1 through 19, otherwise
-unset). The first column in each identity has this type, including after a rename,
+The first input of `quote_details` defines the reference type for the form. The folder
+stores it once in `schema/quote_details.json` as `reference_type` (`int` or `str`, omitted
+for the default `str`). Each identity uses that type, including after a rename,
 a block move and a folder round trip. Input, output and sample frames carry String
 or Int64 accordingly. Store references including source and activity keys are exact
 text or BIGINT. App addresses and editable cell text use the canonical spelling so
@@ -605,9 +603,8 @@ large identifiers never pass through a JavaScript number. Search matches the dec
 spelling and ordering uses the stored type.
 
 New quote validates trimmed input in the window and again in the book when a new
-reference is supplied. Restrict alphanumeric text to ASCII letters and digits.
-For Integer require canonical unsigned decimal digits in signed Int64 range, with
-the selected length if given. Reject leading zeros except for zero itself. Leave
+reference is supplied. For Integer require canonical unsigned decimal digits in
+signed Int64 range. Reject leading zeros except for zero itself. Leave
 inherited references alone. Existing key types must match before the app can write.
 
 
@@ -2520,7 +2517,7 @@ inherited references alone. Existing key types must match before the app can wri
     library's requests (`src/haute/_workbench_rollout.py::fetch` and `::post`, each within
     `REQUEST_SECONDS`): `opened_values` (any value not opened a failed step, what
     `numbered_anew` names a note, as the app opens a quote it keeps by names on its lines), `POST
-    /api/app/quotes` under `APP-TEST-<n>` (an alphanumeric or numeric key fitting the configured format when restricted), `POST /api/app/price` on the values the creation
+    /api/app/quotes` under `APP-TEST-<n>` for String or `<n>` for Integer, `POST /api/app/price` on the values the creation
     answered, `.../save` with the tables as `shown`, `GET` the quote, its `values` the
     save's, then `.../final`, whatever the form holds, as every quote has to pass it (refused 409
     quote_not_ready: a note, as a test quote may
@@ -3167,10 +3164,10 @@ inherited references alone. Existing key types must match before the app can wri
 ## Testing
 
 - Round-trip the format through the folder and check both sides of the pipeline
-  and the database key types. Reject incompatible rules and lengths outside 1-19.
+  and the database key types. Reject unsupported reference types.
 - Choose Integer on the reference's type icon, rename it, then choose String. Check the
   keys in every table and that Preview has no type picker. Check the window and direct creates
-  for letters, punctuation, leading zeros, zero, length and Int64 boundaries.
+  for letters, punctuation, leading zeros, zero and Int64 boundaries.
   Save, reopen, search and create an alternative under an integer reference.
 
 - An Export to an Excel workbook of cells (WB-11's first format):

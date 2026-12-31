@@ -22,6 +22,7 @@ from haute._workbench_form import (
     PreviousVersion,
     SchemaColumn,
     SchemaTable,
+    quote_details_table,
     with_own_tables,
 )
 from haute._workbench_input import (
@@ -1792,8 +1793,8 @@ def test_integer_reference_stays_int64_on_both_sides_and_in_preview() -> None:
                 "name": "motor",
                 "pages": [{"id": "p", "title": "Sheet", "width": 1280, "sections": [section("s")]}],
                 "schema": {
-                    "reference_format": {"type": "int"},
                     "tables": [
+                        quote_details_table(kind="int").model_dump(mode="json"),
                         {"name": "policy", "rows": "one", "inputs": [column("state")]},
                         {"name": "price", "rows": "one", "outputs": [column("amount", "float")]},
                     ],

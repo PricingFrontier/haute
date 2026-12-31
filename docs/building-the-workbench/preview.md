@@ -176,4 +176,4 @@ Deploying to an endpoint prices the test quotes too, but for the MTAs and cancel
 
 A test quote saved from an MTA or a cancellation keeps the version of the policy it changes, so it is always priced from that same version. What it charges is compared as its outputs are.
 
-You can't edit the previous policy version in Preview. If you add a value on the MTA's sheets, it counts as part of the adjustment.
+Preview can open an existing change, but it can't start a new MTA or cancellation sample or replace the previous policy version. If a new required field is missing, restore a compatible snapshot or update the saved inputs and their previous version together. For a sample the previous version is in `previous.json`. For a test quote it is in `haute_previous`. If you add a value on the MTA's sheets, it counts as part of the adjustment.

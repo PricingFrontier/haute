@@ -6422,16 +6422,7 @@ export interface TermEntryOutput {
  * The data the sheets work with: tables of named, typed columns.
  */
 export interface FormSchema {
-  reference_format?: ReferenceFormat;
   tables: SchemaTable[];
-}
-/**
- * How the project keys new references. The column type follows this choice.
- */
-export interface ReferenceFormat {
-  alphanumeric: boolean;
-  digits: number | null;
-  type: 'str' | 'int';
 }
 /**
  * A table of the schema: its inputs, which an underwriter types and the pricing engine

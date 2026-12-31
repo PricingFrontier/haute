@@ -54,9 +54,9 @@ from haute._workbench_form import (
     QUOTE_OPTION,
     ColumnType,
     FormSpec,
-    ReferenceFormat,
     SchemaTable,
     identity_names,
+    integer_reference_problem,
     table_reference,
     utf16_units,
 )
@@ -176,8 +176,6 @@ class IntegerReference(TypeDecorator[str]):
 
     impl = BigInteger
     cache_ok = True
-    # Addresses also name older quotes, so only enforce the storage type here.
-    _format = ReferenceFormat(type="int")
 
     def process_bind_param(self, value: str | None, dialect: Dialect) -> int | None:
         if value is None:
@@ -185,7 +183,7 @@ class IntegerReference(TypeDecorator[str]):
         from haute._quote_store._store import InvalidReferenceError
 
         text = str(value)
-        if self._format.problem(text):
+        if integer_reference_problem(text):
             raise InvalidReferenceError("Invalid Integer quote reference.")
         whole = read_typed_whole(text)
         assert whole is not None  # The format check allows only decimal digits.
@@ -354,7 +352,7 @@ def store_schema(form: FormSpec, *, sql_schema: str | None = None) -> StoreSchem
     return StoreSchema(
         metadata=metadata,
         tables=tables,
-        activity=_activity_table(metadata, reference, form.data_schema.reference_format.type),
+        activity=_activity_table(metadata, reference, form.data_schema.reference_type),
         reference=reference,
     )
 

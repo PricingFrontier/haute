@@ -94,7 +94,6 @@ from haute._workbench_form import (
     HttpImport,
     ImportWidget,
     PreviousVersion,
-    ReferenceFormat,
     SchemaColumn,
     SchemaTable,
     SqlImport,
@@ -525,13 +524,13 @@ def _blocks(table: SchemaTable, problems: list[str]) -> dict[str, list[dict[str,
     return {"inputs": inputs, "outputs": outputs}
 
 
-def _quote_details_file(table: SchemaTable, rule: ReferenceFormat) -> QuoteDetailsFile:
+def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
     # The reference's name is the table's first column's; written only when the project
     # gave it one (the files hold only what is set).
     return QuoteDetailsFile.model_validate(
         {
             "reference": table.columns[0].name,
-            "reference_format": rule,
+            "reference_type": table.inputs[0].type,
             "columns": _details_given(table.columns),
         }
     )
@@ -620,7 +619,7 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
     }
     for table in tables:
         model: BaseModel = (
-            _quote_details_file(table, spec.data_schema.reference_format)
+            _quote_details_file(table)
             if table.name == QUOTE_DETAILS_NAME
             else _transaction_file(table, problems)
             if table.name == TRANSACTION_NAME
@@ -1156,9 +1155,9 @@ def form_from_files(
         config, files, _table_file(QUOTE_DETAILS_NAME), QuoteDetailsFile
     )
     # Its reference under the name the project gives it, which every table then leads with.
-    quote_details = quote_details_table(
-        details.reference, details.reference_format.type
-    ).model_dump(mode="json")
+    quote_details = quote_details_table(details.reference, details.reference_type).model_dump(
+        mode="json"
+    )
     given = {
         column.name: column.model_dump(mode="json", exclude_unset=True)
         for column in details.columns
@@ -1219,7 +1218,7 @@ def form_from_files(
         "theme": index.theme.model_dump(mode="json"),
         "cover_ends": index.cover_ends,
         "amend_days": index.amend_days,
-        "schema": {"tables": tables, "reference_format": details.reference_format},
+        "schema": {"tables": tables},
         "pages": pages,
         "sample": sample,
         "previous": _parse(config, files, PREVIOUS_FILE, PreviousVersion).model_dump(mode="json")

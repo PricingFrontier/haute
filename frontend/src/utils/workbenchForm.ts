@@ -72,6 +72,7 @@ import {
   QUOTE_DETAILS_NAME,
   QUOTE_OPTION,
   referenceName,
+  referenceType,
   sheetColumns,
   STORE_NAME_LENGTH,
   tableColumns,
@@ -358,7 +359,7 @@ function schemaColumnOf(table: SchemaTable, id: string): SchemaColumn {
 export const createSchemaTable = (spec: FormSpec): SchemaTable => ({
   name: uniqueName("table", spec.schema.tables.map((table) => table.name)),
   rows: "one",
-  inputs: identityColumns(referenceName(spec), spec.schema.reference_format?.type).map(([name, type]) => blankColumn(name, type)),
+  inputs: identityColumns(referenceName(spec), referenceType(spec)).map(([name, type]) => blankColumn(name, type)),
   outputs: [],
 })
 
@@ -447,7 +448,7 @@ function placeIndex(draft: FormSpec, tableId: string): void {
 /** The table `tableId` with the quote's identity, the reference under the form's name for it, at the head of its first block (`withIdentityPlaced`). */
 function placeIdentity(draft: FormSpec, tableId: string): void {
   const reference = referenceName(draft)
-  draft.schema.tables = draft.schema.tables.map((table) => (table.name === tableId ? withIdentityPlaced(table, reference, draft.schema.reference_format?.type) : table))
+  draft.schema.tables = draft.schema.tables.map((table) => (table.name === tableId ? withIdentityPlaced(table, reference, referenceType(draft)) : table))
 }
 
 /**
@@ -3518,7 +3519,7 @@ export function schemaProblems(spec: FormSpec, reservedLabels: ReadonlySet<strin
     if (!isQuoteDetails(table)) {
       for (const block of [table.inputs, table.outputs]) {
         const led = ledBy(block)
-        if (led !== null && block[0].type !== (spec.schema.reference_format?.type ?? "str")) {
+        if (led !== null && block[0].type !== referenceType(spec)) {
           problems.push({ tableId: table.name, message: `${table.name}.${led} must match the quote reference type` })
         }
         if (led !== null && led !== reference) problems.push({ tableId: table.name, message: identityMisnamed(table, led, reference) })
@@ -3709,16 +3710,14 @@ export function renameReference(spec: FormSpec, name: string): FormSpec {
       }
     }
     renameColumnUses(draft, QUOTE_DETAILS_NAME, from, name)
-    draft.schema.tables = draft.schema.tables.map((table) => withIdentityPlaced(table, name, draft.schema.reference_format?.type))
+    draft.schema.tables = draft.schema.tables.map((table) => withIdentityPlaced(table, name, referenceType(draft)))
   })
 }
 
-/** A reference format is one edit across the form, including tables of outputs alone. */
+/** Changing the reference type is one edit across the form, including tables of outputs alone. */
 function changeReferenceType(spec: FormSpec, type: "str" | "int"): FormSpec {
-  if (type === (spec.schema.reference_format?.type ?? "str")) return spec
+  if (type === referenceType(spec)) return spec
   return edit(spec, (draft) => {
-    if (type === "str") delete draft.schema.reference_format
-    else draft.schema.reference_format = { type, digits: null, alphanumeric: false }
     const reference = referenceName(draft)
     draft.schema.tables = draft.schema.tables.map((table) => {
       if (!isQuoteDetails(table)) return withIdentityPlaced(table, reference, type)

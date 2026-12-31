@@ -1380,20 +1380,6 @@ def _without_identity(change: Any = None) -> dict[str, Any]:
     return form
 
 
-@pytest.mark.parametrize(
-    "rule",
-    [
-        {"type": "int", "digits": 0},
-        {"type": "int", "digits": 20},
-        {"type": "str", "digits": 4},
-        {"type": "int", "alphanumeric": True},
-    ],
-)
-def test_reference_format_refuses_incompatible_rules(rule: dict[str, Any]) -> None:
-    with pytest.raises(ValidationError, match="digits|digit count|alphanumeric"):
-        FormSpec.model_validate({**FORM, "schema": {**FORM["schema"], "reference_format": rule}})
-
-
 def test_every_table_but_quote_details_takes_the_quote_identity_at_its_head() -> None:
     held = _without_identity()
     as_saved = json.dumps(held)
@@ -1968,6 +1954,10 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
             "is Haute's: a one-row input table",
         ),
         (
+            lambda t: t["inputs"][0].update(type="float"),
+            "is Haute's: a one-row input table",
+        ),
+        (
             lambda t: t["inputs"][DETAIL["inception_date"]].update(type="str"),
             "is Haute's: a one-row input table",
         ),
@@ -2012,6 +2002,7 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
         "unknown-column",
         "is-renewal-retyped",
         "renamed",
+        "reference-retyped",
         "retyped",
         "an-index",
         "rule",

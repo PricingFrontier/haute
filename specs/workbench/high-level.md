@@ -749,11 +749,9 @@ Out of scope:
   `quote_details` offers only String and Integer. There is no separate format panel.
   Preview and the other tables show the type read-only. String preserves leading zeros.
   Integer accepts digits 0-9 only, including zero itself, without leading zeros.
-  Existing files can still restrict a String to letters and digits or specify an exact
-  Integer length. Changing the type clears those restrictions. The largest Integer
-  reference is 9223372036854775807. The app shows the rule as a reference is entered
-  and refuses Create until it fits. A reference continued from a source keeps its value
-  even when a later release tightens the rule. Every table leads with the same name
+  The largest Integer reference is 9223372036854775807. New quote flags invalid
+  references and keeps Create disabled until corrected. A reference continued from
+  a source keeps its value. Every table leads with the same name
   and type and then `quote_option`. Changing type requires a matching database key
   type in every table. Export SQL never converts existing keys automatically.
   The reference is the column before `quote_option` at the head. What reads one table of the form with

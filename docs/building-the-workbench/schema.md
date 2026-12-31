@@ -193,7 +193,7 @@ In **Build**, open **Schema** and find **Keys** in `quote_details`. Click the ty
 - **String** keeps letters, punctuation and leading zeros, as in `Q-001` or `00123`. This is the default.
 - **Integer** accepts digits only, from `0` to `9223372036854775807`, without leading zeros.
 
-The type applies to every table. If you already have a quote database, its reference columns must match the type you choose. Changing the type in Workbench leaves the database untouched.
+The type applies to every table. If you already have a quote database, its reference columns must match the type you choose. If they differ, the app refuses to open the store and the schema SQL refuses to change the key type. Use a new database or migrate the existing keys before switching the app to the new schema.
 
 ### Naming the quote's reference
 

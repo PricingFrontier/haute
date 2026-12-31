@@ -406,17 +406,6 @@ def _quote_run(
             report.passed.append(f'{name}: exported by "{label}"')
 
 
-def _test_reference(form: FormSpec, place: int) -> str:
-    """Give each test quote a distinct key of the configured type, starting at place 1."""
-    rule = form.data_schema.reference_format
-    if rule.type == "str":
-        return f"APPTEST{place}" if rule.alphanumeric else f"APP-TEST-{place}"
-    if rule.digits is None:
-        return str(place)
-    first = 0 if rule.digits == 1 else 10 ** (rule.digits - 1)
-    return str(first + place - 1)
-
-
 def run_app_test(
     release_dir: Path,
     location: StoreLocation,
@@ -449,10 +438,9 @@ def run_app_test(
             if anew := numbered_anew(form, request):
                 left_off = ", ".join(anew)
                 report.notes.append(f"{name}: {left_off} left off, as those rows go by their line")
-            reference = _test_reference(form, place)
-            if problem := form.data_schema.reference_format.problem(reference):
-                report.failed.append(f"{name}: no more distinct test references fit. {problem}")
-                continue
+            reference = (
+                str(place) if form.data_schema.reference_type == "int" else f"APP-TEST-{place}"
+            )
             if PREVIOUS_KEY in request or _is_a_change(request):
                 given = request.get(PREVIOUS_KEY)
                 _change_run(app, form, name, sample.values, given, reference, report)

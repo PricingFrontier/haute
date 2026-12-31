@@ -180,7 +180,6 @@ from haute._workbench_form import (
     TRANSACTION_TYPE,
     VERSION_DETAILS,
     FormSpec,
-    ReferenceFormat,
     SchemaTable,
     TransactionType,
     as_dated,
@@ -188,6 +187,7 @@ from haute._workbench_form import (
     details_home,
     entry_details,
     entry_type,
+    integer_reference_problem,
     kept_whole,
     locked_inputs,
     managed_details,
@@ -623,7 +623,7 @@ def identity_label(reference: str, option: int) -> str:
     return f"{reference}/{option}"
 
 
-def check_reference(reference: str | None, rule: ReferenceFormat) -> str:
+def check_reference(reference: str | None, kind: str) -> str:
     """*reference* as a new quote keeps it: trimmed, in Unicode's composed form (NFC), 1 to
     ``REFERENCE_LENGTH`` characters, no ``/``, which a label puts before the option, no control
     or format character, and not ``.`` or ``..``, which an address reads as folders. Two
@@ -643,7 +643,7 @@ def check_reference(reference: str | None, rule: ReferenceFormat) -> str:
         )
     if any(unicodedata.category(character) in ("Cc", "Cf") for character in value):
         raise QuoteStoreError("A reference holds no control characters.")
-    if problem := rule.problem(value):
+    if kind == "int" and (problem := integer_reference_problem(value)):
         raise QuoteStoreError(problem)
     return value
 
@@ -1856,7 +1856,7 @@ class QuoteBook:
         keyed = (
             None
             if under_source
-            else check_reference(reference, self._form.data_schema.reference_format)
+            else check_reference(reference, self._form.data_schema.reference_type)
         )
         _check_name(details_of(without_app_details(values, self._reference), self._reference))
         try:

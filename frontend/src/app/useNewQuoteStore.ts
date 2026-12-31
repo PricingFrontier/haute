@@ -30,7 +30,7 @@ import { columnKey } from "../utils/sheetVisibility"
 import { startingTransaction } from "../utils/policyChange"
 import { CHANGE_CHECKS, changePeriod, inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { isLockedInput, typedOn } from "../utils/entryTyping"
-import { ENTRY_DETAILS, TRANSACTION_NAME, fromInception, isEntryDetail, STARTING_RATES, type TransactionType } from "../utils/quoteIdentity"
+import { referenceType, ENTRY_DETAILS, TRANSACTION_NAME, fromInception, isEntryDetail, STARTING_RATES, type TransactionType } from "../utils/quoteIdentity"
 import { FEE, isChargeColumn, isTransaction, REFUND_FEES } from "../utils/transactionDetails"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, withTyped, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
@@ -200,7 +200,7 @@ export function windowProblems(form: FormSpec, fields: readonly ShownField[], sh
     const value = (details ? shown.details : shown.transaction)[column.name]
     const problem =
       details && column.name === named
-        ? referenceProblem(shown.reference, referenceWords(form), underSource(shown.source ?? null) ? undefined : form.schema.reference_format)
+        ? referenceProblem(shown.reference, referenceWords(form), underSource(shown.source ?? null) ? undefined : referenceType(form))
         : (cellProblem({ ...column, required: askedFor(column.name, shown.kind) }, value) ??
           (period !== null && !details && column.name === ENTRY_DETAILS.effective_date && typeof value === "string" && !inPeriod(value, period) ? periodText(period) : null))
     if (problem !== null) problems[cellKey(table.name, 0, column.name)] = problem

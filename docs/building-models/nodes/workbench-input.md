@@ -105,10 +105,11 @@ A live request prices a new quote, and needn't hold `transaction_details`. One t
 `quote_details` is Haute's own table in every workbench's schema ([Quote details](../../building-the-workbench/schema.md#quote-details)). Every table but `quote_details` leads with the quote's reference (**quote_reference**, or the name the schema gives it) and **quote_option**.
 
 - **In a request.** A request names them in its `quote_details` and nowhere else, and the node puts them on every row of the other tables.
-    - A request without them, or giving them in another table, is refused, and the message names the spot ("quote_details.quote_reference is None: the request names the quote's reference, a text").
+    - Match the [reference type](../../building-the-workbench/schema.md#choosing-the-reference-type) in the schema. For **String**, send JSON text such as `"00123"`. For **Integer**, send a JSON integer such as `123`, from `0` to `9223372036854775807`. Use String to keep leading zeros.
+    - A missing key, a key in another table or a reference of the wrong type is refused. The message names the field.
     - A request with no `quote_details` at all is told what to add.
     - A request may leave out the other columns of `quote_details`, and they are then null. That includes the ones the underwriter app sets: its stage and who made and last changed the quote.
-- **In the sample.** The sample is read as quote `12345`, option 1.
+- **In the sample.** The sample is read as quote `"12345"` for String or `12345` for Integer, option 1.
 
 To join the tables, see [Joining the schema's tables](../../building-the-workbench/schema.md#joining-the-schemas-tables).
 

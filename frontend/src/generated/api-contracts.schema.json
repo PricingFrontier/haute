@@ -11187,9 +11187,6 @@
       "additionalProperties": false,
       "description": "The data the sheets work with: tables of named, typed columns.",
       "properties": {
-        "reference_format": {
-          "$ref": "#/$defs/ReferenceFormat"
-        },
         "tables": {
           "items": {
             "$ref": "#/$defs/SchemaTable"
@@ -24541,47 +24538,6 @@
         "diagnostic_ids"
       ],
       "title": "RecoveryUnresolvedConnection",
-      "type": "object"
-    },
-    "ReferenceFormat": {
-      "additionalProperties": false,
-      "description": "How the project keys new references. The column type follows this choice.",
-      "properties": {
-        "alphanumeric": {
-          "default": false,
-          "title": "Alphanumeric",
-          "type": "boolean"
-        },
-        "digits": {
-          "anyOf": [
-            {
-              "maximum": 19,
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Digits"
-        },
-        "type": {
-          "default": "str",
-          "enum": [
-            "str",
-            "int"
-          ],
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "alphanumeric",
-        "digits"
-      ],
-      "title": "ReferenceFormat",
       "type": "object"
     },
     "RowCount": {

@@ -1751,12 +1751,10 @@ describe("SchemaEditor", () => {
       expect(screen.queryByRole("combobox", { name: "Reference digits" })).toBeNull()
       expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
       commit(referenceField(), "policy_number")
-      expect(current().schema.reference_format).toEqual({ type: "int", digits: null, alphanumeric: false })
       for (const table of current().schema.tables) {
         expect([...table.inputs, ...table.outputs][0]).toMatchObject({ name: "policy_number", type: "int" })
       }
       fireEvent.change(screen.getByRole("combobox", { name: "Type of policy_number" }), { target: { value: "str" } })
-      expect(current().schema.reference_format).toBeUndefined()
       for (const table of current().schema.tables) {
         expect([...table.inputs, ...table.outputs][0]).toMatchObject({ name: "policy_number", type: "str" })
       }

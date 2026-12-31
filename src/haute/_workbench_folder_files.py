@@ -48,7 +48,6 @@ from haute._workbench_form import (
     HttpImport,
     ImportWidget,
     Match,
-    ReferenceFormat,
     SchemaColumn,
     SectionCollapse,
     SqlImport,
@@ -518,7 +517,7 @@ class QuoteDetailsFile(_File):
     no other table's file: every table leads with the reference under this name."""
 
     reference: Name = DEFAULT_REFERENCE
-    reference_format: ReferenceFormat = Field(default_factory=ReferenceFormat)
+    reference_type: Literal["str", "int"] = "str"
     columns: list[QuoteDetailsColumnFile]
 
     @model_validator(mode="after")

@@ -1021,17 +1021,13 @@ def test_the_identity_columns_and_quote_details_structure_are_never_written(
     assert [(item.name, item.type) for item in pricing.outputs[:2]] == identity
 
 
-@pytest.mark.parametrize("rule", [{"type": "int", "digits": 8}, {"alphanumeric": True}])
-def test_reference_format_round_trips_once_for_all_tables(
-    project: Path, rule: dict[str, Any]
-) -> None:
+def test_integer_reference_round_trips_once_for_all_tables(project: Path) -> None:
     form = copy.deepcopy(FORM)
-    form["schema"]["reference_format"] = rule
+    form["schema"]["tables"][0]["inputs"].insert(0, {"name": DEFAULT_REFERENCE, "type": "int"})
     files = write_form(project, form)
-    assert json.loads(files["schema/quote_details.json"])["reference_format"] == rule
+    assert json.loads(files["schema/quote_details.json"])["reference_type"] == "int"
     spec = read_form_document(config(project)).spec
-    assert spec.data_schema.reference_format.model_dump(exclude_defaults=True) == rule
-    assert {table.columns[0].type for table in spec.data_schema.tables} == {rule.get("type", "str")}
+    assert {table.columns[0].type for table in spec.data_schema.tables} == {"int"}
 
 
 def test_a_managed_quote_details_column_keeps_its_number_format(project: Path) -> None:
