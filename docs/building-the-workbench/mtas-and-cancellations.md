@@ -149,7 +149,7 @@ If the policy is then cancelled, after the MTA on the inception rates:
 
 Refunding the fees gives back the 100 and the 25, less the cancellation's own 50: 75 in all.
 
-To try it, type the policy into [Preview](preview.md#an-mta-or-a-cancellation) and press **MTA** or **Cancel policy**. Keep a few as [test quotes](preview.md#test-quotes), so a later change to the pipeline shows on them.
+To try it, use the [underwriter app](underwriter-app.md#mtas-and-cancellations) with a test policy. You can also open [saved changes in Preview](preview.md#an-mta-or-a-cancellation) and check how a pipeline change affects their charges.
 
 ## Which day's rates
 

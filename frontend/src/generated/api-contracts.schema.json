@@ -11187,6 +11187,9 @@
       "additionalProperties": false,
       "description": "The data the sheets work with: tables of named, typed columns.",
       "properties": {
+        "reference_format": {
+          "$ref": "#/$defs/ReferenceFormat"
+        },
         "tables": {
           "items": {
             "$ref": "#/$defs/SchemaTable"
@@ -24540,6 +24543,47 @@
       "title": "RecoveryUnresolvedConnection",
       "type": "object"
     },
+    "ReferenceFormat": {
+      "additionalProperties": false,
+      "description": "How the project keys new references. The column type follows this choice.",
+      "properties": {
+        "alphanumeric": {
+          "default": false,
+          "title": "Alphanumeric",
+          "type": "boolean"
+        },
+        "digits": {
+          "anyOf": [
+            {
+              "maximum": 19,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Digits"
+        },
+        "type": {
+          "default": "str",
+          "enum": [
+            "str",
+            "int"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "alphanumeric",
+        "digits"
+      ],
+      "title": "ReferenceFormat",
+      "type": "object"
+    },
     "RowCount": {
       "additionalProperties": false,
       "description": "How many of a many-row table's rows, by table name, pass all of its tests in the same\nrow: every row while it has none.",
@@ -32222,11 +32266,11 @@
       "type": "object"
     },
     "WorkbenchAppQuoteOutcome": {
-      "description": "Why a quote is declined, or was not taken up.",
+      "description": "An optional reason for declining a quote or marking it not taken up.",
       "properties": {
         "reason": {
+          "default": "",
           "maxLength": 1000,
-          "minLength": 1,
           "title": "Reason",
           "type": "string"
         },
@@ -32237,8 +32281,7 @@
         }
       },
       "required": [
-        "version",
-        "reason"
+        "version"
       ],
       "title": "WorkbenchAppQuoteOutcome",
       "type": "object"

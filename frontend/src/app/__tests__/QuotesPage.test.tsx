@@ -166,7 +166,7 @@ describe("QuotesPage", () => {
   })
 
   it("opens on Draft, Final and Bound, and turns each status and Archived on and off in the address", async () => {
-    vi.mocked(fetchAppPolicies).mockResolvedValue(page([]))
+    vi.mocked(fetchAppPolicies).mockResolvedValue(nothing)
     const view = show()
     await screen.findByTestId("quotes-empty")
     const press = (filter: string) => {
@@ -188,7 +188,7 @@ describe("QuotesPage", () => {
   })
 
   it("puts the order and assignee in the address, My work being what is in progress with whoever is signed in", async () => {
-    vi.mocked(fetchAppPolicies).mockResolvedValue(page([]))
+    vi.mocked(fetchAppPolicies).mockResolvedValue(nothing)
     const view = show()
     await screen.findByTestId("quotes-empty")
 
@@ -224,25 +224,29 @@ describe("QuotesPage", () => {
     }
   })
 
+  it("leaves the table blank when status filters hide every policy", async () => {
+    vi.mocked(fetchAppPolicies).mockResolvedValue({ ...nothing, counts: { cancelled: 1 } })
+    show()
+    await within(screen.getByTestId("status-filter-cancelled")).findByText("1")
+    expect(within(screen.getByRole("table", { name: "Quotes" })).getAllByRole("row")).toHaveLength(1)
+  })
+
   it.each([
     ["there are no quotes", "", nothing, "No quotes yet. New quote"],
-    ["there are some at a status that is off", "", page([]), "None match.Show every status"],
-    ["a search finds none anywhere", "?q=zzz", nothing, "None match.Clear search"],
-    ["a search finds some at a status that is off", "?q=zzz", page([]), "None match.Show every statusClear search"],
-  ])("says so when %s", async (_, address, found, said) => {
+    ["a search finds none anywhere", "?q=zzz", nothing, "Clear search"],
+    ["a search finds some at a status that is off", "?q=zzz", page([]), "Clear search"],
+    ["an assignee has no matches", "?assignee=jo", nothing, "Clear search"],
+  ])("offers the relevant action when %s", async (_, address, found, said) => {
     vi.mocked(fetchAppPolicies).mockResolvedValue(found)
     show(quotesQueryOf(address))
     expect((await screen.findByTestId("quotes-empty")).textContent?.trim().replace(/\s+/g, " ")).toBe(said)
   })
 
-  it("says when none match, and clears what narrows the list", async () => {
+  it("clears what narrows the list", async () => {
     vi.mocked(fetchAppPolicies).mockResolvedValue(page([]))
     show(quotesQueryOf("?q=zzz&status=final"))
-    expect(await screen.findByTestId("quotes-empty")).toHaveTextContent("None match.")
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Clear search" }))
     expect(window.location.search).toBe("")
-    fireEvent.click(screen.getByRole("button", { name: "Show every status" }))
-    expect(window.location.search).toBe("?status=draft,final,bound,cancelled,declined,not_taken_up,archived&q=zzz")
   })
 
   it("says why the list could not be read, and reads it again on Retry", async () => {
@@ -281,7 +285,7 @@ describe("QuotesPage", () => {
   })
 
   it("focuses the search on / and starts a new quote on N, but not while typing", async () => {
-    vi.mocked(fetchAppPolicies).mockResolvedValue(page([]))
+    vi.mocked(fetchAppPolicies).mockResolvedValue(nothing)
     show()
     await screen.findByTestId("quotes-empty")
 
@@ -295,7 +299,7 @@ describe("QuotesPage", () => {
   })
 
   it("leaves / and N to a focused select, whose type-ahead picks its option", async () => {
-    vi.mocked(fetchAppPolicies).mockResolvedValue(page([]))
+    vi.mocked(fetchAppPolicies).mockResolvedValue(nothing)
     show()
     await screen.findByTestId("quotes-empty")
     await screen.findByRole("option", { name: "jo@example.com" })
@@ -319,7 +323,7 @@ describe("QuotesPage", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Archive Q-000001" }))
     const said = (await screen.findByText("Archived Q-000001")).closest("[role]") as HTMLElement
-    expect(await screen.findByTestId("quotes-empty")).toBeInTheDocument()
+    expect(screen.queryByTestId("policy-row-Q-000001")).not.toBeInTheDocument()
     fireEvent.click(within(said).getByRole("button", { name: "Undo" }))
     expect(await screen.findByText("Restored Q-000001")).toBeInTheDocument()
 

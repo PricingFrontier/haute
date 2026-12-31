@@ -459,7 +459,8 @@ test.describe("the underwriter app's quotes", () => {
     await test.step("the one list of quotes, its statuses turned on and off, and a draft archived from it and restored", async () => {
       await page.goto(app.url)
       const row = (reference: string) => page.getByTestId(`policy-row-${reference}`)
-      await expect(page.getByTestId("quotes-empty")).toContainText("None match.")
+      await expect(page.getByTestId("status-filter-cancelled")).toContainText("1")
+      await expect(page.getByRole("table", { name: "Quotes" }).getByRole("row")).toHaveCount(1)
       await page.getByTestId("status-filter-cancelled").click()
       await expect(row(REFERENCE)).toBeVisible()
       await expect(page.getByRole("button", { name: `Archive ${REFERENCE}`, exact: true })).toBeDisabled()

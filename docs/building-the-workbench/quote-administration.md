@@ -149,7 +149,7 @@ At the right stage, an action can still be refused until it has what it needs:
 | **Restore**, in the archive | That no new quote has used the reference. An MTA or a cancellation also needs the version it changes to be bound or actioned still, and a renewal of an MTA or a cancellation needs that change to be actioned still | It comes back at the stage it had |
 | Run an Export | On an MTA or a cancellation at **Quote**, that it could be actioned | **History** says who ran it |
 
-**Reopen**, **Mark declined**, **Mark not taken up** and the two **Undo** actions ask for a reason. **Amend** asks for one when it moves the premium or the fee, or leaves a bound quote failing a check. **History** keeps them all.
+**Mark declined** and **Mark not taken up** let you add a reason or leave it blank. **Reopen** and the two **Undo** actions require a reason. **Amend** asks for one when it moves the premium or the fee, or leaves a bound quote failing a check. **History** keeps them all.
 
 ## The status of a policy
 

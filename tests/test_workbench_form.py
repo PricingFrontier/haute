@@ -422,14 +422,18 @@ def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     # gives it one.
     named_by = {"QUOTE_OPTION": text("QUOTE_OPTION"), "reference": text("DEFAULT_REFERENCE")}
 
-    def pairs(name: str) -> tuple[tuple[str, str], ...]:
+    def pairs(name: str, reference_type: str = "str") -> tuple[tuple[str, str], ...]:
         """The view's list of columns *name*, or the list its function *name* makes, each
         column its name and its type, a list spread into it read in its place."""
         held = re.search(rf"export const {name}\b[^\n]*(?:=|=>) \[\n(.*?)\n\]", identity, re.DOTALL)
         assert held is not None, f"quoteIdentity.ts has no {name}"
+        body = held.group(1)
+        if name in ("identityColumns", "detailsColumns"):
+            assert 'kind: "str" | "int" = "str"' in held.group(0)
+            body = body.replace("[reference, kind]", f'[reference, "{reference_type}"]')
         columns: list[tuple[str, str]] = []
         for quoted, constant, kind, spread in re.findall(
-            r'\[(?:"(\w+)"|(\w+)), "(\w+)"\]|\.\.\.(\w+)', held.group(1)
+            r'\[(?:"(\w+)"|(\w+)), "(\w+)"\]|\.\.\.(\w+)', body
         ):
             columns.extend(pairs(spread) if spread else [(quoted or named_by[constant], kind)])
         return tuple(columns)
@@ -446,6 +450,8 @@ def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     # The rates an MTA is made at, whichever of the two makes it.
     assert f'export const STARTING_RATES: RatesBasis = "{STARTING_RATES}"\n' in identity
     assert pairs("identityColumns") == identity_columns(DEFAULT_REFERENCE)
+    assert pairs("identityColumns", "int") == identity_columns(DEFAULT_REFERENCE, "int")
+    assert pairs("detailsColumns", "int") == details_columns(DEFAULT_REFERENCE, "int")
     # The columns the app sets: those after the reference, and the reference with them under
     # whatever name the form gives it.
     assert managed is not None
@@ -1372,6 +1378,20 @@ def _without_identity(change: Any = None) -> dict[str, Any]:
             if [c["name"] for c in table[block][:2]] == ["quote_reference", "quote_option"]:
                 table[block] = table[block][2:]
     return form
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"type": "int", "digits": 0},
+        {"type": "int", "digits": 20},
+        {"type": "str", "digits": 4},
+        {"type": "int", "alphanumeric": True},
+    ],
+)
+def test_reference_format_refuses_incompatible_rules(rule: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="digits|digit count|alphanumeric"):
+        FormSpec.model_validate({**FORM, "schema": {**FORM["schema"], "reference_format": rule}})
 
 
 def test_every_table_but_quote_details_takes_the_quote_identity_at_its_head() -> None:

@@ -99,6 +99,27 @@ describe("NewQuoteWindow", () => {
     expect(field("Is renewal")).toHaveAttribute("type", "checkbox")
   })
 
+  it.each([
+    ["int", null, ["01", "1.5", "+1", "1e2", "9223372036854775808"], "0"],
+    ["int", 4, ["123", "0123", "12345", "abcd"], "1234"],
+    ["str", null, ["A-B", "A B"], "001Ab"],
+  ] as const)("checks %s references with %s digits before creation", (type, digits, invalid, valid) => {
+    form = formWith({ quote_reference: { type } })
+    form.schema.reference_format = { type, digits, alphanumeric: type === "str" }
+    useAppStore.setState({ form })
+    shown()
+    act(() => store().openNew())
+    key("Quote name", "Fleet")
+    for (const value of invalid) {
+      key("Quote reference", value)
+      expect(create()).toBeDisabled()
+      expect(field("Quote reference")).toHaveAttribute("aria-invalid", "true")
+    }
+    key("Quote reference", valid)
+    expect(create()).toBeEnabled()
+    expect(store().shown?.reference).toBe(valid)
+  })
+
   it("keeps Create off until the reference fits, a required detail left empty for marking the quote final to ask for", () => {
     form = formWith({ insured: { required: true } })
     useAppStore.setState({ form })
@@ -143,6 +164,8 @@ describe("NewQuoteWindow", () => {
   })
 
   it("makes an alternative from its source's values under its reference, which takes no typing, as its next option", async () => {
+    // A later release tightened the rule. Inherited references keep their punctuation.
+    form.schema.reference_format = { type: "str", alphanumeric: true, digits: null }
     const values = { policy: [{ state: "CA" }], quote_details: [{ quote_reference: "Q-000001", quote_option: "1", stage: "final", quote_name: "Fleet", insured: "Acme" }] }
     vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final" }, { values }))
     vi.mocked(createAppQuote).mockResolvedValue(made({ reference: "Q-000001", option: 2, relation: "alternative" }))

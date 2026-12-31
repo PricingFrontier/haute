@@ -611,6 +611,59 @@ def test_a_value_not_of_its_columns_type_refuses_the_whole_save_naming_each_cell
     assert sql(path, "SELECT exposure FROM policy_details") == [(1000.0,)]
 
 
+@pytest.mark.parametrize(
+    ("rule", "key", "bad", "stored"),
+    [
+        ({"type": "str", "alphanumeric": True}, "001Ab", ["Q-1", "a b", "é"], "001Ab"),
+        ({"type": "int"}, "0", ["01", "+1", "1.0", "1e2", "9223372036854775808"], 0),
+        ({"type": "int", "digits": 4}, "1234", ["123", "0123", "12345", "12AB"], 1234),
+    ],
+)
+def test_reference_format_applies_to_new_keys_and_every_stored_table(
+    release_dir: Path, path: Path, rule: dict[str, Any], key: str, bad: list[str], stored: str | int
+) -> None:
+    spec = json.loads(json.dumps(FORM))
+    spec["schema"]["reference_format"] = rule
+    for table in spec["schema"]["tables"]:
+        (table["inputs"] or table["outputs"])[0]["type"] = rule["type"]
+    release = _write_release(release_dir, spec)
+    with TestClient(
+        create_app(release, store=StoreLocation(TEST, _prepared(path, release)))
+    ) as client:
+        page = Page(client)
+        for invalid in bad:
+            refused = page.create(reference=invalid)
+            assert refused.status_code == 422, refused.text
+        assert page.listed() == []
+        made = page.create(reference=key)
+        assert made.status_code == 200, made.text
+        quote = made.json()["quote"]
+        assert quote["reference"] == key
+        assert made.json()["request"]["quote_details"]["quote_reference"] == stored
+        saved = page.save(quote)
+        assert saved.status_code == 200, saved.text
+        reopened = client.get(address(quote), headers=ANA).json()
+        assert reopened["quote"]["reference"] == key
+        assert reopened["tables"]["pricing_output"][0]["quote_reference"] == stored
+        if rule["type"] == "int":
+            assert client.get(f"/api/app/quotes/0{key}/1", headers=ANA).status_code == 422
+        found = client.get(f"/api/app/policies?status=draft&search={key}/1", headers=ANA).json()
+        assert [item["reference"] for item in found["policies"]] == [key]
+        for name in (
+            "quote_details",
+            "transaction_details",
+            "policy_details",
+            "pricing_output",
+            "haute_activity",
+        ):
+            assert sql(path, f"SELECT DISTINCT quote_reference FROM {name}") == [(stored,)]
+        source = {"reference": key, "option": 1, "relation": "alternative"}
+        assert page.create(source=source).json()["quote"]["label"] == f"{key}/2"
+        assert sql(path, "SELECT source_reference FROM quote_details WHERE quote_option=2") == [
+            (stored,)
+        ]
+
+
 def test_a_new_quote_is_made_under_the_reference_the_underwriter_keyed(page: Page) -> None:
     made = page.create(reference=" ABC-1 ")
     assert made.status_code == 200, made.text
@@ -1295,11 +1348,28 @@ def test_a_policy_cancelled_from_inception_is_listed_so_and_its_refund_is_in_the
 
 
 @pytest.mark.parametrize("outcome", ["declined", "not_taken_up"])
+def test_closing_without_a_reason_keeps_the_actor_and_time_in_history(
+    page: Page, outcome: str
+) -> None:
+    final = _final(page)
+    answered = page.change(final, outcome, headers=JO)
+    assert answered.status_code == 200, answered.text
+    quote = answered.json()["quote"]
+    assert (quote["stage"], quote["closed_by"], quote["closed_reason"]) == (
+        outcome,
+        "jo@example.com",
+        None,
+    )
+    assert quote["closed_at"] is not None
+    entry = page.activity(final)["entries"][-1]
+    assert (entry["action"], entry["reason"]) == (outcome, None)
+
+
+@pytest.mark.parametrize("outcome", ["declined", "not_taken_up"])
 def test_a_quote_is_closed_and_listed_by_its_outcome_through_the_routes(
     page: Page, outcome: str
 ) -> None:
     final = _final(page)
-    unreasoned = page.change(final, outcome, reason="")
 
     answered = page.change(final, outcome, headers=JO, reason="Went elsewhere")
     opened = page.client.get(address(final), headers=ANA).json()["quote"]
@@ -1309,7 +1379,6 @@ def test_a_quote_is_closed_and_listed_by_its_outcome_through_the_routes(
     ).json()
     entry = page.activity(final)["entries"][-1]
 
-    assert unreasoned.status_code == 422
     assert answered.status_code == 200, answered.text
     quote = answered.json()["quote"]
     assert quote == opened

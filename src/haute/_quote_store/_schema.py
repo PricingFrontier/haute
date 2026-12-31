@@ -46,6 +46,7 @@ from sqlalchemy.dialects import mssql
 from sqlalchemy.types import TypeDecorator, TypeEngine
 
 from haute._quote_store._catalogue import CatalogueColumn
+from haute._typed_numbers import read_typed_whole
 from haute._workbench_form import (
     INDEX_TEXT_LENGTH,
     INDEX_TEXT_UTF16_LENGTH,
@@ -53,6 +54,7 @@ from haute._workbench_form import (
     QUOTE_OPTION,
     ColumnType,
     FormSpec,
+    ReferenceFormat,
     SchemaTable,
     identity_names,
     table_reference,
@@ -169,8 +171,32 @@ _SET_DETAILS = frozenset(
 )
 
 
-def _reference() -> TypeEngine[Any]:
-    return _exact(REFERENCE_LENGTH)
+class IntegerReference(TypeDecorator[str]):
+    """Bind canonical app addresses as BIGINT. Read addresses without losing digits in JS."""
+
+    impl = BigInteger
+    cache_ok = True
+    # Addresses also name older quotes, so only enforce the storage type here.
+    _format = ReferenceFormat(type="int")
+
+    def process_bind_param(self, value: str | None, dialect: Dialect) -> int | None:
+        if value is None:
+            return None
+        from haute._quote_store._store import InvalidReferenceError
+
+        text = str(value)
+        if self._format.problem(text):
+            raise InvalidReferenceError("Invalid Integer quote reference.")
+        whole = read_typed_whole(text)
+        assert whole is not None  # The format check allows only decimal digits.
+        return whole
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> str | None:
+        return None if value is None else str(value)
+
+
+def _reference(kind: ColumnType = "str") -> TypeEngine[Any]:
+    return IntegerReference() if kind == "int" else _exact(REFERENCE_LENGTH)
 
 
 def _index_text() -> TypeEngine[Any]:
@@ -328,7 +354,7 @@ def store_schema(form: FormSpec, *, sql_schema: str | None = None) -> StoreSchem
     return StoreSchema(
         metadata=metadata,
         tables=tables,
-        activity=_activity_table(metadata, reference),
+        activity=_activity_table(metadata, reference, form.data_schema.reference_format.type),
         reference=reference,
     )
 
@@ -388,7 +414,7 @@ def _stored(metadata: MetaData, table: SchemaTable, reference: str) -> StoredTab
     for column in table.columns:
         identity = column.name in names
         if column.name == reference:
-            sql_type: TypeEngine[Any] = _reference()
+            sql_type: TypeEngine[Any] = _reference(column.type)
         elif details and column.name in _BOUNDED_DETAILS:
             sql_type = _BOUNDED_DETAILS[column.name]()
         else:
@@ -403,7 +429,12 @@ def _stored(metadata: MetaData, table: SchemaTable, reference: str) -> StoredTab
     keys = [reference, QUOTE_OPTION]
     if details:
         columns.extend(
-            Column(name, kind(), nullable=nullable) for name, kind, nullable in STORE_COLUMNS
+            Column(
+                name,
+                _reference(table.inputs[0].type) if name == "source_reference" else kind(),
+                nullable=nullable,
+            )
+            for name, kind, nullable in STORE_COLUMNS
         )
     elif table.index is not None:
         keys.append(table.index.name)
@@ -423,7 +454,7 @@ def _stored(metadata: MetaData, table: SchemaTable, reference: str) -> StoredTab
     return StoredTable(form=table, table=Table(table.name, metadata, *columns, *constraints))
 
 
-def _activity_table(metadata: MetaData, reference: str) -> Table:
+def _activity_table(metadata: MetaData, reference: str, kind: ColumnType) -> Table:
     """Who did what to a quote and when, a row each, never changed or removed: the quote's
     reference under *reference*, the name the form gives it, as every table holds it."""
     return Table(
@@ -432,7 +463,7 @@ def _activity_table(metadata: MetaData, reference: str) -> Table:
         # An identity column, which takes a value with no grant on a sequence of its own.
         Column("activity_id", Integer, Identity(), primary_key=True),
         Column("operation_key", _exact(OPERATION_LENGTH), nullable=False),
-        Column(reference, _reference(), nullable=False),
+        Column(reference, _reference(kind), nullable=False),
         Column(QUOTE_OPTION, BigInteger, nullable=False),
         # The quote's version the write left; a note moves none.
         Column("quote_version", BigInteger, nullable=True),

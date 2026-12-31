@@ -189,7 +189,7 @@ const windowPeriod = (form: FormSpec, shown: Pick<NewQuoteWindow, "kind" | "deta
  * it is required, which marking the quote final asks, checked whatever the sheets show and
  * whatever else is typed.
  */
-export function windowProblems(form: FormSpec, fields: readonly ShownField[], shown: Pick<NewQuoteWindow, "kind" | "reference" | "details" | "transaction">): Record<string, string> {
+export function windowProblems(form: FormSpec, fields: readonly ShownField[], shown: Pick<NewQuoteWindow, "kind" | "reference" | "details" | "transaction"> & { source?: QuoteSource | null }): Record<string, string> {
   const problems: Record<string, string> = {}
   const named = referenceName(form)
   const period = windowPeriod(form, shown)
@@ -200,7 +200,7 @@ export function windowProblems(form: FormSpec, fields: readonly ShownField[], sh
     const value = (details ? shown.details : shown.transaction)[column.name]
     const problem =
       details && column.name === named
-        ? referenceProblem(shown.reference, referenceWords(form))
+        ? referenceProblem(shown.reference, referenceWords(form), underSource(shown.source ?? null) ? undefined : form.schema.reference_format)
         : (cellProblem({ ...column, required: askedFor(column.name, shown.kind) }, value) ??
           (period !== null && !details && column.name === ENTRY_DETAILS.effective_date && typeof value === "string" && !inPeriod(value, period) ? periodText(period) : null))
     if (problem !== null) problems[cellKey(table.name, 0, column.name)] = problem

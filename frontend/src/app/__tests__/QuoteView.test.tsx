@@ -318,6 +318,14 @@ describe("QuoteView", () => {
     expect(screen.getByRole("button", { name: "Mark final" })).toBeInTheDocument()
   })
 
+  it("ends the decline notice after the time when no reason was given", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "declined", closed_by: "jo@example.com", closed_at: "2026-10-12T10:00:00+00:00", closed_reason: null }))
+    await opened()
+    const notice = screen.getByTestId("notice-declined")
+    expect(notice).toHaveTextContent("Declined by jo@example.com")
+    expect(notice).not.toHaveTextContent(/:$/)
+  })
+
   it("binds a final quote once asked, and undoes it giving a reason", async () => {
     const details = { ...appQuote().details, inception_date: "2026-11-01", expiry_date: "2027-10-31" }
     const final = { stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", details } as const

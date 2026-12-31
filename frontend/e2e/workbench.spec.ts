@@ -237,10 +237,20 @@ test.describe("workbench", () => {
     expect(readFormFile("sample/policy.json")).toEqual([{ limit: "1000", region: "north" }])
   })
 
-  test("makes the sample an MTA, its charge typed over, and cancels it from inception after a reload, refunding both once", async ({ page }) => {
+  test("prices a saved MTA without policy actions and restores it after Reset", async ({ page }) => {
+    // This journey saves the form and pipeline to Git, then reopens the project.
+    test.slow()
+    const dates = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
     writeFormFiles({
-      "sample/quote_details.json": [{ inception_date: "2026-01-01", expiry_date: "2026-12-31" }],
+      "form.json": { ...readFormFile("form.json"), schema: ["quote_details", "transaction_details", "policy", "pricing"] },
+      "schema/transaction_details.json": {},
+      "sample/quote_details.json": [dates],
+      "sample/transaction_details.json": [{ transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Effective date" }],
       "sample/policy.json": [{ limit: "1000", region: "north" }],
+      "previous.json": {
+        inputs: { quote_details: dates, policy: { limit: 1000, region: "north" }, transaction_details: { rating_date: dates.inception_date } },
+        charges: [{ option: 1, from: dates.inception_date, full_term_before: null, full_term_after: 100, premium_charged: 100, fee_charged: 0 }],
+      },
     })
     await page.goto("/")
     await expect(page.getByRole("toolbar", { name: /pipeline toolbar/i })).toBeVisible()
@@ -254,35 +264,24 @@ test.describe("workbench", () => {
     const panel = page.getByTestId("charge-panel")
     const total = panel.getByTestId("charge-total")
 
-    // Offered once the sample is priced as the new quote it is.
-    await expect(page.getByRole("button", { name: "MTA", exact: true })).toBeEnabled({ timeout: 60_000 })
-    await expect(panel).toHaveCount(0)
-    await page.getByRole("button", { name: "MTA", exact: true }).click()
-    const asked = page.getByRole("dialog", { name: "MTA" })
-    await expect(asked.getByRole("radio", { name: "Effective date" })).toBeChecked()
-    await asked.locator("input[type=date]").fill("2026-08-08")
-    await asked.getByRole("button", { name: "Apply" }).click()
     await expect(total).toHaveText("0.00", { timeout: 60_000 })
     // Typed over on the panel, in a column no sheet holds.
     await panel.getByLabel("Premium override").fill("40")
     await panel.getByLabel("Premium override").press("Enter")
     await expect(total).toHaveText("40.00", { timeout: 60_000 })
     await page.getByRole("button", { name: "Save", exact: true }).click()
-    await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible()
+    await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible({ timeout: 60_000 })
     expect(readFormFile("sample/transaction_details.json")).toEqual([
       { transaction_type: "mta", effective_date: "2026-08-08", rates_basis: "Effective date", premium_override: "40" },
     ])
 
     await preview()
     await expect(total).toHaveText("40.00", { timeout: 60_000 })
-    await page.getByRole("button", { name: "Cancel policy" }).click()
-    const cancelling = page.getByRole("dialog", { name: "Cancel policy" })
-    await cancelling.getByRole("checkbox", { name: "Cancelled from inception" }).check()
-    await cancelling.getByRole("button", { name: "Apply" }).click()
-    // The new quote's 100 and the MTA's 40, each once.
-    await expect(panel.getByRole("rowheader", { name: "Total refunded" })).toBeVisible()
-    await expect(total).toHaveText("140.00", { timeout: 60_000 })
-    await expect(panel.getByRole("checkbox", { name: "Refund fees" })).toBeChecked()
+    await expect(page.getByRole("button", { name: /^(MTA|Cancel policy|Close MTA|Close cancellation)$/ })).toHaveCount(0)
+    await page.getByRole("button", { name: "Reset", exact: true }).click()
+    await expect(panel).toHaveCount(0)
+    await page.getByTestId("toolbar-undo").click()
+    await expect(total).toHaveText("40.00", { timeout: 60_000 })
   })
 
   test("writes an Export's cells under its sheets, in an order dragged or moved with Alt+arrows, each opened for its settings, its label placed beside it, its field searched for, a tick's written as X, one removed once confirmed, one dragged to a sheet added, and saves them", async ({ page }) => {

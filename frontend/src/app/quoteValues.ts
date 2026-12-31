@@ -196,7 +196,7 @@ export function appDetails(form: FormSpec, details: WorkbenchAppQuote["details"]
   const row: SampleRow = {}
   const reference = referenceName(form)
   const managed = managedDetails(reference)
-  for (const [name] of detailsColumns(reference)) {
+  for (const [name] of detailsColumns(reference, form.schema.reference_format?.type)) {
     const value = details[name]
     if (!managed.has(name) || value === undefined || value === null || value === false || value === "") continue
     row[name] = value === true ? true : String(value)
@@ -546,13 +546,19 @@ export const REFERENCE_MOST = 40
  * address reads as folders. It is kept as keyed: `ABC-1` and `abc-1` are two references.
  * `words` is what the release's form calls it (`referenceWords`), which the refusal says.
  */
-export function referenceProblem(reference: string, words: string): string | null {
+export function referenceProblem(reference: string, words: string, rule?: FormSpec["schema"]["reference_format"]): string | null {
   const text = reference.trim().normalize("NFC")
   if (text === "") return "Required"
   if ([...text].length > REFERENCE_MOST) return `At most ${REFERENCE_MOST} characters`
   if (text.includes("/")) return `No / in the ${words}`
   if (text === "." || text === "..") return "Not . or .."
   if (/[\p{Cc}\p{Cf}]/u.test(text)) return "No control characters"
+  if (rule?.type === "int") {
+    if (!/^[0-9]+$/.test(text)) return "Use digits 0-9 only"
+    if (text.length > 1 && text.startsWith("0")) return "No leading zeros"
+    if (rule.digits !== null && text.length !== rule.digits) return `Use exactly ${rule.digits} digit${rule.digits === 1 ? "" : "s"}`
+    if (BigInt(text) > 9223372036854775807n) return "At most 9223372036854775807"
+  } else if (rule?.alphanumeric && !/^[a-zA-Z0-9]+$/.test(text)) return "Use letters A-Z, a-z and digits 0-9 only"
   return null
 }
 

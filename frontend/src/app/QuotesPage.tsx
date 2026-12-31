@@ -274,23 +274,13 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
                   </td>
                 </tr>
               )}
-              {status === "ready" && policies.length === 0 && (
+              {status === "ready" && policies.length === 0 && (narrowed || !hidden) && (
                 <tr>
                   <td colSpan={span} className="px-3 py-10 text-center" style={{ color: "var(--text-secondary)" }} data-testid="quotes-empty">
-                    {narrowed || hidden ? (
-                      <span className="inline-flex items-center gap-2">
-                        None match.
-                        {hidden && (
-                          <button type="button" className={BUTTON} onClick={() => go({ statuses: FILTERS })}>
-                            Show every status
-                          </button>
-                        )}
-                        {narrowed && (
-                          <button type="button" className={BUTTON} onClick={() => { setTyped(""); go({ search: "", statuses: SHOWN, assignee: null }) }}>
-                            Clear search
-                          </button>
-                        )}
-                      </span>
+                    {narrowed ? (
+                      <button type="button" className={BUTTON} onClick={() => { setTyped(""); go({ search: "", statuses: SHOWN, assignee: null }) }}>
+                        Clear search
+                      </button>
                     ) : (
                       <>
                         No quotes yet.{" "}

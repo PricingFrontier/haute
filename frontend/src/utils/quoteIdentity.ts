@@ -4,7 +4,7 @@
  * them and keeps them locked at the head of every other table's first block, a request gives
  * them in quote_details alone, and the sheets never show or test them there. The form names
  * the reference once, as quote_details' first column (`referenceName`); a table read with no
- * form to ask is led by the identity when its block starts with a bare Text column and a bare
+ * form to ask is led by the identity when its block starts with a bare Text or Integer column and a bare
  * Integer `quote_option`, whatever the first is named (`ledBy`). Also here: a table's two
  * blocks, its inputs and its outputs, as the server's `SchemaTable` reads them; and the columns
  * of an entry's details, by name, quote_details' and those of `transaction_details` that say what
@@ -45,7 +45,7 @@ export const DEFAULT_REFERENCE = "quote_reference"
 /**
  * quote_details' columns after the quote's reference, in order, as name and type
  * (`QUOTE_DETAILS_AFTER_REFERENCE`), a quote's administration; their names and structure are
- * Haute's. The reference, a Text, is the column before them, under the form's name for it
+ * Haute's. The reference comes before them, under the name and type chosen on the form
  * (`detailsColumns`).
  */
 export const QUOTE_DETAILS_AFTER_REFERENCE = [
@@ -120,9 +120,9 @@ export function entryDetails(rows: Cells): Record<string, unknown> {
   return { ...row(QUOTE_DETAILS_NAME), ...Object.fromEntries(transaction) }
 }
 
-/** quote_details' columns, in order, as name and type: the quote's reference, a Text under `reference`, then Haute's own (`details_columns`). */
-export const detailsColumns = (reference: string = DEFAULT_REFERENCE): ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]> => [
-  [reference, "str"],
+/** quote_details' columns, in order, as name and type: the quote's reference, under `reference`, then Haute's own (`details_columns`). */
+export const detailsColumns = (reference: string = DEFAULT_REFERENCE, kind: "str" | "int" = "str"): ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]> => [
+  [reference, kind],
   ...QUOTE_DETAILS_AFTER_REFERENCE,
 ]
 
@@ -206,8 +206,8 @@ export const transactionType = (values: Cells): TransactionType => entryType(ent
  * The quote's identity at the head of every table but quote_details, as name and type: the
  * reference under `reference`, as quote_details names it, and the option (`identity_columns`).
  */
-export const identityColumns = (reference: string): ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]> => [
-  [reference, "str"],
+export const identityColumns = (reference: string, kind: "str" | "int" = "str"): ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]> => [
+  [reference, kind],
   [QUOTE_OPTION, "int"],
 ]
 
@@ -276,7 +276,7 @@ type Blocks = Pick<SchemaTable, "name" | "inputs" | "outputs">
 
 /**
  * The quote's reference's name when `block` leads with the quote's identity as Haute makes
- * it: a Text column and `quote_option`, an Integer, neither holding anything else. Null
+ * it: a Text or Integer column and `quote_option`, an Integer, neither holding anything else. Null
  * otherwise: a head column given a label or a rule is the table's own (`led_by`). The form
  * holds every table read so to the name quote_details gives the reference, and names one
  * that reads so under another among the schema's problems (`schemaProblems`).
@@ -284,7 +284,7 @@ type Blocks = Pick<SchemaTable, "name" | "inputs" | "outputs">
 export function ledBy(block: readonly SchemaColumn[]): string | null {
   const [reference, option] = block
   if (reference === undefined || option === undefined) return null
-  return asHauteMakesIt(reference, reference.name, "str") && asHauteMakesIt(option, QUOTE_OPTION, "int") ? reference.name : null
+  return (reference.type === "str" || reference.type === "int") && asHauteMakesIt(reference, reference.name, reference.type) && asHauteMakesIt(option, QUOTE_OPTION, "int") ? reference.name : null
 }
 
 /** How many of the quote's identity columns lead `block`, a block of the table named `name`: both as Haute makes them, else none. */
@@ -393,18 +393,18 @@ const withoutIdentity = (block: readonly SchemaColumn[], reference: string): Sch
  * under another name is none of the form's, so it stays, a column of the table's own named
  * `quote_option` with it: the schema's problems name it. The table itself while nothing moves.
  */
-export function withIdentityPlaced<T extends Blocks>(table: T, reference: string): T {
+export function withIdentityPlaced<T extends Blocks>(table: T, reference: string, kind: "str" | "int" = "str"): T {
   if (table.name === QUOTE_DETAILS_NAME) return table
   const inputs = withoutIdentity(table.inputs, reference)
   const outputs = withoutIdentity(table.outputs, reference)
   const names = identityNames(reference)
-  const identity = (): SchemaColumn[] => identityColumns(reference).map(([name, type]) => blankColumn(name, type))
+  const identity = (): SchemaColumn[] => identityColumns(reference, kind).map(([name, type]) => blankColumn(name, type))
   const placed =
     [...inputs, ...outputs].some((column) => names.has(column.name))
       ? { inputs, outputs }
       : inputs.length > 0 || outputs.length === 0
         ? { inputs: [...identity(), ...inputs], outputs }
         : { inputs, outputs: [...identity(), ...outputs] }
-  const same = (a: readonly SchemaColumn[], b: readonly SchemaColumn[]) => a.length === b.length && a.every((column, at) => column.name === b[at].name)
+  const same = (a: readonly SchemaColumn[], b: readonly SchemaColumn[]) => a.length === b.length && a.every((column, at) => column.name === b[at].name && column.type === b[at].type)
   return same(placed.inputs, table.inputs) && same(placed.outputs, table.outputs) ? table : { ...table, ...placed }
 }

@@ -358,7 +358,7 @@ function schemaColumnOf(table: SchemaTable, id: string): SchemaColumn {
 export const createSchemaTable = (spec: FormSpec): SchemaTable => ({
   name: uniqueName("table", spec.schema.tables.map((table) => table.name)),
   rows: "one",
-  inputs: identityColumns(referenceName(spec)).map(([name, type]) => blankColumn(name, type)),
+  inputs: identityColumns(referenceName(spec), spec.schema.reference_format?.type).map(([name, type]) => blankColumn(name, type)),
   outputs: [],
 })
 
@@ -447,7 +447,7 @@ function placeIndex(draft: FormSpec, tableId: string): void {
 /** The table `tableId` with the quote's identity, the reference under the form's name for it, at the head of its first block (`withIdentityPlaced`). */
 function placeIdentity(draft: FormSpec, tableId: string): void {
   const reference = referenceName(draft)
-  draft.schema.tables = draft.schema.tables.map((table) => (table.name === tableId ? withIdentityPlaced(table, reference) : table))
+  draft.schema.tables = draft.schema.tables.map((table) => (table.name === tableId ? withIdentityPlaced(table, reference, draft.schema.reference_format?.type) : table))
 }
 
 /**
@@ -871,8 +871,8 @@ export const takesOptions = (type: SchemaColumn["type"]): boolean => type !== "b
  * otherwise still rule its cells; the validation, with its message, of one no longer a
  * tick box; and the default of one that
  * becomes or stops being a tick box, a tick or text no longer its kind of value, or that
- * becomes a date while its default is not a day, which a date's box cannot show. The quote's
- * identity keeps its types, as Haute's own columns of `transaction_details` do, and the index is an
+ * becomes a date while its default is not a day, which a date's box cannot show. The reference type
+ * is set once in quote_details. Other key columns keep their types, and the index is an
  * Integer or Text alone (`INDEX_TYPES`), an index of values keeping its allowed values, which
  * give its rows.
  */
@@ -881,28 +881,32 @@ export const changeSchemaColumnType = (
   tableId: string,
   columnId: string,
   type: SchemaColumn["type"],
-): FormSpec =>
-  isHauteColumn({ name: tableId }, columnId) || isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) || (isIndex(schemaTableOf(spec, tableId), columnId) && !INDEX_TYPES.has(type))
-    ? spec
-    : edit(spec, (draft) => {
-        const column = schemaColumnOf(schemaTableOf(draft, tableId), columnId)
-        const { default_value: value } = column
-        if ((type === "bool") !== (column.type === "bool")) column.default_value = ""
-        else if (type === "date" && typeof value === "string" && !isDay(value.trim())) column.default_value = ""
-        if (type !== "bool") Object.assign(column, NO_VALIDATION)
-        column.type = type
-        if (type !== "int" && type !== "float") {
-          column.min = null
-          column.max = null
-          column.number_format = "general"
-          column.decimal_places = null
-          column.use_grouping = true
-        }
-        if (!takesOptions(type)) {
-          column.options = []
-          column.options_source = null
-        }
-      })
+): FormSpec => {
+  const table = schemaTableOf(spec, tableId)
+  if (isQuoteDetails(table) && columnId === tableReference(table)) {
+    return type === "str" || type === "int" ? changeReferenceType(spec, type) : spec
+  }
+  if (isHauteColumn(table, columnId) || isQuoteKey(table, { name: columnId }) || (isIndex(table, columnId) && !INDEX_TYPES.has(type))) return spec
+  return edit(spec, (draft) => {
+    const column = schemaColumnOf(schemaTableOf(draft, tableId), columnId)
+    const { default_value: value } = column
+    if ((type === "bool") !== (column.type === "bool")) column.default_value = ""
+    else if (type === "date" && typeof value === "string" && !isDay(value.trim())) column.default_value = ""
+    if (type !== "bool") Object.assign(column, NO_VALIDATION)
+    column.type = type
+    if (type !== "int" && type !== "float") {
+      column.min = null
+      column.max = null
+      column.number_format = "general"
+      column.decimal_places = null
+      column.use_grouping = true
+    }
+    if (!takesOptions(type)) {
+      column.options = []
+      column.options_source = null
+    }
+  })
+}
 
 /**
  * Removing a column removes it from the widgets that show it, or label a Chart's rows,
@@ -3514,6 +3518,9 @@ export function schemaProblems(spec: FormSpec, reservedLabels: ReadonlySet<strin
     if (!isQuoteDetails(table)) {
       for (const block of [table.inputs, table.outputs]) {
         const led = ledBy(block)
+        if (led !== null && block[0].type !== (spec.schema.reference_format?.type ?? "str")) {
+          problems.push({ tableId: table.name, message: `${table.name}.${led} must match the quote reference type` })
+        }
         if (led !== null && led !== reference) problems.push({ tableId: table.name, message: identityMisnamed(table, led, reference) })
       }
     }
@@ -3702,6 +3709,21 @@ export function renameReference(spec: FormSpec, name: string): FormSpec {
       }
     }
     renameColumnUses(draft, QUOTE_DETAILS_NAME, from, name)
-    draft.schema.tables = draft.schema.tables.map((table) => withIdentityPlaced(table, name))
+    draft.schema.tables = draft.schema.tables.map((table) => withIdentityPlaced(table, name, draft.schema.reference_format?.type))
+  })
+}
+
+/** A reference format is one edit across the form, including tables of outputs alone. */
+function changeReferenceType(spec: FormSpec, type: "str" | "int"): FormSpec {
+  if (type === (spec.schema.reference_format?.type ?? "str")) return spec
+  return edit(spec, (draft) => {
+    if (type === "str") delete draft.schema.reference_format
+    else draft.schema.reference_format = { type, digits: null, alphanumeric: false }
+    const reference = referenceName(draft)
+    draft.schema.tables = draft.schema.tables.map((table) => {
+      if (!isQuoteDetails(table)) return withIdentityPlaced(table, reference, type)
+      table.inputs[0].type = type
+      return table
+    })
   })
 }

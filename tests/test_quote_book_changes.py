@@ -62,7 +62,7 @@ from tests.test_quote_book import (
 
 #: The day the changes below take effect on, inside the policy's year.
 MIDYEAR = "2027-03-01"
-#: What an MTA starts with of a quote whose sheets hide some of it, the browser's in Preview too.
+#: What an MTA starts with when the quote's sheets hide some of its inputs.
 STARTED: dict[str, Any] = json.loads(
     (
         Path(__file__).parents[1] / "frontend/src/utils/__tests__/fixtures/policyStarted.json"
@@ -459,8 +459,7 @@ def test_an_mta_is_actioned_only_once_the_pipeline_passes_every_row_it_holds(
 @pytest.mark.parametrize("case", STARTED["cases"], ids=lambda case: case["name"])
 @pytest.mark.repeats_sqlite
 def test_an_mta_starts_with_what_its_version_holds(store: Target, case: dict[str, Any]) -> None:
-    """Preview's is made in the browser (``frontend/src/utils/policyChange.ts``), so both are held
-    to the same examples."""
+    """An MTA starts with all policy inputs, including those hidden on the sheets."""
     spec = copy.deepcopy(STARTED["form"])
     values = spec.pop("sample")
     values["policy"][0].update(case.get("typed", {}))

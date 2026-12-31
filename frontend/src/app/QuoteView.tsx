@@ -784,7 +784,7 @@ function QuoteNotices({ unkept, dirty }: { unkept: boolean; dirty: boolean }) {
       )}
       {quote !== null && isClosed(quote.stage) && quote.closed_at !== null && (
         <Notice tone="info" testId={`notice-${quote.stage}`}>
-          {quote.stage === "declined" ? "Declined" : "Marked not taken up"} by {quote.closed_by} {relativeTime(new Date(quote.closed_at))}: {quote.closed_reason}
+          {quote.stage === "declined" ? "Declined" : "Marked not taken up"} by {quote.closed_by} {relativeTime(new Date(quote.closed_at))}{quote.closed_reason && `: ${quote.closed_reason}`}
         </Notice>
       )}
       {quote !== null && !quote.archived && quote.out_of_date !== null && (

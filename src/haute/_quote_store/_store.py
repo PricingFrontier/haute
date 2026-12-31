@@ -28,7 +28,7 @@ from typing import Any, TypeVar
 
 from sqlalchemy import Connection, Dialect, Engine, create_engine, event
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, DontWrapMixin
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from haute._logging import get_logger
@@ -79,6 +79,10 @@ class QuoteStoreError(WorkbenchError):
     """The quote store cannot do what was asked: the message says why."""
 
     error_code = "quote_store_invalid"
+
+
+class InvalidReferenceError(QuoteStoreError, DontWrapMixin):
+    """An invalid app address, passed through SQLAlchemy as an input refusal."""
 
 
 class QuoteNotFoundError(QuoteStoreError):

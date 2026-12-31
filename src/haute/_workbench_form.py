@@ -1179,10 +1179,48 @@ def _check_index(where: str, column: SchemaColumn) -> None:
                 )
 
 
+class ReferenceFormat(_Strict):
+    """How the project keys new references. The column type follows this choice."""
+
+    type: Literal["str", "int"] = "str"
+    alphanumeric: Annotated[bool, Strict()] = False
+    digits: Annotated[int, Strict(), Field(ge=1, le=19)] | None = None
+
+    @model_validator(mode="after")
+    def _compatible(self) -> ReferenceFormat:
+        if self.type == "str" and self.digits is not None:
+            raise ValueError("Only Integer references take a digit count")
+        if self.type == "int" and self.alphanumeric:
+            raise ValueError("Only String references take the alphanumeric rule")
+        return self
+
+    def problem(self, value: str) -> str | None:
+        """A new, trimmed reference's additional restriction, if it fails one."""
+        if self.type == "int":
+            if not value.isascii() or not value.isdecimal():
+                return "Use digits 0-9 only."
+            if len(value) > 1 and value.startswith("0"):
+                return "An Integer reference cannot start with zero."
+            if self.digits is not None and len(value) != self.digits:
+                return f"Use exactly {self.digits} digit{'s' if self.digits != 1 else ''}."
+            if len(value) > 19 or (len(value) == 19 and value > str(2**63 - 1)):
+                return "The largest Integer reference is 9223372036854775807."
+        elif self.alphanumeric and not (value.isascii() and value.isalnum()):
+            return "Use letters A-Z, a-z and digits 0-9 only."
+        return None
+
+
+def _raw_format(schema: dict[str, Any]) -> ReferenceFormat:
+    return ReferenceFormat.model_validate(schema.get("reference_format", {}))
+
+
 class FormSchema(_Strict):
     """The data the sheets work with: tables of named, typed columns."""
 
     tables: list[SchemaTable] = Field(default_factory=list)
+    reference_format: ReferenceFormat = Field(
+        default_factory=ReferenceFormat, exclude_if=lambda rule: rule == ReferenceFormat()
+    )
 
     @property
     def reference(self) -> str:
@@ -1405,7 +1443,7 @@ class FormSpec(_Strict):
         if not isinstance(schema, dict) or not isinstance(schema.get("tables"), list):
             return data
         tables = schema["tables"]
-        today = details_columns(raw_reference(tables))
+        today = details_columns(raw_reference(tables), _raw_format(schema).type)
         for index, table in enumerate(tables):
             if not isinstance(table, dict) or table.get("name") != QUOTE_DETAILS_NAME:
                 continue
@@ -1446,7 +1484,7 @@ class FormSpec(_Strict):
         schema = data.get("schema") if isinstance(data, dict) else None
         if not isinstance(schema, dict) or not isinstance(schema.get("tables"), list):
             return data
-        shape = identity_columns(raw_reference(schema["tables"]))
+        shape = identity_columns(raw_reference(schema["tables"]), _raw_format(schema).type)
         made = tuple(SchemaColumn(name=name, type=kind) for name, kind in shape)
         names = {name for name, _ in shape}
         held: list[Any] = []
@@ -1510,7 +1548,7 @@ class FormSpec(_Strict):
     def _keeps_hautes_tables_as_hautes(self) -> FormSpec:
         for table in self.data_schema.tables:
             if table.name == QUOTE_DETAILS_NAME:
-                _check_quote_details(table)
+                _check_quote_details(table, self.data_schema.reference_format.type)
             if table.name == TRANSACTION_NAME:
                 _check_transaction(table, self.reference)
         return self
@@ -1518,10 +1556,10 @@ class FormSpec(_Strict):
     @model_validator(mode="after")
     def _names_the_reference_once(self) -> FormSpec:
         """A table read alone is led by the quote's identity when its block starts with a
-        bare Text column and ``quote_option`` (:func:`led_by`), whatever the first is named;
-        the form names the reference once, in ``quote_details``. Refuse a table that reads
+        bare Text or Integer column and ``quote_option`` (:func:`led_by`). The first can be renamed.
+        The form names the reference once, in ``quote_details``. Refuse a table that reads
         so under another name, as a rename carried to some tables and not others leaves one,
-        or a column of a table's own named ``quote_option`` straight after a bare Text one:
+        or a column of a table's own named ``quote_option`` after a bare Text or Integer:
         read alone and read with the form, every table then leads with the same column."""
         reference = self.data_schema.reference
         for table in self.data_schema.tables:
@@ -1529,6 +1567,8 @@ class FormSpec(_Strict):
                 continue
             for block in (table.inputs, table.outputs):
                 led = led_by(block)
+                if led is not None and block[0].type != self.data_schema.reference_format.type:
+                    raise ValueError(f"{table.name}.{led} must match the quote reference type")
                 if led is not None and led != reference:
                     raise ValueError(
                         f"{table.name} leads with {led} and {QUOTE_OPTION}, the quote's "
@@ -1580,7 +1620,7 @@ QUOTE_OPTION = "quote_option"
 DEFAULT_REFERENCE = "quote_reference"
 #: Its columns after the quote's reference, in order: each one's name and type. They are a
 #: quote's administration, whatever the company or line of business, and their names are
-#: Haute's. The reference, a Text, is the column before them, under the form's name for it
+#: Haute's. The reference is the column before them, under the form's name and type
 #: (:func:`details_columns`).
 QUOTE_DETAILS_AFTER_REFERENCE: tuple[tuple[str, ColumnType], ...] = (
     (QUOTE_OPTION, "int"),
@@ -1720,10 +1760,12 @@ def column_label(column: SchemaColumn) -> str:
     return readable[:1].upper() + readable[1:]
 
 
-def details_columns(reference: str = DEFAULT_REFERENCE) -> tuple[tuple[str, ColumnType], ...]:
+def details_columns(
+    reference: str = DEFAULT_REFERENCE, kind: ColumnType = "str"
+) -> tuple[tuple[str, ColumnType], ...]:
     """``quote_details``' columns, in order, each one's name and type: the quote's reference,
-    a Text under *reference*, the name the form gives it, then Haute's own."""
-    return ((reference, "str"), *QUOTE_DETAILS_AFTER_REFERENCE)
+    under *reference*, the name the form gives it, then Haute's own."""
+    return ((reference, kind), *QUOTE_DETAILS_AFTER_REFERENCE)
 
 
 def managed_details(reference: str) -> frozenset[str]:
@@ -1926,11 +1968,13 @@ def details_rules(name: str, reference: str) -> frozenset[str]:
     return frozenset(DETAILS_TYPED)
 
 
-def identity_columns(reference: str) -> tuple[tuple[str, ColumnType], ...]:
+def identity_columns(
+    reference: str, kind: ColumnType = "str"
+) -> tuple[tuple[str, ColumnType], ...]:
     """The quote's identity at the head of every table but ``quote_details``, each column's
     name and type: the reference under *reference*, as ``quote_details`` names it, and the
     option."""
-    return ((reference, "str"), (QUOTE_OPTION, "int"))
+    return ((reference, kind), (QUOTE_OPTION, "int"))
 
 
 def identity_names(reference: str) -> frozenset[str]:
@@ -2026,7 +2070,9 @@ def raw_tables(form: Mapping[str, Any]) -> list[Any]:
     return tables if isinstance(tables, list) else []
 
 
-def quote_details_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:
+def quote_details_table(
+    reference: str = DEFAULT_REFERENCE, kind: ColumnType = "str"
+) -> SchemaTable:
     """Haute's table of a quote's details, as a form holds it when nothing of it is set,
     its reference under *reference*."""
     return SchemaTable(
@@ -2034,12 +2080,12 @@ def quote_details_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:
         rows="one",
         inputs=[
             SchemaColumn(name=name, type=column_type)
-            for name, column_type in details_columns(reference)
+            for name, column_type in details_columns(reference, kind)
         ],
     )
 
 
-def _check_quote_details(table: SchemaTable) -> None:
+def _check_quote_details(table: SchemaTable, kind: ColumnType) -> None:
     """Refuse a ``quote_details`` table that is not Haute's: its structure changed, or its
     reference under a name it cannot take. The reference's name is the project's, as are
     the columns' labels, groups, help and placeholders, and the rules and defaults of the
@@ -2049,12 +2095,12 @@ def _check_quote_details(table: SchemaTable) -> None:
     if (
         table.outputs
         or table.rows != "one"
-        or shape != list(details_columns(reference))
+        or shape != list(details_columns(reference, kind))
         or any(column.index for column in table.columns)
     ):
         raise ValueError(
             f"{QUOTE_DETAILS_NAME} is Haute's: a one-row input table of the quote's "
-            "reference, a Text, then the columns "
+            f"reference, {'an Integer' if kind == 'int' else 'a Text'}, then the columns "
             f"{', '.join(name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE)}, in that order, "
             "whose structure is not changed"
         )
@@ -2122,14 +2168,16 @@ def _check_transaction(table: SchemaTable, reference: str) -> None:
 
 def led_by(block: Sequence[SchemaColumn]) -> str | None:
     """The quote's reference's name when *block* leads with the quote's identity as Haute
-    makes it: a Text column and ``quote_option``, an Integer, neither holding anything
+    makes it: a Text or Integer column and ``quote_option``, an Integer, neither holding anything
     else. None otherwise: a head column given a label or a rule is the table's own. The
     form holds every table read so to the name ``quote_details`` gives the reference
     (``FormSpec._names_the_reference_once``)."""
     if len(block) < 2:
         return None
     reference, option = block[0], block[1]
-    bare = SchemaColumn(name=reference.name, type="str")
+    if reference.type not in ("str", "int"):
+        return None
+    bare = SchemaColumn(name=reference.name, type=reference.type)
     if reference == bare and option == SchemaColumn(name=QUOTE_OPTION, type="int"):
         return reference.name
     return None
@@ -2201,12 +2249,12 @@ def identity_clashes(spec: FormSpec) -> list[str]:
     ]
 
 
-def transaction_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:
+def transaction_table(reference: str = DEFAULT_REFERENCE, kind: ColumnType = "str") -> SchemaTable:
     """Haute's table of what each quote is and charges, as a form holds it when the project adds
     nothing to it, led by the quote's identity under *reference*."""
     made = raw_transaction(None, reference)
     assert made is not None
-    identity = [{"name": name, "type": kind} for name, kind in identity_columns(reference)]
+    identity = [{"name": name, "type": dtype} for name, dtype in identity_columns(reference, kind)]
     return SchemaTable.model_validate({**made, "inputs": [*identity, *made["inputs"]]})
 
 
@@ -2216,11 +2264,14 @@ def with_own_tables(spec: FormSpec) -> FormSpec:
     tables = list(spec.data_schema.tables)
     names = [table.name for table in tables]
     if QUOTE_DETAILS_NAME not in names:
-        tables.insert(0, quote_details_table())
+        tables.insert(0, quote_details_table(kind=spec.data_schema.reference_format.type))
         names.insert(0, QUOTE_DETAILS_NAME)
     if TRANSACTION_NAME not in names:
         reference = FormSchema(tables=tables).reference
-        tables.insert(names.index(QUOTE_DETAILS_NAME) + 1, transaction_table(reference))
+        tables.insert(
+            names.index(QUOTE_DETAILS_NAME) + 1,
+            transaction_table(reference, spec.data_schema.reference_format.type),
+        )
     if len(tables) == len(spec.data_schema.tables):
         return spec
     return spec.model_copy(

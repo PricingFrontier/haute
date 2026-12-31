@@ -3,7 +3,7 @@
  * text, the names it lists, the reason it asks for, focused, and Cancel, its other way on
  * and its yes, each named for what it does, the yes in the danger colour for an action
  * that deletes or discards. Escape, a press outside it and Cancel answer no; a way on
- * waits for the reason when one is asked for.
+ * waits for a reason only when required.
  */
 import { useEffect, useRef, useState } from "react"
 import useQuestionStore, { type Answer, type Question } from "../stores/useQuestionStore"
@@ -21,8 +21,7 @@ export default function QuestionDialog() {
 
 function QuestionForm({ question, answer }: { question: Question; answer: (answer: Answer | null) => void }) {
   const [reason, setReason] = useState("")
-  const needsReason = question.reason !== undefined
-  const ready = !needsReason || reason.trim() !== ""
+  const ready = question.reason === undefined || question.reason.optional || reason.trim() !== ""
   const go = (choice: Answer["choice"]) => {
     if (ready) answer({ choice, reason: reason.trim() })
   }
@@ -47,10 +46,10 @@ function QuestionForm({ question, answer }: { question: Question; answer: (answe
             ))}
           </ul>
         )}
-        {needsReason && (
+        {question.reason !== undefined && (
           <div className="flex flex-col gap-1 px-4 pt-3">
             <label className="text-[12px]" style={{ color: "var(--text-secondary)" }} htmlFor="question-reason">
-              {question.reason?.label}
+              {question.reason.label}{question.reason.optional && " (optional)"}
             </label>
             <ModalTextInput ref={reasonInput} id="question-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} />
           </div>

@@ -79,14 +79,17 @@ def _export(cells: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def _sheets(
-    project: Path, *widgets: dict[str, Any], tables: list[dict[str, Any]] = PROJECT_TABLES
+    project: Path,
+    *widgets: dict[str, Any],
+    tables: list[dict[str, Any]] = PROJECT_TABLES,
+    reference_format: dict[str, Any] | None = None,
 ) -> FormSpec:
     """The project's form folder holding *tables* and *widgets* on its one sheet."""
     spec = FormSpec.model_validate(
         {
             **form(),
             "name": "motor",
-            "schema": {"tables": tables},
+            "schema": {"tables": tables, "reference_format": reference_format or {}},
             "pages": [
                 {"id": "p", "title": "Sheet 1", "width": 1280, "sections": [section("s", *widgets)]}
             ],
@@ -114,14 +117,19 @@ def _request(spec: FormSpec) -> dict[str, Any]:
     return with_stand_in(input_tables(full), quote_request(full, {**PROJECT_VALUES, **DETAILS}))
 
 
+@pytest.mark.parametrize(
+    "reference_format", [None, {"type": "int", "digits": 4}, {"alphanumeric": True}]
+)
 def test_a_test_quote_is_priced_saved_opened_and_exported_through_the_app(
     project: Path,
+    reference_format: dict[str, Any] | None,
 ) -> None:
     spec = _sheets(
         project,
         _export(
             [_cell("quote_details", "quote_reference", "B1"), _cell("pricing", "premium", "B2")]
         ),
+        reference_format=reference_format,
     )
 
     report = _run(project, spec, [("Fleet", _request(spec))])

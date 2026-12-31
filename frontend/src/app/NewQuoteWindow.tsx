@@ -21,6 +21,7 @@ import { NO_MARKS, fieldLabel } from "../workbench/sheet/fieldCells"
 import { sheetColours } from "../workbench/sheet/sheetColours"
 import { NO_VISIBILITY, SheetValuesContext, type SheetValues } from "../workbench/useSheetValues"
 import { underSource } from "./quoteActions"
+import { referenceLabel } from "./quoteValues"
 import { navigate, quotePath, useAppRoute } from "./route"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore, { asksReference, windowBlock, windowFields, windowInception, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
@@ -63,6 +64,10 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   const editing = shown.status === "editing"
   // A renewal's reference is keyed once it is to be a new one.
   const unpicked = asksReference(shown)
+  const rule = shown.kind === "quote" && !unpicked && !underSource(shown.source) ? form.schema.reference_format : undefined
+  const hint = rule?.type === "int"
+    ? `${rule.digits === null ? "Digits only" : `Exactly ${rule.digits} digit${rule.digits === 1 ? "" : "s"}`}, no leading zeros`
+    : rule?.alphanumeric ? "Letters A-Z, a-z and digits 0-9 only" : null
   // The reference takes typing here, as it does nowhere else, unless it is its source's; and a
   // cancellation from inception takes effect on that day.
   const locked = new Set([
@@ -157,6 +162,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
                   ))}
                 </div>
               )}
+              {hint && <p className="pb-2 text-[12px]" style={{ color: "var(--text-secondary)" }}>{referenceLabel(form)} · {hint}</p>}
               <FieldBoxes fields={fields} spacers={[]} marks={NO_MARKS} columns={2} options={COLLECTION_OPTIONS} colours={sheetColours(form.theme)} />
             </div>
           </SheetValuesContext>

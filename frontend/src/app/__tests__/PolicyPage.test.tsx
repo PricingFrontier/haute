@@ -435,8 +435,8 @@ describe("PolicyPage", () => {
     ["Action", "action", { ...mta, reference: "ABC-1", label: "ABC-1/2" }, "Action ABC-1/2?", "ABC-1/2 is actioned", ""],
     ["Reopen", "reopen", option({ stage: "final" }), "Reopen ABC-1/1?", "ABC-1/1 is a draft again", "Why it is being reopened"],
     ["Reopen", "reopen", option({ stage: "declined" }), "It goes back to draft, to be changed or marked final.", "ABC-1/1 is a draft again", "Why it is being reopened"],
-    ["Mark declined", "declined", option(), "Decline ABC-1/1?", "ABC-1/1 is declined", "Why it is declined"],
-    ["Mark not taken up", "not_taken_up", option({ stage: "final" }), "Mark ABC-1/1 not taken up?", "ABC-1/1 is marked not taken up", "Why it was not taken up"],
+    ["Mark declined", "declined", option(), "Decline ABC-1/1?", "ABC-1/1 is declined", "Why it is declined (optional)"],
+    ["Mark not taken up", "not_taken_up", option({ stage: "final" }), "Mark ABC-1/1 not taken up?", "ABC-1/1 is marked not taken up", "Why it was not taken up (optional)"],
     ["Undo bind", "undo", BOUND, "Undo the bind of ABC-1/1?", "ABC-1/1 is final again", "Why it is being undone"],
     ["Undo action", "undo", { ...mta, reference: "ABC-1", label: "ABC-1/2", stage: "actioned", current_option: 2 }, "Undo the action of ABC-1/2?", "ABC-1/2 is at quote again", "Why it is being undone"],
   ])("asks before a %s and makes it, the page staying and read again", async (item, change, entry, question, done, why) => {
@@ -456,6 +456,18 @@ describe("PolicyPage", () => {
     expect(sent.mock.calls.map((call) => call.slice(0, 5))).toEqual([["ABC-1", entry.option, change, 1, why === "" ? {} : { reason: "A slip" }]])
     expect(fetchAppPolicy).toHaveBeenCalledTimes(2)
     expect([window.location.pathname, vi.mocked(editAppQuote).mock.calls]).toEqual(["/policies/ABC-1", []])
+  })
+
+  it.each([
+    ["Mark declined", "declined", option()],
+    ["Mark not taken up", "not_taken_up", option({ stage: "final" })],
+  ] as const)("allows %s without entering a reason", async (item, change, entry) => {
+    vi.mocked(changeAppQuote).mockResolvedValue({ quote: entry })
+    await show(policyOf([entry]))
+    pick(entry.label, item)
+    expect(screen.getByRole("textbox", { name: /\(optional\)/ })).toHaveValue("")
+    answerQuestion(item)
+    await vi.waitFor(() => expect(changeAppQuote).toHaveBeenCalledWith("ABC-1", 1, change, 1, {}))
   })
 
   it("says that what was typed and never saved is no part of a quote marked final", async () => {

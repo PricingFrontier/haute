@@ -1785,6 +1785,41 @@ def test_a_transaction_type_that_is_none_of_the_three_is_refused_naming_them(giv
         read_quote(tables, quote)
 
 
+def test_integer_reference_stays_int64_on_both_sides_and_in_preview() -> None:
+    spec = with_own_tables(
+        FormSpec.model_validate(
+            {
+                "name": "motor",
+                "pages": [{"id": "p", "title": "Sheet", "width": 1280, "sections": [section("s")]}],
+                "schema": {
+                    "reference_format": {"type": "int"},
+                    "tables": [
+                        {"name": "policy", "rows": "one", "inputs": [column("state")]},
+                        {"name": "price", "rows": "one", "outputs": [column("amount", "float")]},
+                    ],
+                },
+            }
+        )
+    )
+    tables = dumped(input_tables(spec))
+    assert all(table.columns[0].dtype == pl.Int64 for table in output_tables(spec))
+    preview = workbench_table_frames({"tables": tables, "sample": {}})
+    assert preview["policy_input"].collect()["quote_reference"].to_list() == [12345]
+    key = 2**63 - 1
+    request = {
+        "quote_details": {"quote_reference": key, "quote_option": 1},
+        "policy": {"state": "NY"},
+    }
+    frames = workbench_request_frames({"tables": tables}, [request])
+    assert frames["policy_input"]["quote_reference"].to_list() == [key]
+    for invalid in (str(key), True, -1, key + 1):
+        with pytest.raises(WorkbenchInputError, match="quote_details.quote_reference"):
+            workbench_request_frames(
+                {"tables": tables},
+                [{"quote_details": {"quote_reference": invalid, "quote_option": 1}}],
+            )
+
+
 def test_the_quote_of_nulls_is_a_request_priced_under_the_stand_in_identity() -> None:
     tables = _identity_tables()
 

@@ -23,8 +23,8 @@ export interface QuestionAsked {
   other?: string
   /** Names listed under the text, as the files a replace overwrites. */
   list?: readonly string[]
-  /** A reason asked for too, required before the question can be answered either way on. */
-  reason?: { label: string }
+  /** A reason is required unless the question explicitly makes it optional. */
+  reason?: { label: string; optional?: boolean }
 }
 
 /** How a question was answered: yes, or its other way on, with the reason when one was asked for. */

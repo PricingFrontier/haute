@@ -208,7 +208,7 @@ describe("SchemaEditor", () => {
     expect(within(details).queryByRole("button", { name: "Delete table quote_details" })).toBeNull()
     expect(within(details).queryByRole("button", { name: /^Remove column/ })).toBeNull()
     expect(within(details).queryByRole("button", { name: "Add column" })).toBeNull()
-    expect(within(details).queryByRole("combobox", { name: /^Type of/ })).toBeNull()
+    expect(within(details).getByRole("combobox", { name: /^Type of/ })).toHaveAccessibleName("Type of quote_reference")
     // Its columns' names are Haute's, but the quote's reference's, which the project names.
     const names = within(details).getAllByRole<HTMLInputElement>("textbox", { name: "Column name" })
     expect(names.filter((name) => !name.hasAttribute("readonly")).map((name) => name.value)).toEqual(["quote_reference"])
@@ -1740,6 +1740,28 @@ describe("SchemaEditor", () => {
       load(named())
     })
 
+    it("changes every reference key through the type icon in quote_details alone", () => {
+      render(<SchemaEditor />)
+      const type = screen.getByRole("combobox", { name: "Type of quote_reference" })
+      expect(type).toHaveValue("str")
+      expect(within(type).getAllByRole("option").map((option) => option.textContent)).toEqual(["String", "Integer"])
+      expect(screen.queryByText("Reference format")).toBeNull()
+      expect(screen.queryByText("Letters and digits only")).toBeNull()
+      fireEvent.change(type, { target: { value: "int" } })
+      expect(screen.queryByRole("combobox", { name: "Reference digits" })).toBeNull()
+      expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
+      commit(referenceField(), "policy_number")
+      expect(current().schema.reference_format).toEqual({ type: "int", digits: null, alphanumeric: false })
+      for (const table of current().schema.tables) {
+        expect([...table.inputs, ...table.outputs][0]).toMatchObject({ name: "policy_number", type: "int" })
+      }
+      fireEvent.change(screen.getByRole("combobox", { name: "Type of policy_number" }), { target: { value: "str" } })
+      expect(current().schema.reference_format).toBeUndefined()
+      for (const table of current().schema.tables) {
+        expect([...table.inputs, ...table.outputs][0]).toMatchObject({ name: "policy_number", type: "str" })
+      }
+    })
+
     it("is named in quote_details while building, every table's head and every use following in one undo step", () => {
       const original = current()
       render(<SchemaEditor />)
@@ -1841,6 +1863,7 @@ describe("SchemaEditor", () => {
       unmount()
       useWorkbenchViewStore.setState({ schemaSearch: "" })
       render(<SchemaEditor readOnly />)
+      expect(screen.queryByRole("combobox", { name: "Type of policy_number" })).toBeNull()
       expect(referenceField("policy_number")).toHaveAttribute("readonly")
       expect(referenceField("policy_number")).toHaveAttribute("title", "Haute's column")
     })

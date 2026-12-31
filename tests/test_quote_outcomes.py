@@ -66,9 +66,6 @@ def test_a_quote_is_closed_with_a_reason_holding_what_it_held(
 ) -> None:
     quote = made(book)
     held = book.read("A-1", 1)
-    with pytest.raises(QuoteStoreError, match="Give a reason for"):
-        close(book, quote, outcome, reason="  ")
-    assert book.read("A-1", 1) == held
 
     closed = close(book, quote, outcome, actor=JO, reason=" Went with the holding insurer ")
 
@@ -88,7 +85,10 @@ def test_a_quote_is_closed_with_a_reason_holding_what_it_held(
 
 
 def test_a_draft_with_nothing_priced_is_declined(book: QuoteBook) -> None:
-    assert close(book, make(book), "declined").stage == "declined"
+    declined = close(book, make(book), "declined", reason="   ")
+    assert declined.stage == "declined"
+    assert declined.closed_reason is None
+    assert book.read("A-1", 1).quote.closed_reason is None
 
 
 def test_what_is_not_offered_or_is_no_quote_of_its_own_is_not_closed(

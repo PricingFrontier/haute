@@ -180,6 +180,7 @@ from haute._workbench_form import (
     TRANSACTION_TYPE,
     VERSION_DETAILS,
     FormSpec,
+    ReferenceFormat,
     SchemaTable,
     TransactionType,
     as_dated,
@@ -249,8 +250,8 @@ MAX_PAGE_SIZE = 200
 MAX_PEOPLE = 500
 #: How often a load reads a quote again when it moved on while it was read.
 READS = 3
-# The reference is a Text under the form's own name: the dates and whole numbers of
-# quote_details are among Haute's own columns after it.
+# The app addresses even an Integer reference by its exact spelling. Only the fixed
+# details after it need date and whole-number conversion here.
 _DATES = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "date")
 _WHOLE = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "int")
 _OPERATION = re.compile(rf"[A-Za-z0-9_-]{{8,{OPERATION_LENGTH}}}")
@@ -275,11 +276,6 @@ _DONE: dict[str, str] = {
 }
 #: What each outcome says of a quote.
 _CLOSED: dict[Outcome, str] = {"declined": "declined", "not_taken_up": "not taken up"}
-#: What giving no reason for each outcome is refused with.
-_UNREASONED: dict[Outcome, str] = {
-    "declined": "Give a reason for declining it.",
-    "not_taken_up": "Give a reason for marking it not taken up.",
-}
 #: What each keyed write but a creation is called, once the quote has moved on since it landed.
 _WRITES: dict[str, str] = {
     "saved": "save",
@@ -627,7 +623,7 @@ def identity_label(reference: str, option: int) -> str:
     return f"{reference}/{option}"
 
 
-def check_reference(reference: str | None) -> str:
+def check_reference(reference: str | None, rule: ReferenceFormat) -> str:
     """*reference* as a new quote keeps it: trimmed, in Unicode's composed form (NFC), 1 to
     ``REFERENCE_LENGTH`` characters, no ``/``, which a label puts before the option, no control
     or format character, and not ``.`` or ``..``, which an address reads as folders. Two
@@ -647,6 +643,8 @@ def check_reference(reference: str | None) -> str:
         )
     if any(unicodedata.category(character) in ("Cc", "Cf") for character in value):
         raise QuoteStoreError("A reference holds no control characters.")
+    if problem := rule.problem(value):
+        raise QuoteStoreError(problem)
     return value
 
 
@@ -1855,7 +1853,11 @@ class QuoteBook:
             raise QuoteStoreError("Nothing but a renewal continues its source's reference.")
         if under_source and reference is not None:
             raise QuoteStoreError("It takes the reference of the quote it is made from: name none.")
-        keyed = None if under_source else check_reference(reference)
+        keyed = (
+            None
+            if under_source
+            else check_reference(reference, self._form.data_schema.reference_format)
+        )
         _check_name(details_of(without_app_details(values, self._reference), self._reference))
         try:
             if keyed is not None:
@@ -2702,14 +2704,12 @@ class QuoteBook:
         outcome: Outcome,
         version: int,
         actor: str,
-        reason: str,
+        reason: str = "",
     ) -> AppQuote:
-        """Close a quote that will not be bound, giving *reason*: ``declined``, a draft or a final
-        one, or ``not_taken_up``, a final one, as a draft was never offered. It holds what it held,
-        nothing priced or checked, until it is reopened."""
-        reason = reason.strip()
-        if not reason:
-            raise QuoteStoreError(_UNREASONED[outcome])
+        """Close a quote with an optional reason, keeping its values and price until reopened.
+
+        A draft or final quote can be declined. Only a final quote can be marked not taken up.
+        """
         return self._change(
             reference,
             option,
@@ -2719,7 +2719,7 @@ class QuoteBook:
             {"stage": outcome},
             archived=False,
             stages=STEPS[outcome],
-            carried={"reason": reason},
+            carried={"reason": reason.strip() or None},
         )
 
     def bind(
