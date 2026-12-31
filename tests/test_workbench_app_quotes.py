@@ -611,22 +611,41 @@ def test_a_value_not_of_its_columns_type_refuses_the_whole_save_naming_each_cell
     assert sql(path, "SELECT exposure FROM policy_details") == [(1000.0,)]
 
 
+def _reference_release(release_dir: Path, rule: dict[str, Any]) -> Path:
+    spec = json.loads(json.dumps(FORM))
+    spec["schema"]["reference_format"] = rule
+    for table in spec["schema"]["tables"]:
+        (table["inputs"] or table["outputs"])[0]["type"] = rule["type"]
+    return _write_release(release_dir, spec)
+
+
+def test_an_integer_reference_cannot_write_to_a_text_store(
+    release_dir: Path, path: Path, url: str
+) -> None:
+    with TestClient(create_app(release_dir, store=StoreLocation(TEST, url))) as client:
+        assert Page(client).create(reference="00123").status_code == 200
+    release = _reference_release(release_dir, {"type": "int"})
+    with TestClient(create_app(release, store=StoreLocation(TEST, url))) as client:
+        refused = Page(client).create(reference="123")
+        assert refused.status_code == 503, refused.text
+        assert refused.json()["detail"]["error_code"] == "quote_store_mismatch"
+    assert sql(path, "SELECT quote_reference FROM quote_details") == [("00123",)]
+
+
 @pytest.mark.parametrize(
     ("rule", "key", "bad", "stored"),
     [
         ({"type": "str", "alphanumeric": True}, "001Ab", ["Q-1", "a b", "é"], "001Ab"),
         ({"type": "int"}, "0", ["01", "+1", "1.0", "1e2", "9223372036854775808"], 0),
+        ({"type": "int"}, "9007199254740993", [], 2**53 + 1),
+        ({"type": "int"}, "9223372036854775807", [], 2**63 - 1),
         ({"type": "int", "digits": 4}, "1234", ["123", "0123", "12345", "12AB"], 1234),
     ],
 )
 def test_reference_format_applies_to_new_keys_and_every_stored_table(
     release_dir: Path, path: Path, rule: dict[str, Any], key: str, bad: list[str], stored: str | int
 ) -> None:
-    spec = json.loads(json.dumps(FORM))
-    spec["schema"]["reference_format"] = rule
-    for table in spec["schema"]["tables"]:
-        (table["inputs"] or table["outputs"])[0]["type"] = rule["type"]
-    release = _write_release(release_dir, spec)
+    release = _reference_release(release_dir, rule)
     with TestClient(
         create_app(release, store=StoreLocation(TEST, _prepared(path, release)))
     ) as client:
@@ -639,12 +658,14 @@ def test_reference_format_applies_to_new_keys_and_every_stored_table(
         assert made.status_code == 200, made.text
         quote = made.json()["quote"]
         assert quote["reference"] == key
-        assert made.json()["request"]["quote_details"]["quote_reference"] == stored
+        # The browser gets decimal text above its exact range. SQL still holds the integer.
+        shown = key if isinstance(stored, int) and stored >= 2**53 else stored
+        assert made.json()["request"]["quote_details"]["quote_reference"] == shown
         saved = page.save(quote)
         assert saved.status_code == 200, saved.text
         reopened = client.get(address(quote), headers=ANA).json()
         assert reopened["quote"]["reference"] == key
-        assert reopened["tables"]["pricing_output"][0]["quote_reference"] == stored
+        assert reopened["tables"]["pricing_output"][0]["quote_reference"] == shown
         if rule["type"] == "int":
             assert client.get(f"/api/app/quotes/0{key}/1", headers=ANA).status_code == 422
         found = client.get(f"/api/app/policies?status=draft&search={key}/1", headers=ANA).json()
