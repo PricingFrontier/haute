@@ -14,11 +14,9 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 
 import pytest
 
@@ -199,17 +197,30 @@ def test_one_sign_in_has_a_push_start_the_run_that_makes_the_package_lock_too(
 
 
 @pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
+    ("asked", "opening"),
+    [
+        ("Azure DevOps", "Azure DevOps could not be reached: "),
+        ("Microsoft", "Signing in to Azure DevOps did not finish: "),
+    ],
+)
 def test_a_certificate_this_computer_does_not_trust_is_named_and_no_page_opens(
     client: TestClient,
     company: Company,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
+    asked: str,
+    opening: str,
 ) -> None:
     """The proxy's certificate is the company's own: with its authority trusted by the
-    computer the sign-in above goes through, though the library's own list lacks it."""
+    computer the sign-in above goes through, though the library's own list lacks it. Azure
+    DevOps is asked first, through urllib, and Microsoft after it, through the library."""
     monkeypatch.delenv("SSL_CERT_FILE")
+    if asked == "Microsoft":
+        monkeypatch.setattr(_ci_pipeline, "_tenant", lambda repository: TENANT)
 
     reason = _refused(client)
 
+    assert reason.startswith(opening)
     assert "CERTIFICATE_VERIFY_FAILED" in reason
     assert company.browser.opened == []
 
@@ -227,6 +238,23 @@ def test_an_account_azure_devops_does_not_take_is_said_and_not_kept(
 
     company.microsoft.account = ANALYST
     assert _sign_in(client).status_code == 200
+
+
+@pytest.mark.usefixtures("project")
+def test_an_account_that_may_not_do_it_is_told_why_and_not_to_sign_in_again(
+    client: TestClient,
+    company: Company,  # noqa: F811
+) -> None:
+    """Azure DevOps takes the account, so another sign-in is not what is missing."""
+    why = "Access denied. Analyst needs View builds permissions."
+    company.devops.forbidden = {"GET git/repositories/motor": why}
+    assert _refused(client) == f"Azure DevOps answered HTTP 403: {why}"
+
+    company.devops.forbidden = {"GET build/definitions": why}
+    assert _sign_in(client).status_code == 200
+
+    assert _push(client)["problem"] == f"Azure DevOps answered HTTP 403: {why}"
+    assert not _offered(client)
 
 
 @pytest.mark.usefixtures("project")
@@ -250,71 +278,45 @@ def test_a_page_nobody_finishes_ends_the_wait(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     company.browser.finishes = False
-    monkeypatch.setattr(_azure_devops_sign_in, "SIGN_IN_TIMEOUT_SECONDS", 1)
-
-    reason = _refused(client)
+    with monkeypatch.context() as hurried:
+        hurried.setattr(_azure_devops_sign_in, "SIGN_IN_TIMEOUT_SECONDS", 1)
+        reason = _refused(client)
 
     assert reason.startswith("Signing in to Azure DevOps did not finish: Timed out")
     assert len(company.browser.opened) == 1
 
-
-def test_pressed_again_the_later_press_takes_over(
-    project: Path,
-    company: Company,  # noqa: F811
-) -> None:
-    """The analyst closed the page: nothing tells Haute, which would wait five minutes."""
-    company.browser.finishes = False
-    ended: list[str] = []
-
-    def wait() -> None:
-        with pytest.raises(CiPipelineError) as raised:
-            sign_in_to_pipelines("origin", project)
-        ended.append(str(raised.value))
-
-    waiting = threading.Thread(target=wait, daemon=True)
-    waiting.start()
-    _until(lambda: len(company.browser.opened) == 1)
-
     company.browser.finishes = True
-    sign_in_to_pipelines("origin", project)
-
-    waiting.join(timeout=10)
-    assert ended == ["Sign in was pressed again, so this sign-in was left."]
-    assert _azure_devops_sign_in.held("acme") is not None
-    answered = [urlsplit(page["redirect_uri"]) for page in company.microsoft.pages]
-    assert {address.hostname for address in answered} == {"localhost"}
+    assert _sign_in(client).status_code == 200
 
 
-def test_two_presses_at_once_leave_one_page_waiting(
+def test_a_second_press_is_refused_from_the_moment_of_the_first(
+    client: TestClient,
     project: Path,
     company: Company,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The earlier press had not opened its page when the later one came: it opens none."""
-    real, reached, go_on = _azure_devops_sign_in._credential, threading.Event(), threading.Event()
+    """Azure DevOps was slow to say whose the organization is, and the second press signed in
+    meanwhile: the first then opened a page of its own, whose account took the place of the
+    one just chosen."""
+    real, asked, answers = _ci_pipeline._tenant, threading.Event(), threading.Event()
 
-    def slow_once(tenant: str | None, port: int) -> Any:
-        if not reached.is_set():
-            reached.set()
-            assert go_on.wait(10)
-        return real(tenant, port)
+    def slow(repository: Any) -> str | None:
+        asked.set()
+        assert answers.wait(60)
+        return real(repository)
 
-    monkeypatch.setattr(_azure_devops_sign_in, "_credential", slow_once)
-    ended: list[str] = []
+    monkeypatch.setattr(_ci_pipeline, "_tenant", slow)
+    first = threading.Thread(target=sign_in_to_pipelines, args=("origin", project), daemon=True)
+    first.start()
+    assert asked.wait(60)
 
-    def press() -> None:
-        with pytest.raises(CiPipelineError) as raised:
-            sign_in_to_pipelines("origin", project)
-        ended.append(str(raised.value))
+    assert _refused(client) == (
+        "Haute is already signing in to Azure DevOps. Finish on the page in your browser. If "
+        "you closed it, Haute stops waiting after 5 minutes, and you can try again then."
+    )
 
-    earlier = threading.Thread(target=press, daemon=True)
-    earlier.start()
-    assert reached.wait(10)
-    sign_in_to_pipelines("origin", project)
-    go_on.set()
-
-    earlier.join(timeout=10)
-    assert ended == ["Sign in was pressed again, so this sign-in was left."]
+    answers.set()
+    first.join(timeout=60)
     assert len(company.browser.opened) == 1
     assert _azure_devops_sign_in.held("acme") is not None
 
@@ -431,7 +433,11 @@ def test_an_azure_cli_whose_sign_in_was_not_taken_is_answered_with_the_offer_unt
     az.installed = True
     assert not _offered(client)
 
-    assert _push(client)["problem"] == _NOT_SIGNED_IN
+    assert _push(client)["problem"] == (
+        "Haute is not signed in to Azure DevOps' pipelines. The Azure CLI's sign-in could not "
+        "be used: Azure DevOps did not accept your sign-in for acme. Press Sign in, then Push "
+        "again."
+    )
     assert _offered(client)
 
     company.devops.others[f"Bearer {AZ_TOKEN}"] = ANALYST
@@ -520,10 +526,3 @@ def test_a_remote_outside_azure_repos_has_nothing_to_sign_in_to(
         "'origin' is not a repository in Azure Repos, so it has no pipelines to sign in to."
     )
     assert company.browser.opened == []
-
-
-def _until(true: Any) -> None:
-    deadline = time.monotonic() + 10
-    while not true():
-        assert time.monotonic() < deadline
-        time.sleep(0.02)

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState, type MouseEvent } from "react"
+import { Suspense, lazy, useCallback, useEffect, useState } from "react"
 import {
   AlertTriangle,
   ArrowDown,
@@ -137,9 +137,6 @@ export default function RemotePushControl({
   const remotesAsked = useRequestKind()
   // The newest access check wins: one for a remote no longer selected is dropped.
   const accessAsked = useRequestKind()
-  // The newest sign-in to the pipelines is the one waited for: its page may have been closed,
-  // which nothing says, so it may be pressed again.
-  const pipelineSignInAsked = useRequestKind()
   // The control's own state is written while it shows; what a write did is said either way.
   const life = useRequestKind()
 
@@ -367,7 +364,7 @@ export default function RemotePushControl({
   // answers the remotes once the analyst has finished on it.
   const doPipelineSignIn = useCallback(async (target: string) => {
     const signedIn = () => addToast("success", "Signed in to Azure DevOps pipelines. Your next Push uses it.")
-    await answer([newest(pipelineSignInAsked)], gitPipelineSignIn(target), {
+    await answer([under(life)], gitPipelineSignIn(target), {
       ok: (res) => {
         // A read still out was asked before the sign-in was held.
         remotesAsked.bump()
@@ -378,8 +375,8 @@ export default function RemotePushControl({
       stale: (settled) => {
         if ("value" in settled) signedIn()
       },
-    }, { pending: (on) => setPipelineSigningIn(on ? target : null) })
-  }, [addToast, pipelineSignInAsked, remotesAsked, showRemotes])
+    }, { inFlight: (on) => setPipelineSigningIn(on ? target : null) })
+  }, [addToast, life, remotesAsked, showRemotes])
 
   const onPushClick = () => {
     if (!selected) return
@@ -661,7 +658,7 @@ export default function RemotePushControl({
                 ? `Not signed in to ${knownAccess.host}`
                 : "Not signed in"
           }
-          action={signingIn === selected ? "Signing in…" : "Sign in"}
+          waiting={signingIn === selected}
           disabled={signingIn !== null}
           onSignIn={() => void doSignIn(selected)}
         />
@@ -675,11 +672,9 @@ export default function RemotePushControl({
                 ? "Finish signing in in the browser"
                 : "Not signed in to Azure DevOps pipelines"
             }
-            action="Sign in"
-            // Pressed again, it opens the page again; a double click's second click is not that.
-            onSignIn={(event) => {
-              if (event.detail <= 1) void doPipelineSignIn(selected)
-            }}
+            waiting={pipelineSigningIn === selected}
+            disabled={pipelineSigningIn !== null}
+            onSignIn={() => void doPipelineSignIn(selected)}
           />
         )
       )}
@@ -703,16 +698,16 @@ function SignInLine({
   testId,
   color,
   said,
-  action,
-  disabled = false,
+  waiting,
+  disabled,
   onSignIn,
 }: {
   testId: string
   color: string
   said: string
-  action: string
-  disabled?: boolean
-  onSignIn: (event: MouseEvent) => void
+  waiting: boolean
+  disabled: boolean
+  onSignIn: () => void
 }) {
   return (
     <div data-testid={testId} className="basis-full flex items-center gap-2 text-[11px]" style={{ color }}>
@@ -727,7 +722,7 @@ function SignInLine({
         className="shrink-0 ml-auto text-[11px] font-medium rounded-md px-2 py-0.5 transition-colors disabled:opacity-40"
         style={{ border: "1px solid var(--border)", color: "var(--text-secondary)" }}
       >
-        {action}
+        {waiting ? "Signing in…" : "Sign in"}
       </button>
     </div>
   )

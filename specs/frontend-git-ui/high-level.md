@@ -381,22 +381,15 @@ A remote that could not be reached, for its read or for a push, toasts the serve
 an error and shows no line, since there is nothing to sign in to. While a sign-in runs,
 Sign in cannot start again; Push, Catch up and Bring in can, and answer for themselves.
 
-**Signing in to Azure DevOps' pipelines.** What a Push does on Azure DevOps beside git, making
-the pipeline and its pull request policy and starting CI's Package lock run, takes the
-analyst's own sign-in, which the one above is not
-([git-integration](../git-integration/high-level.md)). While the server lists a remote as
-needing one, the control shows `Not signed in to Azure DevOps pipelines` beside a **Sign in**
-button as soon as that remote is selected, so an analyst who signs in first pushes once. It
-gives way to the line for signing in to the remote itself, without which there is no Push.
-
-This **Sign in** has the server open Microsoft's page in the browser, and the line says
-`Finish signing in in the browser` while the server waits. The button stays pressable
-meanwhile, since nothing tells Haute that the page was closed: pressed again it opens a new
-page, and nothing is said of the earlier one. The second click of a double click is no press
-of its own. Once signed in the line goes, and a success toast says `Signed in to Azure DevOps
-pipelines. Your next Push uses it.`: nothing is pushed by itself. A sign-in that was not made
-or not kept keeps the line and toasts `Couldn't sign in:` with the reason. Push, Catch up and
-Bring in work meanwhile.
+**Signing in to Azure DevOps' pipelines.** What a Push does on Azure DevOps beside git takes
+another sign-in ([git-integration](../git-integration/high-level.md)). While the server lists
+the selected remote as needing one, and it needs none to the remote itself, the control shows
+`Not signed in to Azure DevOps pipelines` beside a **Sign in** button, before any Push. Sign in
+has the server open Microsoft's page, and the line says `Finish signing in in the browser`, its
+button disabled as above, until the server answers. Then the line goes and a success toast says
+`Signed in to Azure DevOps pipelines. Your next Push uses it.`: nothing is pushed by itself. A
+sign-in that was not made or not kept keeps the line and toasts `Couldn't sign in:` with the
+reason.
 
 **Invariants.**
 - A plain save never changes the panel's selection; a milestone commit does (selects the

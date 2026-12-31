@@ -13,9 +13,9 @@ push.
 Azure DevOps is asked as the analyst (:func:`as_the_analyst`): under the sign-in they made in
 the browser with the Git panel's Sign in (:func:`sign_in_to_pipelines`), else the Azure CLI's
 (``az login``). This module is the Azure CLI's subprocess chokepoint
-(docs/PLATFORM_DIVERGENCE.md §3): :func:`resolve_az` finds ``az`` on ``PATH`` and
-:func:`access_token` asks it, with every process it starts ended at a timeout, for a token of
-its sign-in that Azure DevOps accepts. Azure DevOps' REST API is asked with the token
+(docs/PLATFORM_DIVERGENCE.md §3): :func:`access_token` asks ``az``, with every process it
+starts ended at a timeout, for a token of its sign-in that Azure DevOps accepts. Azure DevOps'
+REST API is asked with the token
 (:func:`_ask`), which goes to ``dev.azure.com`` alone, follows no redirect and is redacted from
 every message.
 """
@@ -94,6 +94,10 @@ Part = Literal["pipeline", "policy"]
 # The editor's steps run one at a time, so two Pushes never make the same pipeline twice.
 _EDITOR_STEP = threading.Lock()
 
+# One sign-in at a time: a page opened late for one press would replace the sign-in another
+# had just made.
+_SIGNING_IN = threading.Lock()
+
 # The organizations the Azure CLI was last found to hold no sign-in for that Azure DevOps
 # takes, casefolded: kept until one is taken, or Haute stops.
 _az_not_taken: set[str] = set()
@@ -115,15 +119,17 @@ class _RefusedError(CiPipelineError):
 
 
 class NotSignedInError(CiPipelineError):
-    """This computer holds no sign-in of the analyst's that Azure DevOps takes."""
+    """This computer holds no sign-in of the analyst's that Azure DevOps takes; *az_said* is
+    why the Azure CLI's would not do, where there is an Azure CLI."""
 
-    def __init__(self) -> None:
+    def __init__(self, az_said: str = "") -> None:
+        why = f"The Azure CLI's sign-in could not be used: {az_said.rstrip('.')}. "
         super().__init__(
             "This hosted app has no sign-in to Azure DevOps' pipelines. A Push from Haute on "
             "your own computer can use one."
             if _hosted()
-            else "Haute is not signed in to Azure DevOps' pipelines. Press Sign in, then Push "
-            "again."
+            else "Haute is not signed in to Azure DevOps' pipelines. "
+            f"{why if az_said else ''}Press Sign in, then Push again."
         )
 
 
@@ -214,17 +220,6 @@ def azure_repository(url: str) -> AzureRepository | None:
 
 
 # ── The Azure CLI ───────────────────────────────────────────────────
-
-
-def resolve_az() -> str:
-    """The Azure CLI on ``PATH``."""
-    found = shutil.which("az")
-    if found is None:
-        raise CiPipelineError(
-            "The Azure CLI (az) is not installed: install it from "
-            "https://learn.microsoft.com/cli/azure/install-azure-cli and run `az login`."
-        )
-    return found
 
 
 def access_token(az: str, project_dir: Path) -> str:
@@ -590,10 +585,10 @@ def as_the_analyst(
 
     One that Azure DevOps does not take (``_NOT_SIGNED_IN``) is passed over and the panel
     offers Sign in (:func:`sign_in_offered`): the browser's is held no longer, and the Azure
-    CLI's is remembered as not taken. With neither it is :class:`NotSignedInError`, what the
-    Azure CLI said being logged. Whatever else *ask* raises is its own, among it the refusal of
-    an account that is taken and may not do this. *ask* is run under each in turn, so it makes
-    nothing before Azure DevOps has answered it once.
+    CLI's is remembered as not taken. With neither it is :class:`NotSignedInError`. Whatever
+    else *ask* raises is its own, among it the refusal of an account that is taken and may not
+    do this. *ask* is run under each in turn, so it makes nothing before Azure DevOps has
+    answered it once.
     """
     organization = repository.organization
     held = _azure_devops_sign_in.held(organization)
@@ -611,13 +606,16 @@ def as_the_analyst(
                 logger.info("azure_devops_sign_in_not_taken", organization=organization)
                 held.drop()
 
+    az = shutil.which("az")
+    if az is None:
+        raise NotSignedInError
+
     def not_signed_in(why: CiPipelineError) -> NotSignedInError:
         _az_not_taken.add(organization.casefold())
-        logger.info("azure_cli_sign_in_not_taken", organization=organization, error=str(why))
-        return NotSignedInError()
+        return NotSignedInError(str(why))
 
     try:
-        session = _Session(repository, access_token(resolve_az(), project_dir))
+        session = _Session(repository, access_token(az, project_dir))
     except CiPipelineError as exc:
         raise not_signed_in(exc) from exc
     try:
@@ -677,18 +675,34 @@ def sign_in_to_pipelines(remote: str, project_dir: Path) -> None:
     browser, and the account the analyst chooses there is held for *remote*'s organization
     (:mod:`haute._azure_devops_sign_in`) once Azure DevOps has let it read the repository.
 
-    :class:`CiPipelineError` says why none was made or kept: a remote elsewhere, a hosted app,
-    Microsoft's refusal or the wait's end, or an account that may not read the repository. It
-    sends nothing, and holds no lock while it waits.
+    :class:`CiPipelineError` says why none was made or kept: another is still waited for, a
+    remote elsewhere, a hosted app, Microsoft's refusal or the wait's end, or an account that
+    may not read the repository. It sends nothing, and no Push or save waits for it.
     """
     if _hosted():
         raise NotSignedInError
-    url = _git.remote_url(remote, cwd=project_dir)
-    repository = None if url is None else azure_repository(url)
-    if repository is None:
+    if not _SIGNING_IN.acquire(blocking=False):
         raise CiPipelineError(
-            f"'{remote}' is not a repository in Azure Repos, so it has no pipelines to sign in to."
+            "Haute is already signing in to Azure DevOps. Finish on the page in your browser. "
+            "If you closed it, Haute stops waiting after "
+            f"{_azure_devops_sign_in.SIGN_IN_TIMEOUT_SECONDS // 60} minutes, and you can try "
+            "again then."
         )
+    try:
+        url = _git.remote_url(remote, cwd=project_dir)
+        repository = None if url is None else azure_repository(url)
+        if repository is None:
+            raise CiPipelineError(
+                f"'{remote}' is not a repository in Azure Repos, so it has no pipelines to "
+                "sign in to."
+            )
+        _sign_in_to(repository)
+    finally:
+        _SIGNING_IN.release()
+
+
+def _sign_in_to(repository: AzureRepository) -> None:
+    """The account chosen on the page, held for *repository*'s organization."""
 
     def reads_the_repository(token: str) -> None:
         try:

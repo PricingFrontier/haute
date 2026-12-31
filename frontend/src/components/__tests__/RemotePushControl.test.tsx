@@ -307,6 +307,8 @@ describe("RemotePushControl sign-in to Azure DevOps' pipelines", () => {
 
     expect(mockPipelineSignIn).toHaveBeenCalledWith("origin")
     expect(line()).toHaveTextContent("Finish signing in in the browser")
+    expect(screen.getByTestId("git-pipeline-sign-in-button")).toHaveTextContent("Signing in…")
+    expect(screen.getByTestId("git-pipeline-sign-in-button")).toBeDisabled()
     expect(screen.getByTestId("git-push-button")).toBeEnabled()
 
     await act(async () => finish())
@@ -323,32 +325,7 @@ describe("RemotePushControl sign-in to Azure DevOps' pipelines", () => {
 
     await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("error", `Couldn't sign in: ${why}`))
     expect(line()).toHaveTextContent("Not signed in to Azure DevOps pipelines")
-  })
-
-  it("pressed again, since the page may have been closed, waits for the later press alone", async () => {
-    const [earlier, later] = [waiting(), waiting()]
-    render(<RemotePushControl pendingSaveCount={0} />)
-    fireEvent.click(await screen.findByTestId("git-pipeline-sign-in-button"))
-    fireEvent.click(screen.getByTestId("git-pipeline-sign-in-button"))
-    expect(mockPipelineSignIn).toHaveBeenCalledTimes(2)
-
-    await act(async () => earlier.refuse("Sign in was pressed again, so this sign-in was left."))
-    expect(mockAddToast).not.toHaveBeenCalled()
-    expect(line()).toHaveTextContent("Finish signing in in the browser")
-
-    await act(async () => later.finish())
-    expect(mockAddToast).toHaveBeenCalledTimes(1)
-    expect(line()).not.toBeInTheDocument()
-  })
-
-  it("takes a double click as one press", async () => {
-    waiting()
-    render(<RemotePushControl pendingSaveCount={0} />)
-    const button = await screen.findByTestId("git-pipeline-sign-in-button")
-    fireEvent.click(button, { detail: 1 })
-    fireEvent.click(button, { detail: 2 })
-
-    expect(mockPipelineSignIn).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId("git-pipeline-sign-in-button")).toBeEnabled()
   })
 
   it("drops a read of the remotes asked before the sign-in was held", async () => {

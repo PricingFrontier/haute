@@ -97,10 +97,11 @@ Git panel says **Not signed in to Azure DevOps pipelines**, with a **Sign in** b
 Haute keeps this sign-in until you stop it. The line is back the next time you start Haute, and
 most often you only have to choose your account again.
 
-- **You closed the page before you finished.** Press **Sign in** again.
+- **You closed the page before you finished.** Open it again from your browser's history and
+    finish there. Haute waits five minutes for it. After that, you can press **Sign in** again.
 - **You signed in with the wrong account.** Stop Haute, start it again, and press **Sign in**.
 - **You use the Azure CLI.** If you are signed in with `az login`, Push uses that sign-in and
-    the line doesn't show.
+    the line doesn't show. If it can't use it, Push says why and the line shows.
 
 You can Push without signing in. Your work reaches Azure DevOps all the same, and Push says what
 it left undone there.

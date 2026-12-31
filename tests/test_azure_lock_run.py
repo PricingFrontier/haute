@@ -56,7 +56,11 @@ _BY_HAND = (
     "and requirements.lock.txt from its haute-lock artifact into the project."
 )
 _NOT_SIGNED_IN = (
-    f"Haute is not signed in to Azure DevOps' pipelines. Press Sign in, then Push again. {_BY_HAND}"
+    "Haute is not signed in to Azure DevOps' pipelines.{} Press Sign in, then Push again. "
+    f"{_BY_HAND}"
+)
+_AZ_REFUSED = (
+    " The Azure CLI's sign-in could not be used: Azure DevOps did not accept your sign-in for acme."
 )
 _PYPROJECT = b'[project]\nname = "pricing"\nversion = "0.1.0"\ndependencies = ["tinydep"]\n'
 
@@ -197,7 +201,7 @@ def test_an_artifact_host_that_refuses_both_sign_ins_is_said_with_the_way_by_han
     devops.zip_takes = set()
     devops.keeps(build(7, _tip(project), branch=WORKING), lock_zip(_KEY, _FILES))
 
-    assert _not_taken(project) == _NOT_SIGNED_IN
+    assert _not_taken(project) == _NOT_SIGNED_IN.format(_AZ_REFUSED)
     assert _credentials(devops, "GET the zip") == [GIT, AZ]
 
 
@@ -254,15 +258,26 @@ def test_azure_devops_own_refusal_of_the_azure_clis_sign_in_is_said_in_its_words
 
 
 @pytest.mark.parametrize(
-    ("gits", "clis"), [("none", "absent"), ("refused", "signed out"), ("refused", "refused")]
+    ("gits", "clis", "said"),
+    [
+        ("none", "absent", ""),
+        (
+            "refused",
+            "signed out",
+            " The Azure CLI's sign-in could not be used: `az account get-access-token` failed: "
+            "ERROR: Please run 'az login' to setup account.",
+        ),
+        ("refused", "refused", _AZ_REFUSED),
+    ],
 )
-def test_with_neither_sign_in_the_reason_is_to_sign_in_whatever_each_was_refused(
+def test_with_neither_sign_in_the_reason_is_to_sign_in_and_why_the_azure_clis_would_not_do(
     project: Path,
     devops: AzureDevOps,  # noqa: F811
     az: Az,  # noqa: F811
     sign_in: SignIn,  # noqa: F811
     gits: str,
     clis: str,
+    said: str,
 ) -> None:
     devops.runs_take = set()
     if gits == "none":
@@ -271,7 +286,7 @@ def test_with_neither_sign_in_the_reason_is_to_sign_in_whatever_each_was_refused
     if clis == "signed out":
         az.failure = "ERROR: Please run 'az login' to setup account."
 
-    assert _not_taken(project) == _NOT_SIGNED_IN
+    assert _not_taken(project) == _NOT_SIGNED_IN.format(said)
 
 
 def _disqualified(root: Path) -> dict[str, dict[str, Any]]:

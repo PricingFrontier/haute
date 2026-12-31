@@ -381,14 +381,11 @@ which removes the line, and toasts success `Signed in to <host>`, or, when it ca
 <detail>` and keeps the line.
 
 Otherwise, while the selected remote's `pipeline_sign_in` is true, a second `SignInLine`
-(`git-pipeline-sign-in`, in the secondary text colour, since a Push lands without it) says
-`Not signed in to Azure DevOps pipelines`, and `Finish signing in in the browser` while
-`pipelineSigningIn` is that remote. Its button (`git-pipeline-sign-in-button`) is never
-disabled and ignores a click whose `detail` is over 1, a double click's second. It calls
-`gitPipelineSignIn(remote)` under `newest(pipelineSignInAsked)`, so of two presses only the
-later is shown as waiting and answered. Success puts any read of the remotes still out of date
-(`remotesAsked.bump()`), shows the list it answered and toasts it, also once the control has
-gone; a failure toasts `Couldn't sign in: <detail>`, or nothing once it is not the newest.
+(`git-pipeline-sign-in`, in the secondary text colour, since a Push lands without it) works the
+same way over `pipelineSigningIn` and `gitPipelineSignIn(remote)`, saying `Not signed in to
+Azure DevOps pipelines` or `Finish signing in in the browser`. Success puts any read of the
+remotes still out of date (`remotesAsked.bump()`), shows the list it answered and toasts it,
+also once the control has gone; a failure toasts `Couldn't sign in: <detail>`.
 
 The frontend neither infers emptiness nor hardcodes
 `main`; strict inspection, related-history validation, refspec choice, atomicity, and remote-
@@ -814,12 +811,10 @@ Library component/unit tests, with the Playwright journeys named below.
   (a warning toast of the server's caution when `ready` carries one) or
   keeps it with the server's message on `sign_in`; and a Push or Catch up failing with
   `sign_in_required` shows the line beside its toast. Azure DevOps' pipelines: the line shows
-  for the selected remote that needs a sign-in, without a Push, and not beside the remote's own
-  sign-in line; Sign in sends that remote, says what it waits on with its button still
-  enabled, then shows the list it was answered with a success toast, a read of the remotes
-  still out being dropped; a refusal keeps the line and toasts the server's words; pressed
-  again, only the later press is waited for and answered; a double click presses once; and a
-  sign-in that ends after the control has gone is still said.
+  for the selected remote that needs a sign-in, without a Push, and not beside the remote's own;
+  Sign in says what it waits on with its button disabled, then shows the list it was answered
+  with a success toast, a read of the remotes still out being dropped; a refusal keeps the line
+  and toasts the server's words; and a sign-in that ends after the control has gone is said.
 - **`frontend/src/utils/__tests__/vcHistory.test.ts`** — each `record*` entry's legs call
   the right client function with the right side's branch name, toast and resync on
   success, toast, read the readiness and rethrow on failure. A switch's undo and redo with

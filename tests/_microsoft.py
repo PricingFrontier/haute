@@ -36,6 +36,8 @@ DEVOPS_HOST = "dev.azure.com"
 #: The Entra ID tenant the organization ``acme`` belongs to.
 TENANT = "6f0a1c52-7d0e-4f0b-8a55-0c1d2e3f4a5b"
 ANALYST = "analyst@acme.example"
+#: What a token must be asked for to be one Azure DevOps takes: its own application's id.
+FOR_AZURE_DEVOPS = "499b84ac-1321-427f-aa17-267ca6975798/.default"
 #: Where the project's remote reads as being.
 URL = "https://acme@dev.azure.com/acme/Pricing%20Models/_git/motor"
 REPOSITORY_ID = "af92899a-31e9-475a-a518-ac30423379e2"
@@ -118,6 +120,7 @@ class Microsoft:
         return 200, [("Content-Type", "text/html")], page.encode()
 
     def _token(self, sent: dict[str, str]) -> _Reply:
+        assert FOR_AZURE_DEVOPS in sent["scope"].split(), sent["scope"]
         if sent["grant_type"] == "authorization_code":
             chosen = self._codes.pop(sent["code"])
             proof = hashlib.sha256(sent["code_verifier"].encode()).digest()
@@ -165,12 +168,14 @@ class AzureDevOps:
     """``acme``'s Azure DevOps: the repository ``motor``, its pipelines and policies, and the
     runs *started* of them, for its *members*' sign-ins alone: those :class:`Microsoft` gives,
     and *others*, by the header they are sent as. A request without one is refused naming
-    *tenants*, and is not among the *requests*, each with the account it was made as."""
+    *tenants*, and is not among the *requests*, each with the account it was made as. What is
+    *forbidden* no member may ask, and says why."""
 
     def __init__(self) -> None:
         self.members = {ANALYST}
         self.others: dict[str, str] = {}
         self.tenants = [TENANT]
+        self.forbidden: dict[str, str] = {}
         self.pipelines: list[dict[str, Any]] = []
         self.policies: list[dict[str, Any]] = []
         self.started: list[dict[str, Any]] = []
@@ -185,6 +190,8 @@ class AzureDevOps:
         if account not in self.members:
             return 401, [("X-VSS-ResourceTenant", tenant) for tenant in self.tenants], b""
         self.requests.append((asked, account))
+        if asked in self.forbidden:
+            return _json({"message": self.forbidden[asked]}, 403)
         if asked == "GET git/repositories/motor":
             return _json({"id": REPOSITORY_ID, "name": "motor"})
         if asked == "GET build/definitions":
@@ -261,8 +268,7 @@ class Browser:
 
 class Company:
     """The company's proxy, which reads what goes through it: it answers as each of the two
-    services at its own address, with a certificate its own *authority* signed. *refused* is
-    every connection given up because the certificate was not trusted."""
+    services at its own address, with a certificate its own *authority* signed."""
 
     def __init__(self, folder: Path) -> None:
         folder.mkdir()
@@ -270,7 +276,6 @@ class Company:
         self.microsoft = Microsoft()
         self.devops = AzureDevOps()
         self.browser = Browser(self)
-        self.refused: list[str] = []
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _through(self))
         self._server.daemon_threads = True
         self.certificate = _issue(folder, self.authority)
@@ -308,8 +313,7 @@ def _through(company: Company) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             try:
                 inside = company.certificate.wrap_socket(self.connection, server_side=True)
-            except OSError as exc:
-                company.refused.append(f"{self.host}: {exc}")
+            except OSError:  # The certificate was not trusted.
                 self.close_connection = True
                 return
             self.connection = inside

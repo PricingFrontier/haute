@@ -15,7 +15,7 @@
 | `src/haute/_git_history.py` | Immutable history projection and safe historical materialisation: milestones, ledger saves, commit context, forest topology, use of the core's object-addressed log cache, and bounded archive extraction. |
 | `src/haute/_git_remote.py` | Deliberate remote synchronization and transport: remote configuration/listing, clone/bundle flows, pair divergence, fetch, push/bootstrap, fast-forward, branch-away resolution, the remote's default (`remote_default`, the one resolution Push, starting from the latest default and bringing it in share), teammates' branches (`remote_branches`, `refresh_remotes`) and opening one (`open_remote_branch`, which hosted storage's restore of a cloned project calls). It uses the core command boundary and never owns clone-state files. |
 | `src/haute/_git_sign_in.py` | A remote's access and the one remote command that may ask the analyst anything: `remote_access` (the git panel's prompt-free check, `_check`: an ls-remote of the remote's HEAD and, when the clone has a commit, the dry run of a push, under the one `_ACCESS_TIMEOUT_SECONDS`, answered as a `GitRemoteAccess`) and `sign_in` (the same check with the credential helper's interaction allowed, one at a time, under `_SIGN_IN_TIMEOUT_SECONDS`, refused in hosted mode). It holds no lock and moves no ref. |
-| `src/haute/_azure_devops_sign_in.py` | The analyst's own Microsoft sign-ins to Azure DevOps, made in the browser and held in this process's memory, one for each organization: `sign_in(organization, tenant, accept)`, which opens the page, waits, and holds the sign-in once *accept* has taken its token; `held(organization)`, the `HeldSignIn` a Push uses, whose `token()` is renewed as it ages and never asked for and whose `drop()` lets it go; `clear`, the test suite's reset. Its one failure is `SignInError`, in the library's or Microsoft's own words, redacted. It asks through azure-identity over the certificates and proxy this computer uses, and knows nothing of repositories or the panel: `src/haute/_ci_pipeline.py` ([cli](../cli/low-level.md)) says who may sign in, what a sign-in must reach and when the panel offers one (Signing in to Azure DevOps' pipelines, below). |
+| `src/haute/_azure_devops_sign_in.py` | The analyst's own Microsoft sign-ins to Azure DevOps, one for each organization, held in this process's memory: `sign_in`, `held` and its `HeldSignIn` (`token()`, `drop()`), `clear` (the test suite's reset), and its one failure `SignInError`, in the library's or Microsoft's own words, redacted. It knows nothing of repositories or the panel, which `src/haute/_ci_pipeline.py` ([cli](../cli/low-level.md)) does (Signing in to Azure DevOps' pipelines, below). |
 | `src/haute/_git_merge.py` | Bringing in a remote's default: `check_bring_in` (the authoritative fetch, the refusals, the merge worked out without changing the project) and `bring_in` (the choices applied, the merged tree built in a scratch index (`_git_core._tree_with`), the one-parent save and three-parent milestone made with `commit-tree`, the `bring-in` recorded operation). Merges with `merge-tree --write-tree`; never runs `git merge`, never touches the real index before the operation's file write. |
 | `src/haute/_pipeline_merge.py` | The node-by-node three-way merge of the project's pipelines as one: each version read with the strict parser from a scratch folder (`read_version`), the files the save owns for them (`pipeline_set_paths`), nodes, connections, positions, submodel interfaces and module parts compared, conflicts named (`GitMergeConflict`), and, once chosen, the merged graphs (`PipelineSetMerge`), which the bring-in writes through the save. Pure over its three inputs; no git subprocess, no ref or project file. |
 | `src/haute/_git_archive.py` | Local branch-pair archive lifecycle: archive, delete/tombstone, undelete, un-archive and repair, each a recorded operation. |
@@ -429,7 +429,7 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | `GET /api/git/remotes` | None | `GitRemotesResponse {remotes:[GitRemote {name,url,working,ledger,default_branch?,pipeline_sign_in}...],working_branch?}`; `working` and `ledger` are the sole per-leg divergence records and URL userinfo is redacted; `pipeline_sign_in` says whether the panel offers its Sign in to Azure DevOps' pipelines beside the remote (`_ci_pipeline.sign_in_offered`); `default_branch` is the remote's default as the project last knew it, for the UI's words only: `refs/remotes/<remote>/HEAD`'s target, else `main` then `master` when the remote's tracking refs hold it, else null. Actions resolve it again from the remote (`remote_default`) |
 | `GET /api/git/remote-access` | Required query `remote` | `GitRemoteAccess {remote,host?,state,message?}`: *state* `ready` (the remote answered and nothing asked for a sign-in; *message* is then null, or the caution of a host that refused permission to push), `sign_in` (it needs the analyst to sign in to *host*, the push address's when the push asked) or `unreachable` (it could not be reached, *message* the refresh words, or "Could not reach '<remote>' for a push. Check your connection or credentials and try again." when the read answered and the push service did not); a prompt-free `ls-remote` of `HEAD` and dry run of a push under one `_ACCESS_TIMEOUT_SECONDS`, which write nothing |
 | `POST /api/git/sign-in` | `GitSignInRequest {remote}` | `GitRemoteAccess` after the one check allowed to ask the analyst: `ready` once the remote answered both commands (with the same caution), `sign_in` with *message* saying the sign-in did not finish and the command that asks for the same credential in a terminal, or `unreachable` as the check answers it; 400 `git_refused` while another sign-in runs and in hosted mode |
-| `POST /api/git/pipeline-sign-in` | `GitSignInRequest {remote}` | `GitRemotesResponse`, as `GET /api/git/remotes` answers it once the analyst has signed in to Azure DevOps' pipelines in the browser and the sign-in is held; 400 `invalid_request` with the reason when none was made or kept (`CiPipelineError`: not a repository in Azure Repos, a hosted app, Microsoft's refusal, the wait's end, an account that may not read the repository, or a later press that took over). It holds no lock while it waits |
+| `POST /api/git/pipeline-sign-in` | `GitSignInRequest {remote}` | `GitRemotesResponse`, as `GET /api/git/remotes` answers it once the analyst has signed in to Azure DevOps' pipelines in the browser; 400 `invalid_request` with the reason when no sign-in was made or kept (`CiPipelineError`), another still waiting among them |
 | `GET /api/git/show/{sha}` | Commit SHA path; required query `source_file` (project-relative pipeline file) | Read-only `PipelineGraph` of that file at the commit |
 | `GET /api/git/commit-context/{sha}` | Commit SHA path; query `base=null` | `GitCommitContext`, with `delta_from_base` only when `base` is supplied |
 | `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,working_sha,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null,ci_pipeline=null,package_lock=null}`; `package_lock` is `GitPackageLock {state: committed|saved|not-taken|pending, reason}` (`reason` set with `not-taken` and `pending` alone); on Azure DevOps, once the push has landed, `_start_package_lock_run` (`_git_package_lock.start_ci_lock_run`, none in a hosted session, for another provider, with the setting off or for a remote that is not the project's) starts CI's Package lock run of the response's `working_branch` and `working_sha`, neither read again from the clone, where the branch needs one, and its answer is `package_lock` when the take-in had none: `pending` with what is awaited, `not-taken` with why no run could be started (a git failure reading the branch among them, in Haute's words: "Git could not read the project's package files, so CI's Package lock run was not started. Push again to try once more."), never a failed Push; the take-in's own answer comes first, so the run that checks a lock just brought in is started and not said. Before the push, `package_lock` is set when the Push brought in the lock a CI run of the branch kept (`_git_package_lock`, prepared before and applied inside `_rewriting_tree`, so a changed `requirements.lock.txt` raises the lock notice; the block announces the tree change and the notice as it ends, not with the response, so a push that then fails still announces them: second branch review P06-2), or could not: `not-taken` with the reason for a lock that could not be read or was made for other files (`CiLockNotTakenError`) and for a take-in refused with nothing changed (a lock file that is a link, one another program holds open), each logged, the push going ahead (X4-5); but for a failure after which an operation's record is there (`_bring_in_package_lock` reads `read_operation`): a take-in stopped part-way, or a clone already interrupted, refuses the Push there, before anything is published or any secret set, with `GitInterruptedError` from the failure ("<operation> stopped part-way. Choose Retry first.", 400); `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository and `ci_pipeline` the Azure DevOps pipeline and its pull request policy on an Azure Repos remote's ([cli](../cli/low-level.md)), working/ledger non-fast-forward is 409, a remote that needs the analyst to sign in is 400 `sign_in_required`, and an empty remote that would take a default other than `main` in a project holding Haute's GitHub or Azure DevOps CI (GitLab's follows the default branch) is refused before anything is published |
@@ -619,15 +619,13 @@ exception of any other kind propagates, as in `_ci_lock_run`.
   Manager makes by default, which is for code alone (probed 2026-12-17). Git holding none, or
   Azure DevOps answering 401 or 403 with it on any request (the artifact host's among them),
   moves on to the analyst's token, sent as a bearer token, and is logged.
-  With no sign-in of the analyst's that Azure DevOps takes, the message is
-  `NotSignedInError`'s and the way by hand ("Haute is not signed in to Azure DevOps'
-  pipelines. Press Sign in, then Push again. Or run the pipeline on Azure DevOps with Make
-  the package lock ticked, and copy uv.lock and requirements.lock.txt from its haute-lock
-  artifact into the project."). An account Azure DevOps takes and answers 403 may not do it:
-  "Your account may not use the pipeline's runs on <repository>. <Azure DevOps' answer> Once
-  it may, Push again. Or run ...". Any
-  other refusal, and an Azure DevOps that cannot be reached, is said in its own words and
-  ends the reading. No credential is approved or rejected.
+  With no sign-in of the analyst's that Azure DevOps takes, the message is `NotSignedInError`'s
+  and then the way by hand ("Or run the pipeline on Azure DevOps with Make the package lock
+  ticked, and copy uv.lock and requirements.lock.txt from its haute-lock artifact into the
+  project."). An account Azure DevOps takes and answers 403 may not do it: "Your account may not
+  use the pipeline's runs on <repository>. <Azure DevOps' answer> Once it may, Push again. Or
+  run ...". Any other refusal, and an Azure DevOps that cannot be reached, is said in its own
+  words and ends the reading. No credential is approved or rejected.
 - **The hosts.** The sign-in goes to `dev.azure.com` and, for an artifact's zip, to the one
   host Azure DevOps redirects its download to, which must be https and end
   `.artifacts.visualstudio.com` (`_ARTIFACT_HOSTS`; an organization's own older address,
@@ -702,61 +700,44 @@ exception of any other kind propagates, as in `_ci_lock_run`.
   run are `not-taken` with the reason.
 
 **Signing in to Azure DevOps' pipelines (`_azure_devops_sign_in`, `_ci_pipeline`).** One sign-in is
-held for each organization, in memory, under a lock taken only to read or change what is held:
-never while the analyst, Microsoft or Azure DevOps is waited for.
+held for each organization, in memory.
 
-- **Offered** (`sign_in_offered(url, project_dir)`, for each remote `list_remotes` lists):
-  the remote's address names a repository in Azure Repos (`azure_repository`), the project
-  folder's `azure-pipelines.yml` is Haute's (`is_haute_ci_file`), the app is not hosted, no
-  sign-in is held for the organization, and `az` is not on the path or the last step that
-  asked it found no sign-in Azure DevOps takes (`_az_not_taken`, a set of organizations in
-  memory, which a step under `az`'s sign-in that is taken clears). It runs no process: the
-  address is the one the listing read. A remote that pushes to another repository than it
-  fetches from is offered it too, though no step runs there, since telling them apart takes
-  git.
-- **Made** (`sign_in_to_pipelines(remote, project_dir)`, for `POST
-  /api/git/pipeline-sign-in`).
-  `_tenant(repository)` asks Azure DevOps for the repository with no sign-in: a refusal names
-  the organization's tenant in `X-VSS-ResourceTenant`. One value that is a non-zero GUID is
-  taken; none, several (a public project answers without a refusal) or the zero GUID (an
-  organization outside Microsoft Entra) leave the page to work the account's tenant out
-  itself; and an Azure DevOps that cannot be reached is said before any page opens. Then
-  `_azure_devops_sign_in.sign_in`: an `InteractiveBrowserCredential` with azure-identity's own
-  application, the Azure CLI's (`04b07795-8ddb-461a-bbee-02f9e1bf7b46`), that tenant, a free
-  port of this computer's for its `redirect_uri` (left to itself the library takes ports from
-  8400 with address reuse on, and on Windows two waits can then share one),
-  `disable_automatic_authentication=True`, so nothing but this call ever opens a page, and
-  `SIGN_IN_TIMEOUT_SECONDS` (300); then `authenticate` for
-  `499b84ac-1321-427f-aa17-267ca6975798/.default`. Each request to Microsoft waits 20 seconds
-  and is made again once, where the library by itself waits five minutes for each of four.
-  *accept* reads the repository with the token (`_repository_id`) before the credential is
-  held; what Azure DevOps answers an account it does not take is "Azure DevOps did not accept
-  that account for <organization>. Press Sign in to choose another."
-- **Pressed again** while one waits: the later press takes over (`_waiting`, the press now
-  waited for). The library takes no word to stop, so the earlier wait's own port is answered
-  with an error (`GET /?error=replaced`, straight to `127.0.0.1` and never through a proxy)
-  until that wait is over, and its request is refused: "Sign in was pressed again, so this
-  sign-in was left.", which the panel does not show. One that had not yet opened its page
-  opens none.
-- **Used** (`as_the_analyst(repository, project_dir, ask)`): *ask* is run under the token held
-  for the organization (`HeldSignIn.token`: azure-identity's `get_token`, which renews one
-  that has aged and raises rather than open a page), then, where none is held, or Microsoft
-  will not renew it, or Azure DevOps answers *ask* that it does not take it (a 401 or a
-  redirect), either of which drops it, under the Azure CLI's (`access_token(resolve_az(),
-  ...)`). With neither it
-  raises `NotSignedInError`, a `CiPipelineError`: "Haute is not signed in to Azure DevOps'
-  pipelines. Press Sign in, then Push again.", or in a hosted app, which offers none, "This
-  hosted app has no sign-in to Azure DevOps' pipelines. A Push from Haute on your own computer
-  can use one." What `az` said is logged (`azure_cli_sign_in_not_taken`). A
-  renewal that could not reach Microsoft keeps the sign-in and says so, and any other failure
-  of *ask*'s is its own, a 403 among them: the account is one Azure DevOps takes, so another
-  sign-in is not what is missing.
-- **Certificates and proxies.** azure-identity asks through `requests`, which trusts the list
-  of certificates it is shipped with and not the computer's, so behind a company's own
-  certificate it would fail where Haute's other requests (urllib) pass. The credential is
-  given a transport whose adapter adds the computer's (`ssl.create_default_context()`), for a
-  direct connection and through a proxy alike. azure-core's log of each request and answer,
-  headers included, is kept out of the server's (`_logging`, at `WARNING`).
+- **Offered** (`sign_in_offered(url, project_dir)`, for each remote `list_remotes` lists): the
+  address names a repository in Azure Repos, the folder's `azure-pipelines.yml` is Haute's
+  (`is_haute_ci_file`), the app is not hosted, no sign-in is held for the organization, and `az`
+  is not on the path or its sign-in was not taken by the last step that asked (`_az_not_taken`,
+  those organizations). It runs no process, so a remote that pushes to another repository than
+  it fetches from is offered it too, though no step runs there.
+- **Made** (`sign_in_to_pipelines(remote, project_dir)`). `_SIGNING_IN` is taken before the
+  remote's address is read and held to the end, since a page opened late for one press would
+  replace the sign-in another had just made; a second press is refused and told when the wait
+  ends. `_tenant(repository)` asks Azure DevOps for the repository with no sign-in and takes the
+  tenant its refusal names in `X-VSS-ResourceTenant`, if that is one non-zero GUID; for a public
+  project or an organization outside Microsoft Entra it is not, and the page goes by the
+  account. `_azure_devops_sign_in.sign_in(organization, tenant, accept)` then has an
+  `InteractiveBrowserCredential` with azure-identity's own application, the Azure CLI's
+  (`04b07795-8ddb-461a-bbee-02f9e1bf7b46`), `authenticate` for
+  `499b84ac-1321-427f-aa17-267ca6975798/.default` within `SIGN_IN_TIMEOUT_SECONDS` (300). It has
+  `disable_automatic_authentication=True`, so nothing else ever opens a page, and a free port of
+  its own for the answer: the library's, the first from 8400 with address reuse on, can on
+  Windows be one another program's sign-in waits on. Each request to Microsoft waits 20 seconds
+  and is made again once, where the library would wait five minutes, four times. *accept* reads
+  the repository with the token (`_repository_id`) before the credential is held: "Azure DevOps
+  did not accept that account for <organization>. Press Sign in to choose another."
+- **Used** (`as_the_analyst(repository, project_dir, ask)`): *ask* runs under the token of the
+  sign-in held for the organization, renewed as it ages, and with none under the Azure CLI's
+  (`access_token`). A held one that Microsoft will not renew, or whose *ask* Azure DevOps
+  answers with a 401 or a redirect, is dropped. With neither it raises `NotSignedInError`:
+  "Haute is not signed in to Azure DevOps' pipelines. Press Sign in, then Push again.", where
+  `az` is installed with "The Azure CLI's sign-in could not be used: <why>." before "Press", or
+  in a hosted app "This hosted app has no sign-in to Azure DevOps' pipelines. A Push from Haute
+  on your own computer can use one." A renewal that could not reach Microsoft keeps the sign-in
+  and says so. Any other failure of *ask*'s is its own, a 403 among them: the account is one
+  Azure DevOps takes, so another sign-in is not what is missing.
+- **Certificates and proxies.** azure-identity asks through `requests`, which trusts the
+  certificates it is shipped with and not the computer's. It is given a transport that trusts
+  the computer's (`ssl.create_default_context()`), direct and through a proxy, as urllib does.
+  azure-core's log of each request, headers included, is kept out of the server's (`_logging`).
 
 **A save that writes the project's own files (`save_project_files`).**
 `save_project_files(writes, removes, working, *, operation, message, cwd) -> str | None`
@@ -2054,19 +2035,14 @@ without replacing a successfully parsed response with a cleanup error.
   remote-list reads never perform network I/O. Every deliberate remote read runs through
   `_remote_env` and `_run_process_group`: no stdin, no terminal, no prompt, and a transport
   of the analyst's own run as configured. Each fetch, inspection and publication subprocess
-  has `remote_timeout()`: `_REMOTE_TIMEOUT_SECONDS`, 300 seconds, since each is an action the
-  analyst started and is waiting on (Push, Catch up, Spin off a copy), on a computer where
-  git may run slowly, and a credential helper may renew a credential it
-  holds first; or in a hosted app (`databricks_app_environment()`)
-  `_HOSTED_REMOTE_TIMEOUT_SECONDS`, 60, whose publishes run by themselves after a save with
-  the next save waiting. The limit is each command's own: a Push to Azure Repos runs up to
-  eight. At the deadline the whole process tree goes, and every message says that git ran out
-  of time and nothing of credentials (`what_to_check(timed_out=True)`, `ran_out_of_time()`).
-  The panel's access check has `_ACCESS_TIMEOUT_SECONDS`
-  (20 seconds) and Sign in `_SIGN_IN_TIMEOUT_SECONDS` (300 seconds, an analyst completing
-  multi-factor sign-in, in a window a helper that takes no parent may open behind the
-  browser), each shared by the
-  check's two commands. A remote that needs the analyst to sign in fails within a second
+  has `remote_timeout()`: `_REMOTE_TIMEOUT_SECONDS` (300), or in a hosted app
+  (`databricks_app_environment()`) `_HOSTED_REMOTE_TIMEOUT_SECONDS` (60). The limit is each
+  command's own: a Push to Azure Repos runs up to eight. At the deadline the whole process tree
+  goes, and every message says that git ran out of time and nothing of credentials
+  (`what_to_check(timed_out=True)`, `ran_out_of_time()`). The panel's access check has
+  `_ACCESS_TIMEOUT_SECONDS` (20 seconds) and Sign in `_SIGN_IN_TIMEOUT_SECONDS` (300 seconds,
+  an analyst completing multi-factor sign-in, in a window a helper that takes no parent may
+  open behind the browser), each shared by the check's two commands. A remote that needs the analyst to sign in fails within a second
   under the prompt-free environment, so no deadline is spent waiting on a window. A
   credential helper other than Git Credential Manager that asks by itself is the exception:
   nothing but the deadline holds it. `_git_argv` refuses a remote command given no
@@ -2524,21 +2500,17 @@ process failures, and precise ref-movement races deterministic.
 - **`tests/test_gitignore_guard.py`** — exact deny-list membership (including the positive
   assertion that `*.haute.json` remains tracked), file creation, idempotent byte preservation,
   append-only missing-entry repair, and non-UTF-8 input handling.
-- **`tests/test_azure_devops_sign_in.py`** — signing in to Azure DevOps' pipelines, with the real
-  library against a stand-in for Microsoft's sign-in and Azure DevOps (`tests/_microsoft.py`): an
-  HTTPS server that answers as `login.microsoftonline.com` and `dev.azure.com` under a
-  certificate only a throwaway authority of the test's signs, behind a proxy, as a company
-  that inspects its traffic is, with the browser stood in where it is opened. The panel's Sign
-  in asks for the organization's tenant and the Azure CLI's application, keeps the sign-in,
-  and the next Push makes the pipeline and its policy with it and opens no page; in a project
-  whose package lock CI makes, where Azure DevOps refuses the sign-in Git holds, that Push
-  starts the Package lock run with it too, and the one before said to sign in; without the
-  test's authority trusted it fails naming the certificate. An account Azure DevOps does not
-  take, Microsoft's own refusal (its words said), a page nobody finishes and a remote outside
-  Azure Repos keep nothing; a second press ends the first wait and is the one kept; a sign-in
-  Microsoft no longer renews, or Azure DevOps no longer takes, is dropped and offered again;
-  the token is in no answer and no log. When the offer is made, each condition that withholds
-  it, and a hosted app, which is refused.
+- **`tests/test_azure_devops_sign_in.py`** — signing in to Azure DevOps' pipelines, the library
+  real, against a stand-in Microsoft and Azure DevOps (`tests/_microsoft.py`) that answer at
+  their own addresses behind a proxy that reads the traffic, under a certificate only a
+  throwaway authority signs, with the browser stood in where it is opened. Signed in once, the
+  next Push makes the pipeline and its policy, or starts the Package lock run Azure DevOps
+  refused Git's sign-in for, and opens no page; the token is for Azure DevOps and in no answer
+  and no log. A second press is refused from before Azure DevOps is asked for the tenant, and
+  only one page opens. A certificate this computer does not trust, Azure DevOps' or Microsoft's,
+  an account not taken or not allowed, Microsoft's refusal, a page nobody finishes and a remote
+  outside Azure Repos each keep nothing. A sign-in no longer renewed or taken is dropped and offered again.
+  When the offer is made, each condition that withholds it, and a hosted app.
 - **`tests/test_azure_lock_run.py`** — `run_lock` and `lock_run_after_push` against a stand-in of Azure DevOps' API, of `git credential fill` and of `az` (`tests/_azure_runs.py`), never the network: the newest finished lock run's latest attempt read, with the listing asked as written above; Git's sign-in sent as Basic to `dev.azure.com` and the artifact host alone, `az` never run; the Azure CLI's used where Azure DevOps refuses Git's for the runs, where the artifact host alone refuses it, and where Git holds none; neither, in three ways, said with the way by hand; each run that is not the branch's lock run (the dev deploy's, the box unticked, no parameters, another pipeline, repository or branch, a commit the branch lacks) unread; a box ticked by hand read; a finished run without a lock, a run under way passed over, no older run read past a finished one, the bound, no pipeline file (no one asked) and no pipeline; each rule of the zip in Azure DevOps' folder shape; a redirect that is not https, to another host, to a look-alike, to an organization's own address or nowhere, and a second redirect, unread with the sign-in sent nowhere else; the artifact host's refusal, Azure DevOps out of reach and an answer in another shape, each in words without the credential. For the start: a branch with no lock run has one started of the pushed commit, with the body as written above; a run of the same three files under way or not started awaited with none started; one not started whose commit holds another pipeline file followed by another, that one then awaited, nothing cancelled, and its lock read past the earlier one's should that start late; one under way awaited whatever the pipeline file became; one that found the lock current or kept one leaving nothing to say; one that failed or was cancelled before making a lock followed by another; a change to any of the three files, and a newest run of a commit the clone lacks, starting one; a run of a commit the branch no longer holds, kept in the clone with the same three files, sparing no run whether it kept a lock, passed or is under way, and its lock unread; an older run of a commit the branch holds deciding past one it lacks; the run being of the branch and commit the Push published after the clone committed, rewrote its pipeline file and switched branch; the Azure CLI's sign-in starting it where Git's may not; no pipeline, a paused one, Azure DevOps' refusal in its words, no permission under either sign-in, and a pipeline file without the parameter (no one asked), each `not-taken`; a remote on another host and a file Haute did not write starting nothing.
 - **`tests/test_ci_lock_offer.py`** — when the offer is made (no uv, GitHub's or Azure DevOps' CI, the setting off, a working branch, a local session, not declined) and each condition that withholds it, a GitLab project among them, for which Have CI make it, asked directly, is refused with nothing written, and an Azure DevOps project offered it, Have CI make it writing its pipeline with the Package lock run; Have CI make it writing the key with `[ci.staging]` and `[ci.production]` and their comments kept, the CI files `haute ci update` writes with the setting on, a stale CI file removed and one of the team's own refused, the haute requirement raised from an older locked Haute with its extras kept, left alone at the same version and raised at it when the requirement refuses the editor's version, its lower bound alone raised (`_ci_update.raised_lower_bound` with its `HauteRequirementError`, which `haute ci update` and `haute init` share: specs/cli), every requirement a project splits by markers raised, a newer locked Haute and a development build refused with nothing written, the refusals said of this editor's Haute, Haute from a path or a link refused and from a package index taken, a `haute.toml` hard-linked outside the project refused with neither written and no save made, a file that cannot be written and a stop part-way as `TestSavesThatWriteTheProjectsOwnFiles` holds them, a file's edit not yet in version history recorded before the rewrite, and the files recorded as one save holding them alone; no offer while the clone is interrupted, and the offer back after a Retry that puts the save back; the routes' 400s, the dismiss, and the readiness field. `tests/test_package_lock.py` holds the take-in to the same writer (a lock file hard-linked outside refused, nothing recorded), a project file in no save yet recorded first as a save of its own and the lock a save after it, holding the two files alone, with the working branch unmoved, a lock file changed by hand recorded first the same way, a remote the project has not set up never fetched from, the committed files read from a project in a folder of its repository, GitLab and the setting off reading no run and starting none, an Azure DevOps project's lock read by `_azure_lock_run.run_lock` and taken in the same way, its run started for the working branch and for no folder given as a remote, a GitHub project starting none, the Push on Azure DevOps answering `pending` with the run it started once the push had landed, a lock brought in answered `committed` with its checking run started unsaid, a run that could not be started answered `not-taken` in Haute's words with the push standing, a refused push starting none, `haute ci lock` on Azure DevOps keeping a stale lock with that provider's words, and a check that fails before making a lock, or passes, leaving no folder an earlier run left, the Push's `not-taken` reason for a lock that could not be read, one made for other files and a take-in refused, each with the push going ahead, a push that fails after a take-in still announcing the tree change and the lock notice, a milestone refused after the save answering `saved`, the working branch switched while the run was read (another branch holding the same three files) writing, saving and noticing nothing, a defect of Haute's propagating rather than read as nothing to take, and a correctly named `haute-lock/<key>` tag on the remote, with no run's lock, changing no file, history or notice (the original attack, P04-1); `tests/test_ci_lock_run.py` holds `run_lock` to The lock a CI run kept against a stand-in of GitHub's API, never the network: the run found and its newest attempt's lock read; each thing that disqualifies a run (a pull request's run, among them one whose merge with `main` carries a changed workflow and a correctly made artifact; another event or workflow file; a head commit the working branch does not hold; another branch or repository; an expired artifact) leaving its correctly named lock unread, and through Push the files, the history and the lock notice unchanged (second branch review P04-1); the token sent to `api.github.com` alone and the artifact's redirect followed without it; a 401, a 403 and a 404 each unread; no sign-in; a redirect that is not https, and a second redirect, unread; GitHub unreachable or answering a field of another type; a remote on another host; two runs, the newest with a lock read; a newer run under way or queued passed over and an older run's lock read; a newer finished run without a lock (it found the lock current, failed or was cancelled) ending the search, an older run's lock unread, and through Push nothing said where the files were changed another way, while a newer run under way leaves the mismatch said; the newest finished run's artifacts alone listed; more runs than the bound that found the lock current read as none, with no artifact listed; a run's status or conclusion of another kind unread; a run of an older commit the branch holds read; an SSH remote with no HTTPS sign-in told so; the bound reached with candidates left, which is not none; each rule of the zip (another member, a folder named `uv.lock`, a member twice, no key, a member past its limit, a lock file not UTF-8, a zip cut short, one whose CRC fails, one that inflates past the limit), each leaving the files, history and notice unchanged; and the credential in no message; `tests/test_artifact_paths.py` holds `project_write_targets` to the path rules.
 - **`tests/test_lock_notice.py`** — the lock file: `look` and `notice_for` (bytes changed,

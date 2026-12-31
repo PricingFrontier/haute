@@ -32,7 +32,6 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import psutil
 import pytest
-import structlog
 
 from haute import _ci_pipeline, _git
 from haute._ci_pipeline import (
@@ -58,6 +57,10 @@ _BUILD_POLICY = "0609b952-1397-4640-95ec-e00a01b2c241"
 _API = "/acme/Pricing%20Models/_apis/"
 _NOT_SIGNED_IN = (
     "Haute is not signed in to Azure DevOps' pipelines. Press Sign in, then Push again."
+)
+_AZ_NOT_USED = (
+    "Haute is not signed in to Azure DevOps' pipelines. The Azure CLI's sign-in could not be "
+    "used: {} Press Sign in, then Push again."
 )
 _REAL_WHICH = shutil.which
 
@@ -682,7 +685,7 @@ def test_no_azure_cli_is_reported_and_the_push_lands(client: TestClient, project
         ),
         (
             {"raises": OSError("Access is denied")},
-            "`az account get-access-token` could not run: Access is denied",
+            "`az account get-access-token` could not run: Access is denied.",
         ),
         (
             {"token": ""},
@@ -690,13 +693,12 @@ def test_no_azure_cli_is_reported_and_the_push_lands(client: TestClient, project
         ),
     ],
 )
-def test_an_azure_cli_that_answers_no_token_is_no_sign_in_and_its_words_are_logged(
+def test_an_azure_cli_that_answers_no_token_is_no_sign_in_and_is_said_in_its_own_words(
     client: TestClient, project: Path, az_options: dict[str, Any], said: str
 ) -> None:
     devops = _AzureDevOps()
 
-    with structlog.testing.capture_logs() as logged:
-        res = _push(client, _Az(project, **az_options), devops)
+    res = _push(client, _Az(project, **az_options), devops)
 
     assert res.status_code == 200, res.text
     assert _published(project)
@@ -705,11 +707,8 @@ def test_an_azure_cli_that_answers_no_token_is_no_sign_in_and_its_words_are_logg
         "state": "unknown",
         "missing": [],
         "created": [],
-        "problem": _NOT_SIGNED_IN,
+        "problem": _AZ_NOT_USED.format(said),
     }
-    assert [line["error"] for line in logged if line["event"] == "azure_cli_sign_in_not_taken"] == [
-        said
-    ]
     assert devops.requests == []
 
 
@@ -724,7 +723,10 @@ def test_a_sign_in_azure_devops_does_not_accept_is_reported(
 
     assert res.status_code == 200, res.text
     report = res.json()["ci_pipeline"]
-    assert (report["state"], report["problem"]) == ("unknown", _NOT_SIGNED_IN)
+    assert report["state"] == "unknown"
+    assert report["problem"] == _AZ_NOT_USED.format(
+        "Azure DevOps did not accept your sign-in for acme."
+    )
     assert devops.posts == []
 
 
