@@ -915,7 +915,7 @@ def test_a_refused_form_is_answered_with_where_and_why_never_the_form_again(
     assert error["loc"] == ["body", "form"]
     assert error["msg"] == (
         "Value error, quote_details is Haute's: a one-row input table of the quote's "
-        "reference, a Text, then the columns "
+        "reference, a Text or an Integer, then the columns "
         f"{', '.join(name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE)}, in that order, "
         "whose structure is not changed"
     )
