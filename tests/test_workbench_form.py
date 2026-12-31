@@ -422,14 +422,18 @@ def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     # gives it one.
     named_by = {"QUOTE_OPTION": text("QUOTE_OPTION"), "reference": text("DEFAULT_REFERENCE")}
 
-    def pairs(name: str) -> tuple[tuple[str, str], ...]:
+    def pairs(name: str, reference_type: str = "str") -> tuple[tuple[str, str], ...]:
         """The view's list of columns *name*, or the list its function *name* makes, each
         column its name and its type, a list spread into it read in its place."""
         held = re.search(rf"export const {name}\b[^\n]*(?:=|=>) \[\n(.*?)\n\]", identity, re.DOTALL)
         assert held is not None, f"quoteIdentity.ts has no {name}"
+        body = held.group(1)
+        if name in ("identityColumns", "detailsColumns"):
+            assert 'kind: "str" | "int" = "str"' in held.group(0)
+            body = body.replace("[reference, kind]", f'[reference, "{reference_type}"]')
         columns: list[tuple[str, str]] = []
         for quoted, constant, kind, spread in re.findall(
-            r'\[(?:"(\w+)"|(\w+)), "(\w+)"\]|\.\.\.(\w+)', held.group(1)
+            r'\[(?:"(\w+)"|(\w+)), "(\w+)"\]|\.\.\.(\w+)', body
         ):
             columns.extend(pairs(spread) if spread else [(quoted or named_by[constant], kind)])
         return tuple(columns)
@@ -446,6 +450,8 @@ def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     # The rates an MTA is made at, whichever of the two makes it.
     assert f'export const STARTING_RATES: RatesBasis = "{STARTING_RATES}"\n' in identity
     assert pairs("identityColumns") == identity_columns(DEFAULT_REFERENCE)
+    assert pairs("identityColumns", "int") == identity_columns(DEFAULT_REFERENCE, "int")
+    assert pairs("detailsColumns", "int") == details_columns(DEFAULT_REFERENCE, "int")
     # The columns the app sets: those after the reference, and the reference with them under
     # whatever name the form gives it.
     assert managed is not None
@@ -1948,6 +1954,10 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
             "is Haute's: a one-row input table",
         ),
         (
+            lambda t: t["inputs"][0].update(type="float"),
+            "is Haute's: a one-row input table",
+        ),
+        (
             lambda t: t["inputs"][DETAIL["inception_date"]].update(type="str"),
             "is Haute's: a one-row input table",
         ),
@@ -1992,6 +2002,7 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
         "unknown-column",
         "is-renewal-retyped",
         "renamed",
+        "reference-retyped",
         "retyped",
         "an-index",
         "rule",

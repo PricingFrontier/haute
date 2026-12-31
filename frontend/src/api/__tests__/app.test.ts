@@ -146,6 +146,8 @@ describe("the app's quote routes on the wire", () => {
     ["restore", {}, validateWorkbenchAppQuoteChange, { version: 4 }],
     ["final", {}, validateWorkbenchAppQuoteChange, { version: 4 }],
     ["reopen", { reason: "Broker asked" }, validateWorkbenchAppQuoteReopen, { version: 4, reason: "Broker asked" }],
+    ["declined", {}, validateWorkbenchAppQuoteOutcome, { version: 4 }],
+    ["not_taken_up", {}, validateWorkbenchAppQuoteOutcome, { version: 4 }],
     ["declined", { reason: "Too big" }, validateWorkbenchAppQuoteOutcome, { version: 4, reason: "Too big" }],
     ["not_taken_up", { reason: "Went elsewhere" }, validateWorkbenchAppQuoteOutcome, { version: 4, reason: "Went elsewhere" }],
     // A note moves no version, so it names none.

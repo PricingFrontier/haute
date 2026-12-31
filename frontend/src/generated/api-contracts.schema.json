@@ -32222,11 +32222,11 @@
       "type": "object"
     },
     "WorkbenchAppQuoteOutcome": {
-      "description": "Why a quote is declined, or was not taken up.",
+      "description": "An optional reason for declining a quote or marking it not taken up.",
       "properties": {
         "reason": {
+          "default": "",
           "maxLength": 1000,
-          "minLength": 1,
           "title": "Reason",
           "type": "string"
         },
@@ -32237,8 +32237,7 @@
         }
       },
       "required": [
-        "version",
-        "reason"
+        "version"
       ],
       "title": "WorkbenchAppQuoteOutcome",
       "type": "object"

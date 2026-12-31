@@ -125,7 +125,7 @@ Its columns are fixed, in this order:
 
 | Column | What it holds |
 |---|---|
-| **quote_reference** | The quote's reference, keyed once in the window that makes the quote and never changed after. You can [rename](#naming-the-quotes-reference) the column |
+| **quote_reference** | The quote's reference, keyed once in the window that makes the quote and never changed after. You can [choose the type](#choosing-the-reference-type) and [rename](#naming-the-quotes-reference) the column |
 | **quote_option** | The option under the reference, set by the app |
 | **quote_name** | The quote's name, keyed in the New quote window and never changed after |
 | **insured**, **broker**, **inception_date**, **expiry_date** | Typed by the underwriter |
@@ -185,6 +185,15 @@ A policy's last day of cover is either its expiry date or the day before. Choose
 Haute counts the days of every [MTA and cancellation](mtas-and-cancellations.md) this way, and neither can be dated after the last day of cover. If your pipeline counts a policy's days, count them the same way.
 
 Choose it before the first policy is bound. A change applies to every policy, those already bound too.
+
+### Choosing the reference type
+
+In **Build**, open **Schema** and find **Keys** in `quote_details`. Click the type icon to the left of **quote_reference** or the name you gave it.
+
+- **String** keeps letters, punctuation and leading zeros, as in `Q-001` or `00123`. This is the default.
+- **Integer** accepts digits only, from `0` to `9223372036854775807`, without leading zeros.
+
+The type applies to every table. If you already have a quote database, its reference columns must match the type you choose. If they differ, the app refuses to open the store and the schema SQL refuses to change the key type. Use a new database or migrate the existing keys before switching the app to the new schema.
 
 ### Naming the quote's reference
 
@@ -296,7 +305,7 @@ They show once, under **Keys**, above Inputs and Outputs. Both sides share them:
 
 They are locked, and their names show on grey:
 
-- They can't be renamed here, given another type, moved or removed. The reference takes its name from `quote_details` ([Naming the quote's reference](#naming-the-quotes-reference)).
+- They can't be renamed here, given another type, moved or removed. The reference takes its [type](#choosing-the-reference-type) and [name](#naming-the-quotes-reference) from `quote_details`.
 - They take no label, group, help, rules, default or format.
 - A sheet can't show them. To show the quote's reference or option on a sheet, use `quote_details`' own columns.
 

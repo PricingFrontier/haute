@@ -528,7 +528,11 @@ def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
     # The reference's name is the table's first column's; written only when the project
     # gave it one (the files hold only what is set).
     return QuoteDetailsFile.model_validate(
-        {"reference": table.columns[0].name, "columns": _details_given(table.columns)}
+        {
+            "reference": table.columns[0].name,
+            "reference_type": table.inputs[0].type,
+            "columns": _details_given(table.columns),
+        }
     )
 
 
@@ -1151,7 +1155,9 @@ def form_from_files(
         config, files, _table_file(QUOTE_DETAILS_NAME), QuoteDetailsFile
     )
     # Its reference under the name the project gives it, which every table then leads with.
-    quote_details = quote_details_table(details.reference).model_dump(mode="json")
+    quote_details = quote_details_table(details.reference, details.reference_type).model_dump(
+        mode="json"
+    )
     given = {
         column.name: column.model_dump(mode="json", exclude_unset=True)
         for column in details.columns

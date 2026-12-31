@@ -769,10 +769,6 @@ export function sheetVisibility(spec: FormSpec, rows: RowsByTable): SheetVisibil
   return visibility
 }
 
-/** Whether as much shows, and is left out, by the one answer as by the other. */
-export const sameVisibility = (one: SheetVisibility, other: SheetVisibility): boolean =>
-  (Object.keys(one) as (keyof SheetVisibility)[]).every((part) => one[part].size === other[part].size && [...one[part]].every((id) => other[part].has(id)))
-
 /**
  * What a pricing of `rows` on `spec`'s sheets is for (`valuesBasis`): the schema, the columns
  * the quote leaves out for those values, `leftOut` when they were read already, and the values. A

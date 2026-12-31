@@ -517,6 +517,7 @@ class QuoteDetailsFile(_File):
     no other table's file: every table leads with the reference under this name."""
 
     reference: Name = DEFAULT_REFERENCE
+    reference_type: Literal["str", "int"] = "str"
     columns: list[QuoteDetailsColumnFile]
 
     @model_validator(mode="after")

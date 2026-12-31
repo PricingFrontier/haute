@@ -249,7 +249,7 @@ def test_request_contracts_read_a_body_as_its_route_does() -> None:
         "type": "string",
     }
     assert set(definitions["WorkbenchAppQuoteReopen"]["required"]) == {"version", "reason"}
-    assert set(definitions["WorkbenchAppQuoteOutcome"]["required"]) == {"version", "reason"}
+    assert set(definitions["WorkbenchAppQuoteOutcome"]["required"]) == {"version"}
 
 
 def test_a_field_omitted_when_none_admits_no_null() -> None:

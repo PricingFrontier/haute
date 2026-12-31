@@ -42,6 +42,11 @@ import { COLUMN_NAME_WIDTH, columnSummary, type Fresh, keptBy, LOCKED_FIELD_STYL
 /** The types the index can be given: Integer and Text alone. */
 const INDEX_TYPE_OPTIONS = COLUMN_TYPE_OPTIONS.filter((option) => INDEX_TYPES.has(option.value))
 
+const REFERENCE_TYPE_OPTIONS = [
+  { value: "str", label: "String" },
+  { value: "int", label: "Integer" },
+] as const
+
 /** Key name cells share a light blue border. */
 const KEY_BORDER = "1px solid var(--text-accent)"
 
@@ -59,7 +64,7 @@ interface ColumnRowProps {
   details: SchemaDetails["view"] | null
   onToggleDetails: (view: SchemaDetails["view"]) => void
   onInsertAfter: () => void
-  /** In Haute's quote_details table: the column's type is fixed, as is its name but the quote's reference's, and it stays. */
+  /** In quote_details only the reference's name and type can change. */
   locked: boolean
   /** In Preview: the column shows as it is, its details too, nothing in it changed. */
   readOnly: boolean
@@ -88,7 +93,6 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
     if (uses + kept > 0 && !(await confirmed({ title: `Remove column ${column.name}?`, text, confirm: "Remove", danger: true }))) return
     change((f) => removeSchemaColumn(f, table.name, column.name))
   }
-  const { label, icon: Icon, color } = COLUMN_TYPES[column.type]
   // A column the underwriter app sets takes no rules.
   const managed = isManagedDetail(table, column)
   // The quote's reference and option are Haute's: they take no label or rule, and stay.
@@ -96,15 +100,15 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
   const keyColumn = identity || column.index !== null
   // A column of Haute's own in transaction_details, which stays.
   const standard = isHauteColumn(table, column.name)
-  // Its type stays, and it stays: in quote_details, the quote's identity, a column of Haute's, and in Preview.
+  // Fixed columns cannot move or be removed.
   const fixed = locked || readOnly || identity || standard
-  // The quote's reference is named once, in quote_details: its name there takes typing while
-  // building, and every table's head follows. Every other fixed column's name stays as well.
+  // The reference's name and type are set once in quote_details. Every other table follows.
   const reference = locked && column.name === tableReference(table)
-  const nameFixed = fixed && !(reference && !readOnly)
+  const nameAndTypeFixed = fixed && (!reference || readOnly)
   const summary = columnSummary(form, table, column)
-  // The index is an Integer or Text alone.
-  const typeOptions = column.index === null ? COLUMN_TYPE_OPTIONS : INDEX_TYPE_OPTIONS
+  const { label, icon: Icon, color } = COLUMN_TYPES[column.type]
+  const typeOptions = reference ? REFERENCE_TYPE_OPTIONS : column.index === null ? COLUMN_TYPE_OPTIONS : INDEX_TYPE_OPTIONS
+  const typeLabel = reference && column.type === "str" ? "String" : label
   const set = (patch: Partial<SchemaColumn>) => change((f) => updateSchemaColumn(f, table.name, column.name, patch))
 
   // A name the reference cannot take is refused saying why, the name left as it was; one it
@@ -149,9 +153,8 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
     >
       <div className="group flex items-stretch gap-1 rounded">
         <DragGrip drag={drag} image={row} />
-        {fixed ? (
-          // Haute's columns keep their types.
-          <span className={`relative flex w-6 shrink-0 items-center justify-center rounded-md ${color}`} style={MARKER_STYLE} title={label}>
+        {nameAndTypeFixed ? (
+          <span className={`relative flex w-6 shrink-0 items-center justify-center rounded-md ${color}`} style={MARKER_STYLE} title={typeLabel}>
             <Icon size={12} aria-hidden="true" />
           </span>
         ) : (
@@ -161,7 +164,7 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
             options={typeOptions}
             onChange={(type) => change((f) => changeSchemaColumnType(f, table.name, column.name, type))}
             ariaLabel={`Type of ${column.name}`}
-            title={`${label} (change the type)`}
+            title={`${typeLabel} (change the type)`}
             className={`w-6 rounded-md ${color}`}
             style={MARKER_STYLE}
           />
@@ -186,11 +189,11 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
             schemaColumnRenamed(table.name, column.name, name)
           }}
           {...fresh}
-          readOnly={nameFixed}
+          readOnly={nameAndTypeFixed}
           onKeyDown={onKeyDown}
-          title={(identity || standard) && nameFixed ? "Haute's column" : undefined}
+          title={(identity || standard) && nameAndTypeFixed ? "Haute's column" : undefined}
           className={`${COMPACT_FIELD_CLASS} ${COLUMN_NAME_WIDTH} font-mono`}
-          style={{ ...(nameFixed && (identity || locked || standard) ? LOCKED_FIELD_STYLE : INPUT_STYLE), border: keyColumn ? KEY_BORDER : INPUT_STYLE.border }}
+          style={{ ...(nameAndTypeFixed && (identity || locked || standard) ? LOCKED_FIELD_STYLE : INPUT_STYLE), border: keyColumn ? KEY_BORDER : INPUT_STYLE.border }}
         />
         {identity ? (
           // The quote's identity has no label or rules to open.

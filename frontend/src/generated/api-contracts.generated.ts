@@ -7635,10 +7635,10 @@ export interface WorkbenchAppQuoteReopen {
   version: number;
 }
 /**
- * Why a quote is declined, or was not taken up.
+ * An optional reason for declining a quote or marking it not taken up.
  */
 export interface WorkbenchAppQuoteOutcome {
-  reason: string;
+  reason?: string;
   version: number;
 }
 /**

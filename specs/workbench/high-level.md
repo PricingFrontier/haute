@@ -745,17 +745,24 @@ Out of scope:
   to give, once, on `quote_details`, and every table, the database, the pipeline's frames
   and the underwriter app take it. `quote_option` keeps its name. The reference is
   `quote_details`' first column, whatever it is named, `quote_reference` until renamed, a
-  Text, with `quote_option` after it; every other table leads with a Text column of that
-  name and `quote_option`. No id and no marker says which column it is in the form: it
-  is the column before `quote_option` at the head. What reads one table of the form with
+  String by default. In Build, the type icon to the left of the reference name in
+  `quote_details` offers only String and Integer. There is no separate format panel.
+  Preview and the other tables show the type read-only. String preserves leading zeros.
+  Integer accepts digits 0-9 only, including zero itself, without leading zeros.
+  The largest Integer reference is 9223372036854775807. New quote flags invalid
+  references and keeps Create disabled until corrected. A reference continued from
+  a source keeps its value. Every table leads with the same name
+  and type and then `quote_option`. Changing type requires a matching database key
+  type in every table. Export SQL never converts existing keys automatically.
+  The reference is the column before `quote_option` at the head. What reads one table of the form with
   no form to ask (a table's own inputs and outputs, in the server and in the view) takes a
-  block as led by the identity when its first two columns are a Text column and an
+  block as led by the identity when its first two columns are a String or Integer column and an
   Integer named `quote_option`, neither holding anything else: a head column given a
   label or a rule is the table's own. The form holds that to itself: a table whose block
   reads so under a name other than `quote_details`' reference is refused where the form
   is read or saved, naming the table and both names, which a rename carried to some
   tables and not others, or a column of a table's own named `quote_option` straight after
-  a bare Text column, leaves. A pipeline node's tables hold names and types alone, so
+  a bare String or Integer column, leaves. A pipeline node's tables hold names and types alone, so
   they do not read by place: each says which column is the reference (`reference`, none
   for a table that leads with no identity), given from the form's own reading as the
   tables are made, and a request's columns, the reading of a quote and the Workbench
@@ -1107,9 +1114,8 @@ Out of scope:
     Assistant, Help, the branch, Save and Commit) and shows the view's own, the same in
     both modes, so the toolbar keeps its layout as the mode changes: the form's Undo and
     Redo and Zoom In over Zoom Out, where the pipeline toolbar has its own Undo and Redo and
-    zoom, then Build over Preview, Schema over Display, Reset over Test quotes, MTA over
-    Cancel policy and Validation, then, in
-    Preview, why pricing the sample last failed; there is no Price and no Clear. Validation
+    zoom, then Build over Preview, Schema over Display, Reset over Test quotes and
+    Validation, then, in Preview, why pricing the sample last failed; there is no Price and no Clear. Validation
     says whether the sample would be marked final and lists what it fails
     (Validation, under the underwriter app's quote, below). Reset
     starts the sample again as a new quote (the sample, below), and Test quotes opens and
@@ -1121,8 +1127,6 @@ Out of scope:
     |---|---|
     | Display | In Preview |
     | Reset | While building, and while the sample holds a new quote's values and nothing else |
-    | MTA, Cancel policy | While building, and while the sample is not priced as it stands, lacks an inception or an expiry date, or is a cancellation |
-    | Close MTA in MTA's place, Close cancellation in Cancel policy's, while the sample is one | While building |
     | Test quotes | While building, and until the form is read |
     | Validation | While building, and until the form is read |
 
@@ -2262,24 +2266,11 @@ Out of scope:
   undo step and without asking: each one-row input table holding its columns' defaults,
   nothing else, changing no version of a policy, so each grid shows its starting rows, empty; a
   new quote's values alone are not priced (below).
-- **An MTA or a cancellation in Preview.** The toolbar's MTA and Cancel policy make the
-  sample a change to the quote it holds. MTA asks for the effective date and the rates, Effective
-  date chosen, and Cancel policy for the effective date or **Cancelled from inception**; the date is any the
-  policy covers. It then takes the sample as it was priced as the version changed, and
-  makes the sample an MTA or a cancellation from that date, starting with the defaults of what is typed
-  of its charges, all in one undo step; the analyst types the change on the sheets, and what it
-  charges in the charge panel (below). The version is what was priced: its inputs and the term's
-  charges, which are those the version was given, if it is an MTA itself, and then its own. So a
-  cancellation of an MTA refunds both entries. The sheets then hold all of that version, as the app
-  opens a change of one it keeps: each value as the server writes it (`1000`, not the `1,000` typed),
-  what the version's own sheets hid of it too, and nothing typed there that was left out of its price.
-
-  While the sample is an MTA, its button is Close MTA, and while it is a cancellation Cancel
-  policy's is Close cancellation. Closing makes the sample a new quote again, in one undo
-  step: the sheets keep what they hold, and what said what the change was, what was typed of its
-  charges and the version it changed go. It needs no price, so a change that cannot be priced is closed
-  all the same. So the toolbar makes no MTA of an MTA, nor one dated before another; the underwriter
-  app does.
+- **An MTA or a cancellation in Preview.** Neither Build nor Preview offers actions to
+  create or close an MTA or a cancellation. Underwriters make policy changes in the app.
+  Preview can still open and price a saved sample or test quote containing a change, using
+  the previous version and its charges. Reset starts a new quote from the defaults and
+  clears the previous version. Undo restores the sample and its previous version.
 
   An MTA's inception date, expiry date and name are the earlier version's and take no
   typing. On a cancellation only the inputs of `transaction_details` do, what says what it is, what it
@@ -2995,7 +2986,8 @@ Out of scope:
   (`ABC-1/2` matching that option alone, a reference matched whatever the case of its
   letters), an assignee to narrow it to the references with an entry in
   progress they have, the order (newest saved, by the newest save of any of its entries;
-  quote reference, A to Z; or insured, the leading entry's; ties in the references' order)
+  quote reference, in numeric order for Integer or A to Z for String, or insured, the
+  leading entry's, with ties in reference order)
   and New quote (`N`), which opens the new quote's window over the list; neither key acts
   from a control it is typed or picked in, so `N` in a select picks its option. The list is
   a table at Haute's density, 50 references at a time with Load more, each listed once, though it
@@ -3043,9 +3035,10 @@ Out of scope:
   MTA at quote of theirs, whoever has the bound entry.
 
   The filters, search, assignee and order are in the page's address, so Back returns to
-  the list as it was. Loading shows placeholder rows, a failure says why with Retry, and an
-  empty list says why: no quotes yet, with New quote; or none matching, with Show every status
-  where some are at a filter that is off, and Clear search where a search or an assignee narrows it.
+  the list as it was. Loading shows placeholder rows and a failure says why with Retry.
+  When status filters hide every policy, the table body stays blank. An empty result with
+  a search or assignee filter offers only Clear search. With no quotes at any status and
+  no search or assignee filter, the list says No quotes yet and offers New quote to editors.
 - **The policy's page.** Open on a row of the Quotes page opens the policy's page, at
   `/policies/{reference}`, the reference URL-encoded, so a policy whose reference is `new`
   opens as any other does; a reference with one entry has the same page. Its head holds the
@@ -3267,7 +3260,7 @@ Out of scope:
   twice; Save as new's from
   the values on the sheets. Renew's window has no box for `is_renewal`, nor has that of an alternative
   of a renewal, as the app ticks it on both (Terms, below); on any other quote the underwriter says it.
-  A reference is trimmed and kept as keyed, in Unicode's composed
+  The format chosen on the reference applies after trimming. A String is kept as keyed, in Unicode's composed
   form, 1 to 40 characters, no `/`, which the app puts before the option, no control
   character, and not `.` or `..`; two are one reference only when they are the same, case
   included, so `ABC-1` and `abc-1` are two. Create makes the quote from what the window holds
@@ -4124,9 +4117,10 @@ Out of scope:
   of any of them, each refused naming the one bound. A draft beside it still saves and is
   marked final, and any option can be duplicated.
 
-  *Closed.* A quote that will not be bound says how it ended, each option on its own and with a
-  reason: declined, the insurer will not offer the risk, from draft or final; or not taken up,
-  the insured did not take what was offered, from final alone, as a draft was never offered. It
+  *Closed.* The underwriter can mark a draft or final quote declined when the insurer
+  will not offer the risk. Mark not taken up is for final quotes only, as a draft was
+  never offered. Both confirmations offer an optional reason and can be submitted
+  immediately. Each option closes independently. The quote
   keeps its values, its prices, the release that priced it and what `validation_passed` said, and
   closing it prices nothing and makes no check, so a draft is declined with fields empty,
   unpriced or priced on an earlier release. It holds until Reopen takes it back to draft, giving a
@@ -4136,9 +4130,11 @@ Out of scope:
   out for a closed one. It is work in progress for nobody, and rests on what it was renewed from
   as any other entry does until it is archived; archived, it keeps its stage and is restored to
   it. One not taken up is exported, as it holds what was offered, and still says who marked it
-  final; one declined may never have been final, and is not. The reason is kept in the history,
-  and the quote says who closed it, when and why (`closed_by`, `closed_at`, `closed_reason`).
-  Refused, with nothing written, are: no reason; a draft marked not taken up ("Mark ABC-1/2 final
+  final; one declined may never have been final, and is not. History and the quote keep who
+  closed it and when (`closed_by`, `closed_at`), and the trimmed reason if supplied
+  (`closed_reason`). An omitted, empty or whitespace-only reason is stored as
+  null. The notice then shows only who closed it and when.
+  Refused, with nothing written, are: a draft marked not taken up ("Mark ABC-1/2 final
   before marking it not taken up."); a bound quote and an actioned change, saying to undo that
   first; a change at quote ("ABC-1/2 is an MTA: archive it instead."); and one closed already,
   saying, as a save, a Mark final, a Bind and an Amend of a closed quote do, to reopen it
@@ -4268,9 +4264,8 @@ Out of scope:
   priced by those on every day of its term. The request the sheets themselves send, which holds the
   box as unticked and the blank row, is what a price answers with, whose rows are the sheets' own, so
   each output lines up with its row.
-  Preview's answers with what it priced beside it, which its Export writes and which a further
-  change of the sample is made from, and with that in the cells such a change opens with, so the page
-  puts them on the sheets and works out none.
+  Preview also returns the request it priced, which Export writes, and the corresponding
+  input cells as the server formats them.
 
   *Out of date.* An entry at quote is out of date once the version it was made from is no
   longer the current one, or that version's `content_version` is no longer its

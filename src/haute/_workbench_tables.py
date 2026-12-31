@@ -225,10 +225,15 @@ class WorkbenchTable(_Strict):
             )
         if self.reference is not None:
             head = tuple((column.name, column.type) for column in self.columns[:2])
-            if head != identity_columns(self.reference):
+            if (
+                not head
+                or head[0][1] not in ("str", "int")
+                or head != identity_columns(self.reference, head[0][1])
+            ):
                 raise ValueError(
                     f"{self.port} holds the quote's reference as {self.reference}, so it "
-                    f"starts with {self.reference}, a Text, and {QUOTE_OPTION}, an Integer"
+                    f"starts with {self.reference}, a Text or Integer, and {QUOTE_OPTION}, "
+                    "an Integer"
                 )
         return self
 
@@ -471,7 +476,7 @@ def _output_side(table: SchemaTable) -> WorkbenchTable:
     identity = (
         []
         if reference is None
-        else [WorkbenchColumn(name=name, type=kind) for name, kind in identity_columns(reference)]
+        else [_column(table, column) for column in (table.inputs or table.outputs)[:2]]
     )
     # A table of outputs alone holds its index among its outputs, filled as its kind says;
     # an input table's index stays with its inputs and is carried here, the key each output

@@ -99,6 +99,25 @@ describe("NewQuoteWindow", () => {
     expect(field("Is renewal")).toHaveAttribute("type", "checkbox")
   })
 
+  it.each([
+    ["int", ["01", "1.5", "+1", "1e2", "abcd", "9223372036854775808"], "0"],
+    ["str", ["A/B"], "001-Ab"],
+  ] as const)("checks %s references before creation", (type, invalid, valid) => {
+    form = formWith({ quote_reference: { type } })
+    useAppStore.setState({ form })
+    shown()
+    act(() => store().openNew())
+    key("Quote name", "Fleet")
+    for (const value of invalid) {
+      key("Quote reference", value)
+      expect(create()).toBeDisabled()
+      expect(field("Quote reference")).toHaveAttribute("aria-invalid", "true")
+    }
+    key("Quote reference", valid)
+    expect(create()).toBeEnabled()
+    expect(store().shown?.reference).toBe(valid)
+  })
+
   it("keeps Create off until the reference fits, a required detail left empty for marking the quote final to ask for", () => {
     form = formWith({ insured: { required: true } })
     useAppStore.setState({ form })

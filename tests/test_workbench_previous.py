@@ -1,5 +1,5 @@
 """The version of the policy an MTA or a cancellation changes (specs/workbench), held with the
-form's sample: what the browser makes of a priced sample and the server charges from it, in the
+form's sample: how the server reads and charges saved changes to a priced sample, in the
 form and its folder, in the editor, whose nodes read none of it, and in its test quotes. How a
 request holding one is priced is ``tests/test_workbench_change.py``'s."""
 
@@ -51,8 +51,8 @@ from tests.test_workbench_output import _write
 from tests.test_workbench_price import BOUND, NEW, TABLES, pipeline
 
 FIXTURES = Path(__file__).resolve().parents[1] / "frontend/src/utils/__tests__/fixtures"
-#: Preview's sample as priced, made an MTA by the browser, and that a cancellation; another made
-#: a cancellation whose sheets hide some of it; and one whose own hide some of its policy.
+#: Saved Preview samples of an MTA and its cancellation, a cancellation with hidden inputs,
+#: and an MTA whose sheets hide part of its policy.
 PREVIEWED = FIXTURES / "policyChange.json"
 CANCELLED = FIXTURES / "policyCancelled.json"
 HIDDEN = FIXTURES / "policyHidden.json"
@@ -68,7 +68,7 @@ PREVIOUS = copy.deepcopy(BOUND)
 PREVIOUS["inputs"]["voyages"][0]["days"] = 2**60 + 1
 
 
-# ── What the browser makes ────────────────────────────────────────────────
+# ── Saved policy changes   ────────────────────────────────────────────────
 
 
 def _priced(form: FormSpec, tables: Mapping[str, Any]) -> dict[str, Any]:
@@ -96,12 +96,8 @@ def _priced(form: FormSpec, tables: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def test_the_changes_the_browser_makes_of_a_priced_sample_are_charged_from_what_was_priced() -> (
-    None
-):
-    """Preview's MTA and its cancellation are made in the browser
-    (``frontend/src/utils/policyChange.ts``), so what it makes, and what it makes it of, are
-    held here to what the server types and charges."""
+def test_saved_changes_are_charged_from_the_priced_sample() -> None:
+    """An MTA and its cancellation saved in Preview keep their original charges."""
     fixture = json.loads(PREVIEWED.read_text(encoding="utf-8"))
 
     def form(**parts: Any) -> FormSpec:
@@ -118,7 +114,7 @@ def test_the_changes_the_browser_makes_of_a_priced_sample_are_charged_from_what_
     assert refund["total"] == round(-1200 * 92 / 365 - 480 * 92 / 146, 2) == -604.93
 
 
-def test_the_cancellation_the_browser_makes_prices_every_input_as_its_version_does() -> None:
+def test_a_saved_cancellation_prices_every_input_as_its_version_does() -> None:
     """Whether its sheets hid it, left its box unticked or gave its row by an index of values."""
     fixture = json.loads(CANCELLED.read_text(encoding="utf-8"))
     given = sample_request(FormSpec.model_validate(fixture["form"]))
@@ -167,7 +163,7 @@ def test_the_cancellation_of_an_mta_whose_sheets_hide_some_of_its_policy_holds_a
 
 
 def _cancelled(*perils: str) -> FormSpec:
-    """The browser's cancellation on a form whose covers are *perils*."""
+    """A saved cancellation on a form whose covers are *perils*."""
     fixture = json.loads(CANCELLED.read_text(encoding="utf-8"))
     form = {**fixture["form"], **fixture["changed"]}
     for table in form["schema"]["tables"]:

@@ -53,7 +53,7 @@ from haute._workbench_transaction import CHARGE_NAMES, TRANSACTION_NAME
 #: The identity a quote that is not one of the app's is priced under: the sample in the
 #: editor, Preview and generated code, the quote of nulls deploy's dry run reads, and the
 #: one quote of an app without a quote store. A quote's identity is never blank.
-STAND_IN_REFERENCE = "12345"
+STAND_IN_REFERENCE = 12345
 STAND_IN_OPTION = 1
 
 
@@ -192,23 +192,31 @@ def _identity(
     missing or does not fit: a quote's identity is never blank. A quote holding no
     ``quote_details`` at all, as a test quote written before the pipeline read a workbench's
     does, is told what to add."""
-    named = _reference(tables)
-    if named is None:
+    column = _reference(tables)
+    if column is None:
         return None
+    named = column.name
+    numeric = column.type == "int"
     part = quote.get(QUOTE_DETAILS_NAME)
     if part is None:
+        example = "12345" if numeric else '"Q-1"'
         raise WorkbenchInputError(
             f"{what} holds no {QUOTE_DETAILS_NAME}: a quote names its {named} and {QUOTE_OPTION} "
-            f'there, as "{QUOTE_DETAILS_NAME}": {{"{named}": "Q-1", "{QUOTE_OPTION}": 1}}, '
+            f'there, as "{QUOTE_DETAILS_NAME}": {{"{named}": {example}, "{QUOTE_OPTION}": 1}}, '
             "beside the workbench's other tables by name"
         )
     held = part if isinstance(part, dict) else {}
     reference = held.get(named)
     option = held.get(QUOTE_OPTION)
-    if not isinstance(reference, str) or not reference.strip():
+    valid = (
+        type(reference) is int and 0 <= reference < 2**63
+        if numeric
+        else isinstance(reference, str) and bool(reference.strip())
+    )
+    if not valid:
         raise WorkbenchInputError(
             f"{QUOTE_DETAILS_NAME}.{named} is {_shown(reference)}: {what} names the quote's "
-            "reference, a text"
+            f"reference, {'a non-negative integer' if numeric else 'a text'}"
         )
     if isinstance(option, bool) or not isinstance(option, int) or option < 1:
         raise WorkbenchInputError(
@@ -218,11 +226,10 @@ def _identity(
     return {named: reference, QUOTE_OPTION: option}
 
 
-def _reference(tables: Sequence[WorkbenchTable]) -> str | None:
-    """The name the tables' ``quote_details`` gives the quote's reference, which a quote
-    names there with its option; None when the tables hold no ``quote_details``."""
+def _reference(tables: Sequence[WorkbenchTable]) -> WorkbenchColumn | None:
+    """The reference column declared by quote_details, including its storage type."""
     details = next((table for table in tables if table.name == QUOTE_DETAILS_NAME), None)
-    return None if details is None else details.reference
+    return None if details is None or details.reference is None else details.columns[0]
 
 
 def _identified(
@@ -336,12 +343,14 @@ def with_stand_in(tables: Sequence[WorkbenchTable], quote: Mapping[str, Any]) ->
     """*quote* with the stand-in identity (:data:`STAND_IN_REFERENCE`, :data:`STAND_IN_OPTION`)
     in its ``quote_details`` when the tables hold one with the identity, over whatever it
     held: a quote that is not one of the app's is priced under it."""
-    named = _reference(tables)
-    if named is None:
+    column = _reference(tables)
+    if column is None:
         return dict(quote)
     held = quote.get(QUOTE_DETAILS_NAME)
     row = dict(held) if isinstance(held, dict) else {}
-    row.update({named: STAND_IN_REFERENCE, QUOTE_OPTION: STAND_IN_OPTION})
+    named = column.name
+    stand_in = STAND_IN_REFERENCE if column.type == "int" else str(STAND_IN_REFERENCE)
+    row.update({named: stand_in, QUOTE_OPTION: STAND_IN_OPTION})
     return {**quote, QUOTE_DETAILS_NAME: row}
 
 

@@ -20,11 +20,11 @@ from collections.abc import Iterator, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Connection, Table, select
+from sqlalchemy import BigInteger, Connection, Table, select, type_coerce
 
 from haute._json_values import JsonValueError, json_value
 from haute._output_assembler import prune_document
-from haute._quote_store._schema import StoreSchema
+from haute._quote_store._schema import IntegerReference, StoreSchema
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
 from haute._workbench_charge import Charges
@@ -765,7 +765,14 @@ def rows_by_option(
 ) -> dict[int, Rows]:
     """Read one table for a batch, including options with no rows of this table."""
     ref, number = identity
-    query = select(table).where(table.c[ref] == reference, table.c[number].in_(options))
+    # Form rows feed pricing and exports, so read the stored number itself here.
+    columns = [
+        type_coerce(column, BigInteger).label(ref)
+        if column.name == ref and isinstance(column.type, IntegerReference)
+        else column
+        for column in table.c
+    ]
+    query = select(*columns).where(table.c[ref] == reference, table.c[number].in_(options))
     parts: dict[int, Rows] = {option: [] for option in options}
     for record in connection.execute(query).mappings():
         parts[record[number]].append(dict(record))

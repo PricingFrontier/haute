@@ -1211,9 +1211,9 @@ class WorkbenchAppQuoteReopen(WorkbenchAppQuoteChange):
 
 
 class WorkbenchAppQuoteOutcome(WorkbenchAppQuoteChange):
-    """Why a quote is declined, or was not taken up."""
+    """An optional reason for declining a quote or marking it not taken up."""
 
-    reason: str = Field(min_length=1, max_length=1000)
+    reason: str = Field(default="", max_length=1000)
 
 
 class WorkbenchAppQuoteBind(WorkbenchAppQuoteChange):

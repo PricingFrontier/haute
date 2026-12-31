@@ -29,7 +29,7 @@ from haute._workbench_app_test import (
     server_store,
     sqlite_store,
 )
-from haute._workbench_form import FormSpec, with_own_tables
+from haute._workbench_form import FormSpec, quote_details_table, with_own_tables
 from haute._workbench_input import with_stand_in
 from haute._workbench_rollout import Clock
 from haute._workbench_tables import input_tables, quote_request
@@ -79,7 +79,9 @@ def _export(cells: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def _sheets(
-    project: Path, *widgets: dict[str, Any], tables: list[dict[str, Any]] = PROJECT_TABLES
+    project: Path,
+    *widgets: dict[str, Any],
+    tables: list[dict[str, Any]] = PROJECT_TABLES,
 ) -> FormSpec:
     """The project's form folder holding *tables* and *widgets* on its one sheet."""
     spec = FormSpec.model_validate(
@@ -114,14 +116,19 @@ def _request(spec: FormSpec) -> dict[str, Any]:
     return with_stand_in(input_tables(full), quote_request(full, {**PROJECT_VALUES, **DETAILS}))
 
 
+@pytest.mark.parametrize("kind", ["str", "int"])
 def test_a_test_quote_is_priced_saved_opened_and_exported_through_the_app(
     project: Path,
+    kind: str,
 ) -> None:
     spec = _sheets(
         project,
         _export(
             [_cell("quote_details", "quote_reference", "B1"), _cell("pricing", "premium", "B2")]
         ),
+        tables=[quote_details_table(kind="int").model_dump(mode="json"), *PROJECT_TABLES]
+        if kind == "int"
+        else PROJECT_TABLES,
     )
 
     report = _run(project, spec, [("Fleet", _request(spec))])

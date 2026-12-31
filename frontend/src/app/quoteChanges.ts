@@ -49,13 +49,13 @@ export function changeAsked(change: AskedChange, quote: WorkbenchAppQuote): Aske
       }
     case "declined":
       return {
-        question: { title: `Decline ${label}?`, text: UNTIL_REOPENED, confirm: "Mark declined", reason: { label: "Why it is declined" } },
+        question: { title: `Decline ${label}?`, text: UNTIL_REOPENED, confirm: "Mark declined", reason: { label: "Why it is declined", optional: true } },
         done: `${label} is declined`,
         failed: `Could not decline ${label}`,
       }
     case "not_taken_up":
       return {
-        question: { title: `Mark ${label} not taken up?`, text: UNTIL_REOPENED, confirm: "Mark not taken up", reason: { label: "Why it was not taken up" } },
+        question: { title: `Mark ${label} not taken up?`, text: UNTIL_REOPENED, confirm: "Mark not taken up", reason: { label: "Why it was not taken up", optional: true } },
         done: `${label} is marked not taken up`,
         failed: `Could not mark ${label} not taken up`,
       }
@@ -99,7 +99,7 @@ export function changeAsked(change: AskedChange, quote: WorkbenchAppQuote): Aske
 export async function askChange(question: QuestionAsked, of?: Part): Promise<QuoteChangeFields<AskedChange> | null> {
   const given = await useQuestionStore.getState().ask(question, of)
   if (given === null) return null
-  return question.reason === undefined ? {} : { reason: given.reason }
+  return given.reason === "" ? {} : { reason: given.reason }
 }
 
 /** A change made once, as it is sent under its operation key. */

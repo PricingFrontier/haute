@@ -26,6 +26,7 @@ from sqlalchemy import (
     Connection,
     Dialect,
     Row,
+    String,
     Subquery,
     Table,
     and_,
@@ -38,7 +39,7 @@ from sqlalchemy import (
     true,
 )
 
-from haute._quote_store._schema import CLOSED_STAGES, LOCKED_STAGES, Stage
+from haute._quote_store._schema import CLOSED_STAGES, LOCKED_STAGES, IntegerReference, Stage
 from haute._quote_store._store import QuoteStoreError
 from haute._workbench_form import TransactionType
 
@@ -396,11 +397,14 @@ def _matches(entries: Any, word: str, dialect: Dialect) -> ColumnElement[bool]:
     def holds(held: Any, typed: str) -> ColumnElement[bool]:
         return small(held).like(small(literal(_like(typed))), escape="\\")
 
+    reference = entries.reference
+    if isinstance(reference.type, IntegerReference):
+        reference = reference.cast(String(19))
     named = _REFERENCE_OPTION.fullmatch(word)
     if named is not None:
-        return and_(holds(entries.reference, named.group(1)), entries.option == int(named.group(2)))
+        return and_(holds(reference, named.group(1)), entries.option == int(named.group(2)))
     return or_(
-        holds(entries.reference, word),
+        holds(reference, word),
         *(holds(func.coalesce(entries[name], ""), word) for name in _SEARCHED),
     )
 

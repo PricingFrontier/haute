@@ -3772,7 +3772,7 @@ describe("the quote's reference under the project's own name", () => {
       // A head column given a label, a rule or another type is the table's own.
       table("labelled", { inputs: [column(reference, { label: "Ref" }), column(QUOTE_OPTION, { type: "int" }), column("limit")] }),
       table("ruled", { inputs: [column(reference), column(QUOTE_OPTION, { type: "int", required: true })] }),
-      table("retyped", { outputs: [column(reference, { type: "int" }), column(QUOTE_OPTION, { type: "int" })] }),
+      table("retyped", { outputs: [column(reference, { type: "float" }), column(QUOTE_OPTION, { type: "int" })] }),
       // Columns of either name anywhere but the head are the table's own.
       table("clash_after", { inputs: [column("limit", { type: "float" }), ...identity(reference)] }),
       table("option_alone", { inputs: [column("limit", { type: "float" }), column(QUOTE_OPTION, { type: "int" })] }),

@@ -174,7 +174,7 @@ Record how a quote ended from **Actions** on its policy's page:
 | **Mark declined** | You won't offer the risk | A draft or a final quote |
 | **Mark not taken up** | The insured didn't take what you offered | A final quote |
 
-Each asks for a reason, which the quote and its **History** show. The quote leaves **My work** and keeps its values and price.
+A reason is optional for both actions. The quote and its **History** show any reason you enter. The quote leaves **My work** and keeps its values and price.
 
 - **To carry on with it,** use **Reopen**, giving a reason. It goes back to **Draft**, and can be marked final and bound again.
 - **Until then** it can't be saved, marked final or bound. You can still make an alternative or a renewal of it, archive it, assign it and write its note. The Exports of a quote not taken up still run.

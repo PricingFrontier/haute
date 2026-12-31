@@ -103,25 +103,16 @@ When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a
 
 ## An MTA or a cancellation
 
-Make the sample a change to the policy it holds, to see what a mid-term adjustment (MTA) or a cancellation charges ([MTAs and Cancellations](mtas-and-cancellations.md) works through an example):
+Use the [underwriter app](underwriter-app.md#mtas-and-cancellations) to make a mid-term adjustment (MTA) or cancel a policy.
 
-1. In Preview, type a quote with its inception and expiry dates, and wait for its price.
-2. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the policy's [last day of cover](schema.md#when-cover-ends). An MTA asks for its **Rates basis** too, which starts on **Effective date**, and a cancellation can be **Cancelled from inception** instead.
-3. For an MTA, type the change. The sheets show the changed policy's price for the full term, and the panel above them [what the change charges](underwriter-app.md#what-it-charges), as in the app.
+If you open a saved sample or [test quote](#test-quotes) that already contains a change, Preview prices it against the saved policy. The panel above the sheets shows [what the change charges](underwriter-app.md#what-it-charges).
 
-The quote as it was priced becomes the policy being changed. The button you pressed now says **Close MTA** or **Close cancellation**. Press it to make the sample a new quote again, with everything you've typed kept. To go back to the quote as it was before the change, press **Undo** instead.
-
-| | What you can type |
+| Change | What you can edit |
 |---|---|
-| **MTA** | Everything but the inception date, the expiry date and the quote's name |
-| **Cancel policy** | What is in the panel, its date, its reason and what it refunds, and any [columns you added to `transaction_details`](schema.md#columns-of-your-own) |
+| MTA | Everything except the inception date, expiry date and quote name |
+| Cancellation | The cancellation details and refund settings in the panel, and any [columns you added to `transaction_details`](schema.md#columns-of-your-own) |
 
-- Press **Cancel policy** on a priced MTA to cancel the policy as the MTA left it. A cancellation can't be changed.
-- The sample holds one MTA at a time. To see what one charges after another, make them in the app.
-- **Reset** clears the sheets as well, for an empty new quote.
-- Renaming, moving or removing a table or a column does the same to the policy being changed. After another change to the schema, such as a column's type, that policy may no longer fit it, and pricing says where. Press **Reset** and make the change again.
-
-**MTA** and **Cancel policy** are greyed out until the sample is priced with both its dates.
+**Reset** clears the sample and the previous policy version and starts a new quote with the default values. **Undo** restores both.
 
 ## Validation
 
@@ -185,10 +176,4 @@ Deploying to an endpoint prices the test quotes too, but for the MTAs and cancel
 
 A test quote saved from an MTA or a cancellation keeps the version of the policy it changes, so it is always priced from that same version. What it charges is compared as its outputs are.
 
-When that version lacks something, such as a field you have added or renamed, make the MTA or cancellation again. Typed on the MTA's own sheets, it would be charged as part of the change.
-
-1. Open the test quote. Note its date and what else is typed in its panel, and what the MTA changes, which the panel lists under **What changed**.
-2. Press **Close MTA** or **Close cancellation**. The sheets now hold a new quote, with the MTA's changes in it.
-3. Type the policy as it was before the change, with what it lacks.
-4. Once it is priced, press **MTA** or **Cancel policy**, enter the date, and type the rest of what you noted. For a cancellation made after an MTA, make that MTA first.
-5. Press **Replace**. It saves over the test quote you opened last, so open no other in between.
+Preview can open an existing change, but it can't start a new MTA or cancellation sample or replace the previous policy version. If a new required field is missing, restore a compatible snapshot or update the saved inputs and their previous version together. For a sample the previous version is in `previous.json`. For a test quote it is in `haute_previous`. If you add a value on the MTA's sheets, it counts as part of the adjustment.
