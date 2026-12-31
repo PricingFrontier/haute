@@ -76,9 +76,8 @@ one, both through the generated validators. Neither sets a browser deadline: the
 bounds each of their steps (git's, `gh`'s and Databricks' own timeouts), and a first
 publication runs several, so a deadline would report a failure while the push or the
 secrets still land. `gitFastForward` (Catch up) and `gitBranchAway` (Spin off a copy) set
-none either: each fetches first, which the server allows its 60-second remote deadline, as
-a credential helper may renew a credential it holds, so the browser's 30 seconds would report a failure while
-the branches still move.
+none either: each fetches first, which the server allows its five-minute remote deadline, so
+the browser's 30 seconds would report a failure while the branches still move.
 
 **`GitRemoteAccess`** (`frontend/src/api/types.ts`) — `{ remote, host, state, message }`, a
 remote's access ([git-integration](../git-integration/low-level.md)): `state` is `"ready" |

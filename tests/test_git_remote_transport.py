@@ -20,7 +20,6 @@ import psutil
 import pytest
 
 import haute._git_core as git_core
-import haute._git_remote as git_remote
 from haute._git import (
     GitRemoteUnavailableError,
     fast_forward_pair,
@@ -28,11 +27,15 @@ from haute._git import (
     remote_is_empty,
     set_working_branch,
 )
+from haute.hosted import DATABRICKS_APP_ENV_VARS
 from tests._project import use_project
 
 WORKING = "pricing"
 LEDGER = f"{WORKING}-save"
-REFRESH = "Could not refresh 'origin'. Check your connection or credentials and try again."
+TIMED_OUT = (
+    "Could not refresh 'origin': git took longer than 1 second, so Haute stopped it. Check "
+    "your connection and try again."
+)
 # The deadline the tests give a remote read, and how much later the call may return.
 _DEADLINE_SECONDS = 1.0
 _CLEANUP_SLACK_SECONDS = 8.0
@@ -211,14 +214,17 @@ def _catch_up(project: Path) -> object:
     return fast_forward_pair("origin", project, cwd=project)
 
 
-def test_a_remote_read_the_analyst_started_waits_out_a_credential_helpers_sign_in() -> None:
-    # Git Credential Manager's first sign-in after a quiet spell took 12 to 13 seconds on an
-    # analyst's laptop, past the 10 a Push's inspection of the remote had: the Push said the
-    # remote could not be refreshed while git was about to answer. Every read held to this
-    # deadline is one the analyst started and waits on, as the publication itself is.
-    for module in (git_core, git_remote):
-        assert module._FETCH_TIMEOUT_SECONDS >= 60
-        assert module._FETCH_TIMEOUT_SECONDS == git_core._PUSH_TIMEOUT_SECONDS
+def test_a_remote_command_the_analyst_waits_on_has_five_minutes_and_a_hosted_publish_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # On a company computer where git runs slowly, a Push that was going
+    # through was ended at the minute it had (31 December 2026). Every remote command there
+    # is one the analyst started and waits on. A hosted project publishes by itself after a
+    # save, and the next save waits for it.
+    assert git_core.remote_timeout() == 300
+    for name in DATABRICKS_APP_ENV_VARS:
+        monkeypatch.setenv(name, "https://haute-app.example")
+    assert git_core.remote_timeout() == 60
 
 
 @pytest.mark.parametrize("action", [_push, _catch_up], ids=["push", "catch-up"])
@@ -230,16 +236,14 @@ def test_a_hanging_transport_is_ended_with_its_children_at_the_deadline(
 ) -> None:
     _configure_through_git_config(remote, monkeypatch)
     monkeypatch.setenv("FAKE_SSH_MODE", "hang")
-    # Push inspects through the remote module; Catch up fetches through the core.
-    monkeypatch.setattr(git_remote, "_FETCH_TIMEOUT_SECONDS", _DEADLINE_SECONDS)
-    monkeypatch.setattr(git_core, "_FETCH_TIMEOUT_SECONDS", _DEADLINE_SECONDS)
+    monkeypatch.setattr(git_core, "_REMOTE_TIMEOUT_SECONDS", _DEADLINE_SECONDS)
 
     started = time.monotonic()
     with pytest.raises(GitRemoteUnavailableError) as refused:
         action(remote["project"])
     elapsed = time.monotonic() - started
 
-    assert str(refused.value) == REFRESH
+    assert str(refused.value) == TIMED_OUT
     assert elapsed < _DEADLINE_SECONDS + _CLEANUP_SLACK_SECONDS
     transport, child = map(int, (tmp_path / "pids").read_text(encoding="utf-8").split())
     gone_by = time.monotonic() + _CLEANUP_SLACK_SECONDS
@@ -256,10 +260,10 @@ def test_a_child_its_transport_left_behind_is_ended_at_the_deadline(
     the process tree reaches that child, but it was started under git, so it goes too."""
     _configure_through_git_config(remote, monkeypatch)
     monkeypatch.setenv("FAKE_SSH_MODE", "orphan")
-    monkeypatch.setattr(git_remote, "_FETCH_TIMEOUT_SECONDS", _DEADLINE_SECONDS)
+    monkeypatch.setattr(git_core, "_REMOTE_TIMEOUT_SECONDS", _DEADLINE_SECONDS)
 
     started = time.monotonic()
-    with pytest.raises(GitRemoteUnavailableError, match=REFRESH):
+    with pytest.raises(GitRemoteUnavailableError, match=TIMED_OUT):
         push_working_pair("origin", remote["project"], cwd=remote["project"])
 
     assert time.monotonic() - started < _DEADLINE_SECONDS + _CLEANUP_SLACK_SECONDS
@@ -275,10 +279,10 @@ def test_a_transport_asking_for_a_password_cannot_wait_for_one(
 ) -> None:
     _configure_through_git_config(remote, monkeypatch)
     monkeypatch.setenv("FAKE_SSH_MODE", "prompt")
-    monkeypatch.setattr(git_remote, "_FETCH_TIMEOUT_SECONDS", _DEADLINE_SECONDS)
+    monkeypatch.setattr(git_core, "_REMOTE_TIMEOUT_SECONDS", _DEADLINE_SECONDS)
 
     started = time.monotonic()
-    with pytest.raises(GitRemoteUnavailableError, match=REFRESH):
+    with pytest.raises(GitRemoteUnavailableError, match="Could not refresh 'origin'"):
         push_working_pair("origin", remote["project"], cwd=remote["project"])
 
     assert time.monotonic() - started < _DEADLINE_SECONDS + _CLEANUP_SLACK_SECONDS

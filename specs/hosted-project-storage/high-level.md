@@ -111,7 +111,9 @@ Invariants:
 Known limitation (measured, not designed around): saves do not wait on
 the *network*, but git serialises operations per repository, so a save
 issued while a publish is in flight waits for that publish — bounded by
-the push timeout. Removing this would mean relaxing the repository
+the limit on each of its git commands, one minute in a hosted app where a
+Push from an analyst's own computer has five
+([git-integration](../git-integration/high-level.md)). Removing this would mean relaxing the repository
 mutation lock for the publish path, which is a change to the git
 engine's serialisation policy and deserves its own review. The `uc://`
 transport is barely exposed to it: only the local bundle creation holds

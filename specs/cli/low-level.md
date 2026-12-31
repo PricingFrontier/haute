@@ -641,9 +641,9 @@ the production endpoint first and skips it only on the SDK's `NotFound`/`Resourc
 HTTP first reads whether production has been released (`_production_released`:
 `git ls-remote --tags origin 'refs/tags/deploy/*'` through `_git_core._run_git_process` in the
 project root, under `_remote_env(project_root, inherit_askpass=True)` and
-`_FETCH_TIMEOUT_SECONDS`, so nothing can prompt a CI job and the askpass its runner set still
-answers; `RELEASE_TAG_PREFIX` from `haute._scaffold`; a failure to read, a timeout included,
-exits 1, and a cause outside Haute that git names, a folder it does not trust or damaged
+`remote_timeout()`, so nothing can prompt a CI job and the askpass its runner set still
+answers; `RELEASE_TAG_PREFIX` from `haute._scaffold`; a failure to read exits 1, a timeout
+saying that git ran out of time, and a cause outside Haute that git names, a folder it does not trust or damaged
 settings (`_blocked_by`), is printed in those words with what to do); with no release it
 scores staging alone and records the skip, and with one it requires
 `[ci.production] endpoint_url` (exit 1 naming the key) and scores production, any

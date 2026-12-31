@@ -40,6 +40,20 @@ from tests._git_engine_helpers import (
 repo = _git_engine_helpers.repo
 unborn_repo = _git_engine_helpers.unborn_repo
 
+# A remote read that never answered, and what it says: only the one Haute ended itself says
+# that git ran out of time.
+READ_FAILURES = [
+    (
+        subprocess.TimeoutExpired(["git"], 1),
+        "Could not refresh 'origin': git took longer than 5 minutes, so Haute stopped it. "
+        "Check your connection and try again.",
+    ),
+    (
+        OSError("no git"),
+        "Could not refresh 'origin'. Check your connection or credentials and try again.",
+    ),
+]
+
 
 def _answer_remote(
     monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: bytes, stderr: bytes = b""
@@ -89,7 +103,11 @@ class TestFetchHardening:
 
         monkeypatch.setattr(git_core, "_run_process_group", fake_run)
         with git_core.fetch_lock():
-            assert git_core._fetch_refs("origin", "main", cwd=repo) is not None
+            failure = git_core._fetch_refs("origin", "main", cwd=repo)
+        assert str(failure) == (
+            "Could not refresh 'origin': git took longer than 5 minutes, so Haute stopped it. "
+            "Check your connection and try again."
+        )
         env = captured["env"]
         assert isinstance(env, dict)
         assert env["GIT_TERMINAL_PROMPT"] == "0"
@@ -213,8 +231,18 @@ class TestRemotesAndPush:
         assert f"refs/heads/{LEDGER}" in remote_refs
 
     @pytest.mark.parametrize(
-        "failure",
-        [subprocess.TimeoutExpired(["git", "push"], 1), OSError("injected launch failure")],
+        ("failure", "said"),
+        [
+            (
+                subprocess.TimeoutExpired(["git", "push"], 1),
+                "Could not push to 'origin': git took longer than 5 minutes, so Haute stopped "
+                "it. Check your connection and try again.",
+            ),
+            (
+                OSError("injected launch failure"),
+                "Could not push to 'origin'. Check your connection or credentials and try again.",
+            ),
+        ],
         ids=["timeout", "launch-failure"],
     )
     def test_push_transport_is_bounded_and_errors_release_the_repository(
@@ -223,6 +251,7 @@ class TestRemotesAndPush:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         failure: Exception,
+        said: str,
     ) -> None:
         from haute._git import GitRemoteUnavailableError
         from haute._git_lock import repository_mutation
@@ -243,12 +272,10 @@ class TestRemotesAndPush:
 
         with pytest.raises(GitRemoteUnavailableError) as refused:
             push_working_pair("origin", repo, cwd=repo)
-        assert str(refused.value) == (
-            "Could not push to 'origin'. Check your connection or credentials and try again."
-        )
+        assert str(refused.value) == said
         assert self._remote_refs(repo, bare) == ["refs/heads/main"]
 
-        assert captured_timeout == [git_core._PUSH_TIMEOUT_SECONDS]
+        assert captured_timeout == [git_core.remote_timeout()]
         # The decorator's finally path must release the repository lock for
         # another request thread, not merely permit a same-thread RLock re-entry.
         reacquired = threading.Event()
@@ -662,13 +689,9 @@ class TestRemotesAndPush:
             with pytest.raises(git_mod.GitError, match=expected):
                 git_mod._inspect_remote("origin", cwd=repo)
 
-    @pytest.mark.parametrize(
-        "failure",
-        [subprocess.TimeoutExpired(["git"], 1), OSError("no git")],
-        ids=["timeout", "launch-failure"],
-    )
+    @pytest.mark.parametrize(("failure", "said"), READ_FAILURES, ids=["timeout", "launch-failure"])
     def test_inspect_remote_translates_process_failures(
-        self, repo: Path, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch, failure: BaseException, said: str
     ) -> None:
         import haute._git as git_mod
 
@@ -676,8 +699,9 @@ class TestRemotesAndPush:
             raise failure
 
         monkeypatch.setattr(git_core, "_run_process_group", failing_run)
-        with pytest.raises(git_mod.GitRemoteUnavailableError, match="Could not refresh 'origin'"):
+        with pytest.raises(git_mod.GitRemoteUnavailableError) as failed:
             git_mod._inspect_remote("origin", cwd=repo)
+        assert str(failed.value) == said
 
     def test_inspect_remote_refuses_an_unreadable_advertisement(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
@@ -689,13 +713,9 @@ class TestRemotesAndPush:
             git_mod._inspect_remote("origin", cwd=repo)
         assert not isinstance(refused.value, git_mod.GitDomainError)
 
-    @pytest.mark.parametrize(
-        "failure",
-        [subprocess.TimeoutExpired(["git"], 1), OSError("no git")],
-        ids=["timeout", "launch-failure"],
-    )
+    @pytest.mark.parametrize(("failure", "said"), READ_FAILURES, ids=["timeout", "launch-failure"])
     def test_fetch_expected_default_translates_process_failures(
-        self, repo: Path, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch, failure: BaseException, said: str
     ) -> None:
         import haute._git as git_mod
 
@@ -703,8 +723,9 @@ class TestRemotesAndPush:
             raise failure
 
         monkeypatch.setattr(git_core, "_run_process_group", failing_run)
-        with pytest.raises(git_mod.GitRemoteUnavailableError, match="Could not refresh 'origin'"):
+        with pytest.raises(git_mod.GitRemoteUnavailableError) as failed:
             git_mod._fetch_expected_default("origin", "main", cwd=repo)
+        assert str(failed.value) == said
 
     @pytest.mark.parametrize(
         "advertised_ref",
@@ -986,25 +1007,53 @@ class TestRemotesAndPush:
         bare = self._add_bare_remote(repo, tmp_path)
         _git(repo, "push", "origin", "main")
         self._without_atomic(bare)
-        real_run = git_core._run_process_group
-        pushes: list[list[str]] = []
-
-        def lose_the_third(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-            if cmd[:2] == ["git", "push"]:
-                pushes.append(cmd)
-                # The atomic push git ends, the ledger's, then the branch's.
-                if len(pushes) == 3:
-                    raise subprocess.TimeoutExpired(cmd, 1)
-            return real_run(cmd, **kwargs)
-
-        monkeypatch.setattr(git_core, "_run_process_group", lose_the_third)
+        # The atomic push git ends, the ledger's, then the branch's.
+        self._time_out_push(monkeypatch, 3)
 
         with pytest.raises(GitRemoteUnavailableError) as failed:
             push_working_pair("origin", repo, cwd=repo)
 
         assert str(failed.value) == (
             f"Your save history is on 'origin', but the branch '{WORKING}' could not be "
-            "pushed. Check your connection or credentials and push again to finish."
+            "pushed: git took longer than 5 minutes, so Haute stopped it. Check your "
+            "connection and push again to finish."
+        )
+        assert self._remote_refs(repo, bare) == sorted(["refs/heads/main", f"refs/heads/{LEDGER}"])
+
+    @staticmethod
+    def _time_out_push(monkeypatch: pytest.MonkeyPatch, nth: int) -> None:
+        """The *nth* git push outlasts its limit; every other one runs."""
+        real_run = git_core._run_process_group
+        pushes = 0
+
+        def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+            nonlocal pushes
+            pushes += cmd[:2] == ["git", "push"]
+            if cmd[:2] == ["git", "push"] and pushes == nth:
+                raise subprocess.TimeoutExpired(cmd, 1)
+            return real_run(cmd, **kwargs)
+
+        monkeypatch.setattr(git_core, "_run_process_group", run)
+
+    def test_a_first_push_whose_branch_ran_out_of_time_after_the_ledger_landed_says_so(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from haute._git import GitBootstrapIncompleteError
+
+        self._setup_pair(repo)
+        bare = self._add_bare_remote(repo, tmp_path)
+        self._without_atomic(bare)
+        # The default's, the atomic push git ends, the ledger's, then the branch's.
+        self._time_out_push(monkeypatch, 4)
+
+        with pytest.raises(GitBootstrapIncompleteError) as cut_short:
+            push_working_pair("origin", repo, cwd=repo)
+
+        assert str(cut_short.value) == (
+            "'main' is now on 'origin' as your merge target and your save history is "
+            "published, but git took longer than 5 minutes, so Haute stopped it and could not "
+            f"confirm that the branch '{WORKING}' was published. Nothing was overwritten and "
+            "your work is unchanged. Try again to finish."
         )
         assert self._remote_refs(repo, bare) == sorted(["refs/heads/main", f"refs/heads/{LEDGER}"])
 
@@ -1212,7 +1261,8 @@ class TestRemotesAndPush:
 
         assert str(failed.value) == (
             "Your branch and save history are on 'origin', but its version labels could not "
-            "be pushed. Check your connection or credentials and push again to finish."
+            "be pushed: git took longer than 5 minutes, so Haute stopped it. Check your "
+            "connection and push again to finish."
         )
         assert f"refs/heads/{WORKING}" in self._remote_refs(repo, bare)
 
@@ -1383,13 +1433,19 @@ class TestRemotesAndPush:
         }
 
     @pytest.mark.parametrize(
-        "failure",
+        ("failure", "said"),
         [
-            subprocess.TimeoutExpired(["git", "push"], 1),
-            OSError("injected launch failure"),
+            (
+                subprocess.TimeoutExpired(["git", "push"], 1),
+                "git took longer than 5 minutes, so Haute stopped it and could not confirm",
+            ),
+            (OSError("injected launch failure"), "Haute could not confirm"),
             # A non-zero exit is not a refusal: the remote may have applied the refs.
-            subprocess.CompletedProcess(
-                ["git", "push"], 128, b"", b"fatal: the remote end hung up unexpectedly\n"
+            (
+                subprocess.CompletedProcess(
+                    ["git", "push"], 128, b"", b"fatal: the remote end hung up unexpectedly\n"
+                ),
+                "Haute could not confirm",
             ),
         ],
         ids=["timeout", "launch-failure", "lost-connection"],
@@ -1400,6 +1456,7 @@ class TestRemotesAndPush:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         failure: Exception | subprocess.CompletedProcess[bytes],
+        said: str,
     ) -> None:
         from haute._git import GitBootstrapIncompleteError
 
@@ -1420,9 +1477,14 @@ class TestRemotesAndPush:
 
         monkeypatch.setattr(git_core, "_run_process_group", fail_the_pair_push)
 
-        with pytest.raises(GitBootstrapIncompleteError, match="could not confirm"):
+        with pytest.raises(GitBootstrapIncompleteError) as cut_short:
             push_working_pair("origin", repo, cwd=repo)
 
+        assert str(cut_short.value) == (
+            f"'main' is now on 'origin' as your merge target, but {said} that your branch and "
+            "save history were published. Nothing was overwritten and your work is unchanged. "
+            "Try again to finish."
+        )
         assert self._remote_refs(repo, bare) == ["refs/heads/main"]
 
     def test_working_branch_landing_between_the_two_pushes_is_the_structured_rejection(

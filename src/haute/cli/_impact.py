@@ -448,16 +448,18 @@ def _production_released(project_root: Path) -> bool:
     CI container, or damaged settings) is said in its own words, with what to do.
     """
     from haute._git_core import (
-        _FETCH_TIMEOUT_SECONDS,
         _blocked_by,
         _GitProcessTimeoutError,
         _remote_env,
         _run_git_process,
         git_binary_available,
+        ran_out_of_time,
+        remote_timeout,
     )
     from haute._scaffold import RELEASE_TAG_PREFIX
 
     pattern = f"refs/tags/{RELEASE_TAG_PREFIX}*"
+    asked = f"git ls-remote --tags origin '{pattern}'"
     ok, tags = False, ""
     if git_binary_available():
         try:
@@ -469,9 +471,16 @@ def _production_released(project_root: Path) -> bool:
                 errors="replace",
                 cwd=project_root,
                 env=_remote_env(project_root, inherit_askpass=True),
-                timeout=_FETCH_TIMEOUT_SECONDS,
+                timeout=remote_timeout(),
             )
-        except (_GitProcessTimeoutError, OSError):
+        except _GitProcessTimeoutError:
+            click.echo(
+                f"Error: Could not read the release tags on origin ({asked}): "
+                f"{ran_out_of_time()}. Impact compares production once a release is tagged there.",
+                err=True,
+            )
+            raise SystemExit(1) from None
+        except OSError:
             pass
         else:
             ok, tags = listed.returncode == 0, listed.stdout.strip()
@@ -481,9 +490,9 @@ def _production_released(project_root: Path) -> bool:
                 raise SystemExit(1)
     if not ok:
         click.echo(
-            "Error: Could not read the release tags on origin (git ls-remote --tags origin "
-            f"'{pattern}'). Impact compares production once a release is tagged there, so "
-            "it needs the repository's origin and read access to it.",
+            f"Error: Could not read the release tags on origin ({asked}). Impact compares "
+            "production once a release is tagged there, so it needs the repository's origin "
+            "and read access to it.",
             err=True,
         )
         raise SystemExit(1)

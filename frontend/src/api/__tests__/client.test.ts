@@ -1902,7 +1902,7 @@ describe("request() edge cases", () => {
   })
 
   it("lets a slow branch from a remote's default answer, and keeps the deadline on a local one", async () => {
-    // It fetches as Catch up does, up to the server's 60 seconds: a 30-second browser
+    // It fetches as Catch up does, up to the server's five minutes: a 30-second browser
     // deadline would report a failure while the server went on to open the branch.
     vi.useFakeTimers()
     try {

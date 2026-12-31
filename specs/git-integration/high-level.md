@@ -520,8 +520,8 @@ GitHub never triggers workflows in a repository whose first push created several
 create-only lease on the default ref makes that bootstrap a compare-and-create: a default
 branch that appears after inspection is never advanced or replaced. If the pair push then
 fails, the remote holds only the default (on a host without atomic pushes, the default and
-perhaps the save ledger) and Haute says so in its own words; the next Push publishes the
-pair.
+perhaps the save ledger) and Haute says so in its own words, with git having run out of time
+when it did; the next Push publishes the pair.
 
 For a non-empty remote, the expected default branch must already exist. Haute fetches that
 ref and validates that it shares history with the local working line before publishing the
@@ -530,9 +530,12 @@ branch. A non-empty remote missing the expected default, an unrelated default hi
 an inspection/fetch failure refuses before publication; the atomic push guarantees that a
 later ref rejection cannot leave only part of the submitted set behind. The push subprocess
 itself is prompt-proof and time-bounded, so a wedged transport cannot retain the repository
-mutation lock indefinitely; a timeout or launch failure answers "Could not
+mutation lock indefinitely; a launch failure answers "Could not
 push to '<remote>'. Check your connection or credentials and try again.", and a remote that
-refuses the refs (a branch rule, missing write access) says it refused the push. A host
+refuses the refs (a branch rule, missing write access) says it refused the push. A command
+Haute ended at its limit, here and in every other remote command, says so and says nothing of
+credentials: "Could not push to '<remote>': git took longer than 5 minutes, so Haute stopped
+it. Check your connection and try again." A host
 that answers the push 403 says that it refused permission to push. A push git
 ends for a reason Haute does not recognise answers the could-not-push words too, and adds the
 incident git's own message is recorded under, so the cause can be found when the connection
@@ -1037,10 +1040,17 @@ complete old or new document, never torn JSON.
   terminal waits on VS Code instead. So every other remote command fails within a second
   when the analyst must sign in, and names Sign in. Sign in is the one place that waits, says
   what it waits on and allows minutes for it. A helper may still renew a credential it holds
-  without asking, on every command, so the remote reads keep the 60 seconds they were given
-  for Git Credential Manager's slow first sign-in after a quiet spell (2 November 2026). The
+  without asking, on every command. The
   promise covers Git's own prompts and Git Credential Manager. A helper of another kind that
   asks by itself takes no setting Haute can give it, so only the deadline holds it.
+- **Five minutes for each remote command.** Every read of a remote and every push has the same
+  limit, five minutes for each git command. They had one, and on a company computer
+  where git runs slowly a Push that was going through was ended at it
+  and the analyst was told to check their credentials (31 December 2026). What the limit is
+  for is a remote that hangs, and a Push holds the repository lock, so a save waits as long:
+  the command that hangs ends the Push, but for the read of the remote's version labels,
+  which a Push goes on without. A hosted project keeps one minute. It publishes by itself
+  after a save, the next save waits for it, and no such computer is behind it.
 - **Sign in names its window's parent.** Sign in's window opened where the analyst could not
   find it: observed on 30 November 2026 with Azure Repos and Git Credential Manager 2.9.0,
   Haute started from VS Code's terminal. Git Credential Manager parents its sign-in window

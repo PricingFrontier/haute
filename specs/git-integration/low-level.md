@@ -1303,7 +1303,7 @@ when `refs/heads/<ledger>` resolves, so a corrupted state value cannot reinterpr
 tag, or another revision expression as a branch. Push then performs a strict `git ls-remote
 --symref` inspection of the selected
 remote using the noninteractive remote environment (`_remote_env`) and process launcher, with
-`_FETCH_TIMEOUT_SECONDS` (60 seconds, the publication's own) as its deadline: a credential
+`remote_timeout()` (the publication's own) as its deadline: a credential
 helper may renew a credential it holds before the remote answers, and Git Credential
 Manager's first sign-in after a quiet spell takes longer than ten seconds. When it would
 have to ask the analyst it fails at once instead (`GCM_INTERACTIVE=never`). Unlike a best-effort poll, this helper must
@@ -1311,8 +1311,10 @@ preserve three outcomes: a successful advertisement with object refs, a successf
 advertisement with zero object refs, and failure. An unborn symbolic `HEAD` without an
 object SHA does not make the remote non-empty; any advertised branch or tag does. A timeout,
 launch `OSError` or non-zero exit (authentication or network failure included) raises
-`GitRemoteUnavailableError` with `_refresh_failed`'s message, "Could not refresh '<remote>'.
-Check your connection or credentials and try again.", the words Catch up and Spin off use;
+`GitRemoteUnavailableError` with `refresh_failed`'s message, "Could not refresh '<remote>'.
+Check your connection or credentials and try again." (a timeout, `timed_out=True`: "Could not
+refresh '<remote>': git took longer than 5 minutes, so Haute stopped it. Check your connection
+and try again."), the words Catch up and Spin off use;
 stderr goes to the `git_remote_inspection_failed` log line. Output that does not decode or
 parse raises a sanitized `GitError`. Either aborts before any push.
 
@@ -1421,7 +1423,7 @@ read. The read is `prepare_from_default(remote)`, the route's prepare half run b
 repository lock (called here when *prepared* is not given, so never under that lock): an
 unknown remote refuses; `remote_default` resolves the default with `_resolve_push_default`,
 the rule Push uses, from the remote's advertisement (no object ref is a domain error); then,
-under one hold of the fetch lock, `_fetch_refs(remote)` (a failure is `_refresh_failed`)
+under one hold of the fetch lock, `_fetch_refs(remote)` (a failure is `refresh_failed`)
 fetches its branches and version labels and the default's tracking ref is read, answering a
 `DefaultStart(remote, default, tip)`. It then calls `create_working_branch(name, ...,
 switch=True, start=<that DefaultStart>)`, a serialized mutation. That commit must share
@@ -1442,9 +1444,11 @@ the pinned-SHA pair refspecs `<working_sha>:refs/heads/<working>
 [<ledger_sha>:refs/heads/<ledger>]` are submitted with `git push --atomic --follow-tags`; the
 pair push never names the default and never carries a lease. No path supplies `--force`, a
 force refspec, or a lease that expects an existing object. Every push subprocess runs through
-`_run_push`, with the prompt-proof remote environment and a hard `_PUSH_TIMEOUT_SECONDS`
+`_run_push`, with the prompt-proof remote environment and `remote_timeout()` as its hard
 ceiling; `TimeoutExpired` and process-launch `OSError` become `GitRemoteUnavailableError`,
-"Could not push to '<remote>'. Check your connection or credentials and try again." (for a
+"Could not push to '<remote>'. Check your connection or credentials and try again.", or for
+the timeout "Could not push to '<remote>': git took longer than 5 minutes, so Haute stopped
+it. Check your connection and try again." (for a
 bootstrap's pair push, `GitBootstrapIncompleteError`), after which the repository mutation
 lock is released. A push's other non-zero exit, outside the structured rejection below, goes
 through `_push_failed`: `[remote rejected]` (a hook or branch rule) answers "'<remote>'
@@ -1482,7 +1486,8 @@ recorded, and says so (`_labels_failed`): a refusal, "Your branch and save histo
 label of that name already there, is recorded under incident <id>."; anything else, a
 timeout or launch failure included, "Your branch and save history are on '<remote>', but
 its version labels could not be pushed. Check your connection or credentials and push
-again to finish.", with the incident sentence when git ended it. The next Push sends them.
+again to finish.", with the incident sentence when git ended it; a timeout's says that git
+ran out of time, as below. The next Push sends them.
 A working push that fails after the ledger landed is
 `_push_rejection` for a non-fast-forward, as ever; for `[remote rejected]`, "'<remote>' took
 your save history but refused the branch '<working>', so the branch is not published yet
@@ -1490,9 +1495,13 @@ and your work is unchanged. Its reason, for example a branch rule or missing wri
 is recorded under incident <id>."; and for anything else, a timeout or launch failure
 included, "Your save history is on '<remote>', but the branch '<working>' could not be
 pushed. Check your connection or credentials and push again to finish.", with the incident
-sentence when git ended it. During a bootstrap those two take the default's opening, "'<default>'
+sentence when git ended it, and for a timeout (`_timed_out`, read from the failure's cause)
+"... could not be pushed: git took longer than 5 minutes, so Haute stopped it. Check your
+connection and push again to finish." During a bootstrap those two take the default's opening, "'<default>'
 is now on '<remote>' as your merge target and your save history is published, but ...",
-as a `GitBootstrapIncompleteError`. A bootstrap default-push rejection, including a
+as a `GitBootstrapIncompleteError`, whose "Haute could not confirm that ... published" reads
+"git took longer than 5 minutes, so Haute stopped it and could not confirm that ..." for a
+timeout, of the branch alone and of the pair. A bootstrap default-push rejection, including a
 different-SHA default winning the create-only race, follows a safe non-409 push-failure path
 and is never misreported as working/ledger divergence. A
 working/ledger non-fast-forward failure (`non-fast-forward` / `fetch first` / `[rejected]`
@@ -1631,7 +1640,7 @@ runs no fetch. `working_branches` returns it as `remote_branches`.
 `_fetch_refs(remote)` in its namespace form (branches and version labels, pruned), holding
 `_fetch_exec_lock` and not the repository lock, since it moves only `refs/remotes/*` and
 `LABELS_NAMESPACE`. A fetch that fails is that remote's `GitUnreachableRemote` with
-`_refresh_failed`'s message, and the others go on. It then reads `remote_branches`.
+`refresh_failed`'s message, and the others go on. It then reads `remote_branches`.
 
 **Opening a teammate's branch (`open_remote_branch(name, remote, snapshot, project_root,
 cwd)`).** The route takes `_tracking_snapshot(remote, [name, name-save])` first, refusing a
@@ -1981,11 +1990,16 @@ without replacing a successfully parsed response with a cleanup error.
 - **A slow / credential-walled remote** — routine readiness, branch, history, graph, and
   remote-list reads never perform network I/O. Every deliberate remote read runs through
   `_remote_env` and `_run_process_group`: no stdin, no terminal, no prompt, and a transport
-  of the analyst's own run as configured. Fetch/inspection subprocesses use
-  `_FETCH_TIMEOUT_SECONDS`; the publication subprocess uses `_PUSH_TIMEOUT_SECONDS`; both are
-  60 seconds, since each is an action the analyst started and is waiting on (Push, Catch up,
-  Spin off a copy) and a credential helper may renew a credential it holds first; at either
-  deadline the whole process tree goes. The panel's access check has `_ACCESS_TIMEOUT_SECONDS`
+  of the analyst's own run as configured. Each fetch, inspection and publication subprocess
+  has `remote_timeout()`: `_REMOTE_TIMEOUT_SECONDS`, 300 seconds, since each is an action the
+  analyst started and is waiting on (Push, Catch up, Spin off a copy), on a computer where
+  git may run slowly, and a credential helper may renew a credential it
+  holds first; or in a hosted app (`databricks_app_environment()`)
+  `_HOSTED_REMOTE_TIMEOUT_SECONDS`, 60, whose publishes run by themselves after a save with
+  the next save waiting. The limit is each command's own: a Push to Azure Repos runs up to
+  eight. At the deadline the whole process tree goes, and every message says that git ran out
+  of time and nothing of credentials (`what_to_check(timed_out=True)`, `ran_out_of_time()`).
+  The panel's access check has `_ACCESS_TIMEOUT_SECONDS`
   (20 seconds) and Sign in `_SIGN_IN_TIMEOUT_SECONDS` (300 seconds, an analyst completing
   multi-factor sign-in, in a window a helper that takes no parent may open behind the
   browser), each shared by the
