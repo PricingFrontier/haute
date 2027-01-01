@@ -30,11 +30,9 @@ _T = TypeVar("_T")
 LOOKED_EVERY_SECONDS = 0.2
 
 #: What uvicorn stops at.
-_STOPS = (
-    (signal.SIGINT, signal.SIGTERM, signal.SIGBREAK)
-    if sys.platform == "win32"
-    else (signal.SIGINT, signal.SIGTERM)
-)
+_STOPS = [signal.SIGINT, signal.SIGTERM]
+if sys.platform == "win32":
+    _STOPS.append(signal.SIGBREAK)
 
 # A plain flag and no Event: a signal's handler can interrupt any code, one holding an Event's
 # own lock included.
