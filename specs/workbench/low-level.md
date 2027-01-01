@@ -155,7 +155,8 @@ selection and true for Refresh (the store also retains its check-all operation),
 deadline of its own on either (`fetchStoreCatalogue`, `timeout: null`): the server bounds the
 read, waiting up to five minutes on the analyst's first browser sign-in of the process
 (azure-identity's `InteractiveBrowserCredential`, whose wait running out is a sign-in
-refused, a 409 in words), then 10 seconds on the connection and 30 on each statement, so
+refused, a 409 in words; so is one the server was told to stop during,
+[server-api](../server-api/low-level.md), "Stopping during a sign-in"), then 10 seconds on the connection and 30 on each statement, so
 the pane says Checking until the read answers and never reports a failed check while the
 sign-in window is open (the 30-second default did, on the Azure rehearsal of 2026-12-18).
 `store-compare` reads no database and signs nobody in, and keeps the default. Responses include `checked_at`, the

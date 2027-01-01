@@ -330,6 +330,15 @@ still abort them through their signals. `fetchStoreCatalogue` sets none either:
 the server bounds a read of an environment's database, the analyst's browser
 sign-in included (specs/workbench, Database catalogue persistence).
 
+A write that records the project with git has no browser deadline either, and no call says so
+for itself: `requestWith` gives a request its default from `defaultTimeout(method, url)`, 30
+seconds, or `null` for a write (not GET, HEAD or OPTIONS) whose path is one of
+`RECORDED_WITH_GIT`. Those are every `/api/git/` write, the pipeline's Save, its node saves and
+its repairs (which wait their turn behind a Save), the utility files, the Files panel's, the
+workbench form's and test quotes', and the assistant's undo. Such a request runs dozens of git
+commands on the server, which neither stops when the browser gives up nor has a limit of its
+own for a local one. A caller's own `timeout` still wins, and reads keep the 30 seconds.
+
 `inferJsonCacheSchema` is an endpoint-specific timeout exception: ordinary
 Infer Tables calls omit `sample_size` and use a 30-minute timeout, matching the
 cache-build budget, because schema discovery is complete by default and can
@@ -1258,6 +1267,13 @@ same Vitest config.
 - **Turns** (`frontend/src/utils/__tests__/serial.test.ts`): `serial` running work one after
   another, a failure passing the turn on. The newest of a kind of request is the late-answer
   helper's (`frontend/src/utils/__tests__/answers.test.tsx`).
+- **Writes recorded with git** (`tests/test_recorded_writes.py`): every route of the server's
+  that is an `/api/git/` write, answers a `SaveCapture`, or takes the saves' lock is one
+  `RECORDED_WITH_GIT` names, read from `client.ts`, so a new one cannot be given the 30 seconds
+  unnoticed. The posts that take the lock and write nothing are listed there.
+  `frontend/src/api/__tests__/client.test.ts` holds such writes, Commit and Save among them,
+  to an answer that takes ten minutes, and a read and any other write to the deadline; a node
+  save and each repair through its own call.
 - **API client** (`frontend/src/api/__tests__/client.test.ts`,
   `frontend/src/api/__tests__/client.retry.test.ts`, `frontend/src/api/__tests__/client.contract.test.ts`,
   `frontend/src/api/__tests__/writesByKind.test.ts`): unit tests cover

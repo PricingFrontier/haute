@@ -66,6 +66,7 @@ from haute._project_context import (
 )
 from haute._project_settings import ProjectSettingsError
 from haute._sandbox import contained_path
+from haute._sign_in_waits import ends_with_the_server
 from haute._temp_folder import haute_temp_root
 from haute._workbench_config import read_workbench_config
 from haute.errors import ConfigError, NotFoundError, PathOutsideProjectError
@@ -541,7 +542,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         _artifact_reaper_task = asyncio.create_task(
             _reap_stale_job_artifacts_in_background(stale_after_seconds)
         )
-        yield
+        with ends_with_the_server():
+            yield
     finally:
         try:
             try:

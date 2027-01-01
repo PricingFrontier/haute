@@ -49,6 +49,7 @@ from haute._local_security import DEFAULT_TRUSTED_HOSTS, LocalTrustedHostMiddlew
 from haute._logging import get_logger
 from haute._project_context import ProjectContext, ProjectContextMiddleware, project_scope
 from haute._project_settings import settings_path
+from haute._sign_in_waits import ends_with_the_server
 from haute._types import PipelineGraph
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate, no_environment
 from haute._workbench_change import (
@@ -938,7 +939,8 @@ def create_app(
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         try:
-            yield
+            with ends_with_the_server():
+                yield
         finally:
             pricing_pool.shutdown(wait=False, cancel_futures=True)
             gate.close()

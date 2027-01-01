@@ -133,8 +133,7 @@ opened, the way to the next change once a pull request has merged. It is opened 
 switch is, in the app, with no page reload: it asks about unsaved edits first, the
 checkout lands on the canvas through live sync, and since reading the remote takes time,
 what is dropped is what was chosen over when it was asked, so an edit made while it ran
-keeps every unsaved edit. The request carries no browser deadline, as Catch up's does not:
-the server bounds the fetch. Files changed outside Haute are asked about as for every
+keeps every unsaved edit. Files changed outside Haute are asked about as for every
 operation that replaces the files. The remotes are read when the menu opens; a read that
 fails lists none. Peeking (viewing
 another branch's history) never switches the working branch; switching, archiving,

@@ -15,6 +15,8 @@ import {
   ForeignAnswerError,
   ServerUnreachableError,
   post,
+  request,
+  sendKeyed,
   SESSION_BOOTSTRAP_TIMEOUT_MS,
   getPreviewProgress,
   HAUTE_SESSION_EXPIRED_EVENT,
@@ -1921,26 +1923,39 @@ describe("request() edge cases", () => {
     }
   })
 
-  it("lets a slow branch from a remote's default answer, and keeps the deadline on a local one", async () => {
-    // It fetches as Catch up does, up to the server's five minutes: a 30-second browser
-    // deadline would report a failure while the server went on to open the branch.
+  it("waits for a write recorded with git however long it takes, and for nothing else", async () => {
+    // The server carries one through whether or not the browser waits: on a slow computer
+    // Commit took 33 seconds, and the 30-second deadline called a milestone that landed a failure.
     vi.useFakeTimers()
     try {
-      const body = { working_branch: "next", moved: false, switched: true, last_save_sha: null }
+      const milestone = { sha: "a".repeat(40), short_sha: "aaaaaaa", working_branch: "dev", version_label: null, checks_left_to_ci: false }
       mockFetch.mockImplementation(
         (_url: string, options?: RequestInit) =>
           new Promise((resolve, reject) => {
             const signal = options?.signal as AbortSignal | undefined
             signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
-            setTimeout(() => resolve(jsonResponse(body)), 45 * 1000)
+            setTimeout(() => resolve(jsonResponse(milestone)), 10 * 60 * 1000)
           }),
       )
-      const fromRemote = createWorkingBranch("next", { fromRemote: "origin" })
-      const local = createWorkingBranch("idea", { switch: true })
-      const localOutcome = local.then(() => "answered", () => "timed out")
-      await vi.advanceTimersByTimeAsync(46 * 1000)
-      await expect(fromRemote).resolves.toEqual(body)
-      await expect(localOutcome).resolves.toBe("timed out")
+      const outcome = (sent: Promise<unknown>) => sent.then(() => "answered", (error: Error) => error.name)
+      const commit = commitMilestone("New bands", null)
+      const recorded = [
+        sentHeld((ticket) => sendKeyed("/api/pipeline/save", { operation: "save-1" }, ticket)),
+        request("/api/git/branches", { method: "DELETE" }),
+        request("/api/utility/rates", { method: "PUT" }),
+        post("/api/assistant/changes/undo", {}),
+      ].map(outcome)
+      const others = [
+        request("/api/git/milestones", { retry: { maxRetries: 0 } }),
+        request("/api/workbench/form", { retry: { maxRetries: 0 } }),
+        post("/api/cache/clear", {}),
+        // A caller's own deadline is kept.
+        post("/api/git/commit", {}, { timeout: 5_000 }),
+      ].map(outcome)
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+      await expect(commit).resolves.toEqual(milestone)
+      await expect(Promise.all(recorded)).resolves.toEqual(recorded.map(() => "answered"))
+      await expect(Promise.all(others)).resolves.toEqual(others.map(() => "ApiTimeoutError"))
     } finally {
       vi.useRealTimers()
     }
@@ -2204,6 +2219,37 @@ describe("no request carries streaming_chunk_size", () => {
   ])("%s refuses an answer that names no document fingerprint", async (caller, call) => {
     mockFetch.mockReturnValueOnce(jsonResponse(makePipelineEditorDocument()))
     await expect(call()).rejects.toThrow(`${caller}: response has no x-haute-document-fingerprint header`)
+  })
+
+  const at = { sourceFile: "main.py", sourceRevision: "rev-1", targetSourceFile: "main.py" }
+  const repaired = (kind: string) => ({
+    repair_kind: kind, applied_artifacts: ["main.py"],
+    changes: [{ path: "main.py", operation: "update", description: "Repair it.", diff: "-broken", diff_truncated: false }],
+    document: makePipelineEditorDocument(),
+    field_changes: [], completeness: [], previous_config: null,
+  })
+  it.each([
+    ["a node save", makePipelineEditorDocument(), () => import("../client").then(({ saveNodeScoped }) => saveNodeScoped({
+      ...at, targetRecoveryId: "node@10", config: {}, savedCode: null, savedSteps: null, savedSettings: null, settingsEditedFrom: null,
+    }))],
+    ["a removal", repaired("remove_unavailable_node"), () => applyRemoveUnavailableNode({ ...at, targetRecoveryId: "broken@10", deleteConfig: false })],
+    ["a recovery", repaired("recover_node"), () => import("../client").then(({ applyRecoverUnavailableNode }) => applyRecoverUnavailableNode({
+      ...at, targetRecoveryId: "broken@10", action: "recover",
+    }))],
+    ["a connection's removal", repaired("remove_connection"), () => applyRemoveBrokenConnection({ ...at, targetConnectionId: "edge:abc" })],
+  ])("waits for %s behind a slow Save, however long it takes", async (_what, body, call) => {
+    vi.useFakeTimers()
+    try {
+      mockFetch.mockImplementationOnce((_url: string, options?: RequestInit) => new Promise((resolve, reject) => {
+        options?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
+        setTimeout(() => resolve(jsonResponse(body, 200, { "x-haute-document-fingerprint": "fp-late" })), 10 * 60 * 1000)
+      }))
+      const answer = call().then((saved) => saved.documentFingerprint, (error: Error) => error.message)
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+      await expect(answer).resolves.toBe("fp-late")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("sends the exact remove-repair request body and parses the authoritative response", async () => {

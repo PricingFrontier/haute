@@ -306,7 +306,8 @@ export interface RetryPolicy {
 
 export interface ApiClientOptions {
   signal?: AbortSignal
-  /** Milliseconds before the browser gives up; `null` sets no browser deadline. */
+  /** Milliseconds before the browser gives up (`defaultTimeout` unless given); `null` sets no
+   *  browser deadline. */
   timeout?: number | null
   retry?: RetryPolicy
 }
@@ -440,6 +441,18 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"])
 
 function isRead(method: string | undefined): boolean {
   return READ_METHODS.has((method ?? "GET").toUpperCase())
+}
+
+// The writes the server records with git, or that wait their turn behind one. It carries each
+// through whether or not the browser still waits, and on a slow computer its git commands pass
+// any limit: a deadline would report a failure for a change that then lands.
+// tests/test_recorded_writes.py holds this to the server's routes.
+const RECORDED_WITH_GIT =
+  /^\/api\/(git|pipeline\/(save|node\/save|repair)|utility|project-files|workbench\/(form|test-quotes)|assistant\/changes)(?=[/?]|$)/
+
+/** How long the browser waits for a request whose call does not say. */
+function defaultTimeout(method: string | undefined, url: string): number | null {
+  return !isRead(method) && RECORDED_WITH_GIT.test(url) ? null : 30_000
 }
 
 /** The body fields that name an operation key the server keeps an answer for. */
@@ -640,7 +653,7 @@ async function requestWith<T>(
   read: (url: string, response: Response) => Promise<T>,
   bodyCheck: BodyCheck = "unchecked",
 ): Promise<T> {
-  const { timeout = 30_000, signal: rawSignal, retry, ...fetchOptions } = options
+  const { timeout = defaultTimeout(options.method, url), signal: rawSignal, retry, ...fetchOptions } = options
   // Normalise RequestInit's `AbortSignal | null` to `AbortSignal | undefined`
   // so internal helpers can use a single optional shape.
   const externalSignal: AbortSignal | undefined = rawSignal ?? undefined
@@ -2367,12 +2380,6 @@ export function dismissCiLockOffer(
   return post<unknown>("/api/git/ci-lock/dismiss", {}, options).then(async (data) => expectGeneratedContract("GitWorkingBranchResponse", (await gitValidators()).validateGitWorkingBranchResponse, data))
 }
 
-// The server bounds each step of a Push, Set from .env, Catch up, Spin off and every fetch (git's, gh's
-// and Databricks' own timeouts; each git command that contacts the remote may take up to five
-// minutes), and a first publication runs several: a browser deadline would report a
-// failure while the push, the secrets or the moved branches still land.
-const UNBOUNDED_BY_THE_BROWSER = { timeout: null }
-
 /** What the analyst chose for the files an operation that replaces the project's files was
  *  refused over (409 `unrecorded_files`): the operation asked again with it records them as
  *  a save or puts them back first (`clearingTheWay` asks). */
@@ -2403,7 +2410,7 @@ export function setWorkingBranch(
   return post<unknown>(
     "/api/git/working-branch",
     { branch, create, ...opening, ...settled(settle) },
-    remote === undefined ? options : { ...UNBOUNDED_BY_THE_BROWSER, ...options },
+    options,
   ).then(async (data) => expectGeneratedContract("GitSetWorkingBranchResponse", (await gitValidators()).validateGitSetWorkingBranchResponse, data))
 }
 
@@ -2582,7 +2589,7 @@ export function getWorkingBranches(
 export function refreshRemoteBranches(
   options?: { signal?: AbortSignal },
 ): Promise<GitRemoteRefreshResponse> {
-  return post<unknown>("/api/git/remote-branches/refresh", {}, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemoteRefreshResponse", (await gitValidators()).validateGitRemoteRefreshResponse, data))
+  return post<unknown>("/api/git/remote-branches/refresh", {}, options).then(async (data) => expectGeneratedContract("GitRemoteRefreshResponse", (await gitValidators()).validateGitRemoteRefreshResponse, data))
 }
 
 export function restoreBranch(
@@ -2619,8 +2626,7 @@ export function createWorkingBranch(
   return post<unknown>(
     "/api/git/working-branches",
     { name, at: opts.at ?? null, move: opts.move ?? false, switch: opts.switch ?? false, from_remote: opts.fromRemote ?? null, ...settled(settle) },
-    // From a remote it fetches, which the server bounds, as it does Catch up's.
-    opts.fromRemote ? { ...UNBOUNDED_BY_THE_BROWSER, ...options } : options,
+    options,
   ).then(async (data) => expectGeneratedContract("GitCreateWorkingBranchResponse", (await gitValidators()).validateGitCreateWorkingBranchResponse, data))
 }
 
@@ -2659,7 +2665,7 @@ export function gitSignIn(
   remote: string,
   options?: { signal?: AbortSignal },
 ): Promise<GitRemoteAccess> {
-  return post<unknown>("/api/git/sign-in", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemoteAccess", (await gitValidators()).validateGitRemoteAccess, data))
+  return post<unknown>("/api/git/sign-in", { remote }, options).then(async (data) => expectGeneratedContract("GitRemoteAccess", (await gitValidators()).validateGitRemoteAccess, data))
 }
 
 /** Sign in to the Azure DevOps pipelines of the remote's repository: the server opens
@@ -2669,7 +2675,7 @@ export function gitPipelineSignIn(
   remote: string,
   options?: { signal?: AbortSignal },
 ): Promise<GitRemotesResponse> {
-  return post<unknown>("/api/git/pipeline-sign-in", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemotesResponse", (await gitValidators()).validateGitRemotesResponse, data))
+  return post<unknown>("/api/git/pipeline-sign-in", { remote }, options).then(async (data) => expectGeneratedContract("GitRemotesResponse", (await gitValidators()).validateGitRemotesResponse, data))
 }
 
 /** Read a 409 push-rejection body; a body with another discriminator reads as null. */
@@ -2690,7 +2696,7 @@ export function gitPush(
   remote: string,
   options?: { signal?: AbortSignal },
 ): Promise<GitPushResponse> {
-  return post<unknown>("/api/git/push", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitPushResponse", (await gitValidators()).validateGitPushResponse, data))
+  return post<unknown>("/api/git/push", { remote }, options).then(async (data) => expectGeneratedContract("GitPushResponse", (await gitValidators()).validateGitPushResponse, data))
 }
 
 /** Set the deploy's GitHub secrets the remote's repository lacks, from `.env` (the push
@@ -2699,7 +2705,7 @@ export function gitSetCiSecrets(
   remote: string,
   options?: { signal?: AbortSignal },
 ): Promise<GitCiSecrets> {
-  return post<unknown>("/api/git/ci-secrets", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitCiSecrets", (await gitValidators()).validateGitCiSecrets, data))
+  return post<unknown>("/api/git/ci-secrets", { remote }, options).then(async (data) => expectGeneratedContract("GitCiSecrets", (await gitValidators()).validateGitCiSecrets, data))
 }
 
 /** Catch the working pair up to a remote by fast-forward only (P7 D1/D2) — a
@@ -2708,7 +2714,7 @@ export function gitFastForward(
   remote: string,
   { settle, ...options }: ReplacingFilesOptions = {},
 ): Promise<GitFastForwardResponse> {
-  return post<unknown>("/api/git/fast-forward", { remote, ...settled(settle) }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitFastForwardResponse", (await gitValidators()).validateGitFastForwardResponse, data))
+  return post<unknown>("/api/git/fast-forward", { remote, ...settled(settle) }, options).then(async (data) => expectGeneratedContract("GitFastForwardResponse", (await gitValidators()).validateGitFastForwardResponse, data))
 }
 
 /** What bringing in *remote*'s latest default would do: the server fetches, then works the
@@ -2718,7 +2724,7 @@ export function checkBringIn(
   remote: string,
   options?: { signal?: AbortSignal },
 ): Promise<GitBringInCheck> {
-  return post<unknown>("/api/git/bring-in/check", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitBringInCheck", (await gitValidators()).validateGitBringInCheck, data))
+  return post<unknown>("/api/git/bring-in/check", { remote }, options).then(async (data) => expectGeneratedContract("GitBringInCheck", (await gitValidators()).validateGitBringInCheck, data))
 }
 
 /** What a Bring in sends back: the branch, its tip and the default's commit the Check
@@ -2739,7 +2745,7 @@ export function bringIn(
   body: BringInChoices,
   { settle, ...options }: ReplacingFilesOptions = {},
 ): Promise<GitBringInResponse> {
-  return post<unknown>("/api/git/bring-in", { remote, ...body, ...settled(settle) }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitBringInResponse", (await gitValidators()).validateGitBringInResponse, data))
+  return post<unknown>("/api/git/bring-in", { remote, ...body, ...settled(settle) }, options).then(async (data) => expectGeneratedContract("GitBringInResponse", (await gitValidators()).validateGitBringInResponse, data))
 }
 
 /** Set the local fork aside under a dated name and adopt the remote (P7 M3) —
@@ -2748,7 +2754,7 @@ export function gitBranchAway(
   remote: string,
   { settle, ...options }: ReplacingFilesOptions = {},
 ): Promise<GitBranchAwayResponse> {
-  return post<unknown>("/api/git/branch-away", { remote, ...settled(settle) }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitBranchAwayResponse", (await gitValidators()).validateGitBranchAwayResponse, data))
+  return post<unknown>("/api/git/branch-away", { remote, ...settled(settle) }, options).then(async (data) => expectGeneratedContract("GitBranchAwayResponse", (await gitValidators()).validateGitBranchAwayResponse, data))
 }
 
 /**

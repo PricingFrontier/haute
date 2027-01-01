@@ -15,12 +15,19 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 # How long a killed command's output pipes are drained before they are abandoned to a
 # process that left the group and still holds them.
 _KILLED_DRAIN_SECONDS = 5.0
+# How often a command that may be ended early is looked at.
+_LOOKED_EVERY_SECONDS = 0.2
+
+
+class ProcessEndedError(Exception):
+    """A command killed before its deadline, since the caller no longer wanted it."""
 
 
 def run_process_tree(
@@ -30,6 +37,7 @@ def run_process_tree(
     env: dict[str, str] | None,
     timeout: float | None,
     input: bytes | None = None,
+    ended: Callable[[], bool] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Run *cmd* with every process it starts, killed together at *timeout*: no stdin, or
     *input* written to it and then closed (``git credential fill`` reads its question there).
@@ -41,7 +49,8 @@ def run_process_tree(
     and joins a job object before it runs, so every process it starts belongs to the job
     whatever becomes of its parent, and the job is terminated.
 
-    At *timeout* ``subprocess.TimeoutExpired`` is raised once the processes are killed; a
+    At *timeout* ``subprocess.TimeoutExpired`` is raised once the processes are killed, and as
+    soon as *ended* answers true :class:`ProcessEndedError`, the processes killed as well; a
     command that cannot start, or that the job cannot hold, raises ``OSError``.
     """
     stdin = subprocess.DEVNULL if input is None else subprocess.PIPE
@@ -69,7 +78,7 @@ def run_process_tree(
             raise
         try:
             return _communicate_until(
-                process, timeout, input, kill=lambda: _kernel32.TerminateJobObject(job, 1)
+                process, timeout, input, ended, kill=lambda: _kernel32.TerminateJobObject(job, 1)
             )
         finally:
             _kernel32.CloseHandle(job)
@@ -82,26 +91,53 @@ def run_process_tree(
         env=env,
         start_new_session=True,
     )
-    return _communicate_until(process, timeout, input, kill=lambda: _kill_session(process))
+    return _communicate_until(process, timeout, input, ended, kill=lambda: _kill_session(process))
 
 
 def _communicate_until(
     process: subprocess.Popen[bytes],
     timeout: float | None,
     input: bytes | None,
+    ended: Callable[[], bool] | None,
     kill: Callable[[], object],
 ) -> subprocess.CompletedProcess[bytes]:
-    """*process*'s output and exit, *input* written to it first, or at *timeout* its processes
-    killed and the pipes drained."""
+    """*process*'s output and exit, *input* written to it first, or at *timeout*, or once
+    *ended*, its processes killed and the pipes drained."""
     with process:
         try:
-            stdout, stderr = process.communicate(input=input, timeout=timeout)
-        except subprocess.TimeoutExpired:
+            if ended is None:
+                stdout, stderr = process.communicate(input=input, timeout=timeout)
+            else:
+                stdout, stderr = _communicate_unless(process, timeout, input, ended)
+        except (subprocess.TimeoutExpired, ProcessEndedError):
             kill()
             with contextlib.suppress(subprocess.TimeoutExpired):
                 process.communicate(timeout=_KILLED_DRAIN_SECONDS)
             raise
     return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+
+
+def _communicate_unless(
+    process: subprocess.Popen[bytes],
+    timeout: float | None,
+    input: bytes | None,
+    ended: Callable[[], bool],
+) -> tuple[bytes, bytes]:
+    """``communicate``, given up once *ended*. It may be called again after a timeout and
+    loses no output, but takes its input only the first time."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
+        left = _LOOKED_EVERY_SECONDS
+        if deadline is not None:
+            left = max(0.0, min(left, deadline - time.monotonic()))
+        try:
+            return process.communicate(input=input, timeout=left)
+        except subprocess.TimeoutExpired:
+            if ended():
+                raise ProcessEndedError from None
+            if deadline is not None and time.monotonic() >= deadline:
+                raise
+        input = None
 
 
 def _kill_session(process: subprocess.Popen[bytes]) -> None:

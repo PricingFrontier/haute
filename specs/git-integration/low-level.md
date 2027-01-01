@@ -6,7 +6,7 @@
 |---|---|
 | `src/haute/_git.py` | Stable import facade. Re-exports the route/public Git API and exception taxonomy from the cohesive domain modules below; owns no subprocess, mutable state, cache, or branch transaction. |
 | `src/haute/_git_core.py` | Sole Git command and repository-mutation boundary: exception taxonomy, prompt-proof subprocess adapters, fetch serialization, ref validation and branch-pair naming (`_free_pair_name`), guardrails, the classification of every git command it runs as one that moves a local ref or not (`_moves_local_refs`, refusing one it does not know) and the refusal of a ref move outside a recorded operation's step or a save's one commit (`_ref_moves_permitted`, `_save_commit`), immutable object/ref queries, content-addressed primitive caches (including parsed graph-log rows), and the tree fence every working-tree-rewriting command runs through (`_rewrite_tree`, `_tracked_changes`, `GitFilesInUseError`), and `_tree_with(base_tree, entries, cwd)`, a tree made from *base_tree* with each path set to a mode and blob or removed, in a scratch index of its own, removed after, which a bring-in's merged tree and a save of the project's own files are built with. Domain modules depend on this layer; it depends on none of them but the clone-state leaf, whose operation record its lock decorator reads. |
-| `src/haute/_process_tree.py` | The process-tree deadline the Git command core and the Azure CLI's chokepoint (`src/haute/_ci_pipeline.py`, [cli](../cli/low-level.md)) share: `run_process_tree` runs a command with closed stdin and, at its timeout, kills every process it started before draining the output pipes (`_communicate_until`), a session's process group on POSIX and a job object the command joins before it runs on Windows (`_job_holding`). It owns no tool's arguments, environment or errors. |
+| `src/haute/_process_tree.py` | The process-tree deadline the Git command core and the Azure CLI's chokepoint (`src/haute/_ci_pipeline.py`, [cli](../cli/low-level.md)) share: `run_process_tree` runs a command with closed stdin and, at its timeout, kills every process it started before draining the output pipes (`_communicate_until`), a session's process group on POSIX and a job object the command joins before it runs on Windows (`_job_holding`). Given *ended*, it kills them too as soon as that answers true, and raises `ProcessEndedError`. It owns no tool's arguments, environment or errors. |
 | `src/haute/_git_operation.py` | Recorded operations: `Operation`, the ordered steps of a git action that moves a ref (ref transactions, checkouts, a fast-forward, file writes, HEAD, the recorded working branch, trash entries), its record in `.haute/operation.json` written before the first step and removed after the last, the commit point, and `recover`, the one routine that finishes or puts back an operation from its record, for a caught failure and for Retry alike. Its files are named from the repository's top level and its file commands run there, wherever the project sits in the repository. It is the only module whose code runs a ref-moving git command. |
 | `src/haute/_git_setup.py` | Repository and clone setup: repository readiness, identity, default/working-branch association, unborn-repository seeding, and Git preferences. |
 | `src/haute/_git_transactions.py` | Working/ledger branch-pair transactions: path-scoped saves (`commit_save`), the save that writes a project's own files (`save_project_files`: what is on disk recorded first, the save built with plumbing before any file or ref changes, then the save history moved and the files written from it as one recorded operation; A save that writes the project's own files, below), invariant checks, the sweep of unrecorded project files, milestone merge/ref transaction, version restore, and branch creation/fork replay, each a recorded operation, and Retry of an interrupted one. |
@@ -297,7 +297,10 @@ not answer is `unreachable` from the check and from Sign in, and never `ready`. 
 that outlasts the deadline stops the check with no failure, and each caller answers it:
 `remote_access` as `unreachable`, with the refresh words for the read and the for-a-push
 words for the dry run, and `sign_in` as `sign_in` with the took-longer message for either,
-so the analyst can press Sign in again.
+so the analyst can press Sign in again. Sign in's commands alone are also ended when the server
+is told to stop (`_run_git_process(ended=server_stopping)`,
+[server-api](../server-api/low-level.md), "Stopping during a sign-in"), helper and window with
+them: a `GitDomainError` in that sign-in's words.
 
 **What a remote command said (`_remote_said(stderr)`).** Git repeats the remote's URL in what
 it says of a failure, userinfo included, and a token often stands as the username ("could not
@@ -717,7 +720,8 @@ held for each organization, in memory.
   account. `_azure_devops_sign_in.sign_in(organization, tenant, accept)` then has an
   `InteractiveBrowserCredential` with azure-identity's own application, the Azure CLI's
   (`04b07795-8ddb-461a-bbee-02f9e1bf7b46`), `authenticate` for
-  `499b84ac-1321-427f-aa17-267ca6975798/.default` within `SIGN_IN_TIMEOUT_SECONDS` (300). It has
+  `499b84ac-1321-427f-aa17-267ca6975798/.default` within `SIGN_IN_TIMEOUT_SECONDS` (300), or until
+  the server is told to stop (`wait_for_sign_in`, [server-api](../server-api/low-level.md)). It has
   `disable_automatic_authentication=True`, so nothing else ever opens a page, and a free port of
   its own for the answer: the library's, the first from 8400 with address reuse on, can on
   Windows be one another program's sign-in waits on. Each request to Microsoft waits 20 seconds
@@ -2172,7 +2176,8 @@ process failures, and precise ref-movement races deterministic.
   with no window at the front the variable is left as inherited, and `_front_window()`
   names a window that exists on Windows and none elsewhere. Sign in also stops at its
   deadline when a helper waits
-  on a sign-in nobody finishes (its process tree ended, the next sign-in free to run),
+  on a sign-in nobody finishes (its process tree ended, the next sign-in free to run), stops
+  as the server is told to,
   refuses a second sign-in while one runs, and refuses in hosted mode. Push answers
   `sign_in_required` through its route; the strict inspection, a fetch, Refresh and Catch
   up's prepare say the sign-in; and an ssh key refusal stays the caller's own words. The

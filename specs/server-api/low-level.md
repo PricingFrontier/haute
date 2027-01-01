@@ -13,6 +13,7 @@
 | `src/haute/schemas.py` | Stable shared Pydantic request/response import surface used across the app — re-exports canonical graph types from `_types.py`, re-exports execution-strategy DTOs from `_execution_schemas.py`, and defines the remaining per-feature model groups, including the structurally separate pipeline editor-recovery document and diagnostics, and `DocumentRequest`, the base of every request model that carries the document ("Requests that carry the document"). The OUTPUT dry-run models are the deliberate route-local exception. |
 | `src/haute/errors.py` | The `HauteError` hierarchy, including execution, bounded-memory, schema/contract, deployment, and feature errors. Route-visible public subclasses carry stable `error_code` and `public_fields` metadata consumed by `_contract_errors.py`. `RequestRefusedError` is a service's refusal of a request, with the `status_code` and `detail` its caller hears; its subclasses name the reason (`InvalidRequestError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `GoneError`, `UnprocessableError`, `ServiceFailedError`, `InsufficientMemoryError`). |
 | `src/haute/_validation_error.py` | `HauteValidationError` — the ValueError-derived marker for haute-authored validation messages (re-exported by `errors.py`); the modelling worker boundary keys its curated-message promotion on it. |
+| `src/haute/_sign_in_waits.py` | Waiting for a person to sign in, which ends when the server is told to stop (see "Stopping during a sign-in"): `ends_with_the_server`, `server_stopping`, `wait_for_sign_in` and `SignInStoppedError`. |
 | `src/haute/_logging.py` | `configure_logging()` (structlog + stdlib bridge, dev-console vs. JSON-lines modes) and `get_logger()`. |
 | `src/haute/_event_bus.py` | `EventBus` — thread-safe synchronous pub/sub with typed `parse.error` and `pipeline.document.update` overloads; `default_bus` is the module-level singleton the watcher and server wire together. The git routes publish the git.tree.changed event, carrying the pipelines on disk before the action, after a git action that rewrote the files. |
 | `src/haute/_types.py` | `NodeType` (re-exported from the standard-library leaf `src/haute/_node_type.py`; the decorator↔NodeType maps and `src/haute/_node_specs.py::SINK_ONLY_NODE_TYPES`, the types with no output mirrored by the editor, are derived in `src/haute/_node_specs.py`), the `SolveResultLike` Protocol family, and the canonical `NodeData` / `GraphNode` / `GraphEdge` / `PipelineGraph` Pydantic models (with `PipelineGraph`'s cached-property-invalidating `model_copy` override). `NodeData`'s JSON Schema, which the generated browser contract reads, is a union tagged by `nodeType` whose branch types `config` with that node type's config model (`src/haute/_node_config_models.py`); the model it validates at run time is unchanged, a config a plain object. `GlobalConstant` (a named, typed constant, uniform or split by source, validated as the global constants file requires) and the `PipelineGraph` fields `global_constants` and `global_constants_error`, which every field-by-field graph copy carries. |
@@ -572,6 +573,26 @@ are logged rather than silently discarded. It then cancels every background job 
 and closes the interactive pool, each step in a `finally` so a failed one does not skip the next. A partial startup failure after the interactive pool
 has opened still cancels every task already created, clears the exported task handles, and closes
 the pool; no startup exception may strand a worker process or watcher.
+
+**Stopping during a sign-in (`_sign_in_waits`).** uvicorn answers a stop signal by waiting for
+every open request, with no limit, and only then runs the lifespan's shutdown; a second Ctrl+C
+ends that wait, but Python then joins the request's worker thread, which is still waiting. So
+the lifespan's shutdown is too late to end a sign-in, and the signal itself must.
+`ends_with_the_server()` is a context manager both apps' lifespans (`server._lifespan` and the
+underwriter app's) hold while they serve. On the main thread it puts a handler before the one
+in place for SIGINT, SIGTERM and, on Windows, SIGBREAK, which marks the server as stopping and
+calls the one it stands before (uvicorn's); leaving puts each back. Off the main thread, where
+Python allows no handler, it does nothing. The handler only sets a flag, which
+`server_stopping()` answers, since it can interrupt any code; a new server clears it.
+
+`wait_for_sign_in(ask)` runs *ask*, a library's call that waits for a person and cannot be
+interrupted, on a daemon thread and answers what it returns or raises. Once the server is
+stopping it raises `SignInStoppedError`, "Haute is stopping, so it no longer waits for the
+sign-in.", and leaves the thread to end with the process. Azure DevOps' sign-in
+([git-integration](../git-integration/low-level.md)) and the analyst's database sign-in
+([workbench](../workbench/low-level.md)) are made through it. Git's own sign-in is a process,
+which would outlive Haute, so `run_process_tree` ends it instead. Nothing else is cut short: a
+git command that is working is left to finish.
 
 **Request middleware chain.** `add_middleware` prepends entries and Starlette later wraps in
 reverse, so runtime outer-to-inner order is `LocalTrustedHostMiddleware →
@@ -1497,6 +1518,11 @@ or raises it on, unless `tests/test_failure_boundaries.py` lists the place with 
   busy, read-only and damaged files, a connection lost mid-write or at the commit, a statement refused
   with an incident, an unnamed failure's incident and its record, and an answer
   surviving a worker's payload.
+- `tests/test_sign_in_waits.py` covers Stopping during a sign-in: the editor's real server, in
+  a process of its own, ends within 30 seconds of one Ctrl+C while Azure DevOps' sign-in, and
+  the database's, waits for somebody; the lifespan's handler calls the one before it and puts
+  it back (the underwriter app's in `tests/test_workbench_app.py`); a wait answers what the
+  sign-in did; and one ended says Haute is stopping. `tests/test_git_sign_in.py` holds Git's.
 - `tests/test_failure_boundaries.py` holds the ratchets: no error response built outside
   the HTTP adapter, and no edge catching every exception without handing it to the
   module or raising it on, except the places listed with their reasons; each scan is

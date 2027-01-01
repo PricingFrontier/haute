@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from haute._logging import get_logger
+from haute._sign_in_waits import SignInStoppedError, wait_for_sign_in
 from haute.errors import HauteError
 
 if TYPE_CHECKING:
@@ -106,7 +107,8 @@ def sign_in(organization: str, tenant: str | None, accept: Callable[[str], None]
     *accept* has taken its token.
 
     Opens Microsoft's page for *tenant*, or with none for whichever is the account's own, and
-    waits ``SIGN_IN_TIMEOUT_SECONDS`` for the analyst to finish there. What *accept* raises
+    waits ``SIGN_IN_TIMEOUT_SECONDS`` for the analyst to finish there, or until the server is
+    told to stop. What *accept* raises
     propagates, and every other failure is :class:`SignInError`; either way nothing is held
     that was not before.
     """
@@ -114,8 +116,10 @@ def sign_in(organization: str, tenant: str | None, accept: Callable[[str], None]
 
     credential = _credential(tenant)
     try:
-        credential.authenticate(scopes=[_SCOPE])
+        wait_for_sign_in(lambda: credential.authenticate(scopes=[_SCOPE]))
         token = credential.get_token(_SCOPE).token
+    except SignInStoppedError as exc:
+        raise SignInError(str(exc)) from exc
     except AzureError as exc:
         raise SignInError(f"Signing in to Azure DevOps did not finish: {_words(exc)}") from exc
     accept(token)

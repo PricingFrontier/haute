@@ -72,12 +72,8 @@ problem }`, the deploy's secrets as a Push or Set from .env found them ([cli](..
 `state` is `"ready" | "missing" | "unknown"`, `missing` and `newly_set` are secret names, and
 `problem` is the reason they could not be read or set, else `null`. `gitPush` validates it
 inside `GitPushResponse`, and `gitSetCiSecrets(remote)` (`POST /api/git/ci-secrets`) returns
-one, both through the generated validators. Neither sets a browser deadline: the server
-bounds each of their steps (git's, `gh`'s and Databricks' own timeouts), and a first
-publication runs several, so a deadline would report a failure while the push or the
-secrets still land. `gitFastForward` (Catch up) and `gitBranchAway` (Spin off a copy) set
-none either: each fetches first, which the server allows its five-minute remote deadline, so
-the browser's 30 seconds would report a failure while the branches still move.
+one, both through the generated validators. Like every write under `/api/git/`, neither has a
+browser deadline ([frontend-shared](../frontend-shared/low-level.md), `RECORDED_WITH_GIT`).
 
 **`GitRemoteAccess`** (`frontend/src/api/types.ts`) — `{ remote, host, state, message }`, a
 remote's access ([git-integration](../git-integration/low-level.md)): `state` is `"ready" |
@@ -86,7 +82,7 @@ the server's words for a state other than `ready`; on `ready` it is `null`, or t
 a host that refused permission to push. `getGitRemoteAccess(remote)`
 (`GET /api/git/remote-access`) and `gitSignIn(remote)` (`POST /api/git/sign-in`) return one
 through the generated validators. The check keeps the browser's default deadline, since the
-server answers it within its own 20 seconds. `gitSignIn` sets none (`UNBOUNDED_BY_THE_BROWSER`):
+server answers it within its own 20 seconds. `gitSignIn` has none:
 the server waits up to five minutes for the analyst to finish in the sign-in window.
 
 **`GitRemote`** — `{ name, url, working, ledger, default_branch, pipeline_sign_in }`. `working`
@@ -95,8 +91,8 @@ not duplicated into top-level `ahead`/`behind` counters. `pipeline_sign_in` is w
 control offers Sign in to Azure DevOps' pipelines beside the remote
 ([git-integration](../git-integration/low-level.md)). `getGitRemotes()` returns them in a
 `GitRemotesResponse`, and so does `gitPipelineSignIn(remote)` (`POST
-/api/git/pipeline-sign-in`) once the analyst has signed in, so the list is not read twice. It
-sets no browser deadline either: the server waits up to five minutes for the page.
+/api/git/pipeline-sign-in`) once the analyst has signed in, so the list is not read twice: the
+server waits up to five minutes for the page.
 
 **`GitState`** (the store) — see `frontend/src/stores/useGitStore.ts` for the full field
 list. Notable invariants:
@@ -420,7 +416,7 @@ readiness as before, and keeps the edits.
 **Teammates' branches flow.** `gitBranchLoader` publishes `remote_branches` with the rest of
 `GitWorkingBranchesResponse`, so the list costs no request of its own and never fetches.
 `TeammateBranches`' Refresh calls `refreshRemoteBranches()` (`POST
-/api/git/remote-branches/refresh`, `UNBOUNDED_BY_THE_BROWSER`, a fetch of every remote taking
+/api/git/remote-branches/refresh`, a fetch of every remote taking
 as long as its deadlines), disabled while it runs, then replaces `remote_branches` in the store
 and toasts each unreachable remote. Open is `BranchManager.switchNow` with the remote: the same
 switch confirmation, dirty-navigation guard, `clearingTheWay`, `discardFormEdits`,
@@ -430,7 +426,7 @@ name after the eligible branches (`<optgroup>`), and its confirm of one calls
 `setWorkingBranch(name, false, {remote})` through `clearingTheWay`.
 
 **Bring in flow.** The push control's Bring in sets the dialog's remote to the one selected at
-the click. `BringInDialog` calls `checkBringIn(remote)` (`UNBOUNDED_BY_THE_BROWSER`) once per
+the click. `BringInDialog` calls `checkBringIn(remote)` once per
 opening, and again after a `pending_saves` milestone or a "changed since you checked" refusal.
 Choices are kept per conflict id; the whole choice settles every conflict with a `module_file`
 and clears their per-conflict choices, so the request never names both. Bring in sends the

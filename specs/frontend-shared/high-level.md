@@ -609,6 +609,11 @@ therefore fail at the caller, consistent with the application's fail-loud policy
 - A request that exceeds its timeout becomes `ApiTimeoutError`, distinguished
   from a caller-cancelled `AbortError` so UI can show "timed out" instead of
   silently doing nothing.
+- A write that records the project with git has no timeout: Commit, Save, and every other
+  write of the project's files or branches. The server carries one through whether or not the
+  browser still waits, and on a slow computer its git commands can pass any limit, so a
+  timeout would report a failure for a change that then lands. The editor shows the action as
+  under way until the server answers.
 - A request that got no answer, or an answer that is not Haute's, says so in words, never
   in the browser's ("Failed to fetch") or the JSON parser's (`Unexpected token '<'`):
   "Haute's server could not be reached.", "Haute's server did not answer within 30
