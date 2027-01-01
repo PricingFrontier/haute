@@ -72,6 +72,17 @@ async function advanceTimers(ms: number) {
   })
 }
 
+/**
+ * Waits, in real time, until the one preview request has been sent. The hook loads its
+ * snapshot helper the first time a preview needs it, and that load takes real time which
+ * advancing fake timers does not pass: the first test in the file to preview meets it.
+ */
+async function previewSent() {
+  await act(async () => {
+    await vi.waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(1), { timeout: 2000 })
+  })
+}
+
 function makeParams(overrides: Partial<Parameters<typeof usePipelineAPI>[0]> = {}) {
   return {
     selectedNode: null as Node | null,
@@ -170,7 +181,7 @@ describe("usePipelineAPI - preview and save requests", () => {
 
       // Wait for debounce + rejection to settle
       await advanceTimers(200)
-      expect(mockPreview).toHaveBeenCalledTimes(1)
+      await previewSent()
 
       // AbortError should be ignored — previewData should still be "loading", NOT "error"
       expect(result.current.previewData?.status).not.toBe("error")
@@ -196,7 +207,7 @@ describe("usePipelineAPI - preview and save requests", () => {
       })
 
       await advanceTimers(200)
-      expect(mockPreview).toHaveBeenCalledTimes(1)
+      await previewSent()
       expect(result.current.previewData?.status).not.toBe("error")
     })
 
@@ -219,7 +230,7 @@ describe("usePipelineAPI - preview and save requests", () => {
       })
 
       await advanceTimers(200)
-      expect(mockPreview).toHaveBeenCalledTimes(1)
+      await previewSent()
       expect(result.current.previewData?.status).toBe("error")
     })
   })
@@ -453,7 +464,8 @@ describe("usePipelineAPI - preview and save requests", () => {
         document: makePipelineEditorDocument({ source_file: "rating/main.py", source_revision: "revision-test", diagnostics: [interrupted] }),
         documentFingerprint: "fingerprint-loaded",
       })
-      const { result } = renderHook(() => usePipelineAPI(makeParams()))
+      const params = makeParams()
+      const { result } = renderHook(() => usePipelineAPI(params))
       await waitFor(() => expect(result.current.loading).toBe(false))
       expect(useDocumentStatusStore.getState().diagnostics.map((d) => d.code)).toEqual(["save_interrupted"])
 
@@ -484,7 +496,8 @@ describe("usePipelineAPI - preview and save requests", () => {
 
       it("sends each part as saved with its saved form, and reads every edited one from the request", async () => {
         mockLoad.mockResolvedValue(makeLoadedPipeline({ nodes: [], edges: [] }))
-        const { result } = renderHook(() => usePipelineAPI(makeParams()))
+        const params = makeParams()
+        const { result } = renderHook(() => usePipelineAPI(params))
         await waitFor(() => expect(result.current.loading).toBe(false))
         act(() => useGraphStore.getState().loadGraphSnapshot({
           nodes: [makeNode("t", "polars", { data: { label: "t", nodeType: "polars", config: { steps, code: saved, rate: 1 }, editor: loadedEditor } })],
@@ -645,7 +658,8 @@ describe("usePipelineAPI - preview and save requests", () => {
         column_count: 0,
       }))
 
-      const { result } = renderHook(() => usePipelineAPI(makeParams()))
+      const params = makeParams()
+      const { result } = renderHook(() => usePipelineAPI(params))
       await waitFor(() => expect(result.current.loading).toBe(false))
 
       vi.useFakeTimers()
@@ -666,7 +680,7 @@ describe("usePipelineAPI - preview and save requests", () => {
         // snapshot-ensure microtask chain that now precedes the request.
         await vi.advanceTimersByTimeAsync(1)
       })
-      expect(mockPreview).toHaveBeenCalledTimes(1)
+      await previewSent()
     })
 
     it("waits 200 ms by default before starting the API request", async () => {
@@ -679,7 +693,8 @@ describe("usePipelineAPI - preview and save requests", () => {
         column_count: 0,
       }))
 
-      const { result } = renderHook(() => usePipelineAPI(makeParams()))
+      const params = makeParams()
+      const { result } = renderHook(() => usePipelineAPI(params))
       await waitFor(() => expect(result.current.loading).toBe(false))
 
       vi.useFakeTimers()
@@ -694,13 +709,14 @@ describe("usePipelineAPI - preview and save requests", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1)
       })
-      expect(mockPreview).toHaveBeenCalledTimes(1)
+      await previewSent()
     })
 
     it("drops a waiting preview when the next selection cannot be previewed", async () => {
       mockLoad.mockResolvedValue(makeLoadedPipeline({ nodes: [], edges: [] }))
 
-      const { result } = renderHook(() => usePipelineAPI(makeParams()))
+      const params = makeParams()
+      const { result } = renderHook(() => usePipelineAPI(params))
       await waitFor(() => expect(result.current.loading).toBe(false))
 
       vi.useFakeTimers()
@@ -708,7 +724,7 @@ describe("usePipelineAPI - preview and save requests", () => {
         result.current.fetchPreview(makeNode("n1"))
       })
       act(() => {
-        result.current.fetchPreview(makeNode("sub", NODE_TYPES.SUBMODEL))
+        result.current.fetchPreview(makeNode("port", NODE_TYPES.SUBMODEL_PORT))
       })
       expect(result.current.previewData).toBeNull()
 
@@ -875,7 +891,8 @@ describe("usePipelineAPI - preview and save requests", () => {
         columnCache: {},
       })
 
-      const { result } = renderHook(() => usePipelineAPI(makeParams()))
+      const params = makeParams()
+      const { result } = renderHook(() => usePipelineAPI(params))
       await waitFor(() => expect(result.current.loading).toBe(false))
 
       act(() => {
@@ -927,7 +944,8 @@ describe("usePipelineAPI - preview and save requests", () => {
         columnCache: {},
       })
 
-      const { result } = renderHook(() => usePipelineAPI(makeParams()))
+      const params = makeParams()
+      const { result } = renderHook(() => usePipelineAPI(params))
       await waitFor(() => expect(result.current.loading).toBe(false))
 
       act(() => {
@@ -999,7 +1017,8 @@ describe("usePipelineAPI - preview and save requests", () => {
         column_count: 0,
       }))
 
-      const { result } = renderHook(() => usePipelineAPI(makeParams()))
+      const params = makeParams()
+      const { result } = renderHook(() => usePipelineAPI(params))
       await waitFor(() => expect(result.current.loading).toBe(false))
 
       vi.useFakeTimers()
