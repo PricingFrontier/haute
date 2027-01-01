@@ -1268,10 +1268,12 @@ same Vitest config.
   another, a failure passing the turn on. The newest of a kind of request is the late-answer
   helper's (`frontend/src/utils/__tests__/answers.test.tsx`).
 - **Writes recorded with git** (`tests/test_recorded_writes.py`): every route of the server's
-  that is an `/api/git/` write, or answers a `SaveCapture`, is one `RECORDED_WITH_GIT` names,
-  read from `client.ts`, so a new one cannot be given the 30 seconds unnoticed.
+  that is an `/api/git/` write, answers a `SaveCapture`, or takes the saves' lock is one
+  `RECORDED_WITH_GIT` names, read from `client.ts`, so a new one cannot be given the 30 seconds
+  unnoticed. The posts that take the lock and write nothing are listed there.
   `frontend/src/api/__tests__/client.test.ts` holds such writes, Commit and Save among them,
-  to an answer that takes ten minutes, and a read and any other write to the deadline.
+  to an answer that takes ten minutes, and a read and any other write to the deadline; a node
+  save and each repair through its own call.
 - **API client** (`frontend/src/api/__tests__/client.test.ts`,
   `frontend/src/api/__tests__/client.retry.test.ts`, `frontend/src/api/__tests__/client.contract.test.ts`,
   `frontend/src/api/__tests__/writesByKind.test.ts`): unit tests cover

@@ -2221,6 +2221,37 @@ describe("no request carries streaming_chunk_size", () => {
     await expect(call()).rejects.toThrow(`${caller}: response has no x-haute-document-fingerprint header`)
   })
 
+  const at = { sourceFile: "main.py", sourceRevision: "rev-1", targetSourceFile: "main.py" }
+  const repaired = (kind: string) => ({
+    repair_kind: kind, applied_artifacts: ["main.py"],
+    changes: [{ path: "main.py", operation: "update", description: "Repair it.", diff: "-broken", diff_truncated: false }],
+    document: makePipelineEditorDocument(),
+    field_changes: [], completeness: [], previous_config: null,
+  })
+  it.each([
+    ["a node save", makePipelineEditorDocument(), () => import("../client").then(({ saveNodeScoped }) => saveNodeScoped({
+      ...at, targetRecoveryId: "node@10", config: {}, savedCode: null, savedSteps: null, savedSettings: null, settingsEditedFrom: null,
+    }))],
+    ["a removal", repaired("remove_unavailable_node"), () => applyRemoveUnavailableNode({ ...at, targetRecoveryId: "broken@10", deleteConfig: false })],
+    ["a recovery", repaired("recover_node"), () => import("../client").then(({ applyRecoverUnavailableNode }) => applyRecoverUnavailableNode({
+      ...at, targetRecoveryId: "broken@10", action: "recover",
+    }))],
+    ["a connection's removal", repaired("remove_connection"), () => applyRemoveBrokenConnection({ ...at, targetConnectionId: "edge:abc" })],
+  ])("waits for %s behind a slow Save, however long it takes", async (_what, body, call) => {
+    vi.useFakeTimers()
+    try {
+      mockFetch.mockImplementationOnce((_url: string, options?: RequestInit) => new Promise((resolve, reject) => {
+        options?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
+        setTimeout(() => resolve(jsonResponse(body, 200, { "x-haute-document-fingerprint": "fp-late" })), 10 * 60 * 1000)
+      }))
+      const answer = call().then((saved) => saved.documentFingerprint, (error: Error) => error.message)
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+      await expect(answer).resolves.toBe("fp-late")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("sends the exact remove-repair request body and parses the authoritative response", async () => {
     const request = { sourceFile: "main.py", sourceRevision: "rev-1", targetSourceFile: "main.py", targetRecoveryId: "broken@10", deleteConfig: false }
     mockFetch.mockReturnValueOnce(jsonResponse({

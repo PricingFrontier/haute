@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from types import CodeType, FunctionType
 from typing import Any
 
 import pytest
@@ -20,6 +21,19 @@ from tests._project import project_app
 
 _CLIENT = Path(__file__).parents[1] / "frontend" / "src" / "api" / "client.ts"
 _READS = {"GET", "HEAD", "OPTIONS"}
+
+#: What takes a turn with every save: the lock, and the call that holds it for a write.
+_TURNS = {"save_lock", "project_write"}
+
+#: The posts that take that turn to read and write nothing in it. The submodel ones answer a
+#: graph for the canvas to hold, so one the browser gave up on changed nothing; the assistant's
+#: message is a stream, which has no deadline.
+_WRITE_NOTHING = {
+    "/api/assistant/message",
+    "/api/submodel/create",
+    "/api/submodel/dissolve",
+    "/api/submodel/instance",
+}
 
 
 def _waited_for() -> re.Pattern[str]:
@@ -40,16 +54,44 @@ def _routes(routes: list[Any]) -> Iterator[Any]:
             yield from _routes(included.routes)
 
 
+def _names(code: CodeType) -> Iterator[str]:
+    """Every name *code* uses, the functions written inside it included."""
+    yield from code.co_names
+    for constant in code.co_consts:
+        if isinstance(constant, CodeType):
+            yield from _names(constant)
+
+
+def _takes_a_turn(function: FunctionType, seen: set[FunctionType]) -> bool:
+    """Whether *function*, or one of its own module's that it uses, waits behind a save."""
+    seen.add(function)
+    names = set(_names(function.__code__))
+    if names & _TURNS:
+        return True
+    used = (function.__globals__.get(name) for name in names)
+    return any(
+        _takes_a_turn(other, seen)
+        for other in used
+        if isinstance(other, FunctionType)
+        and other.__module__ == function.__module__
+        and other not in seen
+    )
+
+
 def _recorded_writes() -> set[str]:
-    """The path of each write the server records with git: every one of the git panel's, and
-    each that answers what it recorded."""
+    """The path of each write the server records with git, or that waits its turn behind one:
+    every one of the git panel's, each that answers what it recorded, and each whose route
+    takes the saves' lock, but for those that write nothing."""
     found = set()
     for route in _routes(project_app().routes):
         model = route.response_model
         records = isinstance(model, type) and issubclass(model, SaveCapture)
-        if not set(route.methods) <= _READS and (route.path.startswith("/api/git/") or records):
+        if not set(route.methods) <= _READS and (
+            route.path.startswith("/api/git/") or records or _takes_a_turn(route.endpoint, set())
+        ):
             found.add(route.path)
-    return found
+    assert found >= _WRITE_NOTHING
+    return found - _WRITE_NOTHING
 
 
 @pytest.mark.meta
@@ -59,6 +101,10 @@ def test_the_browser_waits_for_every_write_that_is_recorded_with_git() -> None:
     assert {
         "/api/git/commit",
         "/api/pipeline/save",
+        "/api/pipeline/node/save",
+        "/api/pipeline/repair/remove/apply",
+        "/api/pipeline/repair/recover/apply",
+        "/api/pipeline/repair/connection/remove/apply",
         "/api/utility/{module}",
         "/api/project-files/content",
         "/api/workbench/form",
