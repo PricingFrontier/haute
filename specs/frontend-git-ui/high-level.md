@@ -307,7 +307,9 @@ failed refresh retains the last good remote list and cannot hide an already-open
 rejection modal.
 
 The Push tooltip says: "Push your branch and save history. If the remote is empty, Haute
-also publishes the default branch as your merge target." When that explicit push reports
+also publishes the default branch as your merge target." It opens above the button: the
+pointer is still there once a Push has ended, and what the Push brings up, a **Sign in**
+among it, is below. When that explicit push reports
 `bootstrapped_default=true`, success is surfaced with the distinct toast `Published
 <default_branch> and your branch history to <remote>`. Otherwise the ordinary pushed-
 branch-count toast remains. On a non-fast-forward rejection the control shows an honest
@@ -378,6 +380,16 @@ toasts the server's message, which names the terminal command for a helper with 
 A remote that could not be reached, for its read or for a push, toasts the server's words as
 an error and shows no line, since there is nothing to sign in to. While a sign-in runs,
 Sign in cannot start again; Push, Catch up and Bring in can, and answer for themselves.
+
+**Signing in to Azure DevOps' pipelines.** What a Push does on Azure DevOps beside git takes
+another sign-in ([git-integration](../git-integration/high-level.md)). While the server lists
+the selected remote as needing one, and it needs none to the remote itself, the control shows
+`Not signed in to Azure DevOps pipelines` beside a **Sign in** button, before any Push. Sign in
+has the server open Microsoft's page, and the line says `Finish signing in in the browser`, its
+button disabled as above, until the server answers. Then the line goes and a success toast says
+`Signed in to Azure DevOps pipelines. Your next Push uses it.`: nothing is pushed by itself. A
+sign-in that was not made or not kept keeps the line and toasts `Couldn't sign in:` with the
+reason.
 
 **Invariants.**
 - A plain save never changes the panel's selection; a milestone commit does (selects the

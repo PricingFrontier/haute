@@ -27,6 +27,7 @@ from haute import _ci_lock_offer, _lock_notice, _project_storage
 from haute._artifact_paths import ProjectWriteRefusedError, ordinary_path_problem
 from haute._ci_lock_offer import CiLockError, turn_on_ci_lock
 from haute._ci_lock_run import CiLockNotTakenError
+from haute._ci_pipeline import CiPipelineError, sign_in_to_pipelines
 from haute._ci_secrets import CiSecretsError, push_with_ci_secrets, set_missing_ci_secrets
 from haute._event_bus import default_bus
 from haute._git import (
@@ -689,6 +690,7 @@ def git_remotes() -> GitRemotesResponse:
 # ---------------------------------------------------------------------------
 # GET /api/git/remote-access — the git panel's prompt-free check of one remote
 # POST /api/git/sign-in — the one remote command that may ask the analyst
+# POST /api/git/pipeline-sign-in — the sign-in Azure DevOps' pipelines take
 # ---------------------------------------------------------------------------
 
 
@@ -706,6 +708,20 @@ def git_sign_in(body: GitSignInRequest) -> GitRemoteAccess:
     request waits for the analyst to finish in it (``_SIGN_IN_TIMEOUT_SECONDS``)."""
     root = current_project().root
     return sign_in(body.remote, cwd=root)
+
+
+@router.post("/pipeline-sign-in", response_model=GitRemotesResponse)
+def git_pipeline_sign_in(body: GitSignInRequest) -> GitRemotesResponse:
+    """Sign in to the Azure DevOps pipelines of *remote*'s repository: Microsoft's page opens
+    in the browser, and the request waits for the analyst to finish on it
+    (``haute._azure_devops_sign_in.SIGN_IN_TIMEOUT_SECONDS``). Answers the remotes as they are
+    then listed; a sign-in that was not made or not kept is a 400 naming why."""
+    root = current_project().root
+    try:
+        sign_in_to_pipelines(body.remote, root)
+    except CiPipelineError as e:
+        raise InvalidRequestError(str(e)) from e
+    return list_remotes(root)
 
 
 # ---------------------------------------------------------------------------

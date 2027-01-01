@@ -54,19 +54,19 @@ _VOLATILE_ARTEFACTS = (
     ".webassets-cache",
 )
 
-# Hard ceiling on a single remote read (ls-remote or fetch) so a slow / unreachable /
-# auth-walled remote can never wedge the request thread (F1). Every read held to it is one
-# the analyst started and waits on (Push, Catch up, Spin off a copy), as the publication
-# is, so it is the publication's: a credential helper may renew a credential it holds
-# first, and Git Credential Manager's first sign-in after a quiet spell takes longer than
-# ten seconds. No read waits on the analyst: only Sign in does (``_git_sign_in``).
-_FETCH_TIMEOUT_SECONDS: float = 60.0
-# Publication can legitimately take longer than a ref advertisement/fetch, but
-# it must still release the repository mutation lock on a wedged transport.
-_PUSH_TIMEOUT_SECONDS: float = 60.0
+# Hard ceiling on one git command that contacts a remote, read or push alike, so a slow /
+# unreachable / auth-walled remote can never wedge the request thread (F1) nor keep the
+# repository mutation lock (:func:`remote_timeout`). Each is one the analyst started and
+# waits on (Push, Catch up, Spin off a copy), so it is long: on a company computer where git
+# runs slowly, a push that was going through was ended at the minute it had before
+# (31 December 2026). None waits on the analyst: only Sign in does (``_git_sign_in``).
+_REMOTE_TIMEOUT_SECONDS: float = 300.0
+# A hosted project publishes by itself after a save, and the next save waits for it, so a
+# remote that hangs is given up on sooner.
+_HOSTED_REMOTE_TIMEOUT_SECONDS: float = 60.0
 # A hosted restore clones a whole project before the server accepts traffic, so
-# it is allowed materially longer than a push — but still bounded, because an
-# unreachable remote must surface as a gate, never as a container that never
+# it is allowed materially longer than a hosted publish — but still bounded, because
+# an unreachable remote must surface as a gate, never as a container that never
 # finishes booting.
 _CLONE_TIMEOUT_SECONDS: float = 300.0
 # Serialises the actual ``git fetch`` subprocess: two concurrent callers must not launch
@@ -87,7 +87,7 @@ def fetch_lock() -> Iterator[None]:
     remote's tips an action acts on (``_read_tracking``), so no read sees half a fetch.
 
     It is never taken under the repository lock, except during Push (``publishing``): a
-    fetch can wait a minute on the network, and a repository-lock holder waiting for it
+    fetch can wait minutes on the network, and a repository-lock holder waiting for it
     would hold every save behind it."""
     if holds_repository_lock() and not getattr(_publishing, "active", False):
         raise RuntimeError("The fetch lock is taken before the repository lock, never under it.")
@@ -1089,13 +1089,38 @@ def push_forbidden(remote: str, stderr: str, cwd: Path | None = None) -> str | N
     return f"{host} refused permission to push to '{remote}' (HTTP 403)"
 
 
+def remote_timeout() -> float:
+    """How many seconds one git command that contacts a remote may take."""
+    from haute.hosted import databricks_app_environment
+
+    if databricks_app_environment() is not None:
+        return _HOSTED_REMOTE_TIMEOUT_SECONDS
+    return _REMOTE_TIMEOUT_SECONDS
+
+
+def ran_out_of_time() -> str:
+    """That Haute ended a remote command at :func:`remote_timeout`, as a clause."""
+    seconds = remote_timeout()
+    count, unit = (seconds / 60, "minute") if seconds >= 60 else (seconds, "second")
+    return f"git took longer than {count:g} {unit}{'' if count == 1 else 's'}, so Haute stopped it"
+
+
+def what_to_check(*, timed_out: bool) -> str:
+    """How the sentence of a remote command that failed ends, before what to do again. One
+    that ran out of time (*timed_out*) says so, and nothing of credentials: a remote that
+    needs a sign-in answers at once."""
+    if timed_out:
+        return f": {ran_out_of_time()}. Check your connection"
+    return ". Check your connection or credentials"
+
+
 def refresh_failed(
-    remote: str, stderr: str = "", cwd: Path | None = None
+    remote: str, stderr: str = "", cwd: Path | None = None, *, timed_out: bool = False
 ) -> GitRemoteUnavailableError:
     """A deliberate read of *remote* that failed: the words Push, Catch up and Spin off share,
     or the sign-in it needs when *stderr*, the failing command's, says so."""
     said = GitRemoteUnavailableError(
-        f"Could not refresh '{remote}'. Check your connection or credentials and try again."
+        f"Could not refresh '{remote}'{what_to_check(timed_out=timed_out)} and try again."
     )
     return remote_failure(remote, stderr, said, cwd)
 
@@ -1126,7 +1151,7 @@ def _fetch_refs(
 
     A fetch must never block the UI on a credential prompt or a hung connection
     (F1): every prompt is disabled (:func:`_remote_env`) and the subprocess is killed after
-    ``_FETCH_TIMEOUT_SECONDS``. A failure, a timeout included, leaves the locally-known
+    :func:`remote_timeout`. A failure, a timeout included, leaves the locally-known
     remote-tracking refs as they were; a fetch only ever updates ``refs/remotes/*``, so
     failing to fetch breaks no local invariant. Callers serialise via
     ``_fetch_exec_lock`` (shared object store).
@@ -1153,9 +1178,12 @@ def _fetch_refs(
             *args,
             cwd=cwd,
             env=_remote_env(cwd),
-            timeout=_FETCH_TIMEOUT_SECONDS,
+            timeout=remote_timeout(),
         )
-    except (_GitProcessTimeoutError, OSError, UnicodeError) as exc:
+    except _GitProcessTimeoutError:
+        logger.warning("git_fetch_timed_out", remote=remote)
+        return refresh_failed(remote, timed_out=True)
+    except (OSError, UnicodeError) as exc:
         logger.warning("git_fetch_degraded", remote=remote, error=str(exc))
         return refresh_failed(remote)
     if result.returncode != 0:

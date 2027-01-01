@@ -1082,8 +1082,9 @@ import there is left to the dry run, which runs the same code. The same roots re
 Databricks model's locked requirements and the release's recorded runtime
 (`runtime_versions`), so every target serves the packages the editor ran. haute's own
 requirements the image leaves out are a reviewed list (`HAUTE_SCORING_OMISSIONS`: the
-editor, assistant, training, tuning, workbench-store, workbench-export (`openpyxl`) and
-registry stacks, and the engines no artefact needs); `pip check` would report exactly those, so the image checks itself
+editor (with `azure-identity`, its sign-in to Azure DevOps), assistant, training, tuning,
+workbench-store, workbench-export (`openpyxl`) and registry stacks, and the engines no
+artefact needs); `pip check` would report exactly those, so the image checks itself
 instead (below). A test serves the container smoke example in process with every other
 `haute` dependency made unimportable, and the weekly container-smoke lane builds and serves
 the real image.

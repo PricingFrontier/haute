@@ -747,7 +747,10 @@ class TestProductionReleased:
             _production_released(project)
 
         assert stopped.value.code == 1
-        assert "Could not read the release tags on origin" in capsys.readouterr().err
+        said = capsys.readouterr().err
+        assert "Could not read the release tags on origin" in said
+        assert "git took longer than 5 minutes, so Haute stopped it" in said
+        assert "read access" not in said
 
     def test_a_folder_git_does_not_trust_is_said_with_what_to_do(
         self,

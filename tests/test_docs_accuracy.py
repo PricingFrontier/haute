@@ -375,7 +375,7 @@ def test_the_azure_devops_pages_name_the_lock_run_as_haute_generates_and_reports
     against the words Push reports."""
     import inspect
 
-    from haute import _azure_lock_run, _git_package_lock
+    from haute import _azure_lock_run, _ci_pipeline, _git_package_lock
     from haute._package_lock import CI_LOCK_FOLDER
     from haute._scaffold import ci_files, workbench_ci_files
 
@@ -405,11 +405,12 @@ def test_the_azure_devops_pages_name_the_lock_run_as_haute_generates_and_reports
         assert "**Lock file and ruff checks**" in page
         assert "requirements_lock = true" in page
         assert '"Lock the project\'s packages"' in page
-        assert "`az login`" in page
+        assert "**Not signed in to Azure DevOps pipelines**" in page
     assert "Lock the project's packages" in inspect.getsource(_git_package_lock)
     assert f"`{CI_LOCK_FOLDER}-1` row" in section
 
-    said = " ".join(inspect.getsource(_azure_lock_run).split())
+    said = " ".join(map(inspect.getsource, (_azure_lock_run, _ci_pipeline.NotSignedInError)))
+    said = " ".join(said.split())
     said = said.replace('" "', "").replace('" f"', "").replace('f"', "").replace('"', "")
     rows = section.split("| Push says | What to do |", 1)[1].split("\n\n", 1)[0]
     for row, words in {
@@ -421,9 +422,11 @@ def test_the_azure_devops_pages_name_the_lock_run_as_haute_generates_and_reports
         "| The run failed before it made a lock, so Push started another |": (
             "failed before it made a lock, as its log on Azure DevOps says, so"
         ),
-        "| It could not use the pipeline's runs with a sign-in on this computer |": (
-            "Push could not use the pipeline's runs on {repository.label} with a sign-in on this "
-            "computer."
+        "| Haute is not signed in to Azure DevOps' pipelines |": (
+            "Haute is not signed in to Azure DevOps' pipelines."
+        ),
+        "| Your account may not use the pipeline's runs |": (
+            "Your account may not use the pipeline's runs on {repository.label}."
         ),
         "| Azure DevOps answered **HTTP** and a number |": "Azure DevOps answered HTTP {exc.code}",
         "| No pipeline runs `azure-pipelines.yml` yet |": "No pipeline runs {path} on {label} yet",

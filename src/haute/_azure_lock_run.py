@@ -16,8 +16,9 @@ to everything else GitHub's is (``haute._ci_lock_run``): a run of the project's 
 of the working branch, of a commit the clone's working branch holds, and a zip that is
 exactly what ``haute ci lock`` writes.
 
-The sign-in is Git's for the remote first, sent as Git sends it, and the Azure CLI's when Git
-holds none or Azure DevOps refuses it (Ralph, 2026-12-13). The token goes to ``dev.azure.com``
+The sign-in is Git's for the remote first, sent as Git sends it, and the analyst's own when Git
+holds none or Azure DevOps refuses it (``haute._ci_pipeline.as_the_analyst``: the one made in
+the browser with the Git panel's Sign in, else the Azure CLI's). The token goes to ``dev.azure.com``
 and to the one host under ``artifacts.visualstudio.com`` Azure DevOps sends an artifact's
 download to, and is taken out of every message. Every failure here is
 :class:`~haute._ci_lock_run.CiLockNotTakenError` in words; an exception of any other kind is a
@@ -31,7 +32,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
-from urllib.parse import quote, unquote, urlencode, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from haute import _git
 from haute._ci_lock_run import (
@@ -46,16 +47,16 @@ from haute._ci_lock_run import (
 )
 from haute._ci_pipeline import (
     _API_HOST,
-    _API_VERSION,
     _EDITOR_STEP,
     _NOT_SIGNED_IN,
-    API_TIMEOUT_SECONDS,
     PIPELINE_FILE,
     AzureRepository,
     CiPipelineError,
+    NotSignedInError,
+    _address,
     _ask,
     _every,
-    _NoRedirect,
+    _open,
     _Pipeline,
     _pipelines,
     _redacted,
@@ -63,10 +64,9 @@ from haute._ci_pipeline import (
     _RefusedError,
     _repository_id,
     _Session,
-    access_token,
+    as_the_analyst,
     azure_repository,
     remote_pipeline,
-    resolve_az,
 )
 from haute._git_core import _is_ancestor, _is_full_sha
 from haute._git_package_lock import key_blobs
@@ -87,8 +87,10 @@ _BUILDS_LISTED = 100
 #: The hosts Azure DevOps sends an artifact's download to, which take the same sign-in.
 _ARTIFACT_HOSTS = ".artifacts.visualstudio.com"
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
-#: The answers that say a sign-in may not do this, on which the next sign-in is tried.
-_SIGN_IN_REFUSED = _NOT_SIGNED_IN | {403}
+#: The answer that an account Azure DevOps takes may not do this.
+_NOT_ALLOWED = 403
+#: The answers that say a sign-in may not do this, on which Git's gives way to the analyst's.
+_SIGN_IN_REFUSED = _NOT_SIGNED_IN | {_NOT_ALLOWED}
 #: The way without a sign-in that may read runs.
 _BY_HAND = (
     "Or run the pipeline on Azure DevOps with Make the package lock ticked, and copy uv.lock "
@@ -130,11 +132,11 @@ def _signed_in(
     ask: Callable[[_Session], _T],
 ) -> _T:
     """*ask*'s answer under the first sign-in Azure DevOps lets do it: Git's for the remote,
-    then the Azure CLI's. Git's is passed over when Git holds none or Azure DevOps answers
-    that it may not (Git Credential Manager 2 holds a token for code alone). With neither,
-    :class:`CiLockNotTakenError` says what each was refused and the way by hand. Any other
-    refusal, and an Azure DevOps that cannot be reached, is one too, in its own words."""
-    gits = "Git holds no sign-in for Azure DevOps."
+    then the analyst's own (``haute._ci_pipeline.as_the_analyst``). Git's is passed over when
+    Git holds none or Azure DevOps answers that it may not (Git Credential Manager 2 holds a
+    token for code alone). Every failure is :class:`CiLockNotTakenError`: with no sign-in of
+    the analyst's, and with one whose account may not do this, it ends with the way by hand;
+    any other refusal, and an Azure DevOps that cannot be reached, is in its own words."""
     credential = _git_credential(_credential_question(remote_url, repository), project_root)
     if credential is not None:
         session = _Session(repository, credential[1], git_user=credential[0])
@@ -143,22 +145,22 @@ def _signed_in(
         except _RefusedError as exc:
             if exc.status not in _SIGN_IN_REFUSED:
                 raise CiLockNotTakenError(str(exc)) from None
-            gits = f"Azure DevOps refused the sign-in Git holds (HTTP {exc.status})."
+            logger.info("ci_lock_git_sign_in_refused", status=exc.status)
         except CiPipelineError as exc:
             raise CiLockNotTakenError(str(exc)) from None
     try:
-        session = _Session(repository, access_token(resolve_az(), project_root))
-        return ask(session)
+        return as_the_analyst(repository, project_root, ask)
+    except NotSignedInError as exc:
+        raise CiLockNotTakenError(f"{exc} {_BY_HAND}") from None
     except _RefusedError as exc:
-        if exc.status not in _SIGN_IN_REFUSED:
+        if exc.status != _NOT_ALLOWED:
             raise CiLockNotTakenError(str(exc)) from None
-        clis = str(exc)
+        raise CiLockNotTakenError(
+            f"Your account may not use the pipeline's runs on {repository.label}. {exc} Once "
+            f"it may, Push again. {_BY_HAND}"
+        ) from None
     except CiPipelineError as exc:
-        clis = str(exc)
-    raise CiLockNotTakenError(
-        f"Push could not use the pipeline's runs on {repository.label} with a sign-in on "
-        f"this computer. {gits} {clis} Then Push again. {_BY_HAND}"
-    )
+        raise CiLockNotTakenError(str(exc)) from None
 
 
 # ── The Package lock runs of a branch ──────────────────────────────
@@ -234,12 +236,6 @@ def _lock_artifact(session: _Session, run: Any) -> str | None:
 # ── The artifact's zip ─────────────────────────────────────────────
 
 
-def _open(request: urllib.request.Request) -> Any:
-    """*request* answered, no redirect followed: a redirect is an answer, the next hop this
-    module's to judge."""
-    return urllib.request.build_opener(_NoRedirect).open(request, timeout=API_TIMEOUT_SECONDS)
-
-
 def _hop(session: _Session, url: str, run: str) -> bytes | str:
     """The zip *url* answers with under *session*'s sign-in, or where it redirects to. An
     answer that the sign-in may not read it is :class:`_RefusedError`, as for any other
@@ -271,10 +267,8 @@ def _artifact_zip(session: _Session, run_id: int, name: str, run: str) -> bytes:
     to its artifact host, which takes the same sign-in and answers with the zip. That one
     redirect is followed, to an https address of that host alone; any other address, and any
     further redirect, is refused, the sign-in going nowhere else."""
-    organization = quote(session.repository.organization, safe="")
-    project = quote(session.repository.project, safe="")
-    asked = urlencode({"artifactName": name, "$format": "zip", "api-version": _API_VERSION})
-    url = f"https://{_API_HOST}/{organization}/{project}/_apis/build/builds/{run_id}/artifacts"
+    artifact = {"artifactName": name, "$format": "zip"}
+    url = _address(session.repository, f"build/builds/{run_id}/artifacts", artifact)
 
     def refused(why: str) -> CiLockNotTakenError:
         return CiLockNotTakenError(
@@ -282,7 +276,7 @@ def _artifact_zip(session: _Session, run_id: int, name: str, run: str) -> bytes:
             "follow, so it was not read."
         )
 
-    answer = _hop(session, f"{url}?{asked}", run)
+    answer = _hop(session, url, run)
     if isinstance(answer, bytes):
         return answer
     where = urlsplit(answer)

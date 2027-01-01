@@ -11,8 +11,6 @@ from haute._failure_answers import record_incident
 from haute._git_core import (
     _ARCHIVE_PREFIX,
     _CLONE_TIMEOUT_SECONDS,
-    _FETCH_TIMEOUT_SECONDS,
-    _PUSH_TIMEOUT_SECONDS,
     LABELS_NAMESPACE,
     LEDGER_SUFFIX,
     SAFE_FETCH,
@@ -51,9 +49,12 @@ from haute._git_core import (
     ledger_name,
     publishing,
     push_forbidden,
+    ran_out_of_time,
     refresh_failed,
     remote_failure,
+    remote_timeout,
     tracking_snapshot,
+    what_to_check,
 )
 from haute._git_operation import Operation
 from haute._git_setup import _install_project_hook
@@ -496,7 +497,10 @@ def list_remotes(project_root: Path, cwd: Path | None = None) -> GitRemotesRespo
     """Existing remotes for the push dropdown and the passive behind-remote
     surface, each annotated with the working branch's AND its ledger's divergence
     vs that remote (F6), using only locally-known remote-tracking refs. Merely
-    opening or refreshing the panel never performs network I/O."""
+    opening or refreshing the panel never performs network I/O. Each says too whether the
+    panel offers its Sign in to Azure DevOps' pipelines
+    (:func:`haute._ci_pipeline.sign_in_offered`)."""
+    from haute._ci_pipeline import sign_in_offered
     from haute._git_state import read_working_branch
 
     _assert_git_repo(cwd)
@@ -509,13 +513,15 @@ def list_remotes(project_root: Path, cwd: Path | None = None) -> GitRemotesRespo
         if working:
             working_leg = _leg_state(working, name, cwd=cwd)
             ledger_leg = _leg_state(ledger_name(working), name, cwd=cwd)
+        shown = _redact_remote_url(url) if ok_url and url.strip() else None
         remotes.append(
             GitRemote(
                 name=name,
-                url=_redact_remote_url(url) if ok_url and url.strip() else None,
+                url=shown,
                 working=working_leg,
                 ledger=ledger_leg,
                 default_branch=_known_default(name, cwd),
+                pipeline_sign_in=sign_in_offered(shown, project_root),
             )
         )
     return GitRemotesResponse(remotes=remotes, working_branch=working)
@@ -670,7 +676,7 @@ def _ls_remote_version_tags(remote: str, cwd: Path | None = None) -> dict[str, s
             "refs/tags/version/*",
             cwd=cwd or current_project().root,
             env=_remote_env(cwd),
-            timeout=_FETCH_TIMEOUT_SECONDS,
+            timeout=remote_timeout(),
         )
     except (_GitProcessTimeoutError, OSError, UnicodeError):
         return {}
@@ -725,25 +731,30 @@ def _tag_collisions(remote: str, working: str, cwd: Path | None = None) -> list[
 _NOT_ATOMIC = "the receiving end does not support --atomic push"
 
 
-def _could_not_push(remote: str) -> GitRemoteUnavailableError:
+def _could_not_push(remote: str, *, timed_out: bool = False) -> GitRemoteUnavailableError:
     return GitRemoteUnavailableError(
-        f"Could not push to '{remote}'. Check your connection or credentials and try again."
+        f"Could not push to '{remote}'{what_to_check(timed_out=timed_out)} and try again."
     )
 
 
-def _branch_not_sent(remote: str, working: str) -> str:
+def _timed_out(failure: GitError) -> bool:
+    """Whether *failure*, a push's, is one Haute ended at its limit (:func:`_run_push`)."""
+    return isinstance(failure.__cause__, _GitProcessTimeoutError)
+
+
+def _branch_not_sent(remote: str, working: str, *, timed_out: bool = False) -> str:
     """A working branch that could not be sent after its ledger landed in the same Push."""
     return (
         f"Your save history is on '{remote}', but the branch '{working}' could not be "
-        "pushed. Check your connection or credentials and push again to finish."
+        f"pushed{what_to_check(timed_out=timed_out)} and push again to finish."
     )
 
 
-def _labels_not_sent(remote: str) -> str:
+def _labels_not_sent(remote: str, *, timed_out: bool = False) -> str:
     """Version labels that could not be sent after their branch and its ledger landed."""
     return (
         f"Your branch and save history are on '{remote}', but its version labels could not "
-        "be pushed. Check your connection or credentials and push again to finish."
+        f"be pushed{what_to_check(timed_out=timed_out)} and push again to finish."
     )
 
 
@@ -893,11 +904,11 @@ def _read_advertisement(
             remote,
             cwd=cwd or current_project().root,
             env=_remote_env(cwd),
-            timeout=_FETCH_TIMEOUT_SECONDS,
+            timeout=remote_timeout(),
         )
     except _GitProcessTimeoutError as exc:
         logger.warning("git_remote_inspection_timed_out", remote=remote)
-        raise refresh_failed(remote) from exc
+        raise refresh_failed(remote, timed_out=True) from exc
     except OSError as exc:
         logger.warning("git_remote_inspection_failed", remote=remote, error=str(exc))
         raise refresh_failed(remote) from exc
@@ -1058,11 +1069,11 @@ def _fetch_expected_default(remote: str, branch: str, cwd: Path | None = None) -
                 errors="replace",
                 cwd=cwd or current_project().root,
                 env=_remote_env(cwd),
-                timeout=_FETCH_TIMEOUT_SECONDS,
+                timeout=remote_timeout(),
             )
         except _GitProcessTimeoutError as exc:
             logger.warning("git_default_fetch_timed_out", remote=remote, branch=branch)
-            raise refresh_failed(remote) from exc
+            raise refresh_failed(remote, timed_out=True) from exc
         except OSError as exc:
             logger.warning("git_default_fetch_failed", remote=remote, branch=branch, error=str(exc))
             raise refresh_failed(remote) from exc
@@ -1093,11 +1104,11 @@ def _run_push(
             errors="replace",
             cwd=cwd or current_project().root,
             env=_remote_env(cwd),
-            timeout=_PUSH_TIMEOUT_SECONDS,
+            timeout=remote_timeout(),
         )
     except _GitProcessTimeoutError as exc:
         logger.warning("git_push_timed_out", remote=remote, refs=refspecs)
-        raise _could_not_push(remote) from exc
+        raise _could_not_push(remote, timed_out=True) from exc
     except OSError as exc:
         logger.warning("git_push_launch_failed", remote=remote, refs=refspecs, error=str(exc))
         raise _could_not_push(remote) from exc
@@ -1127,14 +1138,20 @@ def _create_remote_default(
 
 
 def _bootstrap_incomplete(
-    remote: str, default: str, *, refused: bool, unpublished: str | None = None
+    remote: str,
+    default: str,
+    *,
+    refused: bool,
+    unpublished: str | None = None,
+    timed_out: bool = False,
 ) -> GitBootstrapIncompleteError:
     """The hand-written error for a bootstrap whose default landed but whose pair did not:
     neither of the pair, or on a host without atomic pushes the working branch *unpublished*
-    alone, its ledger having landed."""
+    alone, its ledger having landed. *timed_out*: Haute ended the push at its limit."""
     incident = record_incident(
         event="git_bootstrap_incomplete", remote=remote, branch=default, refused=refused
     )
+    unconfirmed = f"{ran_out_of_time()} and" if timed_out else "Haute"
     if unpublished is not None:
         outcome = (
             f"'{remote}' refused the branch '{unpublished}'. Nothing was overwritten and "
@@ -1142,7 +1159,7 @@ def _bootstrap_incomplete(
             "example a branch rule or missing write access) is recorded under incident "
             f"{incident}."
             if refused
-            else f"Haute could not confirm that the branch '{unpublished}' was published. "
+            else f"{unconfirmed} could not confirm that the branch '{unpublished}' was published. "
             "Nothing was overwritten and your work is unchanged. Try again to finish."
         )
         return GitBootstrapIncompleteError(
@@ -1158,7 +1175,7 @@ def _bootstrap_incomplete(
         )
     else:
         outcome = (
-            "Haute could not confirm that your branch and save history were published. "
+            f"{unconfirmed} could not confirm that your branch and save history were published. "
             "Nothing was overwritten and your work is unchanged. Try again to finish."
         )
     return GitBootstrapIncompleteError(
@@ -1292,13 +1309,19 @@ def _publish_pair(
             )
     except GitError as exc:
         if working in landed:
-            raise GitRemoteUnavailableError(_labels_not_sent(remote)) from exc
+            said = _labels_not_sent(remote, timed_out=_timed_out(exc))
+            raise GitRemoteUnavailableError(said) from exc
         if bootstrapping:
             raise _bootstrap_incomplete(
-                remote, default, refused=False, unpublished=unpublished()
+                remote,
+                default,
+                refused=False,
+                unpublished=unpublished(),
+                timed_out=_timed_out(exc),
             ) from exc
         if unpublished() is not None:
-            raise GitRemoteUnavailableError(_branch_not_sent(remote, working)) from exc
+            said = _branch_not_sent(remote, working, timed_out=_timed_out(exc))
+            raise GitRemoteUnavailableError(said) from exc
         raise
     if result.returncode != 0:
         stderr = result.stderr.strip()

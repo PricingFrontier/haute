@@ -496,8 +496,10 @@ Invariants that hold across every command:
   not checked and which of them is why, since a check that never runs is the same silent
   gap. The policy holds no pull
   request back, as a GitHub workflow does not until a branch rule requires it: requiring the
-  check stays an administrator's choice. Haute signs in as the Azure CLI does (`az login`), a
-  Microsoft Entra ID sign-in, because that works where an organization refuses personal
+  check stays an administrator's choice. Haute asks as the analyst, with the Microsoft Entra ID
+  sign-in they made in the browser from the Git panel or, where they made none, the Azure CLI's
+  (`az login`; [git-integration](../git-integration/high-level.md), Signing in to Azure DevOps'
+  pipelines), because that works where an organization refuses personal
   access tokens and whatever way git itself reaches the repository, ssh included. Editing a
   branch's policies takes a permission contributors lack by default, so a Push that may not
   make the policy says so, with the pipeline made; the push never fails for any of it.

@@ -7057,6 +7057,9 @@ class GitRemote(BaseModel):
     ledger: GitRemoteLeg | None = None
     # The remote's default as the project last knew it, for the editor's words only.
     default_branch: str | None = None
+    # Whether the panel offers Sign in to Azure DevOps' pipelines beside this remote: this
+    # computer is known to hold no sign-in they take (specs/git-integration).
+    pipeline_sign_in: bool
 
 
 class GitRemotesResponse(BaseModel):

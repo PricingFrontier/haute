@@ -99,13 +99,8 @@ class SignIn:
 
     def credential(self) -> TokenCredential:
         """The Entra ID credential this sign-in takes tokens from."""
-        try:
-            from azure.identity import ClientSecretCredential, ManagedIdentityCredential
-        except ImportError as exc:  # pragma: no cover - the extras install it
-            raise ImportError(
-                f"Signing in with {self.auth} needs the {ENTRA_PACKAGE} package: install "
-                "haute[sqlserver] or haute[postgresql]."
-            ) from exc
+        from azure.identity import ClientSecretCredential, ManagedIdentityCredential
+
         if self.auth == "entra":
             return _analyst_credential()
         if self.auth == "service-principal":

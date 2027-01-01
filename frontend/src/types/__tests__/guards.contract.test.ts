@@ -3136,9 +3136,10 @@ describe("API response guards", () => {
           working: { status: "behind", ahead: 0, behind: 1 },
           ledger: { status: "diverged", ahead: 2, behind: 1 },
           default_branch: "main",
+          pipeline_sign_in: true,
         },
         // A remote we have no tracking detail for carries null legs.
-        { name: "backup", url: null, working: null, ledger: null, default_branch: null },
+        { name: "backup", url: null, working: null, ledger: null, default_branch: null, pipeline_sign_in: false },
       ],
     })
 
@@ -3152,7 +3153,7 @@ describe("API response guards", () => {
     for (const status of ["untracked", "unknown", "synced", "ahead", "behind", "diverged"]) {
       const parsed = gitRemotes({
         working_branch: null,
-        remotes: [{ name: "origin", url: null, working: { status, ahead: null, behind: null }, ledger: null, default_branch: null }],
+        remotes: [{ name: "origin", url: null, working: { status, ahead: null, behind: null }, ledger: null, default_branch: null, pipeline_sign_in: false }],
       })
       expect(parsed.remotes[0].working?.status).toBe(status)
     }
@@ -3162,7 +3163,7 @@ describe("API response guards", () => {
     expect(() =>
       gitRemotes({
         working_branch: null,
-        remotes: [{ name: "origin", url: null, working: { status: "wat", ahead: null, behind: null }, ledger: null, default_branch: null }],
+        remotes: [{ name: "origin", url: null, working: { status: "wat", ahead: null, behind: null }, ledger: null, default_branch: null, pipeline_sign_in: false }],
       }),
     ).toThrow("GitRemotesResponse: invalid contract at /remotes/0/working/status: enum")
   })

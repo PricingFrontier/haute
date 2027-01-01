@@ -80,6 +80,7 @@ HAUTE_SCORING_OMISSIONS: frozenset[str] = frozenset(
     {
         "alembic",
         "anthropic",
+        "azure-identity",
         "catboost",
         "interpret-core",
         "libcst",

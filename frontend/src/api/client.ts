@@ -2368,8 +2368,8 @@ export function dismissCiLockOffer(
 }
 
 // The server bounds each step of a Push, Set from .env, Catch up, Spin off and every fetch (git's, gh's
-// and Databricks' own timeouts; a fetch may wait out a credential helper renewing what it
-// holds for up to 60 seconds), and a first publication runs several: a browser deadline would report a
+// and Databricks' own timeouts; each git command that contacts the remote may take up to five
+// minutes), and a first publication runs several: a browser deadline would report a
 // failure while the push, the secrets or the moved branches still land.
 const UNBOUNDED_BY_THE_BROWSER = { timeout: null }
 
@@ -2660,6 +2660,16 @@ export function gitSignIn(
   options?: { signal?: AbortSignal },
 ): Promise<GitRemoteAccess> {
   return post<unknown>("/api/git/sign-in", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemoteAccess", (await gitValidators()).validateGitRemoteAccess, data))
+}
+
+/** Sign in to the Azure DevOps pipelines of the remote's repository: the server opens
+ *  Microsoft's page in the browser, waits for the analyst to finish on it, and answers the
+ *  remotes as they are then listed. */
+export function gitPipelineSignIn(
+  remote: string,
+  options?: { signal?: AbortSignal },
+): Promise<GitRemotesResponse> {
+  return post<unknown>("/api/git/pipeline-sign-in", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemotesResponse", (await gitValidators()).validateGitRemotesResponse, data))
 }
 
 /** Read a 409 push-rejection body; a body with another discriminator reads as null. */
