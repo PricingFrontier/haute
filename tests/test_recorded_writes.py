@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from haute.routes.pipeline import _apply_repair
 from haute.schemas import SaveCapture
 from tests._project import project_app
 
@@ -63,7 +64,7 @@ def _names(code: CodeType) -> Iterator[str]:
 
 
 def _takes_a_turn(function: FunctionType, seen: set[FunctionType]) -> bool:
-    """Whether *function*, or one of its own module's that it uses, waits behind a save."""
+    """Whether *function*, or one of Haute's that it uses, waits behind a save."""
     seen.add(function)
     names = set(_names(function.__code__))
     if names & _TURNS:
@@ -73,7 +74,7 @@ def _takes_a_turn(function: FunctionType, seen: set[FunctionType]) -> bool:
         _takes_a_turn(other, seen)
         for other in used
         if isinstance(other, FunctionType)
-        and other.__module__ == function.__module__
+        and other.__module__.partition(".")[0] == "haute"
         and other not in seen
     )
 
@@ -114,3 +115,14 @@ def test_the_browser_waits_for_every_write_that_is_recorded_with_git() -> None:
     assert sorted(path for path in writes if not waited_for.match(path)) == []
     for other in ("/api/pipeline/preview", "/api/app/quotes", "/api/github", "/api/cache/clear"):
         assert waited_for.match(other) is None, other
+
+
+def test_a_route_that_waits_through_another_modules_helper_is_found() -> None:
+    async def by_a_helper_from_elsewhere() -> object:
+        return await _apply_repair(None, None, None, io_event="", noun="")  # type: ignore[arg-type]
+
+    async def waits_for_nothing() -> object:
+        return _waited_for()
+
+    assert _takes_a_turn(by_a_helper_from_elsewhere, set())
+    assert not _takes_a_turn(waits_for_nothing, set())
