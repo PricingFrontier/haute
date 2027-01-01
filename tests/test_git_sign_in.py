@@ -26,6 +26,7 @@ import pytest
 
 import haute._git_core as git_core
 import haute._git_sign_in as git_sign_in
+import haute._sign_in_waits as sign_in_waits
 from haute._git_core import (
     GitDomainError,
     GitError,
@@ -813,6 +814,33 @@ class TestSignIn:
         assert access.message.endswith("so Haute stopped waiting. Press Sign in to try again.")
         assert not helper.held
         # The next sign-in is free to run.
+        assert git_sign_in._signing_in.acquire(blocking=False)
+        git_sign_in._signing_in.release()
+
+    def test_a_sign_in_nobody_finishes_stops_as_the_server_does(
+        self, repo: Path, helper: _Helper, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Left alone it would hold the server for five minutes, and git and the helper's
+        window would outlive a Haute that only stopped waiting for them."""
+        helper.stalls()
+        told: list[float] = []
+
+        def stop_once_it_waits() -> None:
+            deadline = time.monotonic() + 60
+            while not helper.runs() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            told.append(time.monotonic())
+            monkeypatch.setattr(sign_in_waits, "_stopping", True)
+
+        monkeypatch.setattr(sign_in_waits, "_stopping", False)
+        stopper = threading.Thread(target=stop_once_it_waits)
+        stopper.start()
+        with pytest.raises(GitDomainError, match="Haute is stopping"):
+            sign_in("origin", cwd=repo)
+
+        # The helper would have waited two minutes: its whole process tree was ended.
+        assert time.monotonic() - told[0] < 10
+        stopper.join()
         assert git_sign_in._signing_in.acquire(blocking=False)
         git_sign_in._signing_in.release()
 

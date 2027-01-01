@@ -33,7 +33,9 @@ from haute._git_core import (
 )
 from haute._git_remote import _configured
 from haute._logging import get_logger
+from haute._process_tree import ProcessEndedError
 from haute._project_context import current_project
+from haute._sign_in_waits import SignInStoppedError, server_stopping
 from haute.schemas import GitRemoteAccess
 
 logger = get_logger(component="git.sign_in")
@@ -120,7 +122,10 @@ def _check(remote: str, cwd: Path | None, *, interactive: bool, seconds: float) 
     (:func:`_unreached`): a connection, a certificate or an ssh key refused there is no
     sign-in made. Only git's own refusal of the offered ref passes, and only as the whole of
     what went wrong (``_SOME_REFS_NOT_SENT`` with ``_REF_JUDGED``), since every push address
-    then answered for git to judge it."""
+    then answered for git to judge it.
+
+    *interactive* alone, which may wait minutes for the analyst, is also ended when the server
+    is told to stop, and its helper's window with it: a :class:`GitDomainError`."""
     deadline = time.monotonic() + seconds
     caution: str | None = None
     for ask in _asks(remote, cwd):
@@ -134,7 +139,10 @@ def _check(remote: str, cwd: Path | None, *, interactive: bool, seconds: float) 
                 cwd=cwd or current_project().root,
                 env=_remote_env(cwd, interactive=interactive),
                 timeout=left,
+                ended=server_stopping if interactive else None,
             )
+        except ProcessEndedError as exc:
+            raise GitDomainError(str(SignInStoppedError())) from exc
         except _GitProcessTimeoutError:
             logger.warning(
                 "git_remote_access_timed_out", remote=remote, push=ask.push, interactive=interactive

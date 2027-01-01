@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import signal
 import subprocess
 import sys
 import threading
@@ -19,6 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import haute._workbench_app as workbench_app
+from haute import _sign_in_waits
 from haute._execution_admission import ExecutionAdmissionError
 from haute._project_context import ProjectContext, ProjectContextMiddleware, current_project
 from haute._quote_store import StoreLocation, store_url
@@ -50,6 +52,7 @@ from tests._git_helpers import git_run, init_repo
 from tests._project import use_project
 from tests._store_servers import Target
 from tests._workbench_helpers import form_files, form_table, write_files
+from tests.test_sign_in_waits import told_to_stop_while_serving
 from tests.test_workbench_routes import POLICY, PRICING, form
 
 FORM = with_own_tables(
@@ -346,6 +349,16 @@ def test_the_app_offers_underwriters_no_project_files(release: Any) -> None:
 
 
 # ── Sign-in ───────────────────────────────────────────────────────────────
+
+
+def test_ctrl_c_ends_a_sign_in_the_app_waits_for(
+    release: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``haute app serve`` may wait for the analyst's sign-in to dev's database."""
+    monkeypatch.setattr(_sign_in_waits, "_stopping", False)
+    app = create_app(release(host=None), local_principal="analyst@example.com")
+
+    assert told_to_stop_while_serving(app) == [signal.SIGINT]
 
 
 def test_the_health_check_answers_without_sign_in(release: Any) -> None:

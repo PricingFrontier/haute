@@ -562,6 +562,7 @@ def _run_git_process(
     timeout: float | None = None,
     errors: str | None = None,
     input: bytes | None = None,
+    ended: Callable[[], bool] | None = None,
 ) -> _GitProcessResult[str]: ...
 
 
@@ -574,6 +575,7 @@ def _run_git_process(
     timeout: float | None = None,
     errors: str | None = None,
     input: bytes | None = None,
+    ended: Callable[[], bool] | None = None,
 ) -> _GitProcessResult[bytes]: ...
 
 
@@ -585,9 +587,11 @@ def _run_git_process(
     timeout: float | None = None,
     errors: str | None = None,
     input: bytes | None = None,
+    ended: Callable[[], bool] | None = None,
 ) -> _GitProcessResult[str] | _GitProcessResult[bytes]:
     """Run Git with captured output, translating only an expired timeout; *input*, when
-    given, is written to its stdin, which is otherwise empty.
+    given, is written to its stdin, which is otherwise empty. Once *ended* answers true it is
+    killed, as at the timeout (:class:`haute._process_tree.ProcessEndedError`).
 
     Text output is decoded as UTF-8 with *errors* (strict by default) and universal
     newlines, as a text-mode ``subprocess.run`` would. What a remote command says on stderr
@@ -599,6 +603,7 @@ def _run_git_process(
             env=env,
             timeout=timeout,
             input=input,
+            ended=ended,
         )
     except subprocess.TimeoutExpired as exc:
         raise _GitProcessTimeoutError() from exc
@@ -636,15 +641,16 @@ def _run_process_group(
     env: dict[str, str] | None,
     timeout: float | None,
     input: bytes | None = None,
+    ended: Callable[[], bool] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Run git's *cmd*, with no stdin unless *input*, with every process it starts, killed
-    together at *timeout* (:func:`haute._process_tree.run_process_tree`).
+    together at *timeout* or once *ended* (:func:`haute._process_tree.run_process_tree`).
 
     A remote command's transport (ssh, a credential helper) is a child of git: ending git
     alone would leave it running and holding the output pipes open, and the pipes cannot
     be closed under Windows' reader threads.
     """
-    return run_process_tree(cmd, cwd=cwd, env=env, timeout=timeout, input=input)
+    return run_process_tree(cmd, cwd=cwd, env=env, timeout=timeout, input=input, ended=ended)
 
 
 if sys.platform == "win32":

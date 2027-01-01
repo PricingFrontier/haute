@@ -111,7 +111,16 @@ request doesn't pay for a full filesystem discovery + parse), and starts the bac
 watcher as an `asyncio.Task`. It writes nothing under the installed `haute` package, whose
 bytecode Python's own source-timestamp check keeps current. Shutdown cancels the watcher
 task and awaits it, then cancels every background job and waits a bounded time for each to
-stop before ending the worker processes. If the built
+stop before ending the worker processes.
+
+Stopping the server (Ctrl+C, or a request to end its process) lets requests under way finish,
+so a Save or a Push is not cut short. A sign-in that waits for a person is not such work: the
+moment the server is told to stop, Haute stops waiting for it, or the analyst would wait out
+its five minutes at a terminal that does not answer. That holds for each sign-in Haute waits
+for: Azure DevOps' page, Git's own window and the database's page, in the editor and in the
+underwriter app.
+
+If the built
 frontend (`src/haute/static/`) is present and complete (`index.html` **and** `assets/` both
 exist — a partial build is treated as absent, not served broken), every unmatched `GET` falls
 through to the SPA `index.html`. In dev mode Vite proxies `/api` and `/ws` while preserving

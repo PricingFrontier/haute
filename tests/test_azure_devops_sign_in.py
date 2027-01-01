@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import logging
 import threading
+import webbrowser
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from haute import _azure_devops_sign_in, _ci_pipeline
+from haute import _azure_devops_sign_in, _ci_pipeline, _sign_in_waits
 from haute._ci_pipeline import CiPipelineError, sign_in_offered, sign_in_to_pipelines
 from haute.cli import cli
 from haute.hosted import DATABRICKS_APP_ENV_VARS
@@ -287,6 +288,25 @@ def test_a_page_nobody_finishes_ends_the_wait(
 
     company.browser.finishes = True
     assert _sign_in(client).status_code == 200
+
+
+@pytest.mark.usefixtures("project")
+def test_a_page_nobody_finishes_ends_the_wait_as_the_server_stops(
+    client: TestClient,
+    company: Company,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    company.browser.finishes = False
+    opened = company.browser.open
+
+    def stop_once_open(url: str, *args: object, **kwargs: object) -> bool:
+        monkeypatch.setattr(_sign_in_waits, "_stopping", True)
+        return opened(url)
+
+    monkeypatch.setattr(webbrowser, "open", stop_once_open)
+    monkeypatch.setattr(_sign_in_waits, "_stopping", False)
+
+    assert _refused(client) == "Haute is stopping, so it no longer waits for the sign-in."
 
 
 def test_a_second_press_is_refused_from_the_moment_of_the_first(

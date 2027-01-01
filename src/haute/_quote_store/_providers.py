@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 from sqlalchemy import Connection, Engine, create_engine, event, inspect, text
 from sqlalchemy.engine import URL, ExceptionContext, make_url
 
+from haute._sign_in_waits import SignInStoppedError, wait_for_sign_in
+
 if TYPE_CHECKING:
     from haute._quote_store._schema import StoreSchema
 
@@ -69,13 +71,29 @@ class TokenCredential(Protocol):
     def get_token(self, *scopes: str) -> Any: ...
 
 
+@dataclass(frozen=True, slots=True)
+class _InTheBrowser:
+    """The analyst's browser sign-in, waited for until the server is told to stop: it is then
+    a sign-in refused, in azure-identity's own error."""
+
+    credential: TokenCredential
+
+    def get_token(self, *scopes: str) -> Any:
+        from azure.core.exceptions import ClientAuthenticationError
+
+        try:
+            return wait_for_sign_in(lambda: self.credential.get_token(*scopes))
+        except SignInStoppedError as exc:
+            raise ClientAuthenticationError(str(exc)) from exc
+
+
 @cache
 def _analyst_credential() -> TokenCredential:
     """The analyst's own Entra ID sign-in, made in the browser as a token is first asked
     for, and kept for the process, so the editor and ``haute app serve`` ask once."""
     from azure.identity import InteractiveBrowserCredential
 
-    return InteractiveBrowserCredential()
+    return _InTheBrowser(InteractiveBrowserCredential())
 
 
 @dataclass(frozen=True, slots=True)
